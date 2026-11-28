@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { INITIAL_JERRY_STATE } from './seedData';
+import { buildWealthOperatingReport, JERRY_DAILY_REVENUE_TARGET_USD } from './wealthEngine';
+import type { ProductiveAsset } from './wealthEngine';
+
+const now = '2026-11-28T12:00:00.000Z';
+
+function receipt(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'receipt-1',
+    timestamp: now,
+    type: 'business_revenue' as const,
+    asset: 'BTC' as const,
+    network: 'Bitcoin Mainnet',
+    amount: 0.001,
+    usdValue: 250,
+    usdValuationAt: now,
+    usdValuationSource: 'verified-settlement',
+    fee: 0,
+    counterparty: 'customer',
+    status: 'confirmed' as const,
+    note: 'Customer invoice',
+    txHash: 'tx-verified-1',
+    isVerifiedOnChain: true,
+    ...overrides,
+  };
+}
+
+test('wealth report uses only confirmed, valued business receipts for the $1,000 daily target', () => {
+  const state = {
+    ...INITIAL_JERRY_STATE,
+    transactions: [
+      receipt(),
+      receipt({ id: 'pending', status: 'pending_approval', txHash: 'tx-pending', usdValue: 900 }),
+      receipt({ id: 'unvalued', txHash: 'tx-unvalued', usdValue: undefined }),
+      receipt({ id: 'duplicate', txHash: 'TX-VERIFIED-1', usdValue: 250 }),
+      receipt({ id: 'wallet-transfer', type: 'incoming', txHash: 'tx-incoming', usdValue: 500 }),
+    ],
+  };
+  const report = buildWealthOperatingReport(state, [], now);
+
+  assert.equal(report.target.dailyRevenueUsd, JERRY_DAILY_REVENUE_TARGET_USD);
+  assert.equal(report.target.dailyVerifiedRevenueUsd, 250);
+  assert.equal(report.target.dailyGapUsd, 750);
+  assert.equal(report.target.targetIsMetToday, false);
+  assert.equal(report.verified.verifiedRevenueTransactionsToday, 1);
+});
+
+test('reported venture and stream performance is separated from verified receipts', () => {
+  const state = {
+    ...INITIAL_JERRY_STATE,
+    ventures: [{
+      id: 'venture-1', name: 'Jerry Services', stage: 'Active' as const,
+      monthlyRevenueUsd: 4000, monthlyExpensesUsd: 1500, activeCustomers: 3,
+      businessPlanSummary: '', marketResearchSummary: '', acquisitionChannel: '',
+      targetCacUsd: 0, estimatedLtvUsd: 0, conversionRatePct: 0,
+    }],
+    incomeStreams: [{
+      id: 'stream-1', name: 'Service Retainer', channel: 'B2B',
+      monthlyRevenueUsd: 4000, monthlyExpenseUsd: 1500,
+      automationLevel: 'Semi-Automated' as const, status: 'active' as const,
+    }],
+    transactions: [],
+  };
+  const report = buildWealthOperatingReport(state, [], now);
+
+  assert.equal(report.reported.ventureMonthlyRevenueUsd, 4000);
+  assert.equal(report.reported.ventureMonthlyOperatingProfitUsd, 2500);
+  assert.equal(report.verified.businessRevenueThisMonthUsd, 0);
+});
+
+test('estimated productive asset value never inflates verified portfolio value', () => {
+  const assets: ProductiveAsset[] = [{
+    id: 'asset-1', name: 'Invoice Automation SaaS', kind: 'software',
+    status: 'building', verifiedValueUsd: null, estimatedValueUsd: 12000,
+    monthlyRevenueUsd: 0, monthlyMaintenanceCostUsd: 0,
+    createdAt: now, updatedAt: now,
+  }];
+  const report = buildWealthOperatingReport(INITIAL_JERRY_STATE, assets, now);
+
+  assert.equal(report.verified.productiveAssetValueUsd, 0);
+  assert.equal(report.estimates.productiveAssetEstimatedValueUsd, 12000);
+  assert.equal(report.portfolio.productiveAssetCount, 1);
+});
+
+test('loss-making ventures produce a no-cost margin improvement recommendation', () => {
+  const state = {
+    ...INITIAL_JERRY_STATE,
+    ventures: [{
+      id: 'venture-loss', name: 'Loss Leader', stage: 'Pilot' as const,
+      monthlyRevenueUsd: 100, monthlyExpensesUsd: 200, activeCustomers: 1,
+      businessPlanSummary: '', marketResearchSummary: '', acquisitionChannel: '',
+      targetCacUsd: 0, estimatedLtvUsd: 0, conversionRatePct: 0,
+    }],
+  };
+  const report = buildWealthOperatingReport(state, [], now);
+  const recommendation = report.recommendations.find((item) => item.id === 'venture-margin-venture-loss');
+
+  assert.ok(recommendation);
+  assert.equal(recommendation.estimatedCostUsd, 0);
+  assert.equal(recommendation.requiresOwnerApproval, false);
+});
+
+test('reinvestment recommendations are proposals only and never authorize financial execution', () => {
+  const state = {
+    ...INITIAL_JERRY_STATE,
+    transactions: [receipt()],
+  };
+  const report = buildWealthOperatingReport(state, [], now);
+  const recommendation = report.recommendations.find((item) => item.area === 'reinvestment');
+
+  assert.ok(recommendation);
+  assert.equal(recommendation.requiresOwnerApproval, true);
+  assert.equal(report.safeguards.financialExecutionAuthorized, false);
+  assert.equal(report.safeguards.reinvestmentRequiresOwnerApproval, true);
+});
