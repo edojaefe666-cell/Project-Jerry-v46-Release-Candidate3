@@ -1,5 +1,4 @@
 import { createSharedApproval, listSharedApprovals, type SharedApproval } from '../db/approvalStore.ts';
-import { randomUUID } from 'node:crypto';
 import { assessSelfDevelopmentFund, type SelfDevelopmentFundSnapshot } from './wealthEngine.ts';
 
 export interface SelfDevelopmentUpgradeProposal {
@@ -80,8 +79,4 @@ export async function listSelfDevelopmentProposals(ownerUid: string): Promise<Sh
   const approvals = await listSharedApprovals(ownerUid);
   return approvals.filter((approval) => approval.action === 'financial_commitment' &&
     approval.scope?.kind === 'jerry_self_development');
-}
-
-export function newSelfDevelopmentProposalId(): string {
-  return randomUUID();
 }
