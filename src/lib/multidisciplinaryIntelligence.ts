@@ -213,3 +213,115 @@ export function assessTechnicalKnowledge(
       : 'provisional';
   return { status, confidence, reasons };
 }
+
+
+export type EngineeringSpecialistRole =
+  | 'research' | 'architect' | 'product' | 'backend' | 'frontend'
+  | 'mobile' | 'ai' | 'database' | 'security' | 'qa' | 'devops' | 'documentation';
+
+export interface EngineeringWorkBreakdownItem {
+  key: string;
+  title: string;
+  description: string;
+  specialistRole: EngineeringSpecialistRole;
+  dependsOn: string[];
+  executionMode: 'coordinated_role';
+  approvalRequired: boolean;
+}
+
+export interface EngineeringWorkBreakdown {
+  items: EngineeringWorkBreakdownItem[];
+  executionNotes: string[];
+  ownerApprovalBoundaries: string[];
+}
+
+const SPECIALIST_BY_DISCIPLINE: Record<TechnicalDisciplineId, EngineeringSpecialistRole> = {
+  interdisciplinary_computing: 'research',
+  systems_networks_cloud: 'devops',
+  robotics_autonomous_systems: 'backend',
+  software_engineering: 'backend',
+  cybersecurity_information_assurance: 'security',
+  data_science_big_data: 'database',
+  artificial_intelligence_machine_learning: 'ai',
+};
+
+/**
+ * Converts an integrated technical plan into a dependency-aware work breakdown
+ * understood by Jerry's engineering control plane. These are proposed work
+ * items assigned to coordinated roles, not autonomous or connected agents.
+ */
+export function createEngineeringWorkBreakdown(
+  plan: IntegratedEngineeringPlan,
+): EngineeringWorkBreakdown {
+  const items: EngineeringWorkBreakdownItem[] = [];
+  const add = (item: EngineeringWorkBreakdownItem) => items.push(item);
+  add({
+    key: 'requirements',
+    title: 'Confirm requirements and acceptance criteria',
+    description: 'Research assumptions, clarify unknowns and define measurable acceptance criteria for every participating discipline.',
+    specialistRole: 'research',
+    dependsOn: [],
+    executionMode: 'coordinated_role',
+    approvalRequired: false,
+  });
+  add({
+    key: 'architecture',
+    title: 'Create integrated architecture and interface plan',
+    description: 'Define system boundaries, interfaces, data flows, failure modes and cross-discipline dependencies.',
+    specialistRole: 'architect',
+    dependsOn: ['requirements'],
+    executionMode: 'coordinated_role',
+    approvalRequired: false,
+  });
+  for (const stream of plan.workstreams) {
+    const discipline = getTechnicalDiscipline(stream.discipline);
+    if (!discipline) continue;
+    add({
+      key: `discipline:${stream.discipline}`,
+      title: `Deliver ${discipline.name} workstream`,
+      description: `Focus: ${stream.focus.join('; ')}. Validation: ${stream.validation.join('; ')}.`,
+      specialistRole: SPECIALIST_BY_DISCIPLINE[stream.discipline],
+      dependsOn: ['architecture'],
+      executionMode: 'coordinated_role',
+      approvalRequired: false,
+    });
+  }
+  const implementationKeys = items.filter(item => item.key.startsWith('discipline:')).map(item => item.key);
+  add({
+    key: 'security-review',
+    title: 'Perform cross-cutting security and privacy review',
+    description: 'Review trust boundaries, data handling, access controls, threat scenarios and residual risks across all workstreams.',
+    specialistRole: 'security',
+    dependsOn: implementationKeys.length ? implementationKeys : ['architecture'],
+    executionMode: 'coordinated_role',
+    approvalRequired: false,
+  });
+  add({
+    key: 'integration-verification',
+    title: 'Run integration and acceptance verification',
+    description: `Verify: ${plan.integrationChecks.join(' ')}`,
+    specialistRole: 'qa',
+    dependsOn: [...implementationKeys, 'security-review'],
+    executionMode: 'coordinated_role',
+    approvalRequired: false,
+  });
+  add({
+    key: 'handover',
+    title: 'Prepare evidence-based engineering handover',
+    description: 'Record verified outcomes, test evidence, limitations, open risks, unresolved questions and maintenance recommendations.',
+    specialistRole: 'documentation',
+    dependsOn: ['integration-verification'],
+    executionMode: 'coordinated_role',
+    approvalRequired: false,
+  });
+  return {
+    items,
+    executionNotes: [
+      'Role assignments are coordination labels; connected autonomous specialist agents are not implied.',
+      'Independent discipline workstreams may proceed in parallel after architecture is accepted.',
+      'A work item is not complete until the engineering control plane records verification evidence.',
+      'If a task expands to an external action, production change, physical actuation or financial commitment, create a separately scoped owner-approval gate before execution.',
+    ],
+    ownerApprovalBoundaries: [...plan.ownerApprovalBoundaries],
+  };
+}
