@@ -21,74 +21,120 @@ export interface BusinessFinancialLedgerTotals {
   reconciled: boolean;
 }
 
+const MONEY_KEYS = [
+  'verifiedSettledReceiptsUsd',
+  'refundsAndChargebacksUsd',
+  'providerAndBankFeesUsd',
+  'operatingExpensesUsd',
+  'taxObligationsUsd',
+  'protectedReservesUsd',
+  'existingCommitmentsUsd',
+] as const;
+
 /**
- * Calculate conservative business-fund totals from server-owned ledger rows.
- * Values are integer USD cents. Pending, reversed, and unsupported rows never
- * increase available funds. This is accounting input, not spending authority.
+ * Aggregate verified USD minor units with BigInt. Conversion to JS numbers
+ * occurs only after every aggregate is proven to fit a safe integer-cent range.
  */
 export function calculateBusinessFinancialLedgerTotals(
   events: VerifiedBusinessFinancialEvent[],
   reconciliation: { complete: boolean; evidenceCount: number },
 ): BusinessFinancialLedgerTotals {
-  const totals = {
-    verifiedSettledReceiptsUsd: 0,
-    refundsAndChargebacksUsd: 0,
-    providerAndBankFeesUsd: 0,
-    operatingExpensesUsd: 0,
-    taxObligationsUsd: 0,
-    protectedReservesUsd: 0,
-    existingCommitmentsUsd: 0,
-    pendingEventCount: 0,
-    excludedEventCount: 0,
-    reconciled: false,
+  const cents = {
+    verifiedSettledReceiptsUsd: 0n,
+    refundsAndChargebacksUsd: 0n,
+    providerAndBankFeesUsd: 0n,
+    operatingExpensesUsd: 0n,
+    taxObligationsUsd: 0n,
+    protectedReservesUsd: 0n,
+    existingCommitmentsUsd: 0n,
   };
-  let valid = Array.isArray(events) && Number.isSafeInteger(reconciliation.evidenceCount)
-    && reconciliation.evidenceCount >= 0 && reconciliation.evidenceCount === events.length;
+  let pendingEventCount = 0;
+  let excludedEventCount = 0;
+  const allowedTypes = new Set<BusinessFinancialEventType>([
+    'receipt','refund','chargeback','provider_fee','bank_fee',
+    'operating_expense','tax_obligation','protected_reserve','commitment',
+  ]);
+  let valid = Array.isArray(events) &&
+    Number.isSafeInteger(reconciliation.evidenceCount) &&
+    reconciliation.evidenceCount >= 0 &&
+    reconciliation.evidenceCount === events.length;
 
   for (const event of events) {
+    if (!allowedTypes.has(event.eventType)) {
+      valid = false;
+      excludedEventCount += 1;
+      continue;
+    }
     if (event.status === 'pending') {
-      totals.pendingEventCount += 1;
+      pendingEventCount += 1;
+      continue;
+    }
+    if (event.status === 'reversed') {
+      excludedEventCount += 1;
       continue;
     }
     if (event.status !== 'verified') {
-      totals.excludedEventCount += 1;
-      continue;
-    }
-    const cents = event.usdAmountMinor;
-    if (!Number.isSafeInteger(cents) || cents === null || cents <= 0) {
       valid = false;
-      totals.excludedEventCount += 1;
+      excludedEventCount += 1;
       continue;
     }
-    const amount = cents / 100;
+    const amount = event.usdAmountMinor;
+    if (!Number.isSafeInteger(amount) || amount === null || amount <= 0) {
+      valid = false;
+      excludedEventCount += 1;
+      continue;
+    }
+    const value = BigInt(amount);
     switch (event.eventType) {
-      case 'receipt': totals.verifiedSettledReceiptsUsd += amount; break;
+      case 'receipt': cents.verifiedSettledReceiptsUsd += value; break;
       case 'refund':
-      case 'chargeback': totals.refundsAndChargebacksUsd += amount; break;
+      case 'chargeback': cents.refundsAndChargebacksUsd += value; break;
       case 'provider_fee':
-      case 'bank_fee': totals.providerAndBankFeesUsd += amount; break;
-      case 'operating_expense': totals.operatingExpensesUsd += amount; break;
-      case 'tax_obligation': totals.taxObligationsUsd += amount; break;
-      case 'protected_reserve': totals.protectedReservesUsd += amount; break;
-      case 'commitment': totals.existingCommitmentsUsd += amount; break;
-      default: valid = false; totals.excludedEventCount += 1;
+      case 'bank_fee': cents.providerAndBankFeesUsd += value; break;
+      case 'operating_expense': cents.operatingExpensesUsd += value; break;
+      case 'tax_obligation': cents.taxObligationsUsd += value; break;
+      case 'protected_reserve': cents.protectedReservesUsd += value; break;
+      case 'commitment': cents.existingCommitmentsUsd += value; break;
     }
   }
 
-  const moneyFields = [
-    totals.verifiedSettledReceiptsUsd, totals.refundsAndChargebacksUsd,
-    totals.providerAndBankFeesUsd, totals.operatingExpensesUsd,
-    totals.taxObligationsUsd, totals.protectedReservesUsd, totals.existingCommitmentsUsd,
-  ];
-  if (moneyFields.some((value) => !Number.isFinite(value) || !Number.isSafeInteger(Math.round(value * 100)))) valid = false;
-  totals.reconciled = valid && reconciliation.complete;
+  const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+  if (MONEY_KEYS.some((key) => cents[key] > maxSafe)) valid = false;
+  if (!Number.isSafeInteger(pendingEventCount) || !Number.isSafeInteger(excludedEventCount)) valid = false;
+
+  const totals: BusinessFinancialLedgerTotals = {
+    verifiedSettledReceiptsUsd: Number(cents.verifiedSettledReceiptsUsd) / 100,
+    refundsAndChargebacksUsd: Number(cents.refundsAndChargebacksUsd) / 100,
+    providerAndBankFeesUsd: Number(cents.providerAndBankFeesUsd) / 100,
+    operatingExpensesUsd: Number(cents.operatingExpensesUsd) / 100,
+    taxObligationsUsd: Number(cents.taxObligationsUsd) / 100,
+    protectedReservesUsd: Number(cents.protectedReservesUsd) / 100,
+    existingCommitmentsUsd: Number(cents.existingCommitmentsUsd) / 100,
+    pendingEventCount,
+    excludedEventCount,
+    reconciled: valid && reconciliation.complete,
+  };
   return totals;
 }
 
 export function availableBusinessSurplusUsd(totals: BusinessFinancialLedgerTotals): number {
   if (!totals.reconciled) return 0;
-  const deductions = totals.refundsAndChargebacksUsd + totals.providerAndBankFeesUsd
-    + totals.operatingExpensesUsd + totals.taxObligationsUsd
-    + totals.protectedReservesUsd + totals.existingCommitmentsUsd;
-  return Math.max(0, Math.round((totals.verifiedSettledReceiptsUsd - deductions) * 100) / 100);
+  const cents = (value: number): bigint | null => {
+    if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value * 100))) return null;
+    return BigInt(Math.round(value * 100));
+  };
+  const receipts = cents(totals.verifiedSettledReceiptsUsd);
+  const deductions = [
+    totals.refundsAndChargebacksUsd,
+    totals.providerAndBankFeesUsd,
+    totals.operatingExpensesUsd,
+    totals.taxObligationsUsd,
+    totals.protectedReservesUsd,
+    totals.existingCommitmentsUsd,
+  ].map(cents);
+  if (receipts === null || deductions.some((value) => value === null)) return 0;
+  const totalDeductions = deductions.reduce((sum, value) => sum + (value ?? 0n), 0n);
+  const surplus = receipts - totalDeductions;
+  if (surplus <= 0n || surplus > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
+  return Number(surplus) / 100;
 }
