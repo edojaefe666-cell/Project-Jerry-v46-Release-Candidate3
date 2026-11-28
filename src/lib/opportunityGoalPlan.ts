@@ -71,6 +71,7 @@ export function buildOpportunityGoal(
     category: 'Revenue',
     status: 'proposed',
     origin: 'jerry_recommended',
+    sourceProposalId: proposal.id,
     evaluation: {
       availableCapitalUsd: 0,
       requiredSkills: 'To be assessed during validation; no staffing or paid service is authorized.',
