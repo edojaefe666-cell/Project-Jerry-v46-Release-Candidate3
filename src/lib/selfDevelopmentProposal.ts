@@ -1,4 +1,4 @@
-import { createSharedApproval, listSharedApprovals, type SharedApproval } from '../db/approvalStore.ts';
+import { createSelfDevelopmentApproval, listSharedApprovals, type SharedApproval } from '../db/approvalStore.ts';
 import { assessSelfDevelopmentFund, type SelfDevelopmentFundSnapshot } from './wealthEngine.ts';
 import type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
 import { normalizeSelfDevelopmentProposal, validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
@@ -27,17 +27,13 @@ export async function submitSelfDevelopmentProposal(input: {
   const p = input.proposal;
   const totalCost = validateSelfDevelopmentProposal(p);
   const normalizedProposal = normalizeSelfDevelopmentProposal(p);
-  const existingProposals = await listSelfDevelopmentProposals(ownerUid);
-  if (existingProposals.some((approval) => approval.scope?.proposalId === normalizedProposal.id)) {
-    throw new Error('A proposal with this owner-scoped ID already exists; use a new proposal ID.');
-  }
   const fund = assessSelfDevelopmentFund(input.fundSnapshot);
   if (fund.status !== 'available_for_proposal' || totalCost > fund.availableToProposeUsd) {
     throw new Error('Proposal exceeds the reconciled self-development fund ceiling or records are unavailable.');
   }
-  const approval = await createSharedApproval({
+  const approval = await createSelfDevelopmentApproval({
     ownerUid,
-    action: 'financial_commitment',
+    proposalId: normalizedProposal.id,
     summary: `Jerry self-development proposal: ${normalizedProposal.title}`,
     amountUsd: totalCost,
     scope: {
