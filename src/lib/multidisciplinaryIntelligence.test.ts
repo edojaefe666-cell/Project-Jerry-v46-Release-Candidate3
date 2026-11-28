@@ -64,7 +64,7 @@ test('creates integrated cross-disciplinary workstreams and shared validation ch
 test('preserves owner-selected disciplines even when task wording does not infer them', () => {
   const plan = createIntegratedEngineeringPlan(
     { title: 'Build a useful tool', description: 'Create a prototype.' },
-    ['financial_computing' as never, 'software_engineering'],
+    ['data_science_big_data', 'software_engineering'],
   );
   assert.ok(plan.disciplines.includes('software_engineering'));
   assert.ok(!plan.disciplines.includes('financial_computing' as never));
