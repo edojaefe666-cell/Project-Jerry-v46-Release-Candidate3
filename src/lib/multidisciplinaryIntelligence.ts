@@ -122,3 +122,94 @@ export function assessTechnicalTask(task: TechnicalTaskProfile): TechnicalTaskAs
 export function getTechnicalDiscipline(id: TechnicalDisciplineId): TechnicalDiscipline | undefined {
   return TECHNICAL_DISCIPLINES.find((discipline) => discipline.id === id);
 }
+
+
+export interface IntegratedEngineeringPlan {
+  disciplines: TechnicalDisciplineId[];
+  workstreams: Array<{
+    discipline: TechnicalDisciplineId;
+    focus: string[];
+    validation: string[];
+  }>;
+  integrationChecks: string[];
+  ownerApprovalBoundaries: string[];
+}
+
+/**
+ * Builds a cross-disciplinary plan. Explicitly selected disciplines are always
+ * retained; inferred disciplines are added as supporting collaborators.
+ * This plans work only and never authorizes external execution.
+ */
+export function createIntegratedEngineeringPlan(
+  task: TechnicalTaskProfile,
+  selected: TechnicalDisciplineId[] = [],
+): IntegratedEngineeringPlan {
+  const assessment = assessTechnicalTask(task);
+  const requested = [...new Set([...selected, ...assessment.primary, ...assessment.supporting])];
+  const valid = requested.filter((id) => getTechnicalDiscipline(id));
+  const disciplines = valid.length ? valid : [];
+  const workstreams = disciplines.map((id) => {
+    const discipline = getTechnicalDiscipline(id)!;
+    return {
+      discipline: id,
+      focus: discipline.capabilities.slice(0, 4),
+      validation: discipline.practicalOutcomes.slice(0, 3).map((outcome) => `Verify: ${outcome}`),
+    };
+  });
+  return {
+    disciplines,
+    workstreams,
+    integrationChecks: [
+      'Confirm shared requirements, assumptions, interfaces and measurable success criteria across all participating disciplines.',
+      'Check mathematical models and physical assumptions against observed data or validated simulation where applicable.',
+      'Review architecture, interoperability, reliability, security, privacy and operational constraints together.',
+      'Test each workstream independently and then run end-to-end integration and failure-mode tests.',
+      'Record evidence, limitations, unresolved questions and residual risks before declaring completion.',
+    ],
+    ownerApprovalBoundaries: [
+      'Planning, research and local tests do not authorize production deployment, external publication, account access or data disclosure.',
+      'Physical actuation and autonomous operation require explicit scoped owner approval and an effective emergency stop.',
+      'Purchases, payments, investments and other financial commitments require separate explicit scoped owner approval.',
+    ],
+  };
+}
+
+export type KnowledgeEvidenceStatus = 'verified' | 'provisional' | 'unverified';
+
+export interface TechnicalKnowledgeClaim {
+  claim: string;
+  evidence: string[];
+  confidence: number;
+  independentlyReproduced: boolean;
+}
+
+export interface TechnicalKnowledgeAssessment {
+  status: KnowledgeEvidenceStatus;
+  confidence: number;
+  reasons: string[];
+}
+
+/**
+ * Jerry may label a claim verified only when traceable evidence exists and
+ * the result has been independently reproduced. Confidence alone is not proof.
+ */
+export function assessTechnicalKnowledge(
+  claim: TechnicalKnowledgeClaim,
+): TechnicalKnowledgeAssessment {
+  const reasons: string[] = [];
+  const confidence = Number.isFinite(claim.confidence)
+    ? Math.max(0, Math.min(1, claim.confidence))
+    : 0;
+  const hasEvidence = Array.isArray(claim.evidence)
+    && claim.evidence.some((item) => typeof item === 'string' && item.trim().length >= 8);
+  if (!claim.claim.trim()) reasons.push('The claim is empty and cannot be assessed.');
+  if (!hasEvidence) reasons.push('Traceable supporting evidence is missing.');
+  if (!claim.independentlyReproduced) reasons.push('Independent reproduction or verification is missing.');
+  if (confidence < 0.7) reasons.push('Confidence is below the provisional threshold.');
+  const status: KnowledgeEvidenceStatus = !claim.claim.trim() || !hasEvidence
+    ? 'unverified'
+    : claim.independentlyReproduced && confidence >= 0.7
+      ? 'verified'
+      : 'provisional';
+  return { status, confidence, reasons };
+}
