@@ -283,6 +283,17 @@ async function startServer() {
 
   const securityStore = new SecurityStore();
   const engineeringForOwner = defaultEngineeringTenantStore();
+  const requireDurableEngineeringStorage = (_req: AuthRequest, res: express.Response, next: express.NextFunction): void => {
+    if (process.env.NODE_ENV === 'production' && (
+      process.env.JERRY_ENGINEERING_STORAGE_DURABLE !== '1' ||
+      !process.env.JERRY_ENGINEERING_ROOT?.trim() ||
+      !process.env.JERRY_ENGINEERING_DATA_ROOT?.trim()
+    )) {
+      res.status(503).json({ error: 'Engineering workspace storage is not configured as durable. Jerry will not accept records that could be lost on restart.' });
+      return;
+    }
+    next();
+  };
 
   // PostgreSQL is the authoritative cross-instance owner latch. SQLite
   // mirrors that state and preserves local audit evidence; the environment
@@ -1476,15 +1487,15 @@ async function startServer() {
 
   // Engineering records are isolated by authenticated owner. SQLite and workspace
   // roots must live on persistent mounted storage in production deployments.
-  app.get('/api/engineering/agents', requireAuth, (_req: AuthRequest, res) => {
+  app.get('/api/engineering/agents', requireAuth, requireDurableEngineeringStorage, (_req: AuthRequest, res) => {
     res.json({ agents: engineeringForOwner(_req.user!.uid).agents() });
   });
 
-  app.get('/api/engineering/projects', requireAuth, (req: AuthRequest, res) => {
+  app.get('/api/engineering/projects', requireAuth, requireDurableEngineeringStorage, (req: AuthRequest, res) => {
     res.json({ projects: engineeringForOwner(req.user!.uid).listProjects() });
   });
 
-  app.post('/api/engineering/projects', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+  app.post('/api/engineering/projects', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
     try {
       const body = req.body as { name?: string; kind?: string; description?: string };
       if (body.kind !== 'new' && body.kind !== 'existing') {
@@ -1499,7 +1510,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/engineering/projects/:projectId', requireAuth, (req: AuthRequest, res) => {
+  app.get('/api/engineering/projects/:projectId', requireAuth, requireDurableEngineeringStorage, (req: AuthRequest, res) => {
     try {
       const control = engineeringForOwner(req.user!.uid);
       const project = control.getProject(req.params.projectId);
@@ -1513,7 +1524,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/engineering/projects/:projectId/tasks', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+  app.post('/api/engineering/projects/:projectId/tasks', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
     try {
       const body = req.body as { title?: string; description?: string; agentRole?: string; approvalRequired?: boolean };
       const control = engineeringForOwner(req.user!.uid);
@@ -1529,7 +1540,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/engineering/tasks/:workItemId/dependencies', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+  app.put('/api/engineering/tasks/:workItemId/dependencies', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
     try {
       const body = req.body as { dependsOn?: unknown };
       if (!Array.isArray(body.dependsOn) || body.dependsOn.some(value => typeof value !== 'string')) {
@@ -1545,7 +1556,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/engineering/tasks/:workItemId/status', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+  app.put('/api/engineering/tasks/:workItemId/status', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
     try {
       const body = req.body as { status?: string; verification?: string };
       if (body.status === 'running') {
@@ -1567,7 +1578,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/engineering/projects/:projectId/checkpoints', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+  app.post('/api/engineering/projects/:projectId/checkpoints', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
     try {
       const control = engineeringForOwner(req.user!.uid);
       if (!control.getProject(req.params.projectId)) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
