@@ -93,3 +93,33 @@ test('labels knowledge verified only with traceable evidence and independent rep
   });
   assert.equal(unverified.status, 'unverified');
 });
+
+
+test('converts an integrated plan into coordinated, dependency-aware engineering work items', () => {
+  const plan = createIntegratedEngineeringPlan({
+    title: 'Build a secure AI cloud service',
+    description: 'Implement cloud infrastructure, AI models, data pipelines, APIs and cybersecurity controls.',
+  });
+  const breakdown = createEngineeringWorkBreakdown(plan);
+  const byKey = new Map(breakdown.items.map(item => [item.key, item]));
+  assert.ok(byKey.has('requirements'));
+  assert.ok(byKey.has('architecture'));
+  assert.ok(byKey.has('security-review'));
+  assert.ok(byKey.has('integration-verification'));
+  assert.ok(byKey.has('handover'));
+  assert.deepEqual(byKey.get('architecture')?.dependsOn, ['requirements']);
+  assert.ok(byKey.get('integration-verification')?.dependsOn.includes('security-review'));
+  assert.ok(byKey.get('handover')?.dependsOn.includes('integration-verification'));
+  assert.ok(breakdown.items.every(item => item.executionMode === 'coordinated_role' && item.approvalRequired === false));
+  assert.ok(breakdown.items.every(item => item.specialistRole.length > 0));
+  assert.ok(breakdown.executionNotes.some(note => note.includes('not implied')));
+});
+
+test('creates a safe minimal workflow when no technical discipline is inferred', () => {
+  const plan = createIntegratedEngineeringPlan({ title: 'Unclear task', description: 'A task without technical details.' });
+  const breakdown = createEngineeringWorkBreakdown(plan);
+  assert.deepEqual(breakdown.items.map(item => item.key), [
+    'requirements', 'architecture', 'security-review', 'integration-verification', 'handover',
+  ]);
+  assert.deepEqual(breakdown.items.find(item => item.key === 'security-review')?.dependsOn, ['architecture']);
+});
