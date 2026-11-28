@@ -62,6 +62,7 @@ import { parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
+import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
@@ -2878,6 +2879,59 @@ async function startServer() {
       await deliverWithSharedExecutionLease(execution, res, () => res.json({transcript:result.transcript,provider:result.provider,modelUsed:result.model,evidenceStatus:'machine_transcription_not_human_verified'}));
     }catch(error){if(execution.signal.aborted){if(!res.headersSent&&!res.destroyed)res.status(423).json({error:'Jerry transcription cancelled.'});return;}const message=error instanceof Error?error.message:'Transcription failed.';if(!res.headersSent&&!res.destroyed)res.status(502).json({error:`Jerry transcription failed: ${message.slice(0,240)}`});}
     finally{res.removeListener('close',cancelOnDisconnect);execution.release();}
+  });
+
+  // Owner-only opportunity history and review. These operations modify
+  // research workflow metadata only; they do not authorize spending or execution.
+  app.get('/api/jerry/opportunities', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required to load opportunity history.' });
+        return;
+      }
+      const workspace = await getWorkspaceForUser(req.user!.uid, email);
+      const alerts = workspace?.opportunityAlerts ?? [];
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ alerts: alerts.slice(-500).reverse(), count: alerts.length });
+    } catch {
+      res.status(503).json({ error: 'Owner opportunity history is temporarily unavailable.' });
+    }
+  });
+
+  app.patch('/api/jerry/opportunities/:id/review', requireAuth, async (req: AuthRequest, res) => {
+    const id = req.params.id;
+    const decision = (req.body as { decision?: unknown } | undefined)?.decision;
+    if (typeof id !== 'string' || !id || (decision !== 'reviewed' && decision !== 'dismissed')) {
+      res.status(400).json({ error: 'A valid opportunity ID and review decision are required.' });
+      return;
+    }
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required to review opportunities.' });
+        return;
+      }
+      let updated: OpportunityAlert | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const alerts = reviewOpportunityAlert(state.opportunityAlerts ?? [], id, decision);
+        updated = alerts.find((alert) => alert.id === id);
+        return { ...state, opportunityAlerts: alerts };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ alert: updated, financialExecutionAuthorized: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity alert was not found.' });
+        return;
+      }
+      if (/cannot make|invalid/i.test(message)) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'Opportunity review could not be safely saved.' });
+    }
   });
 
   // Jerry Proactive Opportunity Radar. All findings must be grounded in retrieved sources.
