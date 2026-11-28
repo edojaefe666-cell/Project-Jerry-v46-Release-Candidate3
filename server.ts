@@ -66,6 +66,7 @@ import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
 import { addOpportunityValidationFinding, decideOpportunityProjectProposal } from './src/lib/opportunityValidation.ts';
 import { decideOpportunityProjectProposal } from './src/lib/opportunityProjectDecision.ts';
+import { buildOpportunityGoal, linkOpportunityGoal } from './src/lib/opportunityGoalPlan.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
@@ -3051,6 +3052,54 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'The owner decision could not be safely saved.' });
+    }
+  });
+
+  app.post('/api/jerry/opportunity-project-proposals/:id/create-goal-draft', requireAuth, async (req: AuthRequest, res) => {
+    if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
+      res.status(400).json({ error: 'Goal drafts are generated from the saved accepted proposal; client-supplied goal or financial fields are not accepted.' });
+      return;
+    }
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required.' });
+        return;
+      }
+      const goalId = randomUUID();
+      const createdAt = new Date().toISOString();
+      let createdGoal: Goal | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const proposals = state.opportunityProjectProposals ?? [];
+        const proposal = proposals.find((item) => item.id === req.params.id);
+        if (!proposal) throw new Error('Opportunity project proposal was not found.');
+        const goal = buildOpportunityGoal(proposal, state.goals ?? [], goalId, createdAt);
+        const linkedProposals = linkOpportunityGoal(proposals, proposal.id, goal.id);
+        createdGoal = goal;
+        return {
+          ...state,
+          goals: [...(state.goals ?? []), goal],
+          opportunityProjectProposals: linkedProposals,
+        };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json({
+        goal: createdGoal,
+        planningOnly: true,
+        financialExecutionAuthorized: false,
+        executionStarted: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity project proposal was not found.' });
+        return;
+      }
+      if (/accepted owner|already exists|different goal|invalid/i.test(message)) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'The goal draft could not be safely saved.' });
     }
   });
 
