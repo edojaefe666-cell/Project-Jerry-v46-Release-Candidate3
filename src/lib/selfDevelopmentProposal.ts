@@ -20,9 +20,24 @@ export async function submitSelfDevelopmentProposal(input: {
   proposal: SelfDevelopmentUpgradeProposal;
   fundSnapshot: SelfDevelopmentFundSnapshot;
 }): Promise<SelfDevelopmentProposalRecord> {
+  if (typeof input.ownerUid !== 'string' || !input.ownerUid.trim() || input.ownerUid.trim().length > 256) {
+    throw new Error('A valid authenticated owner identity is required.');
+  }
   const ownerUid = input.ownerUid.trim();
   const p = input.proposal;
   const totalCost = validateSelfDevelopmentProposal(p);
+  // Store a canonical, whitespace-normalized business case so the displayed
+  // proposal and the immutable approval scope cannot differ by padding.
+  const normalizedProposal: SelfDevelopmentUpgradeProposal = {
+    ...p,
+    id: p.id.trim(), title: normalizedProposal.title.trim(), capabilityGap: p.capabilityGap.trim(),
+    proposedChange: p.proposedChange.trim(), vendor: normalizedProposal.vendor.trim(),
+    recipient: normalizedProposal.recipient.trim(), purpose: normalizedProposal.purpose.trim(),
+    expectedBenefit: p.expectedBenefit.trim(), rollbackPlan: p.rollbackPlan.trim(),
+    risks: p.risks.map((value) => value.trim()),
+    alternatives: p.alternatives.map((value) => value.trim()),
+    successCriteria: p.successCriteria.map((value) => value.trim()),
+  };
   const fund = assessSelfDevelopmentFund(input.fundSnapshot);
   if (fund.status !== 'available_for_proposal' || totalCost > fund.availableToProposeUsd) {
     throw new Error('Proposal exceeds the reconciled self-development fund ceiling or records are unavailable.');
@@ -30,11 +45,11 @@ export async function submitSelfDevelopmentProposal(input: {
   const approval = await createSharedApproval({
     ownerUid,
     action: 'financial_commitment',
-    summary: `Jerry self-development proposal: ${p.title}`,
+    summary: `Jerry self-development proposal: ${normalizedProposal.title}`,
     amountUsd: totalCost,
     scope: {
       kind: 'jerry_self_development',
-      proposalId: p.id,
+      proposalId: normalizedProposal.id,
       title: p.title,
       vendor: p.vendor,
       recipient: p.recipient,
@@ -47,7 +62,7 @@ export async function submitSelfDevelopmentProposal(input: {
       fundingSource: p.fundingSource,
     },
   });
-  return { proposal: p, fundCeilingUsd: fund.availableToProposeUsd, approval };
+  return { proposal: normalizedProposal, fundCeilingUsd: fund.availableToProposeUsd, approval };
 }
 
 export async function listSelfDevelopmentProposals(ownerUid: string): Promise<SharedApproval[]> {
