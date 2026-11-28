@@ -10,7 +10,7 @@ test('strategy collaboration requires explicit owner permission',()=>{
  assert.equal(strategy.targetWinRatePct,70);
 });
 test('70 percent target only passes with sufficient sample and costs included',()=>{
- const trades=Array.from({length:100},(_,i)=>({pnl:i<72?10:-20,fee:0.1,slippage:0.1}));
+ const trades=Array.from({length:100},(_,i)=>({pnl:i<72?10:-30,fee:0.1,slippage:0.1}));
  const result=evaluateStrategy({trades,maxDrawdownPct:5,maxAllowedDrawdownPct:8});
  assert.equal(result.metrics.winRatePct,72); assert.equal(result.targetWinRateMet,true);
  assert.equal(result.profitableAfterCosts,false); assert.equal(result.eligibleForPaperTrading,false);
