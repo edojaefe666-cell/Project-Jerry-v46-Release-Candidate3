@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_JERRY_STATE } from './seedData';
-import { buildWealthOperatingReport, JERRY_DAILY_REVENUE_TARGET_USD } from './wealthEngine';
+import { assessSelfDevelopmentFund, buildWealthOperatingReport, JERRY_DAILY_REVENUE_TARGET_USD } from './wealthEngine';
 import type { WalletTransaction } from './types';
 import type { ProductiveAsset } from './wealthEngine';
 
@@ -119,7 +119,6 @@ test('reinvestment recommendations are proposals only and never authorize financ
 
 
 test('self-development fund fails closed when financial records are unreconciled', async () => {
-  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
   const result = assessSelfDevelopmentFund({
     reconciled: false,
     settledBusinessReceiptsUsd: 5000,
@@ -136,7 +135,6 @@ test('self-development fund fails closed when financial records are unreconciled
 });
 
 test('self-development fund deducts refunds, fees, expenses, taxes, reserves and commitments', async () => {
-  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
   const result = assessSelfDevelopmentFund({
     reconciled: true,
     settledBusinessReceiptsUsd: 10000,
@@ -153,7 +151,6 @@ test('self-development fund deducts refunds, fees, expenses, taxes, reserves and
 });
 
 test('owner proposal cap limits but never authorizes self-development spending', async () => {
-  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
   const result = assessSelfDevelopmentFund({
     reconciled: true,
     settledBusinessReceiptsUsd: 10000,
@@ -170,7 +167,6 @@ test('owner proposal cap limits but never authorizes self-development spending',
 });
 
 test('invalid or negative financial inputs fail closed', async () => {
-  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
   const result = assessSelfDevelopmentFund({
     reconciled: true,
     settledBusinessReceiptsUsd: 10000,
