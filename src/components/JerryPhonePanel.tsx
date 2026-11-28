@@ -156,6 +156,31 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       )}
 
       <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h3 className="font-semibold text-slate-950">Provider cost preview · Twilio UK</h3>
+        <p className="mt-1 text-xs text-slate-500">Published USD list prices; not a purchase quote. Rates may change and the provider Console price must be checked before approval.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            ['UK mobile number', '$2.50 / month'],
+            ['Incoming calls', '$0.0100 / minute'],
+            ['Outgoing UK landline', '$0.0158 / minute'],
+            ['Outgoing UK mobile', '$0.0305 / minute'],
+            ['Browser/app voice leg', '$0.0040 / minute'],
+            ['Incoming SMS', '$0.0075 / segment'],
+            ['Outgoing SMS', '$0.056 / segment'],
+          ].map(([label, price]) => (
+            <div key={label} className="rounded-lg bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">{label}</p>
+              <p className="mt-1 text-sm font-bold tabular-nums text-slate-900">{price}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-xs leading-5 text-slate-500">
+          Excludes taxes, carrier surcharges, recording, voicemail storage, transcription, data transfer and any Birmingham egress gateway. SMS is charged per segment.
+        </p>
+        <p className="mt-2 text-sm font-semibold text-amber-800">No charge is authorized. Activation and every paid add-on remain locked until your separate approval sets a hard budget.</p>
+      </article>
+
+      <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold text-slate-950">SMS inbox</h3>
           <span className="text-xs text-slate-500">{messages.length} messages</span>
