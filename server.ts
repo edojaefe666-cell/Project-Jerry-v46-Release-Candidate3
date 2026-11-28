@@ -1554,9 +1554,13 @@ async function startServer() {
       const control = engineeringForOwner(req.user!.uid);
       const item = control.getWorkItem(req.params.workItemId);
       if (!item) { res.status(404).json({ error: 'Engineering task not found.' }); return; }
-      const allowed = ['queued', 'awaiting_approval', 'paused', 'interrupted', 'verifying', 'completed', 'failed', 'blocked'];
-      if (!allowed.includes(String(body.status))) { res.status(400).json({ error: 'Unsupported engineering task status.' }); return; }
-      const updated = control.setWorkStatus(item.id, body.status as import('./src/lib/engineeringControlPlane.ts').WorkStatus, body.verification);
+      // The owner dashboard may pause or resume queued planning work only.
+      // Verification, completion, failure and worker lifecycle transitions are
+      // reserved for trusted execution/verification services, never client input.
+      if (body.status !== 'queued' && body.status !== 'paused') {
+        res.status(403).json({ error: 'This task transition is reserved for Jerry\'s trusted execution and verification services.' }); return;
+      }
+      const updated = control.setWorkStatus(item.id, body.status as import('./src/lib/engineeringControlPlane.ts').WorkStatus);
       res.json({ workItem: updated });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to update engineering task.' });
