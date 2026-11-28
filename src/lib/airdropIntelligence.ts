@@ -66,7 +66,7 @@ export function createParticipationApproval(input:AirdropParticipationApproval,n
 export function authorizeAirdropTask(program:AirdropProgram,taskId:string,approval:AirdropParticipationApproval,now=new Date()):AirdropTask {
  if(approval.ownerApproved!==true||approval.programId!==program.id) throw new Error('Owner approval must match this exact airdrop program.');
  if(Date.parse(approval.expiresAt)<=now.getTime()) throw new Error('Airdrop participation approval has expired.');
- if(!approval.allowedTaskIds.includes(taskId)) throw new Error('This task is outside the owner's approved participation scope.');
+ if(!approval.allowedTaskIds.includes(taskId)) throw new Error('This task is outside the owner-approved participation scope.');
  const task=program.tasks.find(t=>t.id===taskId);
  if(!task) throw new Error('Airdrop task was not found in the approved program.');
  if(['wallet_connect','wallet_signature','token_approval','onchain_transaction','deposit'].includes(task.kind)) throw new Error('Wallet connection, signatures, token approvals, transactions and deposits are blocked here; require a separate secure owner-controlled workflow.');
