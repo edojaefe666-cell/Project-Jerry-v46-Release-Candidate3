@@ -4,6 +4,7 @@ import express from 'express';
 import { createPool } from '../db/index.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import {
+  decryptPhoneField,
   encryptPhoneField,
   mapTwilioMessageStatus,
   verifyTwilioSignature,
@@ -149,6 +150,43 @@ jerryPhoneRouter.post('/webhooks/twilio/sms/status', async (req, res) => {
     xml(res, 200, '<Response></Response>');
   } catch {
     xml(res, 503, '<Response></Response>');
+  }
+});
+
+/** Owner-only SMS inbox. Plaintext exists only in this authenticated response; storage remains encrypted. */
+jerryPhoneRouter.get('/messages', requireAuth, async (req: AuthRequest, res) => {
+  const key = process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY?.trim();
+  if (!key) {
+    res.status(503).json({ error: 'Jerry phone message encryption is not configured.' });
+    return;
+  }
+  const limitValue = Number(req.query.limit ?? 30);
+  const limit = Number.isInteger(limitValue) ? Math.min(Math.max(limitValue, 1), 100) : 30;
+  try {
+    const result = await pool.query(
+      `SELECT m.id,m.direction,m.from_number_ciphertext,m.to_number_ciphertext,
+              m.body_ciphertext,m.delivery_status,m.segment_count,m.received_at
+       FROM users u
+       JOIN jerry_phone_messages m ON m.user_id=u.id
+       WHERE u.uid=$1 AND m.retention_until>now()
+       ORDER BY m.received_at DESC LIMIT $2`,
+      [req.user!.uid, limit],
+    );
+    const messages = result.rows.map((row) => ({
+      id: row.id,
+      direction: row.direction,
+      from: decryptPhoneField(row.from_number_ciphertext, key),
+      to: decryptPhoneField(row.to_number_ciphertext, key),
+      body: decryptPhoneField(row.body_ciphertext, key),
+      status: row.delivery_status,
+      segments: row.segment_count,
+      receivedAt: row.received_at,
+    }));
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(200).json({ messages });
+  } catch {
+    res.status(503).json({ error: 'Jerry phone inbox is temporarily unavailable.' });
   }
 });
 
