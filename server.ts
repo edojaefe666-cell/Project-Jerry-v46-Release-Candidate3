@@ -64,6 +64,7 @@ import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunit
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
+import { addOpportunityValidationFinding } from './src/lib/opportunityValidation.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
@@ -3000,6 +3001,61 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'The project proposal could not be safely saved.' });
+    }
+  });
+
+  app.post('/api/jerry/opportunity-project-proposals/:id/validation-findings', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body as { observation?: unknown; sourceTitle?: unknown; sourceUri?: unknown } | undefined;
+    const allowedKeys = new Set(['observation', 'sourceTitle', 'sourceUri']);
+    if (!body || typeof body !== 'object' ||
+        Object.keys(body).some((key) => !allowedKeys.has(key)) ||
+        typeof body.observation !== 'string' ||
+        typeof body.sourceTitle !== 'string' ||
+        typeof body.sourceUri !== 'string') {
+      res.status(400).json({ error: 'Provide only an observation, source title, and HTTPS source URL.' });
+      return;
+    }
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required.' });
+        return;
+      }
+      const findingId = randomUUID();
+      const recordedAt = new Date().toISOString();
+      let updatedProposal: OpportunityProjectProposal | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const proposals = addOpportunityValidationFinding(
+          state.opportunityProjectProposals ?? [],
+          req.params.id,
+          {
+            observation: body.observation as string,
+            sourceTitle: body.sourceTitle as string,
+            sourceUri: body.sourceUri as string,
+          },
+          findingId,
+          recordedAt,
+        );
+        updatedProposal = proposals.find((proposal) => proposal.id === req.params.id);
+        return { ...state, opportunityProjectProposals: proposals };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json({
+        proposal: updatedProposal,
+        evidenceStatus: 'owner_supplied_reference_not_independently_verified',
+        financialExecutionAuthorized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity project proposal was not found.' });
+        return;
+      }
+      if (/invalid|HTTPS|fields|awaiting owner decision|already exists/i.test(message)) {
+        res.status(400).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'The validation finding could not be safely saved.' });
     }
   });
 
