@@ -1,4 +1,4 @@
-import { availableBusinessSurplusUsd, calculateBusinessFinancialLedgerTotals, type BusinessFinancialEventType, type BusinessFinancialLedgerTotals, type VerifiedBusinessFinancialEvent } from './businessFinancialLedger.ts';
+import { availableBusinessSurplusUsd, businessOperatingProfitUsd, calculateBusinessFinancialLedgerTotals, type BusinessFinancialEventType, type BusinessFinancialLedgerTotals, type VerifiedBusinessFinancialEvent } from './businessFinancialLedger.ts';
 
 export interface OwnerLedgerSummary {
   asOf: string;
@@ -50,10 +50,7 @@ export function summarizeOwnerLedgerRows(
     evidenceCount: authoritativeCount,
   });
   if (!totals.reconciled) throw new Error('Ledger contains unverifiable financial evidence.');
-  const operatingProfitUsd = Math.round((
-    totals.verifiedSettledReceiptsUsd - totals.refundsAndChargebacksUsd
-    - totals.providerAndBankFeesUsd - totals.operatingExpensesUsd
-  ) * 100) / 100;
+  const operatingProfitUsd = businessOperatingProfitUsd(totals);
   return {
     asOf,
     eventCount: authoritativeCount,
