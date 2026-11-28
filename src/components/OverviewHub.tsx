@@ -33,6 +33,7 @@ import {
 } from '../lib/jerryEngine';
 import { OPERATING_CYCLE_STAGES } from '../lib/seedData';
 import type { CycleStageId, JerryState, WorkspaceTab } from '../lib/types';
+import { buildWealthOperatingReport } from '../lib/wealthEngine';
 import { OwnerAvatar } from './OwnerAvatar';
 
 interface OverviewHubProps {
@@ -67,6 +68,7 @@ export function OverviewHub({
   const [compilingSummary, setCompilingSummary] = useState(false);
   const [summaryNotice, setSummaryNotice] = useState<string | null>(null);
   const [learningNotice, setLearningNotice] = useState<string | null>(null);
+  const wealthReport = buildWealthOperatingReport(state, state.productiveAssets ?? []);
   const portfolio = calculateUnifiedPortfolio(
     state.walletAssets,
     state.incomeStreams,
@@ -157,6 +159,57 @@ export function OverviewHub({
 
   return (
     <div className="space-y-8">
+      {/* Wealth & Portfolio Intelligence — reuses Jerry's existing venture, opportunity and ledger records. */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4" data-testid="wealth-portfolio-panel">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Wealth &amp; Portfolio Intelligence</h2>
+            <p className="text-xs text-slate-500 mt-1">Verified receipts, business performance, productive assets and growth recommendations</p>
+          </div>
+          <span className="text-xs font-medium text-slate-600 bg-slate-100 rounded-full px-3 py-1">Target: $1,000/day</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">Verified business revenue today</p>
+            <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">${wealthReport.verified.businessRevenueTodayUsd.toLocaleString()}</p>
+            <p className="text-xs text-slate-500 mt-1">${wealthReport.target.dailyGapUsd.toLocaleString()} remaining to daily target</p>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">Verified revenue this month</p>
+            <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">${wealthReport.verified.businessRevenueThisMonthUsd.toLocaleString()}</p>
+            <p className="text-xs text-slate-500 mt-1">${wealthReport.target.monthlyGapUsd.toLocaleString()} remaining to $30,000 target</p>
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3">
+            <p className="text-xs text-slate-500">Registered productive assets</p>
+            <p className="text-xl font-semibold font-mono tabular-nums text-slate-900 mt-1">{wealthReport.portfolio.productiveAssetCount}</p>
+            <p className="text-xs text-slate-500 mt-1">${wealthReport.verified.productiveAssetValueUsd.toLocaleString()} verified value · estimates excluded</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div><p className="text-slate-500">Active ventures</p><p className="font-semibold text-slate-900 mt-1">{wealthReport.portfolio.activeVentureCount}</p></div>
+          <div><p className="text-slate-500">Income streams</p><p className="font-semibold text-slate-900 mt-1">{wealthReport.portfolio.incomeStreamCount}</p></div>
+          <div><p className="text-slate-500">Open opportunities</p><p className="font-semibold text-slate-900 mt-1">{wealthReport.portfolio.opportunityCount}</p></div>
+          <div><p className="text-slate-500">Sales pipeline</p><p className="font-semibold text-slate-900 mt-1">${wealthReport.portfolio.salesPipelineUsd.toLocaleString()}</p></div>
+        </div>
+        <div className="border-t border-slate-100 pt-3 space-y-2">
+          <h3 className="text-sm font-semibold text-slate-900">Jerry's next growth recommendations</h3>
+          {wealthReport.recommendations.length === 0 ? (
+            <p className="text-xs text-slate-500">No immediate recommendations. Jerry will continue evaluating the verified portfolio and business records.</p>
+          ) : wealthReport.recommendations.slice(0, 3).map((item) => (
+            <div key={item.id} className="rounded-lg border border-slate-200 p-3 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-900">{item.title}</p>
+                <span className="text-[11px] text-slate-500">{item.priority} priority</span>
+              </div>
+              <p className="text-xs text-slate-600">{item.rationale}</p>
+              <p className="text-xs text-slate-700">{item.nextAction}</p>
+              {item.requiresOwnerApproval && <p className="text-[11px] font-medium text-amber-700">Owner approval required before any financial commitment</p>}
+            </div>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500">Forecasts, pipeline, reported business figures and estimated asset values are kept separate from verified receipts and verified asset values. Jerry has no financial execution authority from this dashboard.</p>
+      </section>
+
       {/* Executive Partner Hero Briefing */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
