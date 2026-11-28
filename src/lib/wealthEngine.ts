@@ -1,4 +1,5 @@
-import type { JerryState } from './types';
+import type { JerryState, ProductiveAsset } from './types';
+export type { ProductiveAsset, ProductiveAssetKind } from './types';
 import {
   calculateAuthoritativeRevenueUsd,
   calculateUnifiedPortfolio,
@@ -6,30 +7,6 @@ import {
 
 export const JERRY_DAILY_REVENUE_TARGET_USD = 1_000;
 export const JERRY_MONTHLY_REVENUE_TARGET_USD = 30_000;
-
-export type ProductiveAssetKind =
-  | 'software'
-  | 'digital_product'
-  | 'intellectual_property'
-  | 'business_system'
-  | 'other';
-
-export interface ProductiveAsset {
-  id: string;
-  name: string;
-  kind: ProductiveAssetKind;
-  status: 'idea' | 'building' | 'active' | 'earning' | 'retired';
-  /** Only independently evidenced values belong in verifiedValueUsd. */
-  verifiedValueUsd: number | null;
-  /** Non-authoritative estimate, displayed separately and never added to verified wealth. */
-  estimatedValueUsd?: number | null;
-  monthlyRevenueUsd: number;
-  monthlyMaintenanceCostUsd: number;
-  evidenceNote?: string;
-  linkedVentureId?: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 export interface WealthGrowthRecommendation {
   id: string;
