@@ -529,6 +529,9 @@ export interface OpportunityProjectProposal {
     recordedAt: string;
   }>;
   status: 'proposed' | 'accepted' | 'declined';
+  /** Owner decision metadata; acceptance does not authorize execution or spending. */
+  decisionAt?: string;
+  ownerDecisionNote?: string;
   createdAt: string;
 }
 
