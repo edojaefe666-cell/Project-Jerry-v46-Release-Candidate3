@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { OpportunityProjectProposal } from './types';
-import { addOpportunityValidationFinding } from './opportunityValidation';
+import { addOpportunityValidationFinding, decideOpportunityProjectProposal } from './opportunityValidation';
 
 const proposal: OpportunityProjectProposal = {
   id: 'proposal-1', opportunityId: 'alert-1', title: 'Evaluate service',
@@ -35,4 +35,13 @@ test('rejects insecure or malformed evidence and duplicate finding IDs', () => {
 test('requires an existing proposal in proposed state', () => {
   assert.throws(() => addOpportunityValidationFinding([], 'missing', input, 'f1', '2026-11-29T01:00:00.000Z'), /not found/);
   assert.throws(() => addOpportunityValidationFinding([{ ...proposal, status: 'accepted' }], proposal.id, input, 'f1', '2026-11-29T01:00:00.000Z'), /awaiting owner decision/);
+});
+
+test('owner can accept or decline a proposal without granting execution authority', () => {
+  const accepted = decideOpportunityProjectProposal([proposal], proposal.id, 'accepted');
+  assert.equal(accepted[0].status, 'accepted');
+  assert.throws(() => decideOpportunityProjectProposal(accepted, proposal.id, 'declined'), /terminal owner decision/);
+  const declined = decideOpportunityProjectProposal([proposal], proposal.id, 'declined');
+  assert.equal(declined[0].status, 'declined');
+  assert.throws(() => decideOpportunityProjectProposal([], proposal.id, 'accepted'), /not found/);
 });
