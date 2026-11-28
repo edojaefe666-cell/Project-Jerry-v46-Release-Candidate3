@@ -48,6 +48,11 @@ Jerry SHOULD provide a separately identifiable **Self-Development Fund** ledger/
 - Report committed, spent, remaining and proposed amounts separately. Prevent double allocation of the same funds.
 - Keep business operating capital, tax obligations, refunds, emergency reserves and owner withdrawals visible and protected.
 - Maintain currency, exchange-rate source/time, fees, tax assumptions and supporting evidence for cross-currency reports.
+- NGN receipts remain pending and excluded from USD available-fund calculations until an independently verified FX quote is attached to the exact settled receipt.
+- FX evidence MUST identify the quote, approved source category, NGN-per-USD rate, observation time, validity window, verification time, evidence reference and SHA-256 digest.
+- Valuation MUST use integer minor units and conservative rounding down to the nearest USD cent. Missing, stale, future-dated, expired, unverified or unsupported FX evidence MUST fail closed.
+- The valuation component MUST NOT fetch or invent a rate, and must not promote a pending provider receipt to a verified USD ledger fact without trusted server-side settlement evidence and the separate FX evidence record.
+- FX reconciliation is accounting only; it does not create payment, transfer, investment or spending authority.
 
 ## 5. Upgrade proposal requirements
 
