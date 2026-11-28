@@ -137,6 +137,7 @@ Do not put any of these values in Android assets, source control, client JavaScr
 ### Current API surface
 
 - `GET /api/jerry/phone/status`: owner-authenticated, no-store status. Device presence becomes offline when its last heartbeat is older than 90 seconds.
+- `GET /api/jerry/phone/messages`: owner-only SMS inbox; encrypted fields are decrypted server-side for this no-store response.
 - `POST /api/jerry/phone/presence/heartbeat`: owner-authenticated heartbeat from a device registration that is already approved. This endpoint updates presence only.
 - `POST /api/jerry/phone/webhooks/twilio/sms/inbound`: signature-verified inbound SMS; encrypted phone endpoints and body are persisted; webhook event IDs are deduplicated.
 - `POST /api/jerry/phone/webhooks/twilio/sms/status`: signature-verified outbound-message delivery callback. No outbound sender is currently enabled.
