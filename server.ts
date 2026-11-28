@@ -2905,9 +2905,42 @@ async function startServer() {
         signal: execution.signal,
       });
       if (execution.signal.aborted || await sharedStopBlocksAcceptance()) { if (!res.headersSent) res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research was cancelled before delivery.' }); return; }
+
+      // Persist accepted findings to this authenticated owner's workspace before
+      // returning them. Research estimates remain research records, never revenue.
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ status: 'unavailable', alerts: [], error: 'A verified owner email is required to save research findings.' });
+        return;
+      }
+      const persistedAlerts: OpportunityAlert[] = result.alerts.map((alert) => ({
+        ...alert,
+        id: randomUUID(),
+        sourceReferences: alert.sourceReferences?.map((source) => ({ ...source })),
+        verifiedSources: [],
+        evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
+        status: 'new',
+      }));
+      try {
+        await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => ({
+          ...state,
+          opportunityAlerts: [...(state.opportunityAlerts ?? []), ...persistedAlerts].slice(-500),
+        }));
+      } catch {
+        res.status(503).json({
+          status: 'unavailable',
+          alerts: [],
+          error: 'Research completed but could not be safely saved to the owner workspace. No findings were delivered as persisted records.',
+        });
+        return;
+      }
+      if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+        res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry execution stopped before research delivery.' });
+        return;
+      }
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         status: 'completed',
-        alerts: result.alerts,
+        alerts: persistedAlerts,
         modelUsed: result.modelUsed,
         researchProvider: 'tavily',
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
