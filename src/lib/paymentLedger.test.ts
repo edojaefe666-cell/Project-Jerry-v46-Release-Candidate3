@@ -55,6 +55,16 @@ test('unverified invoices and owner-entered receipts do not count as verified re
   assert.equal(result.transactionCount, 0);
 });
 
+test('rejects settlement evidence whose amount or currency differs from the payment record', () => {
+  const records = [
+    payment({ id: 'amount-mismatch', amount: 2000000 }),
+    payment({ id: 'currency-mismatch', currency: 'GHS' }),
+  ];
+  const result = calculateUnifiedBusinessRevenueUsd(records, [], now, 'day');
+  assert.equal(result.confirmedBusinessRevenueUsd, 0);
+  assert.equal(result.transactionCount, 0);
+});
+
 test('deduplicates webhook retries and cross-ledger imported settlement references', () => {
   const records = [
     payment({ id: 'p1', settlementReference: 'same-settlement' }),
