@@ -88,6 +88,7 @@ import type {
   JerryState,
   MemoryEntry,
   OpportunityAlert,
+  OpportunityProjectProposal,
   SelfUpgradeProposal,
   WalletAsset,
   ApprovalRequest,
