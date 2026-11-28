@@ -145,6 +145,40 @@ export function buildWealthOperatingReport(
       });
     }
   }
+  // Connect evidence-backed business opportunities to the wealth plan. This is
+  // research prioritisation only: no customer contact, purchase, launch or spend.
+  const researchCandidates = (state.opportunities ?? [])
+    .filter((opportunity) =>
+      (opportunity.status === 'investigating' || opportunity.status === 'recommended') &&
+      opportunity.evidenceType === 'Verified Market Data' &&
+      opportunity.verifiedFacts.length > 0 &&
+      opportunity.riskLevel !== 'Elevated'
+    )
+    .sort((left, right) => {
+      const demandRank = (value: BusinessOpportunity['marketDemand']) =>
+        value === 'High' ? 0 : value === 'Moderate' ? 1 : 2;
+      const riskRank = (value: BusinessOpportunity['riskLevel']) =>
+        value === 'Low' ? 0 : value === 'Moderate' ? 1 : 2;
+      return demandRank(left.marketDemand) - demandRank(right.marketDemand) ||
+        riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
+        left.startupCostUsd - right.startupCostUsd ||
+        left.title.localeCompare(right.title);
+    });
+  const priorityOpportunity = researchCandidates[0];
+  if (priorityOpportunity) {
+    recommendations.push({
+      id: `validate-opportunity-${priorityOpportunity.id}`,
+      priority: priorityOpportunity.marketDemand === 'High' ? 'high' : 'medium',
+      area: 'revenue',
+      title: `Validate the opportunity: ${priorityOpportunity.title}`,
+      rationale: 'This opportunity has recorded verified market facts, non-elevated risk and a demand signal; its return remains an estimate until customers actually pay.',
+      nextAction: 'Prepare a no-cost validation brief: verify the source facts, define one target customer, compare alternatives, calculate unit economics and write a testable offer. Do not contact customers, publish, purchase or commit funds without the relevant owner approval.',
+      estimatedCostUsd: 0,
+      requiresOwnerApproval: false,
+      evidence: priorityOpportunity.verifiedFacts.slice(0, 5),
+    });
+  }
+
   if (productiveAssets.length === 0) {
     recommendations.push({
       id: 'build-first-productive-asset',
