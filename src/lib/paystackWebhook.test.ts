@@ -87,3 +87,41 @@ test('server verification rejects mismatched reference, amount, currency and pro
     fetchImpl: async () => new Response('{}', { status: 503 }),
   }), /HTTP 503/);
 });
+
+
+import { verifyPaystackSigningSecret } from './paystackWebhook.ts';
+
+test('verifies timestamped Paystack-Signature using whole whsec secret', () => {
+  const signingSecret = 'whsec_test_signing_secret_123';
+  const timestamp = 1795860000;
+  const digest = createHmac('sha512', signingSecret)
+    .update(Buffer.concat([Buffer.from(String(timestamp) + '.'), payload])).digest('hex');
+  const header = `t=${timestamp},v1=whk_test123:${digest}`;
+  assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp), 'whk_test123');
+});
+
+test('supports overlapping rotation signatures and ignores unknown header fields', () => {
+  const oldSecret = 'whsec_old_signing_secret_123';
+  const newSecret = 'whsec_new_signing_secret_456';
+  const timestamp = 1795860000;
+  const digest = createHmac('sha512', newSecret)
+    .update(Buffer.concat([Buffer.from(String(timestamp) + '.'), payload])).digest('hex');
+  const header = `ignored=anything,t=${timestamp},v1=whk_new:${digest},future=value`;
+  assert.equal(verifyPaystackSigningSecret(payload, header,
+    [{ secret: oldSecret }, { secret: newSecret }], timestamp), 'whk_new');
+});
+
+test('rejects stale/future timestamps, malformed and duplicate timestamps, wrong secrets', () => {
+  const signingSecret = 'whsec_test_signing_secret_123';
+  const timestamp = 1795860000;
+  const digest = createHmac('sha512', signingSecret)
+    .update(Buffer.concat([Buffer.from(String(timestamp) + '.'), payload])).digest('hex');
+  const header = `t=${timestamp},v1=whk_test:${digest}`;
+  assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp + 301), null);
+  assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp - 301), null);
+  assert.equal(verifyPaystackSigningSecret(payload, `t=${timestamp},t=${timestamp},v1=whk_test:${digest}`,
+    [{ secret: signingSecret }], timestamp), null);
+  assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: 'wrong-secret' }], timestamp), null);
+  assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp + 300), 'whk_test');
+  assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp - 300), 'whk_test');
+});
