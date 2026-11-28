@@ -213,7 +213,7 @@ jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthReques
        SELECT $1,u.id,d.id,$3,now(),now()
        FROM users u
        JOIN device_registrations d ON d.user_id=u.id
-       WHERE u.uid=$2 AND d.id=$4 AND d.status='approved'
+       WHERE u.uid=$2 AND d.id=$4 AND d.status='active'
        ON CONFLICT(user_id,device_registration_id) DO UPDATE SET
          connection_state=EXCLUDED.connection_state,
          last_heartbeat_at=now(),updated_at=now()
