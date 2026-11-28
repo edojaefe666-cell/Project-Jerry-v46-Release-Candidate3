@@ -8,6 +8,7 @@ import {
   Wallet,
   TrendingUp,
   Mic,
+  Phone,
   Database,
   Code2,
   ShieldCheck,
@@ -66,6 +67,7 @@ import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
 import { WealthLedgerDashboard } from './components/WealthLedgerDashboard';
 import { VoiceVisionStudio } from './components/VoiceVisionStudio';
+import { JerryPhonePanel } from './components/JerryPhonePanel';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
 
@@ -77,6 +79,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'business', label: 'Jerry Business', icon: Briefcase },
   { id: 'wallet', label: 'Jerry Wallet', icon: Wallet },
   { id: 'wealth', label: 'Wealth & Revenue', icon: TrendingUp },
+  { id: 'phone', label: 'Online Phone', icon: Phone },
   { id: 'voice_vision', label: 'Voice & Vision', icon: Mic },
   { id: 'self_growth', label: 'Self-Growth & Code', icon: Code2 },
   { id: 'memory', label: 'Memory & System', icon: Database },
@@ -1384,6 +1387,7 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'phone' && <JerryPhonePanel idToken={idToken} />}
               {activeTab === 'voice_vision' && (
                 <VoiceVisionStudio
                   owner={state.owner}
