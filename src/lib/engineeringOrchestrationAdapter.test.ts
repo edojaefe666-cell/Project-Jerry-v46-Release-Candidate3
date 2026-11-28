@@ -34,3 +34,15 @@ test('rejects unknown dependencies before creating work items', () => {
   assert.equal(store.listWorkItems(project.id).length, 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('rejects cyclic work breakdowns before creating any work items', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jerry-orchestration-cycle-'));
+  const store = new EngineeringControlPlane(path.join(dir, 'db.sqlite'), path.join(dir, 'workspaces'));
+  const project = store.createProject({ name: 'Cyclic Plan', kind: 'new', description: 'Validate cycle rejection.' });
+  const breakdown = createEngineeringWorkBreakdown(createIntegratedEngineeringPlan({ title: 'Simple', description: 'No technical details.' }));
+  breakdown.items[0].dependsOn = [breakdown.items[1].key];
+  breakdown.items[1].dependsOn = [breakdown.items[0].key];
+  assert.throws(() => materializeEngineeringWorkBreakdown(store, project.id, breakdown), /contain a cycle/);
+  assert.equal(store.listWorkItems(project.id).length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
