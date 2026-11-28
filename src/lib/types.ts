@@ -298,6 +298,25 @@ export interface OpportunityAlert {
   createdAt: string;
 }
 
+export type ProductiveAssetKind = 'software' | 'digital_product' | 'intellectual_property' | 'business_system' | 'other';
+
+export interface ProductiveAsset {
+  id: string;
+  name: string;
+  kind: ProductiveAssetKind;
+  status: 'idea' | 'building' | 'active' | 'earning' | 'retired';
+  /** Independently evidenced value only; null when no defensible valuation exists. */
+  verifiedValueUsd: number | null;
+  /** Estimate is displayed separately and never included in verified wealth. */
+  estimatedValueUsd?: number | null;
+  monthlyRevenueUsd: number;
+  monthlyMaintenanceCostUsd: number;
+  evidenceNote?: string;
+  linkedVentureId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BusinessVenture {
   id: string;
   name: string;
@@ -453,6 +472,8 @@ export interface JerryState {
   proactiveDiscussions: ProactiveDiscussion[];
   opportunities: BusinessOpportunity[];
   incomeStreams: IncomeStream[];
+  /** Reusable software, IP, digital products and business systems; optional for legacy workspaces. */
+  productiveAssets?: ProductiveAsset[];
   walletAssets: WalletAsset[];
   externalWallets: ExternalWalletConnection[];
   transactions: WalletTransaction[];
