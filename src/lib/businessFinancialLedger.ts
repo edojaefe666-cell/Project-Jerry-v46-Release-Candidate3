@@ -81,7 +81,7 @@ export function calculateBusinessFinancialLedgerTotals(
     totals.taxObligationsUsd, totals.protectedReservesUsd, totals.existingCommitmentsUsd,
   ];
   if (moneyFields.some((value) => !Number.isFinite(value) || !Number.isSafeInteger(Math.round(value * 100)))) valid = false;
-  totals.reconciled = valid && reconciliation.complete && reconciliation.evidenceCount > 0;
+  totals.reconciled = valid && reconciliation.complete;
   return totals;
 }
 
