@@ -230,6 +230,13 @@ export type BusinessPaymentMethod =
   | 'cash'
   | 'crypto'
   | 'payment_link'
+  | 'ussd'
+  | 'pos'
+  | 'direct_debit'
+  | 'bank_deposit'
+  | 'cheque'
+  | 'voucher'
+  | 'buy_now_pay_later'
   | 'other';
 
 export type PaymentVerificationSource =
@@ -247,6 +254,10 @@ export interface BusinessPaymentRecord {
   /** ISO 4217 currency code, e.g. NGN, USD, GBP, EUR. */
   currency: string;
   amount: number;
+  /** Optional processor fee in the original payment currency. */
+  providerFeeAmount?: number;
+  /** Optional net payout after processor fees in the original payment currency. */
+  netSettledAmount?: number;
   /** FX rate captured at settlement time; null until independently sourced. */
   usdExchangeRate?: number | null;
   /** Authoritative USD equivalent captured at settlement; null if not yet verified/valued. */
