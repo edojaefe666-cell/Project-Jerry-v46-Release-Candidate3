@@ -251,11 +251,6 @@ export async function preparePaystackPaymentOrderInitialization(
       throw new Error('Payment order is not available for initialization.');
     }
     if (new Date(row.expires_at).getTime() <= Date.now()) {
-      await client.query(
-        `UPDATE jerry_payment_orders SET status='expired',updated_at=now()
-          WHERE id=$1 AND status IN ('created','pending')`,
-        [id],
-      );
       throw new Error('Payment order has expired.');
     }
     if (typeof row.email !== 'string' || !row.email.trim()) {
@@ -267,6 +262,7 @@ export async function preparePaystackPaymentOrderInitialization(
           WHERE id=$1 AND status='created'`,
         [id],
       );
+      row.status = 'pending';
     }
     return { order: mapOrder(row), email: row.email.trim() };
   });
