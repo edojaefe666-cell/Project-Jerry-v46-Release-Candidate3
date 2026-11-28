@@ -51,3 +51,19 @@ test('does not let expenses or reserves create negative surplus', () => {
   ], { complete: true, evidenceCount: 2 });
   assert.equal(availableBusinessSurplusUsd(totals), 0);
 });
+
+test('aggregates cents exactly without floating-point drift', () => {
+  const events = Array.from({ length: 10000 }, () => verified('receipt', 1));
+  const totals = calculateBusinessFinancialLedgerTotals(events, { complete: true, evidenceCount: events.length });
+  assert.equal(totals.verifiedSettledReceiptsUsd, 100);
+  assert.equal(availableBusinessSurplusUsd(totals), 100);
+});
+
+test('fails closed when an aggregate exceeds safe integer-cent precision', () => {
+  const totals = calculateBusinessFinancialLedgerTotals([
+    verified('receipt', Number.MAX_SAFE_INTEGER),
+    verified('receipt', 1),
+  ], { complete: true, evidenceCount: 2 });
+  assert.equal(totals.reconciled, false);
+  assert.equal(availableBusinessSurplusUsd(totals), 0);
+});
