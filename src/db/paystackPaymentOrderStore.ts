@@ -216,12 +216,17 @@ export async function recordPaystackWebhookReceipt(input: {
      RETURNING id`, [id, eventKey, digest]);
   if (result.rows[0]) return { inboxId: String(result.rows[0].id), duplicate: false };
   const existing = await pool.query(
-    `SELECT id,payload_sha256 FROM jerry_payment_webhook_inbox
+    `SELECT id,payload_sha256,processing_status FROM jerry_payment_webhook_inbox
       WHERE provider='paystack' AND provider_event_key=$1`, [eventKey]);
   if (!existing.rows[0] || existing.rows[0].payload_sha256 !== digest) {
     throw new Error('Webhook event key collision with different payload.');
   }
-  return { inboxId: String(existing.rows[0].id), duplicate: true };
+  // A previously received-but-unprocessed event must be retried, not
+  // acknowledged as complete. Only terminal inbox records are duplicates.
+  return {
+    inboxId: String(existing.rows[0].id),
+    duplicate: existing.rows[0].processing_status !== 'received',
+  };
 }
 
 /**
@@ -266,4 +271,39 @@ export async function preparePaystackPaymentOrderInitialization(
     }
     return { order: mapOrder(row), email: row.email.trim() };
   });
+}
+
+/** Mark a verified webhook inbox record terminal after settlement processing. */
+export async function finishPaystackWebhookReceipt(input: {
+  inboxId: string;
+  status: 'processed' | 'rejected';
+  rejectionCode?: string;
+}): Promise<void> {
+  const id = requiredText(input.inboxId, 'webhook inbox ID', 80);
+  const rejectionCode = input.rejectionCode
+    ? requiredText(input.rejectionCode, 'rejection code', 80)
+    : null;
+  await pool.query(
+    `UPDATE jerry_payment_webhook_inbox
+        SET processing_status=$2,processed_at=now(),rejection_code=$3
+      WHERE id=$1 AND processing_status='received'`,
+    [id, input.status, rejectionCode],
+  );
+}
+
+/** Internal webhook lookup; callers must already have verified Paystack signature. */
+export async function getPaystackOrderByProviderReference(reference: string): Promise<PaystackPaymentOrder | null> {
+  const providerReference = requiredText(reference, 'provider reference', 120);
+  const result = await pool.query(
+    `SELECT id,provider_reference,amount_minor,currency,purpose,status,expires_at,created_at
+       FROM jerry_payment_orders
+      WHERE provider='paystack' AND provider_reference=$1 LIMIT 1`,
+    [providerReference],
+  );
+  if (!result.rows[0]) return null;
+  const order = mapOrder(result.rows[0]);
+  if (!Number.isSafeInteger(order.amountMinor)) {
+    throw new Error('Stored payment order amount exceeds safe integer range.');
+  }
+  return order;
 }
