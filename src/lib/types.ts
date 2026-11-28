@@ -508,6 +508,21 @@ export interface DailySummaryReport {
   financialDataStatus: 'unavailable_not_loaded_from_verified_ledger' | 'verified_from_ledger';
 }
 
+export interface OpportunityProjectProposal {
+  id: string;
+  opportunityId: string;
+  title: string;
+  objective: string;
+  strategy: string;
+  validationPlan: string[];
+  resourceRequirements: string[];
+  risksAndAssumptions: string[];
+  evidenceStatus: string;
+  sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  status: 'proposed' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
 export interface JerryState {
   owner: OwnerProfile;
   profitReserveUsd: number;
@@ -523,6 +538,8 @@ export interface JerryState {
   activeCycleStep: CycleStageId;
   interestTopics: string[];
   opportunityAlerts: OpportunityAlert[];
+  /** Owner-reviewed business opportunity project drafts; never execution authority. */
+  opportunityProjectProposals?: OpportunityProjectProposal[];
   ventures: BusinessVenture[];
   salesReports: SalesPerformanceEntry[];
   goals: Goal[];
