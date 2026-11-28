@@ -25,6 +25,7 @@ export function SelfDevelopmentProposals({ idToken, active }: { idToken: string 
   const [items, setItems] = useState<ProposalApproval[]>([]);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [decidingId, setDecidingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
@@ -47,6 +48,29 @@ export function SelfDevelopmentProposals({ idToken, active }: { idToken: string 
   useEffect(() => { if (active) void load(); }, [active, load]);
 
   const update = (key: keyof typeof initial, value: string) => setForm((current) => ({ ...current, [key]: value }));
+
+  const decide = async (item: ProposalApproval, decision: 'approved' | 'rejected') => {
+    setError(''); setMessage('');
+    if (!idToken || item.status !== 'pending') return;
+    const verb = decision === 'approved' ? 'approve' : 'reject';
+    if (!window.confirm(`Are you sure you want to ${verb} this exact Jerry upgrade proposal? This decision does not itself make a payment.`)) return;
+    setDecidingId(item.id);
+    try {
+      const response = await apiFetch(`/api/security/approvals/${encodeURIComponent(item.id)}/decision`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Your decision could not be recorded.');
+      setMessage(decision === 'approved'
+        ? 'Proposal approved for its exact recorded scope. This does not execute a payment or purchase.'
+        : 'Proposal rejected. Its financial authorization cannot be activated.');
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Approval decision failed.');
+    } finally { setDecidingId(null); }
+  };
 
   const submit = async () => {
     setError(''); setMessage('');
@@ -144,8 +168,28 @@ export function SelfDevelopmentProposals({ idToken, active }: { idToken: string 
             <span className="text-sm font-medium text-slate-900">{item.summary}</span>
             <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">{item.status}</span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">{item.amountUsd == null ? 'Amount unavailable' : money(item.amountUsd)} · {new Date(item.createdAt).toLocaleString()}</p>
-          {item.status === 'pending' && <p className="mt-2 text-xs text-amber-800">Awaiting your decision in the Approval Center. No funds are authorized.</p>}
+          <p className="mt-1 text-xs text-slate-500">{item.amountUsd == null ? 'Amount unavailable' : money(item.amountUsd)} · Submitted {new Date(item.createdAt).toLocaleString()}</p>
+          {item.scope && <div className="mt-3 space-y-2 text-sm text-slate-700">
+            <p><strong>Capability gap:</strong> {String(item.scope.capabilityGap ?? 'Not recorded')}</p>
+            <p><strong>Proposed change:</strong> {String(item.scope.proposedChange ?? 'Not recorded')}</p>
+            <p><strong>Supplier / recipient:</strong> {String(item.scope.vendor ?? 'Not recorded')} / {String(item.scope.recipient ?? 'Not recorded')}</p>
+            <p><strong>Purpose:</strong> {String(item.scope.purpose ?? 'Not recorded')}</p>
+            <p><strong>Expected benefit:</strong> {String(item.scope.expectedBenefit ?? 'Not recorded')}</p>
+            <p><strong>Cost:</strong> {money(Number(item.scope.oneTimeCostUsd ?? 0))} once + {money(Number(item.scope.recurringCostUsd ?? 0))}/month for {String(item.scope.durationMonths ?? '?')} months. Total: {money(Number(item.scope.totalCostUsd ?? item.amountUsd ?? 0))}.</p>
+            {(['risks','alternatives','successCriteria'] as const).map((key) => <div key={key}>
+              <strong>{key === 'risks' ? 'Risks' : key === 'alternatives' ? 'Alternatives' : 'Success criteria'}:</strong>
+              <ul className="ml-5 list-disc">{(Array.isArray(item.scope?.[key]) ? item.scope[key] as unknown[] : []).map((entry,index) => <li key={index}>{String(entry)}</li>)}</ul>
+            </div>)}
+            <p><strong>Rollback plan:</strong> {String(item.scope.rollbackPlan ?? 'Not recorded')}</p>
+            <p><strong>Funding:</strong> verified business surplus. Approval is not proof of available cash.</p>
+          </div>}
+          {item.status === 'pending' && <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="mr-auto text-xs text-amber-800">Pending your decision. Requests expire after 15 minutes.</span>
+            <button type="button" disabled={decidingId !== null} onClick={() => void decide(item,'rejected')} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50">{decidingId === item.id ? 'Saving…' : 'Reject'}</button>
+            <button type="button" disabled={decidingId !== null} onClick={() => void decide(item,'approved')} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{decidingId === item.id ? 'Saving…' : 'Approve exact scope'}</button>
+          </div>}
+          {item.status === 'approved' && <p className="mt-2 text-xs text-emerald-800">Approved by owner. No payment or purchase has been executed.</p>}
+          {item.status === 'rejected' && <p className="mt-2 text-xs text-slate-500">Rejected. This proposal cannot be activated.</p>}
         </li>)}
       </ul>
     </div>
