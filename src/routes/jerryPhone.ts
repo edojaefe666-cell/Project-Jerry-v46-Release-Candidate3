@@ -35,12 +35,17 @@ function verifyWebhook(req: Request, webhookUrlEnv: string): Record<string, stri
   const webhookUrl = process.env[webhookUrlEnv]?.trim();
   const parameters = twilioParameters(req.body);
   if (!authToken || !webhookUrl || !parameters) return null;
-  const configured = new URL(webhookUrl);
-  const received = new URL(req.originalUrl, configured.origin);
-  if (received.origin !== configured.origin || received.pathname !== configured.pathname ||
-      received.search !== configured.search) return null;
-  const signature = req.header('X-Twilio-Signature');
-  return verifyTwilioSignature(authToken, webhookUrl, parameters, signature) ? parameters : null;
+  try {
+    const configured = new URL(webhookUrl);
+    if (configured.protocol !== 'https:') return null;
+    const received = new URL(req.originalUrl, configured.origin);
+    if (received.origin !== configured.origin || received.pathname !== configured.pathname ||
+        received.search !== configured.search) return null;
+    const signature = req.header('X-Twilio-Signature');
+    return verifyTwilioSignature(authToken, webhookUrl, parameters, signature) ? parameters : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Provider callbacks are form-encoded and must be signature-verified before any state change. */
