@@ -62,7 +62,10 @@ export function calculateUnifiedBusinessRevenueUsd(
       excluded += 1;
       continue;
     }
-    total += amount;
+    const refunded = Number(record.refundAmountUsd);
+    const netOfRefunds = amount - (Number.isFinite(refunded) && refunded > 0 ? refunded : 0);
+    if (netOfRefunds <= 0) { excluded += 1; continue; }
+    total += netOfRefunds;
     count += 1;
   }
 
