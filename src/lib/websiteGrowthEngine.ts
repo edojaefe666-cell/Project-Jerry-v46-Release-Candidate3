@@ -22,7 +22,7 @@ export interface WebsiteQualityReport { score:number; passed:string[]; gaps:stri
 export interface MarketingPlan {
   id:string; product:string; audience:string; valueProposition:string;
   channels:MarketingChannel[]; campaignAssets:string[]; measurement:string[];
-  budgetMinorUnits:0; paidCampaignRequiresApproval:true; launchAuthorized:false;
+  budgetMinorUnits:number; paidCampaignRequiresApproval:true; launchAuthorized:boolean;
   claimsRequireEvidence:true;
 }
 const id=(prefix:string)=>`${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
@@ -89,7 +89,7 @@ export function evaluateWebsiteQuality(e:WebsiteQualityEvidence):WebsiteQualityR
 export function createMarketingPlan(input:{product:string;audience:string;valueProposition:string;channels?:MarketingChannel[]}):MarketingPlan {
  const product=input.product.trim(),audience=input.audience.trim(),valueProposition=input.valueProposition.trim();
  if(product.length<2||audience.length<5||valueProposition.length<12) throw new Error('Product, target audience and a meaningful value proposition are required.');
- const channels=[...new Set(input.channels??['organic_search','content','email','social'])];
+ const channels:MarketingChannel[]=[...new Set<MarketingChannel>(input.channels??(['organic_search','content','email','social'] as MarketingChannel[]))];
  const allowed:MarketingChannel[]=['organic_search','content','email','social','paid_search','paid_social','affiliate','partnerships','marketplaces'];
  if(!channels.length||channels.some(c=>!allowed.includes(c))) throw new Error('Select at least one supported marketing channel.');
  return {id:id('marketing'),product,audience,valueProposition,channels,campaignAssets:['Audience and competitor brief','Evidence-backed product positioning','Landing-page copy and calls to action','Channel-specific content calendar','Campaign creative and product descriptions','Conversion and attribution plan'],measurement:['Qualified visits','Lead or product-page conversion rate','Customer acquisition cost where spend is approved','Revenue and gross margin from verified records','Refunds, complaints and retention'],budgetMinorUnits:0,paidCampaignRequiresApproval:true,launchAuthorized:false,claimsRequireEvidence:true};
