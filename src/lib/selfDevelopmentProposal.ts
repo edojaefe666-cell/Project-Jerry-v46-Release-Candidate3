@@ -30,9 +30,9 @@ export async function submitSelfDevelopmentProposal(input: {
   // proposal and the immutable approval scope cannot differ by padding.
   const normalizedProposal: SelfDevelopmentUpgradeProposal = {
     ...p,
-    id: p.id.trim(), title: normalizedProposal.title.trim(), capabilityGap: p.capabilityGap.trim(),
-    proposedChange: p.proposedChange.trim(), vendor: normalizedProposal.vendor.trim(),
-    recipient: normalizedProposal.recipient.trim(), purpose: normalizedProposal.purpose.trim(),
+    id: p.id.trim(), title: p.title.trim(), capabilityGap: p.capabilityGap.trim(),
+    proposedChange: p.proposedChange.trim(), vendor: p.vendor.trim(),
+    recipient: p.recipient.trim(), purpose: normalizedProposal.purpose.trim(),
     expectedBenefit: p.expectedBenefit.trim(), rollbackPlan: p.rollbackPlan.trim(),
     risks: p.risks.map((value) => value.trim()),
     alternatives: p.alternatives.map((value) => value.trim()),
@@ -50,10 +50,10 @@ export async function submitSelfDevelopmentProposal(input: {
     scope: {
       kind: 'jerry_self_development',
       proposalId: normalizedProposal.id,
-      title: p.title,
-      vendor: p.vendor,
-      recipient: p.recipient,
-      purpose: p.purpose,
+      title: normalizedProposal.title,
+      vendor: normalizedProposal.vendor,
+      recipient: normalizedProposal.recipient,
+      purpose: normalizedProposal.purpose,
       currency: 'USD',
       oneTimeCostUsd: p.amountUsd,
       recurringCostUsd: p.recurringCostUsd,
