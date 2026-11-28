@@ -102,3 +102,67 @@ export async function verifyPaystackTransaction(input: {
     providerTransactionId: data.id,
   };
 }
+
+
+export interface PaystackSigningSecret {
+  /** Whole dashboard signing secret, including the whsec_ prefix. */
+  secret: string;
+}
+
+/**
+ * Verify Paystack's current timestamped Paystack-Signature header.
+ * Supports overlapping signing secrets during dashboard rotation.
+ * Returns the matching key ID, or null. Never logs or returns a secret.
+ */
+export function verifyPaystackSigningSecret(
+  rawBody: Buffer | Uint8Array,
+  header: string | undefined,
+  secrets: readonly PaystackSigningSecret[],
+  nowSeconds = Math.floor(Date.now() / 1000),
+): string | null {
+  if (!header || (!Buffer.isBuffer(rawBody) && !(rawBody instanceof Uint8Array)) ||
+      !Number.isSafeInteger(nowSeconds) || nowSeconds < 0 ||
+      !Array.isArray(secrets) || secrets.length === 0 || secrets.length > 4) return null;
+
+  let timestamp: number | null = null;
+  const signatures: Array<{ keyId: string; digest: string }> = [];
+  for (const part of header.split(',')) {
+    const separator = part.indexOf('=');
+    if (separator < 1) continue;
+    const key = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (key === 't') {
+      if (timestamp !== null || !/^[0-9]{1,12}$/.test(value)) return null;
+      timestamp = Number(value);
+    } else if (key === 'v1') {
+      const colon = value.indexOf(':');
+      if (colon <= 0) continue;
+      const keyId = value.slice(0, colon);
+      const digest = value.slice(colon + 1);
+      if (/^whk_[A-Za-z0-9_-]{1,100}$/.test(keyId) && /^[a-f0-9]{128}$/.test(digest)) {
+        signatures.push({ keyId, digest });
+      }
+    }
+  }
+  if (timestamp === null || signatures.length === 0 ||
+      Math.abs(nowSeconds - timestamp) > 300) return null;
+
+  const signedPayload = Buffer.concat([
+    Buffer.from(String(timestamp) + '.', 'utf8'),
+    Buffer.from(rawBody),
+  ]);
+  let matchedKeyId: string | null = null;
+  for (const candidate of secrets) {
+    if (!candidate || typeof candidate.secret !== 'string' ||
+        !candidate.secret.startsWith('whsec_') || candidate.secret.length < 12 ||
+        candidate.secret.length > 512) continue;
+    const expected = createHmac('sha512', candidate.secret).update(signedPayload).digest();
+    for (const item of signatures) {
+      const supplied = Buffer.from(item.digest, 'hex');
+      if (supplied.length === expected.length && timingSafeEqual(expected, supplied)) {
+        matchedKeyId = item.keyId;
+      }
+    }
+  }
+  return matchedKeyId;
+}
