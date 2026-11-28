@@ -45,6 +45,7 @@ export interface WealthOperatingReport {
     incomeStreamMonthlyRevenueUsd: number;
     incomeStreamMonthlyProfitUsd: number;
     productiveAssetMonthlyRevenueUsd: number;
+  productiveAssetMonthlyOperatingProfitUsd: number;
   };
   estimates: {
     productiveAssetEstimatedValueUsd: number;
@@ -90,7 +91,6 @@ export function buildWealthOperatingReport(
   referenceDateIso = new Date().toISOString(),
 ): WealthOperatingReport {
   const day = referenceDateIso.slice(0, 10);
-  const month = day.slice(0, 7);
   const today = calculateAuthoritativeRevenueUsd(state.transactions ?? [], day, 'day');
   const thisMonth = calculateAuthoritativeRevenueUsd(state.transactions ?? [], day, 'month');
   const allTime = calculateAuthoritativeRevenueUsd(state.transactions ?? [], day, 'all');
@@ -214,6 +214,7 @@ export function buildWealthOperatingReport(
       incomeStreamMonthlyRevenueUsd: roundUsd(streamRevenue),
       incomeStreamMonthlyProfitUsd: roundUsd(streamRevenue - streamCosts),
       productiveAssetMonthlyRevenueUsd: roundUsd(assetRevenue),
+      productiveAssetMonthlyOperatingProfitUsd: roundUsd(assetRevenue - assetCosts),
     },
     estimates: {
       productiveAssetEstimatedValueUsd: roundUsd(assetEstimatedValue),
