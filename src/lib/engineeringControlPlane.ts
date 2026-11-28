@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 
 export type ProjectKind = 'new' | 'existing';
 export type ProjectStatus = 'active' | 'paused' | 'archived';
-export type AgentRole = 'research'|'architect'|'product'|'ux'|'frontend'|'backend'|'database'|'mobile'|'ai'|'qa'|'security'|'devops'|'documentation'|'maintenance';
+export type AgentRole = 'research'|'architect'|'product'|'ux'|'frontend'|'web_developer'|'seo_specialist'|'digital_marketer'|'backend'|'database'|'mobile'|'ai'|'qa'|'security'|'devops'|'documentation'|'maintenance';
 export type WorkStatus = 'queued'|'running'|'awaiting_approval'|'paused'|'interrupted'|'verifying'|'completed'|'failed'|'blocked';
 export interface EngineeringProject { id:string; name:string; kind:ProjectKind; description:string; status:ProjectStatus; rootPath:string; createdAt:string; updatedAt:string; }
 export interface EngineeringWorkItem { id:string; projectId:string; title:string; description:string; agentRole:AgentRole; status:WorkStatus; approvalRequired:boolean; approvalId:string|null; verification:string|null; createdAt:string; updatedAt:string; }
@@ -17,6 +17,9 @@ const roles:EngineeringAgent[]=[
  {role:'product',label:'Product Analyst',capability:'Requirements, user journeys and acceptance criteria',executionMode:'coordinated_role',connected:false},
  {role:'ux',label:'UI/UX Agent',capability:'Interface design and accessibility',executionMode:'coordinated_role',connected:false},
  {role:'frontend',label:'Frontend Agent',capability:'Web interface implementation',executionMode:'coordinated_role',connected:false},
+ {role:'web_developer',label:'Website Development Agent',capability:'End-to-end business sites, e-commerce, landing pages, web applications, responsive implementation and maintenance',executionMode:'coordinated_role',connected:false},
+ {role:'seo_specialist',label:'SEO Specialist',capability:'Technical SEO, search intent, content structure, indexing readiness, performance and search visibility analysis',executionMode:'coordinated_role',connected:false},
+ {role:'digital_marketer',label:'Digital Marketing Agent',capability:'Product positioning, campaign planning, content distribution, conversion optimization and performance measurement',executionMode:'coordinated_role',connected:false},
  {role:'backend',label:'Backend Agent',capability:'Services, APIs and business logic',executionMode:'coordinated_role',connected:false},
  {role:'database',label:'Database Agent',capability:'Data modelling and migrations',executionMode:'coordinated_role',connected:false},
  {role:'mobile',label:'Mobile Agent',capability:'Android and iOS engineering',executionMode:'coordinated_role',connected:false},
