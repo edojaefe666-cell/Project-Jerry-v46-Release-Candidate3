@@ -80,6 +80,13 @@ test('approved self-development authority is bound to exact scope and consumed o
     });
     approvalId = approval.id;
     assert.equal((await decideSharedApproval(approval.id, 'approved', owner))?.status, 'approved');
+    await pool.query("UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='self-development emergency-stop test',updated_by='test-fixture',updated_at=now() WHERE id=1");
+    await assert.rejects(
+      () => reserveSharedApproval(approval.id, 'financial_commitment', owner, reservationId, scope),
+      /emergency stop is active or unavailable/,
+      'The emergency stop must block reservation of an approved upgrade.',
+    );
+    await pool.query("UPDATE jerry_execution_control SET stopped=false,epoch=epoch+1,reason='self-development test resumes',updated_by='test-fixture',updated_at=now() WHERE id=1");
     const changedScope = { ...scope, recipient: 'Different Recipient Ltd' };
     assert.equal(await reserveSharedApproval(approval.id, 'financial_commitment', owner, reservationId, changedScope), null,
       'An altered recipient must not match the immutable approval scope.');
