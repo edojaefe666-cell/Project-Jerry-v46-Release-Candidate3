@@ -65,6 +65,7 @@ import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
 import { addOpportunityValidationFinding } from './src/lib/opportunityValidation.ts';
+import { decideOpportunityProjectProposal } from './src/lib/opportunityProjectDecision.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
@@ -3001,6 +3002,55 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'The project proposal could not be safely saved.' });
+    }
+  });
+
+  app.patch('/api/jerry/opportunity-project-proposals/:id/decision', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body as { decision?: unknown; note?: unknown } | undefined;
+    const allowedKeys = new Set(['decision', 'note']);
+    if (!body || typeof body !== 'object' ||
+        Object.keys(body).some((key) => !allowedKeys.has(key)) ||
+        (body.decision !== 'accepted' && body.decision !== 'declined') ||
+        (body.note !== undefined && typeof body.note !== 'string')) {
+      res.status(400).json({ error: 'Provide an accepted or declined decision and an optional owner note.' });
+      return;
+    }
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required.' });
+        return;
+      }
+      const decidedAt = new Date().toISOString();
+      let decidedProposal: OpportunityProjectProposal | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const proposals = decideOpportunityProjectProposal(
+          state.opportunityProjectProposals ?? [],
+          req.params.id,
+          body.decision as 'accepted' | 'declined',
+          decidedAt,
+          (body.note as string | undefined) ?? '',
+        );
+        decidedProposal = proposals.find((proposal) => proposal.id === req.params.id);
+        return { ...state, opportunityProjectProposals: proposals };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        proposal: decidedProposal,
+        financialExecutionAuthorized: false,
+        executionStarted: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity project proposal was not found.' });
+        return;
+      }
+      if (/invalid|terminal owner decision/i.test(message)) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'The owner decision could not be safely saved.' });
     }
   });
 
