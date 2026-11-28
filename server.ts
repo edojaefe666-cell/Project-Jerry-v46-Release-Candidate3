@@ -1492,7 +1492,7 @@ async function startServer() {
   });
 
   app.get('/api/engineering/projects', requireAuth, requireDurableEngineeringStorage, (req: AuthRequest, res) => {
-    res.json({ projects: engineeringForOwner(req.user!.uid).listProjects() });
+    res.json({ projects: engineeringForOwner(req.user!.uid).listProjects().map(({ rootPath: _rootPath, ...project }) => project) });
   });
 
   app.post('/api/engineering/projects', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
@@ -1504,7 +1504,8 @@ async function startServer() {
       const project = engineeringForOwner(req.user!.uid).createProject({
         name: String(body.name ?? ''), kind: body.kind, description: String(body.description ?? ''),
       });
-      res.status(201).json({ project });
+      const { rootPath: _rootPath, ...publicProject } = project;
+      res.status(201).json({ project: publicProject });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering project.' });
     }
@@ -1518,7 +1519,8 @@ async function startServer() {
       const workItems = control.listWorkItems(project.id).map(item => ({
         ...item, dependsOn: control.listWorkDependencies(item.id),
       }));
-      res.json({ project, workItems, checkpoints: control.listCheckpoints(project.id), audit: control.listAudit(project.id) });
+      const { rootPath: _rootPath, ...publicProject } = project;
+      res.json({ project: publicProject, workItems, checkpoints: control.listCheckpoints(project.id), audit: control.listAudit(project.id) });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to read engineering project.' });
     }
