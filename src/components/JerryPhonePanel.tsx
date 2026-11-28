@@ -1,0 +1,184 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Phone, MessageSquare, Voicemail, RefreshCw, Wifi, WifiOff, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { apiFetch } from '../lib/apiClient';
+
+type PhoneStatus = {
+  provider: 'twilio';
+  serviceStatus: 'unconfigured' | 'awaiting_owner_approval' | 'provisioning' | 'active' | 'suspended' | 'released';
+  numberType: 'uk_mobile';
+  phoneNumber: string | null;
+  capabilities: { voice: boolean; sms: boolean; voicemail: boolean };
+  devicePresence: 'online' | 'offline';
+  lastHeartbeatAt: string | null;
+  activatedAt: string | null;
+  paidActivationAllowed: false;
+};
+type PhoneMessage = {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  from: string;
+  to: string;
+  body: string;
+  status: string;
+  segments: number | null;
+  receivedAt: string;
+};
+
+function readableDate(value: string | null): string {
+  if (!value) return 'Not available';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Not available' : date.toLocaleString();
+}
+
+export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
+  const [status, setStatus] = useState<PhoneStatus | null>(null);
+  const [messages, setMessages] = useState<PhoneMessage[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [inboxNotice, setInboxNotice] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!idToken) {
+      setStatus(null);
+      setMessages([]);
+      setError('Sign in to view Jerry phone service.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const headers = { Authorization: `Bearer ${idToken}` };
+      const response = await apiFetch('/api/jerry/phone/status', { headers });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Phone service status is unavailable.');
+      setStatus(payload as PhoneStatus);
+      if (payload.serviceStatus === 'active' && payload.capabilities?.sms) {
+        const inbox = await apiFetch('/api/jerry/phone/messages', { headers });
+        const inboxPayload = await inbox.json().catch(() => ({}));
+        if (inbox.ok && Array.isArray(inboxPayload.messages)) {
+          setMessages(inboxPayload.messages as PhoneMessage[]);
+          setInboxNotice(null);
+        } else {
+          setInboxNotice(inboxPayload.error || 'The encrypted inbox is not available yet.');
+          setMessages([]);
+        }
+      } else {
+        setMessages([]);
+        setInboxNotice('The inbox will be available after separate owner-approved activation.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Phone service is unavailable.');
+      setStatus(null);
+      setMessages([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [idToken]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!idToken) return;
+    const timer = window.setInterval(() => { void refresh(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [idToken, refresh]);
+
+  const serviceActive = status?.serviceStatus === 'active';
+  const deviceOnline = status?.devicePresence === 'online';
+
+  return (
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-700">Jerry communications</p>
+          <h2 className="mt-1 text-2xl font-bold text-slate-950">Online Phone</h2>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">
+            Cloud-hosted UK mobile number for calls, SMS and voicemail. The cloud number and this device's internet presence are monitored separately.
+          </p>
+        </div>
+        <button type="button" onClick={() => void refresh()} disabled={loading}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+        </button>
+      </div>
+
+      {error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}</div>}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold text-slate-600">Cloud number service</span>
+            <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${serviceActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
+              {status?.serviceStatus?.replaceAll('_', ' ') ?? 'Checking'}
+            </span>
+          </div>
+          <div className="mt-4 flex items-center gap-3">
+            <Phone className="h-6 w-6 text-cyan-700" />
+            <div>
+              <p className="text-lg font-bold text-slate-950">{status?.phoneNumber ?? '+44 7 — not assigned'}</p>
+              <p className="text-xs text-slate-500">UK mobile range · +44 7</p>
+            </div>
+          </div>
+          <div className="mt-5 grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="rounded-lg bg-slate-50 p-2"><Phone className="mx-auto mb-1 h-4 w-4" /><span>Voice {status?.capabilities.voice ? 'on' : 'off'}</span></div>
+            <div className="rounded-lg bg-slate-50 p-2"><MessageSquare className="mx-auto mb-1 h-4 w-4" /><span>SMS {status?.capabilities.sms ? 'on' : 'off'}</span></div>
+            <div className="rounded-lg bg-slate-50 p-2"><Voicemail className="mx-auto mb-1 h-4 w-4" /><span>Voicemail {status?.capabilities.voicemail ? 'on' : 'off'}</span></div>
+          </div>
+        </article>
+
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold text-slate-600">Jerry app connectivity</span>
+            {deviceOnline
+              ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800"><Wifi className="h-3.5 w-3.5" /> Online</span>
+              : <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800"><WifiOff className="h-3.5 w-3.5" /> Offline</span>}
+          </div>
+          <p className="mt-4 text-sm text-slate-700">Last device heartbeat</p>
+          <p className="mt-1 text-base font-semibold text-slate-950">{readableDate(status?.lastHeartbeatAt ?? null)}</p>
+          <p className="mt-4 text-xs leading-5 text-slate-500">The app shows offline when no approved device heartbeat is received for 90 seconds. The cloud number may remain reachable independently.</p>
+        </article>
+      </div>
+
+      {!serviceActive && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+            <div>
+              <h3 className="font-semibold text-blue-950">Paid activation is locked</h3>
+              <p className="mt-1 text-sm leading-6 text-blue-900">
+                No number has been purchased or activated. No provider credentials or billable actions are enabled. Jerry will wait for a separate, scoped owner approval covering the number rental, usage budget and renewal terms.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-950">SMS inbox</h3>
+          <span className="text-xs text-slate-500">{messages.length} messages</span>
+        </div>
+        {inboxNotice && <p className="mt-3 text-sm text-slate-500">{inboxNotice}</p>}
+        {!inboxNotice && messages.length === 0 && <p className="mt-3 text-sm text-slate-500">No messages received yet.</p>}
+        <div className="mt-3 divide-y divide-slate-100">
+          {messages.map((message) => (
+            <div key={message.id} className="py-3">
+              <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
+                <span>{message.direction === 'inbound' ? `From ${message.from}` : `To ${message.to}`}</span>
+                <span>{readableDate(message.receivedAt)}</span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">{message.body}</p>
+            </div>
+          ))}
+        </div>
+      </article>
+
+      <p className="flex items-start gap-2 text-xs leading-5 text-slate-500">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        Third-party services such as WhatsApp and social networks decide whether to accept a virtual number for verification. Jerry cannot guarantee acceptance or bypass their identity, regional or anti-abuse checks.
+      </p>
+    </section>
+  );
+}
