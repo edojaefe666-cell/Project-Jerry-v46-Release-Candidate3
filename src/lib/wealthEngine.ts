@@ -236,3 +236,80 @@ export function buildWealthOperatingReport(
     },
   };
 }
+
+/**
+ * A reconciled, owner-scoped financial snapshot used only to estimate a
+ * proposal ceiling. It is not authorization to spend or evidence of custody.
+ */
+export interface SelfDevelopmentFundSnapshot {
+  reconciled: boolean;
+  settledBusinessReceiptsUsd: number;
+  refundsAndChargebacksUsd: number;
+  providerAndBankFeesUsd: number;
+  operatingExpensesUsd: number;
+  taxObligationsUsd: number;
+  protectedWorkingCapitalAndReservesUsd: number;
+  existingCommitmentsUsd: number;
+  /** Optional owner-configured cap; it never grants execution authority. */
+  ownerConfiguredProposalCapUsd?: number;
+}
+
+export interface SelfDevelopmentFundAssessment {
+  status: 'unavailable_unreconciled' | 'available_for_proposal';
+  currency: 'USD';
+  availableToProposeUsd: number;
+  components: {
+    settledBusinessReceiptsUsd: number;
+    deductionsUsd: number;
+  };
+  financialExecutionAuthorized: false;
+  requiresExplicitOwnerApproval: true;
+  explanation: string;
+}
+
+/**
+ * Computes a conservative proposal ceiling from a fully reconciled snapshot.
+ * Unknown, negative or unreconciled inputs fail closed to zero. The result is
+ * never a spend authorization and is not derived from gross revenue alone.
+ */
+export function assessSelfDevelopmentFund(
+  snapshot: SelfDevelopmentFundSnapshot,
+): SelfDevelopmentFundAssessment {
+  const zero = {
+    status: 'unavailable_unreconciled' as const,
+    currency: 'USD' as const,
+    availableToProposeUsd: 0,
+    components: { settledBusinessReceiptsUsd: 0, deductionsUsd: 0 },
+    financialExecutionAuthorized: false as const,
+    requiresExplicitOwnerApproval: true as const,
+    explanation: 'A complete reconciled financial snapshot is required; no upgrade budget is currently available for proposal.',
+  };
+  const values = [
+    snapshot.settledBusinessReceiptsUsd,
+    snapshot.refundsAndChargebacksUsd,
+    snapshot.providerAndBankFeesUsd,
+    snapshot.operatingExpensesUsd,
+    snapshot.taxObligationsUsd,
+    snapshot.protectedWorkingCapitalAndReservesUsd,
+    snapshot.existingCommitmentsUsd,
+  ];
+  if (!snapshot.reconciled || values.some((value) => !Number.isFinite(value) || value < 0)) return zero;
+  if (snapshot.ownerConfiguredProposalCapUsd !== undefined
+    && (!Number.isFinite(snapshot.ownerConfiguredProposalCapUsd) || snapshot.ownerConfiguredProposalCapUsd < 0)) return zero;
+
+  const deductions = values.slice(1).reduce((sum, value) => sum + value, 0);
+  const reconciledSurplus = Math.max(0, snapshot.settledBusinessReceiptsUsd - deductions);
+  const available = Math.min(reconciledSurplus, snapshot.ownerConfiguredProposalCapUsd ?? reconciledSurplus);
+  return {
+    status: 'available_for_proposal',
+    currency: 'USD',
+    availableToProposeUsd: roundUsd(available),
+    components: {
+      settledBusinessReceiptsUsd: roundUsd(snapshot.settledBusinessReceiptsUsd),
+      deductionsUsd: roundUsd(deductions),
+    },
+    financialExecutionAuthorized: false,
+    requiresExplicitOwnerApproval: true,
+    explanation: 'This is a proposal ceiling only. Every financial commitment still requires a fresh, explicit, scoped owner approval.',
+  };
+}
