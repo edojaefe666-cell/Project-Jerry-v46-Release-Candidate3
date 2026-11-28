@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import { initializePaystackTransaction } from '../lib/paystackPaymentInitialization.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import {
   createPaystackPaymentOrder,
   getPaystackPaymentOrder,
+  preparePaystackPaymentOrderInitialization,
 } from '../db/paystackPaymentOrderStore.ts';
 
 export const paystackPaymentsRouter = Router();
@@ -46,5 +48,34 @@ paystackPaymentsRouter.get('/orders/:orderId', requireAuth, async (req: AuthRequ
     res.json({ order });
   } catch {
     res.status(503).json({ error: 'Payment order lookup is temporarily unavailable.' });
+  }
+});
+
+paystackPaymentsRouter.post('/orders/:orderId/initialize', requireAuth, async (req: AuthRequest, res) => {
+  const secretKey = process.env.PAYSTACK_SECRET_KEY;
+  if (!secretKey || !secretKey.trim()) {
+    res.status(503).json({ error: 'Paystack payments are not configured.' });
+    return;
+  }
+  try {
+    const prepared = await preparePaystackPaymentOrderInitialization(
+      req.user!.uid,
+      req.params.orderId,
+    );
+    const checkout = await initializePaystackTransaction({
+      amountKobo: prepared.order.amountMinor,
+      email: prepared.email,
+      reference: prepared.order.providerReference,
+      secretKey,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(200).json({
+      orderId: prepared.order.id,
+      reference: checkout.reference,
+      authorizationUrl: checkout.authorizationUrl,
+    });
+  } catch {
+    res.status(409).json({ error: 'The payment order could not be initialized safely.' });
   }
 });
