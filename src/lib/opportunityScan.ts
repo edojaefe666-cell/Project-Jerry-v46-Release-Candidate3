@@ -9,6 +9,31 @@ export interface OpportunityScanParseOptions {
   now?: Date;
 }
 
+/**
+ * Append owner-scoped research findings without allowing an unbounded workspace
+ * history. This is a research-only record operation; it never touches revenue.
+ */
+export function mergePersistedOpportunityAlerts(
+  existing: OpportunityAlert[],
+  incoming: OpportunityAlert[],
+  maximum = 500,
+): OpportunityAlert[] {
+  if (!Number.isSafeInteger(maximum) || maximum < 1 || maximum > 5000) {
+    throw new Error('Opportunity history limit is invalid.');
+  }
+  if (!Array.isArray(existing) || !Array.isArray(incoming) ||
+      incoming.some((alert) => !alert || typeof alert.id !== 'string' || !alert.id ||
+        alert.status !== 'new' || alert.evidenceStatus !== 'source_referenced_model_analysis_not_independently_verified')) {
+    throw new Error('Only valid, source-referenced research findings can be persisted.');
+  }
+  const ids = new Set(existing.map((alert) => alert.id));
+  for (const alert of incoming) {
+    if (ids.has(alert.id)) throw new Error('Duplicate opportunity alert ID.');
+    ids.add(alert.id);
+  }
+  return [...existing, ...incoming].slice(-maximum);
+}
+
 /** Validates model output and binds every opportunity to an exact retrieved source URL. */
 export function parseOpportunityScan(options: OpportunityScanParseOptions): OpportunityAlert[] {
   const { raw, sources, interests, availableCapitalUsd } = options;
