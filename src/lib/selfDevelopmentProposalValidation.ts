@@ -1,5 +1,20 @@
 import type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
 
+export function normalizeSelfDevelopmentProposal(p: SelfDevelopmentUpgradeProposal): SelfDevelopmentUpgradeProposal {
+  validateSelfDevelopmentProposal(p);
+  return {
+    ...p,
+    id: p.id.trim(), title: p.title.trim(), capabilityGap: p.capabilityGap.trim(),
+    proposedChange: p.proposedChange.trim(), vendor: p.vendor.trim(),
+    recipient: p.recipient.trim(), purpose: p.purpose.trim(),
+    expectedBenefit: p.expectedBenefit.trim(), rollbackPlan: p.rollbackPlan.trim(),
+    risks: p.risks.map((value) => value.trim()),
+    alternatives: p.alternatives.map((value) => value.trim()),
+    successCriteria: p.successCriteria.map((value) => value.trim()),
+  };
+}
+
+
 const MAX_TEXT = 1000;
 const MAX_COST_USD = 1_000_000_000;
 
