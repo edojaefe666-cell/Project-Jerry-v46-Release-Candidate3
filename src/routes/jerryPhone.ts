@@ -29,9 +29,9 @@ function xml(res: Response, status: number, body: string) {
   res.send(body);
 }
 
-function verifyWebhook(req: Request): Record<string, string> | null {
+function verifyWebhook(req: Request, webhookUrlEnv: string): Record<string, string> | null {
   const authToken = process.env.TWILIO_AUTH_TOKEN?.trim();
-  const webhookUrl = process.env.JERRY_PHONE_TWILIO_WEBHOOK_URL?.trim();
+  const webhookUrl = process.env[webhookUrlEnv]?.trim();
   const parameters = twilioParameters(req.body);
   if (!authToken || !webhookUrl || !parameters) return null;
   const configured = new URL(webhookUrl);
@@ -46,7 +46,7 @@ function verifyWebhook(req: Request): Record<string, string> | null {
 jerryPhoneRouter.use('/webhooks/twilio', express.urlencoded({ extended: false, limit: '64kb' }));
 
 jerryPhoneRouter.post('/webhooks/twilio/sms/inbound', async (req, res) => {
-  const parameters = verifyWebhook(req);
+  const parameters = verifyWebhook(req, 'JERRY_PHONE_TWILIO_INBOUND_SMS_WEBHOOK_URL');
   if (!parameters) {
     xml(res, 403, '<Response></Response>');
     return;
@@ -127,7 +127,7 @@ jerryPhoneRouter.post('/webhooks/twilio/sms/inbound', async (req, res) => {
 });
 
 jerryPhoneRouter.post('/webhooks/twilio/sms/status', async (req, res) => {
-  const parameters = verifyWebhook(req);
+  const parameters = verifyWebhook(req, 'JERRY_PHONE_TWILIO_SMS_STATUS_WEBHOOK_URL');
   if (!parameters) {
     xml(res, 403, '<Response></Response>');
     return;
