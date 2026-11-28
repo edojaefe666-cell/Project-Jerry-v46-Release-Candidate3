@@ -6,6 +6,7 @@ import {
   ListChecks,
   Briefcase,
   Wallet,
+  TrendingUp,
   Mic,
   Database,
   Code2,
@@ -63,6 +64,7 @@ import { GoalsPlanner } from './components/GoalsPlanner';
 import { TasksRecovery } from './components/TasksRecovery';
 import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
+import { WealthLedgerDashboard } from './components/WealthLedgerDashboard';
 import { VoiceVisionStudio } from './components/VoiceVisionStudio';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
@@ -74,6 +76,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'tasks', label: 'Tasks & Recovery', icon: ListChecks },
   { id: 'business', label: 'Jerry Business', icon: Briefcase },
   { id: 'wallet', label: 'Jerry Wallet', icon: Wallet },
+  { id: 'wealth', label: 'Wealth & Revenue', icon: TrendingUp },
   { id: 'voice_vision', label: 'Voice & Vision', icon: Mic },
   { id: 'self_growth', label: 'Self-Growth & Code', icon: Code2 },
   { id: 'memory', label: 'Memory & System', icon: Database },
@@ -1356,6 +1359,10 @@ export default function App() {
                   }
                   onPromoteToGoal={handlePromoteToGoal}
                 />
+              )}
+
+              {activeTab === 'wealth' && (
+                <WealthLedgerDashboard idToken={idToken} active={activeTab === 'wealth'} />
               )}
 
               {activeTab === 'wallet' && (
