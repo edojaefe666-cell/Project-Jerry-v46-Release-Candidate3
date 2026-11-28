@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../lib/apiClient';
+import { SelfDevelopmentProposals } from './SelfDevelopmentProposals';
 
 interface LedgerSummary {
   asOf: string;
@@ -127,6 +128,8 @@ export function WealthLedgerDashboard({ idToken, active }: { idToken: string | n
           </section>
         </>
       )}
+
+      <SelfDevelopmentProposals idToken={idToken} active={active} />
 
       <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
         <h3 className="font-semibold text-slate-900">Owner-controlled development funding</h3>
