@@ -40,7 +40,8 @@ test('Paystack payment orders persist and remain isolated between owners', {
       ownerUid: ownerB.uid, amountMinor: 125000, currency: 'NGN',
       purpose: 'Second independent owner order',
     });
-    orderIds.push(second.id);\n    assert.notEqual(second.id, order.id);
+    orderIds.push(second.id);
+    assert.notEqual(second.id, order.id);
     assert.notEqual(second.providerReference, order.providerReference);
   } finally {
     if (orderIds.length) await pool.query('DELETE FROM jerry_payment_orders WHERE id = ANY($1::text[])', [orderIds]);
