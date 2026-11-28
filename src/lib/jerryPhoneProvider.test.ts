@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   buildTwilioSignature,
+  decryptPhoneField,
   encryptPhoneField,
   mapTwilioMessageStatus,
   verifyTwilioSignature,
@@ -48,6 +49,8 @@ test('encrypted phone fields use randomized authenticated encryption envelopes',
   assert.ok(envelope.tag);
   assert.ok(envelope.ciphertext);
   assert.equal(JSON.stringify(envelope).includes('private message'), false);
+  assert.equal(decryptPhoneField(first, key), 'private message');
+  assert.throws(() => decryptPhoneField(first, Buffer.alloc(32, 8).toString('base64')));
 });
 
 test('phone encryption rejects missing or invalid key material', () => {
