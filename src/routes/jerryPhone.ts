@@ -152,6 +152,42 @@ jerryPhoneRouter.post('/webhooks/twilio/sms/status', async (req, res) => {
   }
 });
 
+/** Presence heartbeat from an already-approved Android device. No telephony action is performed. */
+jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthRequest, res) => {
+  const body = req.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !['deviceRegistrationId','connectionState'].includes(key)) ||
+      typeof body.deviceRegistrationId !== 'string' ||
+      !/^[A-Za-z0-9_-]{8,128}$/.test(body.deviceRegistrationId) ||
+      !['online','connecting','offline'].includes(String(body.connectionState))) {
+    res.status(400).json({ error: 'A registered device ID and valid connection state are required.' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO jerry_phone_device_presence
+       (id,user_id,device_registration_id,connection_state,last_heartbeat_at,updated_at)
+       SELECT $1,u.id,d.id,$3,now(),now()
+       FROM users u
+       JOIN device_registrations d ON d.user_id=u.id
+       WHERE u.uid=$2 AND d.id=$4 AND d.status='approved'
+       ON CONFLICT(user_id,device_registration_id) DO UPDATE SET
+         connection_state=EXCLUDED.connection_state,
+         last_heartbeat_at=now(),updated_at=now()
+       RETURNING connection_state,last_heartbeat_at`,
+      [randomUUID(), req.user!.uid, body.connectionState, body.deviceRegistrationId],
+    );
+    if (!result.rowCount) {
+      res.status(403).json({ error: 'The device is not registered and approved for this Jerry owner.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ presence: result.rows[0].connection_state, lastHeartbeatAt: result.rows[0].last_heartbeat_at });
+  } catch {
+    res.status(503).json({ error: 'Jerry device presence could not be updated.' });
+  }
+});
+
 /** Authenticated, read-only status. Device presence is distinct from number/provider availability. */
 jerryPhoneRouter.get('/status', requireAuth, async (req: AuthRequest, res) => {
   try {
