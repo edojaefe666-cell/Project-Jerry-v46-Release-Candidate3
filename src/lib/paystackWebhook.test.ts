@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { parsePaystackSuccessfulCharge, verifyPaystackWebhookSignature } from './paystackWebhook.ts';
+import { parsePaystackSuccessfulCharge, verifyPaystackWebhookSignature, verifyPaystackTransaction } from './paystackWebhook.ts';
 
 const secret = 'test_secret_only';
 const payload = Buffer.from(JSON.stringify({
@@ -45,4 +45,45 @@ test('rejects non-success, wrong currency, malformed amount, reference and times
 test('signature verification fails closed for empty secret and malformed digest', () => {
   assert.equal(verifyPaystackWebhookSignature(payload, signature(), ''), false);
   assert.equal(verifyPaystackWebhookSignature(payload, 'abc', secret), false);
+});
+
+test('server-verifies exact Paystack transaction, order amount and NGN currency', async () => {
+  let requestedUrl = '';
+  let authorization = '';
+  const verified = await verifyPaystackTransaction({
+    reference: 'JERRY-ORDER-123', expectedAmountKobo: 125000, secretKey: 'sk_test_secret',
+    fetchImpl: async (url, init) => {
+      requestedUrl = String(url);
+      authorization = new Headers(init?.headers).get('authorization') ?? '';
+      return new Response(JSON.stringify({ status: true, data: {
+        id: 9001, reference: 'JERRY-ORDER-123', amount: 125000, currency: 'NGN',
+        status: 'success', paid_at: '2026-11-28T10:00:00.000Z',
+      }}), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+  assert.match(requestedUrl, /transaction\/verify\/JERRY-ORDER-123$/);
+  assert.equal(authorization, 'Bearer sk_test_secret');
+  assert.equal(verified.providerTransactionId, 9001);
+  assert.equal(verified.amountKobo, 125000);
+});
+
+test('server verification rejects mismatched reference, amount, currency and provider failure', async () => {
+  const base = { id: 9001, reference: 'JERRY-ORDER-123', amount: 125000, currency: 'NGN',
+    status: 'success', paid_at: '2026-11-28T10:00:00.000Z' };
+  for (const data of [
+    { ...base, reference: 'OTHER' },
+    { ...base, amount: 125001 },
+    { ...base, currency: 'USD' },
+    { ...base, status: 'pending' },
+    { ...base, id: Number.MAX_SAFE_INTEGER + 1 },
+  ]) {
+    await assert.rejects(() => verifyPaystackTransaction({
+      reference: 'JERRY-ORDER-123', expectedAmountKobo: 125000, secretKey: 'sk_test_secret',
+      fetchImpl: async () => new Response(JSON.stringify({ status: true, data }), { status: 200 }),
+    }));
+  }
+  await assert.rejects(() => verifyPaystackTransaction({
+    reference: 'JERRY-ORDER-123', expectedAmountKobo: 125000, secretKey: 'sk_test_secret',
+    fetchImpl: async () => new Response('{}', { status: 503 }),
+  }), /HTTP 503/);
 });
