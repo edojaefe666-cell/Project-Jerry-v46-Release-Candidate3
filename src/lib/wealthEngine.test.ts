@@ -118,6 +118,48 @@ test('reinvestment recommendations are proposals only and never authorize financ
 });
 
 
+test('wealth plan prioritises verified low-risk opportunities for no-cost validation only', () => {
+  const state = {
+    ...INITIAL_JERRY_STATE,
+    opportunities: [
+      {
+        id: 'estimated-only', title: 'Unverified high-return idea', sector: 'Software',
+        startupCostUsd: 0, marketDemand: 'High' as const, competition: 'Low' as const,
+        estimatedMonthlyReturn: '$5,000', riskLevel: 'Low' as const,
+        evidenceType: 'Model Estimate' as const, verifiedFacts: [],
+        estimatesAndAssumptions: ['Return is speculative'], legalAndEthicalNotes: '',
+        saferAlternative: '', status: 'recommended' as const,
+      },
+      {
+        id: 'verified-low-risk', title: 'Invoice workflow service', sector: 'Business software',
+        startupCostUsd: 250, marketDemand: 'High' as const, competition: 'Moderate' as const,
+        estimatedMonthlyReturn: '$1,200', riskLevel: 'Low' as const,
+        evidenceType: 'Verified Market Data' as const,
+        verifiedFacts: ['Official procurement notice confirms recurring invoice workflow demand'],
+        estimatesAndAssumptions: ['Revenue estimate requires customer validation'],
+        legalAndEthicalNotes: 'Comply with data protection requirements',
+        saferAlternative: 'Manual service pilot', status: 'investigating' as const,
+      },
+      {
+        id: 'elevated-risk', title: 'High-risk arbitrage', sector: 'Finance',
+        startupCostUsd: 0, marketDemand: 'High' as const, competition: 'Low' as const,
+        estimatedMonthlyReturn: 'Unknown', riskLevel: 'Elevated' as const,
+        evidenceType: 'Verified Market Data' as const, verifiedFacts: ['Verified market notice'],
+        estimatesAndAssumptions: [], legalAndEthicalNotes: '', saferAlternative: '',
+        status: 'recommended' as const,
+      },
+    ],
+  };
+  const report = buildWealthOperatingReport(state, [], now);
+  const recommendation = report.recommendations.find((item) => item.id === 'validate-opportunity-verified-low-risk');
+
+  assert.ok(recommendation);
+  assert.equal(recommendation.estimatedCostUsd, 0);
+  assert.equal(recommendation.requiresOwnerApproval, false);
+  assert.match(recommendation.nextAction, /Do not contact customers, publish, purchase or commit funds/);
+  assert.deepEqual(recommendation.evidence, ['Official procurement notice confirms recurring invoice workflow demand']);
+});
+
 test('self-development fund fails closed when financial records are unreconciled', async () => {
   const result = assessSelfDevelopmentFund({
     reconciled: false,
