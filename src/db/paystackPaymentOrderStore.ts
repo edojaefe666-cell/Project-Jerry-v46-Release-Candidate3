@@ -529,7 +529,7 @@ export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): 
           usdAmountMinor,
         };
       });
-    const { calculateBusinessFinancialLedgerTotals, availableBusinessSurplusUsd } =
+    const { calculateBusinessFinancialLedgerTotals, availableBusinessSurplusUsd, businessOperatingProfitUsd } =
       await import('../lib/businessFinancialLedger.ts');
     const totals = calculateBusinessFinancialLedgerTotals(events, {
       complete: true,
@@ -538,10 +538,7 @@ export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): 
     if (!totals.reconciled) {
       throw new Error('Ledger evidence is incomplete or cannot be safely reconciled.');
     }
-    const operatingProfitUsd = Math.round((
-      totals.verifiedSettledReceiptsUsd - totals.refundsAndChargebacksUsd
-      - totals.providerAndBankFeesUsd - totals.operatingExpensesUsd
-    ) * 100) / 100;
+    const operatingProfitUsd = businessOperatingProfitUsd(totals);
     const availableSurplusUsd = availableBusinessSurplusUsd(totals);
     await client.query('COMMIT');
     return {
