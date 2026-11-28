@@ -6,6 +6,7 @@ export type WorkspaceTab =
   | 'business'
   | 'wallet'
   | 'wealth'
+  | 'phone'
   | 'voice_vision'
   | 'self_growth'
   | 'memory'
