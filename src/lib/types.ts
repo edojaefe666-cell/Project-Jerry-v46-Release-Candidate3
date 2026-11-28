@@ -222,6 +222,52 @@ export interface WalletTransaction {
 
 }
 
+export type BusinessPaymentMethod =
+  | 'bank_transfer'
+  | 'card'
+  | 'mobile_money'
+  | 'digital_wallet'
+  | 'cash'
+  | 'crypto'
+  | 'payment_link'
+  | 'other';
+
+export type PaymentVerificationSource =
+  | 'provider_webhook'
+  | 'provider_api'
+  | 'bank_statement'
+  | 'on_chain';
+
+export interface BusinessPaymentRecord {
+  id: string;
+  customerReference?: string;
+  invoiceReference?: string;
+  provider: string;
+  paymentMethod: BusinessPaymentMethod;
+  /** ISO 4217 currency code, e.g. NGN, USD, GBP, EUR. */
+  currency: string;
+  amount: number;
+  /** FX rate captured at settlement time; null until independently sourced. */
+  usdExchangeRate?: number | null;
+  /** Authoritative USD equivalent captured at settlement; null if not yet verified/valued. */
+  settledAmountUsd: number | null;
+  status: 'created' | 'pending' | 'settled' | 'failed' | 'refunded' | 'disputed' | 'chargeback';
+  createdAt: string;
+  settledAt?: string;
+  /** Provider/bank/on-chain identity used for idempotency and reconciliation. */
+  providerEventId?: string;
+  settlementReference?: string;
+  verifiedAt?: string;
+  verificationEvidence?: {
+    source: PaymentVerificationSource;
+    reference: string;
+    verifiedAmount?: number;
+    verifiedCurrency?: string;
+    note?: string;
+  };
+  refundAmountUsd?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'jerry';
@@ -477,6 +523,8 @@ export interface JerryState {
   walletAssets: WalletAsset[];
   externalWallets: ExternalWalletConnection[];
   transactions: WalletTransaction[];
+  /** Provider-neutral customer receipts; optional for backward-compatible workspaces. */
+  paymentRecords?: BusinessPaymentRecord[];
   approvals?: ApprovalRequest[];
 
   messages: ChatMessage[];
