@@ -519,6 +519,15 @@ export interface OpportunityProjectProposal {
   risksAndAssumptions: string[];
   evidenceStatus: string;
   sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  /** Owner-entered research notes; a URL is a reference, not proof of independent verification. */
+  validationFindings?: Array<{
+    id: string;
+    observation: string;
+    sourceTitle: string;
+    sourceUri: string;
+    evidenceStatus: 'owner_supplied_reference_not_independently_verified';
+    recordedAt: string;
+  }>;
   status: 'proposed' | 'accepted' | 'declined';
   createdAt: string;
 }
