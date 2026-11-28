@@ -50,6 +50,44 @@ export class EngineeringControlPlane {
  listWorkItems(projectId:string):EngineeringWorkItem[]{this.requireProject(projectId);return (this.db.prepare('SELECT id,project_id AS projectId,title,description,agent_role AS agentRole,status,approval_required AS approvalRequired,approval_id AS approvalId,verification,created_at AS createdAt,updated_at AS updatedAt FROM engineering_work_items WHERE project_id=? ORDER BY created_at DESC').all(projectId) as unknown as EngineeringWorkItem[]).map(row=>({...row,approvalRequired:Boolean(row.approvalRequired)}));}
  getWorkItem(key:string):EngineeringWorkItem|null{const row=this.db.prepare('SELECT id,project_id AS projectId,title,description,agent_role AS agentRole,status,approval_required AS approvalRequired,approval_id AS approvalId,verification,created_at AS createdAt,updated_at AS updatedAt FROM engineering_work_items WHERE id=?').get(key) as EngineeringWorkItem|undefined;return row?{...row,approvalRequired:Boolean(row.approvalRequired)}:null;}
  setWorkStatus(key:string,status:WorkStatus,verification?:string,approvalDecision=false):EngineeringWorkItem|null{const item=this.getWorkItem(key);if(!item)return null;const allowed:Record<WorkStatus,WorkStatus[]>={queued:['running','paused','blocked'],running:['paused','interrupted','verifying','failed'],awaiting_approval:['queued','blocked'],paused:['queued','interrupted','blocked'],interrupted:['queued','blocked'],verifying:['completed','failed','queued'],completed:[],failed:['queued'],blocked:['queued']};if(item.status==='awaiting_approval'&&status==='queued'&&!approvalDecision)throw new Error('A pending task can only be queued through the owner approval decision endpoint.');if(!(allowed[item.status]??[]).includes(status))throw new Error(`Invalid work-item transition: ${item.status} → ${status}.`);if(status==='running'){const dependencies=this.listWorkDependencies(key);const pending=dependencies.filter(dependencyId=>this.getWorkItem(dependencyId)?.status!=='completed');if(pending.length)throw new Error('Work item dependencies must be completed before execution.');}if(status==='completed'&&(!verification||verification.trim().length<12))throw new Error('Completion requires independent verification evidence.');const t=now();this.db.prepare('UPDATE engineering_work_items SET status=?,verification=COALESCE(?,verification),updated_at=? WHERE id=?').run(status,verification??null,t,key);this.record(item.projectId,'work_item.state_changed',{workItemId:key,from:item.status,to:status,verificationProvided:Boolean(verification)});return this.getWorkItem(key);}
+ setWorkDependencies(workItemId:string,dependencyIds:string[]):void {
+  const item=this.getWorkItem(workItemId);
+  if(!item) throw new Error('Work item not found.');
+  if(!Array.isArray(dependencyIds)) throw new Error('Dependencies must be an array.');
+  if(new Set(dependencyIds).size!==dependencyIds.length) throw new Error('Duplicate work dependencies are not allowed.');
+  const dependencies=dependencyIds.map(dependencyId=>{
+   if(dependencyId===workItemId) throw new Error('A work item cannot depend on itself.');
+   const dependency=this.getWorkItem(dependencyId);
+   if(!dependency) throw new Error('Work dependency not found.');
+   if(dependency.projectId!==item.projectId) throw new Error('Work dependencies must belong to the same project.');
+   return dependency;
+  });
+  const existing=this.listWorkDependencies(workItemId);
+  const proposed=new Set(dependencyIds);
+  const reaches=(from:string,target:string,seen=new Set<string>()):boolean=>{
+   if(from===target) return true;
+   if(seen.has(from)) return false;
+   seen.add(from);
+   return this.listWorkDependencies(from).some(next=>reaches(next,target,seen));
+  };
+  for(const dependency of dependencies){
+   if(reaches(dependency.id,workItemId)) throw new Error('Work dependencies cannot contain a cycle.');
+  }
+  const apply= this.db.prepare('INSERT INTO engineering_work_dependencies(work_item_id,depends_on_id,created_at) VALUES(?,?,?)');
+  const remove=this.db.prepare('DELETE FROM engineering_work_dependencies WHERE work_item_id=? AND depends_on_id=?');
+  const transaction=this.db.transaction(()=>{
+   for(const dependencyId of existing) if(!proposed.has(dependencyId)) remove.run(workItemId,dependencyId);
+   const current=new Set(existing);
+   for(const dependencyId of dependencyIds) if(!current.has(dependencyId)) apply.run(workItemId,dependencyId,now());
+  });
+  transaction();
+  this.record(item.projectId,'work_item.dependencies_changed',{workItemId,dependsOn:dependencyIds});
+ }
+ listWorkDependencies(workItemId:string):string[] {
+  const item=this.getWorkItem(workItemId);
+  if(!item) throw new Error('Work item not found.');
+  return (this.db.prepare('SELECT depends_on_id AS dependencyId FROM engineering_work_dependencies WHERE work_item_id=? ORDER BY created_at,depends_on_id').all(workItemId) as Array<{dependencyId:string}>).map(row=>row.dependencyId);
+ }
  createCheckpoint(projectId:string,label:string):{id:string;label:string;gitHead:string|null;createdAt:string}{const p=this.requireProject(projectId),clean=label.trim().slice(0,120);if(clean.length<3)throw new Error('Checkpoint label is required.');let head:string|null=null;const git=path.join(p.rootPath,'.git');if(fs.existsSync(git)){const result=this.runGit(p.rootPath,['rev-parse','HEAD']);if(result.exitCode===0)head=result.stdout.trim();}const checkpointId=id(),snapshotRoot=path.resolve(path.dirname(this.root),'engineering-checkpoints'),snapshot=path.join(snapshotRoot,checkpointId);fs.mkdirSync(snapshotRoot,{recursive:true,mode:0o700});fs.mkdirSync(snapshot,{recursive:false,mode:0o700});const manifest:Array<{path:string;sha256:string;bytes:number}>=[];let total=0;for(const relative of this.listFiles(projectId)){const source=inside(p.rootPath,relative),target=inside(snapshot,relative),bytes=fs.readFileSync(source);total+=bytes.length;if(total>50*1024*1024){fs.rmSync(snapshot,{recursive:true,force:true});throw new Error('Checkpoint exceeds the 50 MB safety limit.');}fs.mkdirSync(path.dirname(target),{recursive:true,mode:0o700});fs.writeFileSync(target,bytes,{flag:'wx',mode:0o600});manifest.push({path:relative,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});}const checkpoint={id:checkpointId,label:clean,gitHead:head,createdAt:now()};this.db.prepare('INSERT INTO engineering_checkpoints(id,project_id,label,git_head,created_at,metadata) VALUES(?,?,?,?,?,?)').run(checkpoint.id,projectId,clean,head,checkpoint.createdAt,JSON.stringify({fileCount:manifest.length,totalBytes:total,manifest}));this.record(projectId,'checkpoint.created',{...checkpoint,fileCount:manifest.length,totalBytes:total});return checkpoint;}
  listCheckpoints(projectId:string):Array<{id:string;label:string;gitHead:string|null;createdAt:string;metadata:string}>{this.requireProject(projectId);return this.db.prepare('SELECT id,label,git_head AS gitHead,created_at AS createdAt,metadata FROM engineering_checkpoints WHERE project_id=? ORDER BY created_at DESC').all(projectId) as Array<{id:string;label:string;gitHead:string|null;createdAt:string;metadata:string}>;}
  async runTool(projectId:string,tool:string,targetFile?:string):Promise<{tool:string;exitCode:number;stdout:string;stderr:string;verified:boolean}>{const p=this.requireProject(projectId);let command:string,args:string[];if(tool==='git-init'){command='git';args=['init'];}else if(tool==='git-status'){command='git';args=['status','--short'];}else if(tool==='git-diff-stat'){command='git';args=['diff','--stat'];}else if(tool==='git-branch'){command='git';args=['branch','--show-current'];}else if(tool==='git-log'){command='git';args=['log','-5','--oneline'];}else if(tool==='node-check'){if(!targetFile||! /\.(?:js|mjs|cjs)$/i.test(targetFile))throw new Error('Node syntax check supports only .js, .mjs or .cjs files.');const target=inside(p.rootPath,targetFile);if(!fs.existsSync(target)||!fs.statSync(target).isFile())throw new Error('Target file does not exist.');command=process.execPath;args=['--check',target];}else if(tool==='node-version'){command=process.execPath;args=['--version'];}else throw new Error('Tool is not in Jerry’s safe command allowlist. Arbitrary shell execution and package scripts are disabled.');const result=await this.spawnSafe(command,args,p.rootPath);this.record(projectId,'tool.executed',{tool,exitCode:result.exitCode,verified:result.exitCode===0});return {tool,...result,verified:result.exitCode===0};}
