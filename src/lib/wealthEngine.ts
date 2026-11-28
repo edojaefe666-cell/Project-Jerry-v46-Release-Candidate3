@@ -1,9 +1,9 @@
 import type { JerryState, ProductiveAsset } from './types';
 export type { ProductiveAsset, ProductiveAssetKind } from './types';
 import {
-  calculateAuthoritativeRevenueUsd,
   calculateUnifiedPortfolio,
 } from './jerryEngine';
+import { calculateUnifiedBusinessRevenueUsd } from './paymentLedger';
 
 export const JERRY_DAILY_REVENUE_TARGET_USD = 1_000;
 export const JERRY_MONTHLY_REVENUE_TARGET_USD = 30_000;
@@ -91,9 +91,9 @@ export function buildWealthOperatingReport(
   referenceDateIso = new Date().toISOString(),
 ): WealthOperatingReport {
   const day = referenceDateIso.slice(0, 10);
-  const today = calculateAuthoritativeRevenueUsd(state.transactions ?? [], day, 'day');
-  const thisMonth = calculateAuthoritativeRevenueUsd(state.transactions ?? [], day, 'month');
-  const allTime = calculateAuthoritativeRevenueUsd(state.transactions ?? [], day, 'all');
+  const today = calculateUnifiedBusinessRevenueUsd(state.paymentRecords ?? [], state.transactions ?? [], day, 'day');
+  const thisMonth = calculateUnifiedBusinessRevenueUsd(state.paymentRecords ?? [], state.transactions ?? [], day, 'month');
+  const allTime = calculateUnifiedBusinessRevenueUsd(state.paymentRecords ?? [], state.transactions ?? [], day, 'all');
   const wallet = calculateUnifiedPortfolio(
     state.walletAssets ?? [],
     state.incomeStreams ?? [],
