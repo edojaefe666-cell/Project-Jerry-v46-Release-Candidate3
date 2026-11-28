@@ -11,6 +11,34 @@ export interface SelfDevelopmentProposalRecord {
   approval: SharedApproval;
 }
 
+/** Immutable, complete owner-review scope; its hash binds every material term. */
+export function buildSelfDevelopmentApprovalScope(
+  proposal: SelfDevelopmentUpgradeProposal,
+  totalCostUsd: number,
+): Record<string, unknown> {
+  return {
+    kind: 'jerry_self_development',
+    proposalId: proposal.id,
+    title: proposal.title,
+    capabilityGap: proposal.capabilityGap,
+    proposedChange: proposal.proposedChange,
+    vendor: proposal.vendor,
+    recipient: proposal.recipient,
+    purpose: proposal.purpose,
+    expectedBenefit: proposal.expectedBenefit,
+    risks: [...proposal.risks],
+    alternatives: [...proposal.alternatives],
+    successCriteria: [...proposal.successCriteria],
+    rollbackPlan: proposal.rollbackPlan,
+    currency: 'USD',
+    oneTimeCostUsd: proposal.amountUsd,
+    recurringCostUsd: proposal.recurringCostUsd,
+    durationMonths: proposal.durationMonths,
+    totalCostUsd,
+    fundingSource: proposal.fundingSource,
+  };
+}
+
 /**
  * Persist a proposal as a scoped financial-commitment approval request.
  * Creating a proposal never approves it and never executes a payment.
@@ -36,27 +64,7 @@ export async function submitSelfDevelopmentProposal(input: {
     proposalId: normalizedProposal.id,
     summary: `Jerry self-development proposal: ${normalizedProposal.title}`,
     amountUsd: totalCost,
-    scope: {
-      kind: 'jerry_self_development',
-      proposalId: normalizedProposal.id,
-      title: normalizedProposal.title,
-      capabilityGap: normalizedProposal.capabilityGap,
-      proposedChange: normalizedProposal.proposedChange,
-      vendor: normalizedProposal.vendor,
-      recipient: normalizedProposal.recipient,
-      purpose: normalizedProposal.purpose,
-      expectedBenefit: normalizedProposal.expectedBenefit,
-      risks: normalizedProposal.risks,
-      alternatives: normalizedProposal.alternatives,
-      successCriteria: normalizedProposal.successCriteria,
-      rollbackPlan: normalizedProposal.rollbackPlan,
-      currency: 'USD',
-      oneTimeCostUsd: normalizedProposal.amountUsd,
-      recurringCostUsd: normalizedProposal.recurringCostUsd,
-      durationMonths: normalizedProposal.durationMonths,
-      totalCostUsd: totalCost,
-      fundingSource: normalizedProposal.fundingSource,
-    },
+    scope: buildSelfDevelopmentApprovalScope(normalizedProposal, totalCost),
   });
   return { proposal: normalizedProposal, fundCeilingUsd: fund.availableToProposeUsd, approval };
 }
