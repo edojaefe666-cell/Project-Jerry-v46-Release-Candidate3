@@ -223,3 +223,51 @@ export async function recordPaystackWebhookReceipt(input: {
   }
   return { inboxId: String(existing.rows[0].id), duplicate: true };
 }
+
+/**
+ * Atomically admit an owner-scoped order for provider initialization.
+ * Returns the email from the owner's database record, never request data.
+ * The pending state permits safe retries if the provider response is lost.
+ */
+export async function preparePaystackPaymentOrderInitialization(
+  ownerUid: string,
+  orderId: string,
+): Promise<{ order: PaystackPaymentOrder; email: string }> {
+  const uid = requiredText(ownerUid, 'owner UID', 256);
+  const id = requiredText(orderId, 'order ID', 80);
+  return inTransaction(async (client) => {
+    const selected = await client.query(
+      `SELECT o.id,o.provider_reference,o.amount_minor,o.currency,o.purpose,o.status,
+              o.expires_at,o.created_at,u.email
+         FROM jerry_payment_orders o
+         JOIN users u ON u.id=o.user_id
+        WHERE u.uid=$1 AND o.id=$2
+        FOR UPDATE OF o`,
+      [uid, id],
+    );
+    const row = selected.rows[0];
+    if (!row) throw new Error('Payment order was not found.');
+    if (row.status !== 'created' && row.status !== 'pending') {
+      throw new Error('Payment order is not available for initialization.');
+    }
+    if (new Date(row.expires_at).getTime() <= Date.now()) {
+      await client.query(
+        `UPDATE jerry_payment_orders SET status='expired',updated_at=now()
+          WHERE id=$1 AND status IN ('created','pending')`,
+        [id],
+      );
+      throw new Error('Payment order has expired.');
+    }
+    if (typeof row.email !== 'string' || !row.email.trim()) {
+      throw new Error('Owner email is unavailable for payment initialization.');
+    }
+    if (row.status === 'created') {
+      await client.query(
+        `UPDATE jerry_payment_orders SET status='pending',updated_at=now()
+          WHERE id=$1 AND status='created'`,
+        [id],
+      );
+    }
+    return { order: mapOrder(row), email: row.email.trim() };
+  });
+}
