@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { valueVerifiedNgnReceiptInUsd, type VerifiedNgnUsdQuote } from '../lib/ngnUsdValuation.ts';
 
 const pool: Pool = createPool();
 
@@ -306,4 +307,142 @@ export async function getPaystackOrderByProviderReference(reference: string): Pr
     throw new Error('Stored payment order amount exceeds safe integer range.');
   }
   return order;
+}
+
+
+/**
+ * Reconcile a previously verified Paystack NGN receipt using independently
+ * verified FX evidence. The pending receipt remains immutable and excluded;
+ * a second, linked verified ledger fact records the conservative USD value.
+ * This function never fetches a rate and never moves money.
+ */
+export async function recordVerifiedNgnReceiptValuation(input: {
+  ownerUid: string;
+  providerTransactionId: number;
+  quote: VerifiedNgnUsdQuote;
+}): Promise<{
+  valuationEvidenceId: string;
+  ledgerEventId: string;
+  valuation: ReturnType<typeof valueVerifiedNgnReceiptInUsd>;
+  duplicate: boolean;
+}> {
+  const ownerUid = requiredText(input.ownerUid, 'owner UID', 256);
+  if (!Number.isSafeInteger(input.providerTransactionId) || input.providerTransactionId <= 0) {
+    throw new Error('Invalid Paystack provider transaction ID.');
+  }
+  const quote = input.quote;
+  const now = new Date().toISOString();
+
+  return inTransaction(async (client) => {
+    const selected = await client.query(
+      `SELECT e.id AS source_event_id,e.user_id,e.amount_minor,e.currency,e.occurred_at,
+              e.status,e.event_type,e.source,e.provider_reference,e.evidence_reference,
+              e.evidence_sha256,s.provider_transaction_id
+         FROM jerry_payment_settlements s
+         JOIN jerry_business_financial_events e
+           ON e.user_id=s.user_id
+          AND e.idempotency_key='paystack:settlement:' || s.provider_transaction_id::text
+         JOIN users u ON u.id=s.user_id
+        WHERE u.uid=$1 AND s.provider='paystack' AND s.provider_transaction_id=$2
+        FOR UPDATE OF e`,
+      [ownerUid, input.providerTransactionId],
+    );
+    const source = selected.rows[0];
+    if (!source) throw new Error('No owner-scoped verified Paystack receipt exists for this transaction.');
+    if (source.event_type !== 'receipt' || source.source !== 'paystack' ||
+        source.currency !== 'NGN' || source.status !== 'pending') {
+      throw new Error('Paystack receipt is not eligible for first-time FX reconciliation.');
+    }
+    const amountKobo = Number(source.amount_minor);
+    if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0) {
+      throw new Error('Stored NGN receipt amount is outside the safe integer range.');
+    }
+
+    const valuation = valueVerifiedNgnReceiptInUsd({
+      amountKobo,
+      occurredAt: new Date(source.occurred_at).toISOString(),
+      quote,
+      now,
+    });
+    const quoteDigest = sha256(JSON.stringify({
+      quoteId: quote.quoteId,
+      source: quote.source,
+      ngnPerUsd: quote.ngnPerUsd,
+      observedAt: quote.observedAt,
+      validUntil: quote.validUntil,
+      verifiedAt: quote.verifiedAt,
+      evidenceReference: quote.evidenceReference,
+      evidenceSha256: quote.evidenceSha256,
+    }));
+
+    const existing = await client.query(
+      `SELECT id,quote_id,quote_digest,usd_amount_minor,ngn_per_usd
+         FROM jerry_fx_valuation_evidence
+        WHERE source_financial_event_id=$1`,
+      [source.source_event_id],
+    );
+    if (existing.rows[0]) {
+      const row = existing.rows[0];
+      if (row.quote_id !== quote.quoteId || row.quote_digest !== quoteDigest ||
+          Number(row.usd_amount_minor) !== valuation.targetCurrencyMinor) {
+        throw new Error('Receipt already has a different FX valuation; append-only evidence requires manual review.');
+      }
+      const ledger = await client.query(
+        `SELECT id FROM jerry_business_financial_events
+          WHERE user_id=$1 AND idempotency_key=$2`,
+        [source.user_id, `paystack:fx-valuation:${input.providerTransactionId}:${quoteDigest}`],
+      );
+      if (!ledger.rows[0]) throw new Error('FX valuation evidence has no verified ledger event; manual review required.');
+      return {
+        valuationEvidenceId: String(row.id),
+        ledgerEventId: String(ledger.rows[0].id),
+        valuation,
+        duplicate: true,
+      };
+    }
+
+    const valuationEvidenceId = randomUUID();
+    const ledgerEventId = randomUUID();
+    const providerReference = `paystack-fx:${input.providerTransactionId}:${quoteDigest.slice(0, 24)}`;
+    const idempotencyKey = `paystack:fx-valuation:${input.providerTransactionId}:${quoteDigest}`;
+    const combinedEvidenceReference = `receipt:${source.evidence_reference};fx:${quote.evidenceReference.trim()}`;
+    const combinedEvidenceHash = sha256(JSON.stringify({
+      receiptEvidenceSha256: source.evidence_sha256,
+      quoteDigest,
+      valuation,
+    }));
+
+    await client.query(
+      `INSERT INTO jerry_fx_valuation_evidence
+        (id,user_id,source_financial_event_id,provider_transaction_id,quote_id,quote_digest,
+         source,ngn_per_usd,quote_observed_at,quote_valid_until,quote_verified_at,
+         source_evidence_reference,source_evidence_sha256,source_amount_minor,
+         usd_amount_minor,rounding)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'down_to_nearest_usd_cent')`,
+      [valuationEvidenceId, source.user_id, source.source_event_id, input.providerTransactionId,
+        quote.quoteId, quoteDigest, quote.source, quote.ngnPerUsd, new Date(quote.observedAt),
+        new Date(quote.validUntil), new Date(quote.verifiedAt), quote.evidenceReference.trim(),
+        quote.evidenceSha256, amountKobo, valuation.targetCurrencyMinor],
+    );
+
+    await client.query(
+      `INSERT INTO jerry_business_financial_events
+        (id,user_id,event_type,status,amount_minor,currency,usd_amount_minor,fx_rate,
+         occurred_at,verified_at,source,provider_reference,evidence_reference,
+         evidence_sha256,idempotency_key,metadata)
+       VALUES ($1,$2,'receipt','verified',$3,'NGN',$4,$5,$6,$7,'paystack',$8,$9,$10,$11,$12::jsonb)`,
+      [ledgerEventId, source.user_id, amountKobo, valuation.targetCurrencyMinor,
+        quote.ngnPerUsd, source.occurred_at, now, providerReference,
+        combinedEvidenceReference, combinedEvidenceHash, idempotencyKey,
+        JSON.stringify({
+          sourceFinancialEventId: source.source_event_id,
+          providerTransactionId: input.providerTransactionId,
+          fxValuationEvidenceId: valuationEvidenceId,
+          fxQuoteId: quote.quoteId,
+          rounding: valuation.rounding,
+        })],
+    );
+
+    return { valuationEvidenceId, ledgerEventId, valuation, duplicate: false };
+  });
 }
