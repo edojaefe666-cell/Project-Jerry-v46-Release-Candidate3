@@ -32,7 +32,7 @@ export function summarizeOwnerLedgerRows(
     let usdAmountMinor: number | null = null;
     if (row.status === 'verified') {
       const raw = row.usdAmountMinor;
-      if (typeof raw === 'string' && /^\\d+$/.test(raw)) {
+      if (typeof raw === 'string' && /^\d+$/.test(raw)) {
         const parsed = Number(raw);
         if (Number.isSafeInteger(parsed) && parsed > 0) usdAmountMinor = parsed;
       } else if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) {
