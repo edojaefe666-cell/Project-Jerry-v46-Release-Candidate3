@@ -10,6 +10,7 @@ import {
   jsonb,
   pgTable,
   serial,
+  unique,
   uniqueIndex,
   text,
   timestamp,
@@ -357,7 +358,7 @@ export const engineeringProjects = pgTable('engineering_projects', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
-  ownerIdUnique: uniqueIndex('engineering_projects_owner_id_unique').on(table.userId, table.id),
+  ownerIdUnique: unique('engineering_projects_owner_id_unique').on(table.userId, table.id),
   ownerUpdatedIndex: index('engineering_projects_owner_updated_idx').on(table.userId, table.updatedAt),
 }));
 
