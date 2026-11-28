@@ -42,3 +42,26 @@ test('rejects invalid capital estimates and missing required model fields', () =
     sources, interests: ['AI services'], availableCapitalUsd: 1000,
   }), /title/);
 });
+
+
+test('rejects missing or malformed research context before interpreting model output', () => {
+  assert.throws(() => parseOpportunityScan({
+    raw: JSON.stringify([entry]), sources, interests: [], availableCapitalUsd: 1000,
+  }), /research interest/);
+  assert.throws(() => parseOpportunityScan({
+    raw: JSON.stringify([entry]), sources, interests: ['  '], availableCapitalUsd: 1000,
+  }), /research interest/);
+  assert.throws(() => parseOpportunityScan({
+    raw: JSON.stringify([entry]), sources, interests: ['AI services'], availableCapitalUsd: -1,
+  }), /Available capital/);
+  assert.throws(() => parseOpportunityScan({
+    raw: JSON.stringify([entry]), sources: [], interests: ['AI services'], availableCapitalUsd: 1000,
+  }), /HTTPS references/);
+  assert.throws(() => parseOpportunityScan({
+    raw: JSON.stringify([entry]), sources: [{ ...sources[0], url: 'http://example.com/report' }],
+    interests: ['AI services'], availableCapitalUsd: 1000,
+  }), /HTTPS references/);
+  assert.throws(() => parseOpportunityScan({
+    raw: 'x'.repeat(100_001), sources, interests: ['AI services'], availableCapitalUsd: 1000,
+  }), /supported size/);
+});
