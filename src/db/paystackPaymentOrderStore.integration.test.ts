@@ -15,7 +15,7 @@ test('Paystack payment orders persist and remain isolated between owners', {
   const suffix = randomUUID();
   const ownerA = { uid: `paystack-order-A-${suffix}`, email: `paystack-a-${suffix}@example.invalid` };
   const ownerB = { uid: `paystack-order-B-${suffix}`, email: `paystack-b-${suffix}@example.invalid` };
-  let orderId = '';
+  const orderIds: string[] = [];
   try {
     await pool.query('INSERT INTO users(uid,email) VALUES ($1,$2),($3,$4)',
       [ownerA.uid, ownerA.email, ownerB.uid, ownerB.email]);
@@ -23,11 +23,11 @@ test('Paystack payment orders persist and remain isolated between owners', {
       ownerUid: ownerA.uid, amountMinor: 125000, currency: 'NGN',
       purpose: 'Jerry digital product order', ttlMs: 5 * 60 * 1000,
     });
-    orderId = order.id;
+    orderIds.push(order.id);
     assert.equal(order.amountMinor, 125000);
     assert.equal(order.currency, 'NGN');
     assert.match(order.providerReference, /^jerry_[a-f0-9]{32}$/);
-    assert.equal(await getPaystackPaymentOrder(ownerA.uid, order.id)?.then(x => x?.id), order.id);
+    assert.equal((await getPaystackPaymentOrder(ownerA.uid, order.id))?.id, order.id);
     assert.equal(await getPaystackPaymentOrder(ownerB.uid, order.id), null,
       'A different authenticated owner must not discover the order.');
     await assert.rejects(() => createPaystackPaymentOrder({
@@ -40,10 +40,10 @@ test('Paystack payment orders persist and remain isolated between owners', {
       ownerUid: ownerB.uid, amountMinor: 125000, currency: 'NGN',
       purpose: 'Second independent owner order',
     });
-    assert.notEqual(second.id, order.id);
+    orderIds.push(second.id);\n    assert.notEqual(second.id, order.id);
     assert.notEqual(second.providerReference, order.providerReference);
   } finally {
-    if (orderId) await pool.query('DELETE FROM jerry_payment_orders WHERE id=$1', [orderId]);
+    if (orderIds.length) await pool.query('DELETE FROM jerry_payment_orders WHERE id = ANY($1::text[])', [orderIds]);
     await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[ownerA.uid, ownerB.uid]]);
     await pool.end();
   }
