@@ -114,3 +114,43 @@ The approval must be explicit, authenticated, scoped, revocable and auditable. N
 - Calls/SMS/voicemail live: **no**.
 - Birmingham cloud egress provisioned or verified: **no**.
 - Paid activation or spending approved: **no**.
+
+## 9. Implemented code foundation (not yet deployed)
+
+The development branch now contains:
+- `src/lib/jerryPhoneProvider.ts`: Twilio request-signature validation, AES-256-GCM field encryption and delivery-status normalization.
+- `src/routes/jerryPhone.ts`: authenticated read-only service status, approved-device presence heartbeat, signed inbound-SMS webhook and signed SMS delivery-status callback.
+- `src/lib/jerryPhoneProvider.test.ts`: unit coverage for signature verification, tampering, encryption envelope and delivery-state mapping.
+- `server.ts`: mounts the router at `/api/jerry/phone`.
+- `package.json`: adds the provider security tests to the test suite.
+- `drizzle/0030_jerry_online_phone.sql` and `0031_jerry_phone_message_delivery_state.sql`: persistence and encrypted-message immutability controls.
+
+### Required secret configuration (not set by this change)
+
+- `TWILIO_AUTH_TOKEN`: Twilio auth token, stored only as a cloud secret.
+- `JERRY_PHONE_TWILIO_INBOUND_SMS_WEBHOOK_URL`: exact public HTTPS URL configured for the Twilio inbound SMS webhook, including path and any query string.
+- `JERRY_PHONE_TWILIO_SMS_STATUS_WEBHOOK_URL`: exact public HTTPS URL configured for Twilio SMS status callbacks.
+- `JERRY_PHONE_DATA_ENCRYPTION_KEY`: base64-encoded random 32-byte AES key, held only in the cloud secret manager and backed up/recovered under Jerry's key-management policy.
+
+Do not put any of these values in Android assets, source control, client JavaScript, logs or support tickets. A missing secret causes webhook processing to fail closed.
+
+### Current API surface
+
+- `GET /api/jerry/phone/status`: owner-authenticated, no-store status. Device presence becomes offline when its last heartbeat is older than 90 seconds.
+- `POST /api/jerry/phone/presence/heartbeat`: owner-authenticated heartbeat from a device registration that is already approved. This endpoint updates presence only.
+- `POST /api/jerry/phone/webhooks/twilio/sms/inbound`: signature-verified inbound SMS; encrypted phone endpoints and body are persisted; webhook event IDs are deduplicated.
+- `POST /api/jerry/phone/webhooks/twilio/sms/status`: signature-verified outbound-message delivery callback. No outbound sender is currently enabled.
+
+### Explicitly not complete
+
+The current code does **not** yet:
+- purchase, reserve or activate a phone number;
+- provision Twilio resources or perform paid API requests;
+- send outbound SMS or place outbound calls;
+- answer or route incoming voice calls;
+- provide WebRTC voice client tokens or Android incoming-call UI;
+- record, encrypt or store voicemail audio;
+- configure Birmingham egress or verify an IP geolocation;
+- render a Jerry Online Phone screen in the Android app.
+
+These are remaining engineering tasks, not capabilities to imply from the database and webhook foundation. Provider webhook handling must pass CI and deployment security review before any production configuration is attempted.
