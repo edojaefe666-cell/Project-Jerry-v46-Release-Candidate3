@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_JERRY_STATE } from './seedData';
 import { buildWealthOperatingReport, JERRY_DAILY_REVENUE_TARGET_USD } from './wealthEngine';
+import type { WalletTransaction } from './types';
 import type { ProductiveAsset } from './wealthEngine';
 
 const now = '2026-11-28T12:00:00.000Z';
 
-function receipt(overrides: Record<string, unknown> = {}) {
+function receipt(overrides: Partial<WalletTransaction> = {}): WalletTransaction {
   return {
     id: 'receipt-1',
     timestamp: now,
