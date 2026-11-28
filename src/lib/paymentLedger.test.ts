@@ -55,6 +55,15 @@ test('unverified invoices and owner-entered receipts do not count as verified re
   assert.equal(result.transactionCount, 0);
 });
 
+test('subtracts verified partial refunds from settled revenue', () => {
+  const records = [
+    payment({ id: 'partial-refund', refundAmountUsd: 200 }),
+  ];
+  const result = calculateUnifiedBusinessRevenueUsd(records, [], now, 'day');
+  assert.equal(result.confirmedBusinessRevenueUsd, 805);
+  assert.equal(result.transactionCount, 1);
+});
+
 test('rejects settlement evidence whose amount or currency differs from the payment record', () => {
   const records = [
     payment({ id: 'amount-mismatch', amount: 2000000 }),
