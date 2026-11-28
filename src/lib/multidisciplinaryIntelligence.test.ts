@@ -44,3 +44,52 @@ test('does not pretend an unrecognized task has a known specialist', () => {
   assert.deepEqual(result.primary, []);
   assert.match(result.rationale, /ask clarifying questions/);
 });
+
+import { assessTechnicalKnowledge, createIntegratedEngineeringPlan } from './multidisciplinaryIntelligence.ts';
+
+test('creates integrated cross-disciplinary workstreams and shared validation checks', () => {
+  const plan = createIntegratedEngineeringPlan({
+    title: 'Model an autonomous electric vehicle fleet',
+    description: 'Combine physics, mathematics, sensors, control systems, AI, cloud networks, cybersecurity and financial computing.',
+  });
+  assert.ok(plan.disciplines.includes('interdisciplinary_computing'));
+  assert.ok(plan.disciplines.includes('robotics_autonomous_systems'));
+  assert.ok(plan.disciplines.includes('artificial_intelligence_machine_learning'));
+  assert.ok(plan.disciplines.includes('cybersecurity_information_assurance'));
+  assert.equal(plan.workstreams.length, plan.disciplines.length);
+  assert.ok(plan.integrationChecks.length >= 4);
+  assert.ok(plan.ownerApprovalBoundaries.some((item) => item.includes('emergency stop')));
+});
+
+test('preserves owner-selected disciplines even when task wording does not infer them', () => {
+  const plan = createIntegratedEngineeringPlan(
+    { title: 'Build a useful tool', description: 'Create a prototype.' },
+    ['financial_computing' as never, 'software_engineering'],
+  );
+  assert.ok(plan.disciplines.includes('software_engineering'));
+  assert.ok(!plan.disciplines.includes('financial_computing' as never));
+});
+
+test('labels knowledge verified only with traceable evidence and independent reproduction', () => {
+  const verified = assessTechnicalKnowledge({
+    claim: 'The encryption implementation passes the documented test vectors.',
+    evidence: ['CI test report and reproducible test-vector results'],
+    confidence: 0.95,
+    independentlyReproduced: true,
+  });
+  assert.equal(verified.status, 'verified');
+  const provisional = assessTechnicalKnowledge({
+    claim: 'The proposed model should generalize to production traffic.',
+    evidence: ['Initial offline benchmark results'],
+    confidence: 0.82,
+    independentlyReproduced: false,
+  });
+  assert.equal(provisional.status, 'provisional');
+  const unverified = assessTechnicalKnowledge({
+    claim: 'This approach is the fastest.',
+    evidence: [],
+    confidence: 0.99,
+    independentlyReproduced: true,
+  });
+  assert.equal(unverified.status, 'unverified');
+});
