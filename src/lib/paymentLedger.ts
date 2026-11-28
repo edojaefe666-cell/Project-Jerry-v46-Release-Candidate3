@@ -47,8 +47,16 @@ export function calculateUnifiedBusinessRevenueUsd(
       && Boolean(record.verificationEvidence?.reference?.trim())
       && ['provider_webhook', 'provider_api', 'bank_statement', 'on_chain'].includes(record.verificationEvidence?.source ?? '');
     const amount = Number(record.settledAmountUsd);
+    const originalAmount = Number(record.amount);
+    const currency = record.currency.trim().toUpperCase();
+    const evidenceMatchesPayment = Number.isFinite(originalAmount)
+      && originalAmount > 0
+      && /^[A-Z]{3}$/.test(currency)
+      && Number(record.verificationEvidence?.verifiedAmount) === originalAmount
+      && record.verificationEvidence?.verifiedCurrency?.trim().toUpperCase() === currency;
     if (!inPeriod(record.settledAt ?? record.createdAt)
       || !evidenceIsValid
+      || !evidenceMatchesPayment
       || !Number.isFinite(amount)
       || amount <= 0) {
       excluded += 1;
