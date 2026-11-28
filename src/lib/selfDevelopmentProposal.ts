@@ -1,24 +1,9 @@
 import { createSharedApproval, listSharedApprovals, type SharedApproval } from '../db/approvalStore.ts';
 import { assessSelfDevelopmentFund, type SelfDevelopmentFundSnapshot } from './wealthEngine.ts';
+import type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
+import { validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
 
-export interface SelfDevelopmentUpgradeProposal {
-  id: string;
-  title: string;
-  capabilityGap: string;
-  proposedChange: string;
-  vendor: string;
-  recipient: string;
-  purpose: string;
-  amountUsd: number;
-  recurringCostUsd: number;
-  durationMonths: number;
-  expectedBenefit: string;
-  risks: string[];
-  alternatives: string[];
-  successCriteria: string[];
-  rollbackPlan: string;
-  fundingSource: 'verified_business_surplus';
-}
+export type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
 
 export interface SelfDevelopmentProposalRecord {
   proposal: SelfDevelopmentUpgradeProposal;
@@ -37,18 +22,8 @@ export async function submitSelfDevelopmentProposal(input: {
 }): Promise<SelfDevelopmentProposalRecord> {
   const ownerUid = input.ownerUid.trim();
   const p = input.proposal;
-  if (!ownerUid || !p.id || !p.title.trim() || !p.capabilityGap.trim() ||
-      !p.proposedChange.trim() || !p.vendor.trim() || !p.recipient.trim() ||
-      !p.purpose.trim() || !p.expectedBenefit.trim() || !p.rollbackPlan.trim() ||
-      !p.alternatives.length || !p.successCriteria.length || !p.risks.length ||
-      !Number.isFinite(p.amountUsd) || p.amountUsd <= 0 ||
-      !Number.isFinite(p.recurringCostUsd) || p.recurringCostUsd < 0 ||
-      !Number.isInteger(p.durationMonths) || p.durationMonths < 1 || p.durationMonths > 36 ||
-      p.fundingSource !== 'verified_business_surplus') {
-    throw new Error('Upgrade proposal is incomplete or invalid.');
-  }
+  const totalCost = validateSelfDevelopmentProposal(p);
   const fund = assessSelfDevelopmentFund(input.fundSnapshot);
-  const totalCost = Math.round((p.amountUsd + p.recurringCostUsd * p.durationMonths) * 100) / 100;
   if (fund.status !== 'available_for_proposal' || totalCost > fund.availableToProposeUsd) {
     throw new Error('Proposal exceeds the reconciled self-development fund ceiling or records are unavailable.');
   }
