@@ -10,6 +10,7 @@ import {
   Database,
   Code2,
   ShieldCheck,
+  Workflow,
   Menu,
   X,
   LogIn,
@@ -66,6 +67,7 @@ import { WalletDashboard } from './components/WalletDashboard';
 import { VoiceVisionStudio } from './components/VoiceVisionStudio';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
+import { EngineeringDashboard } from './components/EngineeringDashboard';
 
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Hub', icon: LayoutDashboard },
@@ -77,6 +79,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'voice_vision', label: 'Voice & Vision', icon: Mic },
   { id: 'self_growth', label: 'Self-Growth & Code', icon: Code2 },
   { id: 'memory', label: 'Memory & System', icon: Database },
+  { id: 'engineering', label: 'Engineering', icon: Workflow },
   { id: 'approvals', label: 'Approval Center', icon: ShieldCheck },
 ];
 
@@ -1471,6 +1474,8 @@ export default function App() {
                   }
                 />
               )}
+
+              {activeTab === 'engineering' && <EngineeringDashboard />}
 
               {activeTab === 'approvals' && <SecurityApprovals />}
 
