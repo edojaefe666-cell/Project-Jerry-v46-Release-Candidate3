@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual, createCipheriv, randomBytes } from 'node:crypto';
+import { createHmac, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 export type TwilioWebhookParameters = Record<string, string>;
 
@@ -61,4 +61,22 @@ export function mapTwilioMessageStatus(status: string): 'queued' | 'sending' | '
     case 'canceled': return 'failed';
     default: return 'failed';
   }
+}
+
+export function decryptPhoneField(envelopeBase64: string, base64Key: string): string {
+  const key = Buffer.from(base64Key, 'base64');
+  if (key.length !== 32) throw new Error('Jerry phone encryption key must decode to exactly 32 bytes.');
+  const envelope = JSON.parse(Buffer.from(envelopeBase64, 'base64').toString('utf8')) as {
+    version?: number; algorithm?: string; iv?: string; tag?: string; ciphertext?: string;
+  };
+  if (envelope.version !== 1 || envelope.algorithm !== 'AES-256-GCM' ||
+      !envelope.iv || !envelope.tag || !envelope.ciphertext) {
+    throw new Error('Jerry phone encrypted field envelope is invalid.');
+  }
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(envelope.ciphertext, 'base64')),
+    decipher.final(),
+  ]).toString('utf8');
 }
