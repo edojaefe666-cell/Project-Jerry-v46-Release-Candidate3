@@ -15,7 +15,7 @@ export function summarizeOwnerLedgerRows(
   asOf = new Date().toISOString(),
 ): OwnerLedgerSummary {
   if (!Array.isArray(rows) || !Number.isSafeInteger(authoritativeCount) ||
-      authoritativeCount <= 0 || authoritativeCount !== rows.length ||
+      authoritativeCount < 0 || authoritativeCount !== rows.length ||
       !Number.isFinite(Date.parse(asOf))) {
     throw new Error('Ledger snapshot cannot be reconciled.');
   }
