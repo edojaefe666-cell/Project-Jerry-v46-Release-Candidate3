@@ -63,6 +63,7 @@ import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
+import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
 import {
   getWorkspaceForUser,
@@ -3199,6 +3200,33 @@ async function startServer() {
     } finally {
       res.off('close', cancelOnDisconnect);
       execution.release();
+    }
+  });
+
+  // Read-only owner-scoped view of Jerry self-development approval proposals.
+  // The owner identity is taken only from the authenticated session.
+  app.get('/api/jerry/self-development/proposals', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const ownerUid = req.user!.uid;
+      const proposals = await listSelfDevelopmentProposals(ownerUid);
+      res.json({
+        proposals: proposals.map((approval) => ({
+          approvalId: approval.id,
+          status: approval.status,
+          createdAt: approval.createdAt,
+          decidedAt: approval.decidedAt,
+          amountUsd: approval.amountUsd,
+          scope: approval.scope,
+          consumedAt: approval.consumedAt,
+        })),
+        financialExecutionAuthorized: false,
+      });
+    } catch {
+      res.status(503).json({
+        error: 'Self-development proposal records are temporarily unavailable.',
+        proposals: [],
+        financialExecutionAuthorized: false,
+      });
     }
   });
 
