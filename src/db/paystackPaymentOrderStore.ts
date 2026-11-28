@@ -446,3 +446,100 @@ export async function recordVerifiedNgnReceiptValuation(input: {
     return { valuationEvidenceId, ledgerEventId, valuation, duplicate: false };
   });
 }
+
+
+/**
+ * Authoritative owner-scoped read-only ledger summary. Reconciliation is
+ * derived from a repeatable-read database snapshot and exact row count; no
+ * browser-provided events, counts, or flags are accepted.
+ */
+export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): Promise<{
+  asOf: string;
+  eventCount: number;
+  totals: import('../lib/businessFinancialLedger.ts').BusinessFinancialLedgerTotals;
+  operatingProfitUsd: number;
+  availableSurplusUsd: number;
+}> {
+  const uid = requiredText(ownerUid, 'owner UID', 256);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const rows = await client.query(
+      `SELECT e.event_type,e.status,e.currency,e.usd_amount_minor
+         FROM jerry_business_financial_events e
+         JOIN users u ON u.id=e.user_id
+        WHERE u.uid=$1
+        ORDER BY e.created_at ASC,e.id ASC`,
+      [uid],
+    );
+    const countResult = await client.query(
+      `SELECT count(*)::text AS event_count
+         FROM jerry_business_financial_events e
+         JOIN users u ON u.id=e.user_id
+        WHERE u.uid=$1`,
+      [uid],
+    );
+    const countText = countResult.rows[0]?.event_count;
+    if (typeof countText !== 'string' || !/^\d+$/.test(countText)) {
+      throw new Error('Ledger reconciliation count is invalid.');
+    }
+    const evidenceCount = Number(countText);
+    if (!Number.isSafeInteger(evidenceCount) || evidenceCount !== rows.rows.length) {
+      throw new Error('Ledger snapshot is incomplete or exceeds safe row-count limits.');
+    }
+    const events: import('../lib/businessFinancialLedger.ts').VerifiedBusinessFinancialEvent[] =
+      rows.rows.map((row) => {
+        const eventType = row.event_type;
+        const status = row.status;
+        const currency = row.currency;
+        if (typeof eventType !== 'string' || typeof status !== 'string' ||
+            !['receipt','refund','chargeback','provider_fee','bank_fee','operating_expense','tax_obligation','protected_reserve','commitment'].includes(eventType) ||
+            !['pending','verified','reversed'].includes(status) ||
+            typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
+          throw new Error('Ledger contains an unsupported or malformed accounting row.');
+        }
+        let usdAmountMinor: number | null = null;
+        if (status === 'verified') {
+          const raw = row.usd_amount_minor;
+          if (typeof raw === 'string' && /^\d+$/.test(raw)) {
+            const parsed = Number(raw);
+            if (Number.isSafeInteger(parsed) && parsed > 0) usdAmountMinor = parsed;
+          } else if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) {
+            usdAmountMinor = raw;
+          }
+        }
+        return {
+          eventType: eventType as import('../lib/businessFinancialLedger.ts').BusinessFinancialEventType,
+          status: status as 'pending' | 'verified' | 'reversed',
+          usdAmountMinor,
+        };
+      });
+    const { calculateBusinessFinancialLedgerTotals, availableBusinessSurplusUsd } =
+      await import('../lib/businessFinancialLedger.ts');
+    const totals = calculateBusinessFinancialLedgerTotals(events, {
+      complete: true,
+      evidenceCount,
+    });
+    if (!totals.reconciled) {
+      throw new Error('Ledger evidence is incomplete or cannot be safely reconciled.');
+    }
+    const operatingProfitUsd = Math.round((
+      totals.verifiedSettledReceiptsUsd - totals.refundsAndChargebacksUsd
+      - totals.providerAndBankFeesUsd - totals.operatingExpensesUsd
+    ) * 100) / 100;
+    const availableSurplusUsd = availableBusinessSurplusUsd(totals);
+    await client.query('COMMIT');
+    return {
+      asOf: new Date().toISOString(),
+      eventCount: evidenceCount,
+      totals,
+      operatingProfitUsd,
+      availableSurplusUsd,
+    };
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
