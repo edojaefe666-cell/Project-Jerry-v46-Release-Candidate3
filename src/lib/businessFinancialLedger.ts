@@ -133,7 +133,11 @@ export function availableBusinessSurplusUsd(totals: BusinessFinancialLedgerTotal
     totals.existingCommitmentsUsd,
   ].map(cents);
   if (receipts === null || deductions.some((value) => value === null)) return 0;
-  const totalDeductions = deductions.reduce((sum, value) => sum + (value ?? 0n), 0n);
+  let totalDeductions = 0n;
+  for (const value of deductions) {
+    if (value === null) return 0;
+    totalDeductions += value;
+  }
   const surplus = receipts - totalDeductions;
   if (surplus <= 0n || surplus > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
   return Number(surplus) / 100;
@@ -153,7 +157,12 @@ export function businessOperatingProfitUsd(totals: BusinessFinancialLedgerTotals
     totals.operatingExpensesUsd,
   ].map(toCents);
   if (receipts === null || deductions.some((value) => value === null)) return 0;
-  const profit = receipts - deductions.reduce((sum, value) => sum + (value ?? 0n), 0n);
+  let totalDeductions = 0n;
+  for (const value of deductions) {
+    if (value === null) return 0;
+    totalDeductions += value;
+  }
+  const profit = receipts - totalDeductions;
   if (profit < -BigInt(Number.MAX_SAFE_INTEGER) || profit > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
   return Number(profit) / 100;
 }
