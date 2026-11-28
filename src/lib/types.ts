@@ -88,6 +88,8 @@ export interface Goal {
   category: 'Revenue' | 'Product' | 'Automation' | 'Investment';
   status: 'proposed' | 'authorized' | 'in_progress' | 'completed';
   origin: 'jerry_recommended' | 'collaborative' | 'owner_assigned';
+  /** Proposal provenance; goal creation is planning only. */
+  sourceProposalId?: string;
   evaluation: GoalEvaluation;
   phases: ProjectPhaseNode[]; // Levels 3-8
   createdAt: string;
@@ -532,6 +534,8 @@ export interface OpportunityProjectProposal {
   /** Owner decision metadata; acceptance does not authorize execution or spending. */
   decisionAt?: string;
   ownerDecisionNote?: string;
+  /** Links the accepted proposal to its single generated goal draft. */
+  goalId?: string;
   createdAt: string;
 }
 
