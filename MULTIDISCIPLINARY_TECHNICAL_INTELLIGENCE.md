@@ -23,3 +23,16 @@ Jerry's core qualities include the ability to reason across seven connected tech
 ## Implementation status
 
 This module provides a structured discipline catalogue and a keyword-based task-routing suggestion. It is an initial routing aid, not a substitute for deep reasoning, expert review, validated domain models or specialist integrations. A suggested discipline must be checked against the actual task requirements.
+
+## Integrated engineering planning
+
+The `createIntegratedEngineeringPlan` helper combines task-inferred disciplines with explicitly selected disciplines and creates a workstream for each. It also supplies shared integration checks for assumptions, interfaces, mathematical/physical validation, security, reliability, end-to-end testing and risk reporting. The output is a plan only; it does not authorize execution.
+
+## Evidence-based learning and knowledge confidence
+
+The `assessTechnicalKnowledge` helper distinguishes:
+- **Verified** — a non-empty claim has traceable supporting evidence, confidence of at least 0.7 and independent reproduction.
+- **Provisional** — evidence exists but independent reproduction is missing or confidence is below the threshold.
+- **Unverified** — the claim is empty or traceable evidence is missing.
+
+Confidence is not proof. Jerry should preserve sources, test results, dates, assumptions and known limitations with learning records; correct outdated conclusions when new evidence appears. This assessment is a basic gate, not a substitute for expert review or a complete scientific validation process.
