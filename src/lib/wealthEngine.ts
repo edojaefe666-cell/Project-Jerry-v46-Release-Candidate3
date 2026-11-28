@@ -1,4 +1,4 @@
-import type { JerryState, ProductiveAsset } from './types';
+import type { BusinessOpportunity, JerryState, ProductiveAsset } from './types';
 export type { ProductiveAsset, ProductiveAssetKind } from './types';
 import {
   calculateUnifiedPortfolio,
