@@ -63,6 +63,7 @@ import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
+import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
@@ -2931,6 +2932,73 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'Opportunity review could not be safely saved.' });
+    }
+  });
+
+  app.get('/api/jerry/opportunity-project-proposals', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required.' });
+        return;
+      }
+      const workspace = await getWorkspaceForUser(req.user!.uid, email);
+      const proposals = workspace?.opportunityProjectProposals ?? [];
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ proposals: proposals.slice(-200).reverse(), count: proposals.length });
+    } catch {
+      res.status(503).json({ error: 'Opportunity project proposals are temporarily unavailable.' });
+    }
+  });
+
+  app.post('/api/jerry/opportunities/:id/project-proposal', requireAuth, async (req: AuthRequest, res) => {
+    if (req.body && typeof req.body === 'object' && Object.keys(req.body).length > 0) {
+      res.status(400).json({ error: 'This endpoint accepts no client-supplied project, financial, or execution fields.' });
+      return;
+    }
+    try {
+      const email = req.user!.email;
+      if (typeof email !== 'string' || !email.trim()) {
+        res.status(503).json({ error: 'A verified owner email is required.' });
+        return;
+      }
+      const proposalId = randomUUID();
+      const createdAt = new Date().toISOString();
+      let created: OpportunityProjectProposal | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const proposal = createOpportunityProjectProposal(
+          state.opportunityAlerts ?? [],
+          state.opportunityProjectProposals ?? [],
+          req.params.id,
+          proposalId,
+          createdAt,
+        );
+        created = proposal;
+        return {
+          ...state,
+          opportunityProjectProposals: addOpportunityProjectProposal(
+            state.opportunityProjectProposals ?? [],
+            proposal,
+          ),
+        };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json({
+        proposal: created,
+        financialExecutionAuthorized: false,
+        executionStarted: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity alert was not found.' });
+        return;
+      }
+      if (/owner-reviewed|already exists|invalid/i.test(message)) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'The project proposal could not be safely saved.' });
     }
   });
 
