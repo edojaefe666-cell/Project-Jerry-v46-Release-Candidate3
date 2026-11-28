@@ -141,9 +141,22 @@ export async function recordVerifiedPaystackSettlement(
     if (!order) throw new Error('No matching Jerry payment order.');
     if (order.status === 'settled') {
       const existing = await client.query(
-        'SELECT id FROM jerry_payment_settlements WHERE order_id=$1', [order.id]);
+        'SELECT id,provider_transaction_id FROM jerry_payment_settlements WHERE order_id=$1', [order.id]);
       if (existing.rows[0]) {
-        return { settlementId: String(existing.rows[0].id), orderId: String(order.id), ledgerEventId: '' };
+        if (Number(existing.rows[0].provider_transaction_id) !== input.transactionId) {
+          throw new Error('Payment order is already settled by a different provider transaction.');
+        }
+        const ledgerEvent = await client.query(
+          'SELECT id FROM jerry_business_financial_events WHERE user_id=$1 AND idempotency_key=$2',
+          [order.user_id, `paystack:settlement:${input.transactionId}`]);
+        if (!ledgerEvent.rows[0]) {
+          throw new Error('Settled payment has no corresponding ledger evidence; manual review required.');
+        }
+        return {
+          settlementId: String(existing.rows[0].id),
+          orderId: String(order.id),
+          ledgerEventId: String(ledgerEvent.rows[0].id),
+        };
       }
       throw new Error('Payment order state is inconsistent; manual review required.');
     }
