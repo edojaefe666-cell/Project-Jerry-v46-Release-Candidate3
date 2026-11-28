@@ -180,6 +180,56 @@ export async function createSharedApproval(input: {
   });
 }
 
+/**
+ * Atomically create one owner-scoped Jerry self-development proposal.
+ * A transaction-scoped advisory lock serializes concurrent submissions for
+ * the same owner/proposal ID; the uniqueness check and insert share a txn.
+ */
+export async function createSelfDevelopmentApproval(input: {
+  ownerUid: string;
+  proposalId: string;
+  summary: string;
+  amountUsd: number;
+  scope: Record<string, unknown>;
+}): Promise<SharedApproval> {
+  const ownerUid = input.ownerUid.trim();
+  const proposalId = input.proposalId.trim();
+  const summary = input.summary.trim();
+  if (!ownerUid || ownerUid.length > 256 || !proposalId || proposalId.length > 128 ||
+      !summary || summary.length > 1000) {
+    throw new Error('Owner, proposal ID and bounded summary are required.');
+  }
+  validate('financial_commitment', input.amountUsd, input.scope);
+  if (input.scope.kind !== 'jerry_self_development' || input.scope.proposalId !== proposalId) {
+    throw new Error('Self-development approval scope must bind the exact proposal ID.');
+  }
+  const id = randomUUID();
+  return transaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [
+      `jerry-self-development-proposal:${ownerUid}`, proposalId,
+    ]);
+    const existing = await client.query(
+      `SELECT id FROM jerry_security_approvals
+        WHERE owner_uid=$1 AND action='financial_commitment'
+          AND scope_json->>'kind'='jerry_self_development'
+          AND scope_json->>'proposalId'=$2
+        LIMIT 1`,
+      [ownerUid, proposalId],
+    );
+    if (existing.rows.length) throw new Error('A proposal with this owner-scoped ID already exists; use a new proposal ID.');
+    const result = await client.query(
+      `INSERT INTO jerry_security_approvals(id,owner_uid,action,summary,amount_usd,scope_json,scope_hash,status,created_at)
+       VALUES($1,$2,'financial_commitment',$3,$4,$5::jsonb,$6,'pending',now()) RETURNING *`,
+      [id, ownerUid, summary, input.amountUsd, JSON.stringify(canonicalize(input.scope)), scopeHash(input.scope)],
+    );
+    await audit(client, ownerUid, ownerUid, 'approval.created', {
+      id, action: 'financial_commitment', amountUsd: input.amountUsd,
+      kind: 'jerry_self_development', proposalId,
+    });
+    return mapRow(result.rows[0])!;
+  });
+}
+
 export async function listSharedApprovals(ownerUid: string, status?: SharedApproval['status']): Promise<SharedApproval[]> {
   await ensureSchema();
   const result = status
