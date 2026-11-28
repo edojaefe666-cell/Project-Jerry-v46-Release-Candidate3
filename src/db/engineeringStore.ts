@@ -32,7 +32,7 @@ async function owner(uid: string, email: string) {
   return result;
 }
 
-async function audit(tx: typeof db, userId: number, projectId: string | null, event: string, details: unknown) {
+async function audit(tx: Pick<typeof db, 'insert'>, userId: number, projectId: string | null, event: string, details: unknown) {
   await tx.insert(engineeringAudit).values({
     id: id(), userId, projectId, actor: 'owner_or_control_plane', event,
     detailsJson: details as Record<string, unknown>, createdAt: now(),
@@ -57,7 +57,7 @@ export async function createDurableEngineeringProject(
       description, status: 'active', workspacePrefix,
       createdAt: now(), updatedAt: now(),
     }).returning();
-    await audit(tx as typeof db, user.id, projectId, 'project.created', { name, kind: input.kind });
+    await audit(tx, user.id, projectId, 'project.created', { name, kind: input.kind });
     return rows[0];
   });
 }
@@ -101,7 +101,7 @@ export async function createDurableEngineeringWorkItem(
     }).returning();
     await tx.update(engineeringProjects).set({ updatedAt: now() })
       .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id)));
-    await audit(tx as typeof db, user.id, projectId, 'work_item.created', {
+    await audit(tx, user.id, projectId, 'work_item.created', {
       workItemId, agentRole: input.agentRole, approvalRequired: needsApproval,
     });
     return rows[0];
@@ -166,7 +166,7 @@ export async function setDurableWorkDependencies(
         userId: user.id, projectId: item.projectId, workItemId, dependsOnId, createdAt: now(),
       })));
     }
-    await audit(tx as typeof db, user.id, item.projectId, 'work_item.dependencies_changed', { workItemId, dependsOn: dependencyIds });
+    await audit(tx, user.id, item.projectId, 'work_item.dependencies_changed', { workItemId, dependsOn: dependencyIds });
     return dependencyIds;
   });
 }
@@ -194,7 +194,7 @@ export async function setDurableWorkStatus(
     }
     const updated = await tx.update(engineeringWorkItems).set({ status, updatedAt: now() })
       .where(and(eq(engineeringWorkItems.id, workItemId), eq(engineeringWorkItems.userId, user.id))).returning();
-    await audit(tx as typeof db, user.id, item.projectId, 'work_item.state_changed', {
+    await audit(tx, user.id, item.projectId, 'work_item.state_changed', {
       workItemId, from: item.status, to: status,
     });
     return updated[0];
