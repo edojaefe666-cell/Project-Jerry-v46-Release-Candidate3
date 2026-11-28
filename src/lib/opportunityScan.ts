@@ -12,6 +12,22 @@ export interface OpportunityScanParseOptions {
 /** Validates model output and binds every opportunity to an exact retrieved source URL. */
 export function parseOpportunityScan(options: OpportunityScanParseOptions): OpportunityAlert[] {
   const { raw, sources, interests, availableCapitalUsd } = options;
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 100_000) {
+    throw new Error('Research model output is empty or exceeds the supported size.');
+  }
+  if (!Array.isArray(interests) || interests.length < 1 || interests.length > 20 ||
+      interests.some((interest) => typeof interest !== 'string' || !interest.trim() || interest.trim().length > 160)) {
+    throw new Error('At least one valid, bounded research interest is required.');
+  }
+  if (!Number.isFinite(availableCapitalUsd) || availableCapitalUsd < 0 ||
+      availableCapitalUsd > 1_000_000_000_000) {
+    throw new Error('Available capital must be a finite, non-negative supported amount.');
+  }
+  if (!Array.isArray(sources) || sources.length < 1 || sources.length > 50 ||
+      sources.some((source) => !source || typeof source.url !== 'string' ||
+        !/^https:\/\//i.test(source.url) || typeof source.title !== 'string' || !source.title.trim())) {
+    throw new Error('Research sources must contain bounded, titled HTTPS references.');
+  }
   const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const parsed: unknown = JSON.parse(cleaned);
   if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 5) {
