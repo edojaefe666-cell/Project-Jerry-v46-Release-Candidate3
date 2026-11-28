@@ -44,3 +44,45 @@ DROP TRIGGER IF EXISTS jerry_business_financial_events_immutable ON jerry_busine
 CREATE TRIGGER jerry_business_financial_events_immutable
   BEFORE UPDATE OR DELETE ON jerry_business_financial_events
   FOR EACH ROW EXECUTE FUNCTION jerry_reject_business_financial_event_mutation();
+
+
+-- Immutable, owner-scoped FX evidence linking a pending NGN receipt to a
+-- conservatively valued USD ledger fact. This does not change the original
+-- provider receipt or create financial execution authority.
+CREATE TABLE IF NOT EXISTS jerry_fx_valuation_evidence (
+  id text PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  source_financial_event_id text NOT NULL REFERENCES jerry_business_financial_events(id) ON DELETE RESTRICT,
+  provider_transaction_id bigint NOT NULL CHECK (provider_transaction_id > 0),
+  quote_id text NOT NULL CHECK (length(trim(quote_id)) BETWEEN 1 AND 120),
+  quote_digest text NOT NULL CHECK (quote_digest ~ '^[a-f0-9]{64}$'),
+  source text NOT NULL CHECK (source IN ('official_bank_rate','licensed_fx_provider','owner_verified_bank_statement')),
+  ngn_per_usd numeric(24,12) NOT NULL CHECK (ngn_per_usd > 0),
+  quote_observed_at timestamptz NOT NULL,
+  quote_valid_until timestamptz NOT NULL,
+  quote_verified_at timestamptz NOT NULL,
+  source_evidence_reference text NOT NULL,
+  source_evidence_sha256 text NOT NULL CHECK (source_evidence_sha256 ~ '^[a-f0-9]{64}$'),
+  source_amount_minor bigint NOT NULL CHECK (source_amount_minor > 0),
+  usd_amount_minor bigint NOT NULL CHECK (usd_amount_minor > 0),
+  rounding text NOT NULL CHECK (rounding = 'down_to_nearest_usd_cent'),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT jerry_fx_valuation_quote_window CHECK (
+    quote_observed_at <= quote_valid_until AND quote_verified_at >= quote_observed_at
+  ),
+  CONSTRAINT jerry_fx_valuation_source_unique UNIQUE (source_financial_event_id),
+  CONSTRAINT jerry_fx_valuation_owner_quote_unique UNIQUE (user_id,source_financial_event_id,quote_id)
+);
+CREATE INDEX IF NOT EXISTS jerry_fx_valuation_owner_created
+  ON jerry_fx_valuation_evidence(user_id,created_at DESC);
+
+CREATE OR REPLACE FUNCTION jerry_reject_fx_valuation_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Jerry FX valuation evidence is append-only.';
+END;
+$$;
+DROP TRIGGER IF EXISTS jerry_fx_valuation_evidence_immutable ON jerry_fx_valuation_evidence;
+CREATE TRIGGER jerry_fx_valuation_evidence_immutable
+  BEFORE UPDATE OR DELETE ON jerry_fx_valuation_evidence
+  FOR EACH ROW EXECUTE FUNCTION jerry_reject_fx_valuation_mutation();
