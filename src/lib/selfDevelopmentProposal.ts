@@ -27,6 +27,10 @@ export async function submitSelfDevelopmentProposal(input: {
   const p = input.proposal;
   const totalCost = validateSelfDevelopmentProposal(p);
   const normalizedProposal = normalizeSelfDevelopmentProposal(p);
+  const existingProposals = await listSelfDevelopmentProposals(ownerUid);
+  if (existingProposals.some((approval) => approval.scope?.proposalId === normalizedProposal.id)) {
+    throw new Error('A proposal with this owner-scoped ID already exists; use a new proposal ID.');
+  }
   const fund = assessSelfDevelopmentFund(input.fundSnapshot);
   if (fund.status !== 'available_for_proposal' || totalCost > fund.availableToProposeUsd) {
     throw new Error('Proposal exceeds the reconciled self-development fund ceiling or records are unavailable.');
@@ -44,9 +48,9 @@ export async function submitSelfDevelopmentProposal(input: {
       recipient: normalizedProposal.recipient,
       purpose: normalizedProposal.purpose,
       currency: 'USD',
-      oneTimeCostUsd: p.amountUsd,
-      recurringCostUsd: p.recurringCostUsd,
-      durationMonths: p.durationMonths,
+      oneTimeCostUsd: normalizedProposal.amountUsd,
+      recurringCostUsd: normalizedProposal.recurringCostUsd,
+      durationMonths: normalizedProposal.durationMonths,
       totalCostUsd: totalCost,
       fundingSource: p.fundingSource,
     },
