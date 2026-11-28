@@ -61,6 +61,7 @@ import { estimateProviderCostMicroUsd, reserveProviderCost, settleProviderCost, 
 import { parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
+import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
@@ -2924,7 +2925,7 @@ async function startServer() {
       try {
         await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => ({
           ...state,
-          opportunityAlerts: [...(state.opportunityAlerts ?? []), ...persistedAlerts].slice(-500),
+          opportunityAlerts: mergePersistedOpportunityAlerts(state.opportunityAlerts ?? [], persistedAlerts),
         }));
       } catch {
         res.status(503).json({
