@@ -25,6 +25,7 @@ import {
 } from './src/db/approvalStore.ts';
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
+import { defaultEngineeringTenantStore } from './src/lib/engineeringTenantStore.ts';
 import { db } from './src/db/index.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
@@ -281,6 +282,7 @@ async function startServer() {
   // epoch synchronizer fences stale local state across instances.
 
   const securityStore = new SecurityStore();
+  const engineeringForOwner = defaultEngineeringTenantStore();
 
   // PostgreSQL is the authoritative cross-instance owner latch. SQLite
   // mirrors that state and preserves local audit evidence; the environment
@@ -1469,6 +1471,107 @@ async function startServer() {
     } catch {
       executionRegistry.setStopped(true, 'Emergency-stop update failed; fail closed');
       res.status(503).json({ error: 'Emergency-stop state could not be safely updated. Execution remains blocked on this instance.' });
+    }
+  });
+
+  // Engineering records are isolated by authenticated owner. SQLite and workspace
+  // roots must live on persistent mounted storage in production deployments.
+  app.get('/api/engineering/agents', requireAuth, (_req: AuthRequest, res) => {
+    res.json({ agents: engineeringForOwner(_req.user!.uid).agents() });
+  });
+
+  app.get('/api/engineering/projects', requireAuth, (req: AuthRequest, res) => {
+    res.json({ projects: engineeringForOwner(req.user!.uid).listProjects() });
+  });
+
+  app.post('/api/engineering/projects', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { name?: string; kind?: string; description?: string };
+      if (body.kind !== 'new' && body.kind !== 'existing') {
+        res.status(400).json({ error: 'Project kind must be new or existing.' }); return;
+      }
+      const project = engineeringForOwner(req.user!.uid).createProject({
+        name: String(body.name ?? ''), kind: body.kind, description: String(body.description ?? ''),
+      });
+      res.status(201).json({ project });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering project.' });
+    }
+  });
+
+  app.get('/api/engineering/projects/:projectId', requireAuth, (req: AuthRequest, res) => {
+    try {
+      const control = engineeringForOwner(req.user!.uid);
+      const project = control.getProject(req.params.projectId);
+      if (!project) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      const workItems = control.listWorkItems(project.id).map(item => ({
+        ...item, dependsOn: control.listWorkDependencies(item.id),
+      }));
+      res.json({ project, workItems, checkpoints: control.listCheckpoints(project.id), audit: control.listAudit(project.id) });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to read engineering project.' });
+    }
+  });
+
+  app.post('/api/engineering/projects/:projectId/tasks', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { title?: string; description?: string; agentRole?: string; approvalRequired?: boolean };
+      const control = engineeringForOwner(req.user!.uid);
+      if (!control.getProject(req.params.projectId)) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      const workItem = control.createWorkItem(req.params.projectId, {
+        title: String(body.title ?? ''), description: String(body.description ?? ''),
+        agentRole: String(body.agentRole ?? '') as import('./src/lib/engineeringControlPlane.ts').AgentRole,
+        approvalRequired: body.approvalRequired === true,
+      });
+      res.status(201).json({ workItem, dependsOn: [] });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering task.' });
+    }
+  });
+
+  app.put('/api/engineering/tasks/:workItemId/dependencies', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { dependsOn?: unknown };
+      if (!Array.isArray(body.dependsOn) || body.dependsOn.some(value => typeof value !== 'string')) {
+        res.status(400).json({ error: 'dependsOn must be an array of work-item IDs.' }); return;
+      }
+      const control = engineeringForOwner(req.user!.uid);
+      const item = control.getWorkItem(req.params.workItemId);
+      if (!item) { res.status(404).json({ error: 'Engineering task not found.' }); return; }
+      control.setWorkDependencies(item.id, body.dependsOn as string[]);
+      res.json({ workItem: control.getWorkItem(item.id), dependsOn: control.listWorkDependencies(item.id) });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to update engineering dependencies.' });
+    }
+  });
+
+  app.put('/api/engineering/tasks/:workItemId/status', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { status?: string; verification?: string };
+      if (body.status === 'running') {
+        res.status(409).json({ error: 'No connected engineering worker is registered. Jerry will keep this task queued rather than claim execution.' }); return;
+      }
+      const control = engineeringForOwner(req.user!.uid);
+      const item = control.getWorkItem(req.params.workItemId);
+      if (!item) { res.status(404).json({ error: 'Engineering task not found.' }); return; }
+      const allowed = ['queued', 'awaiting_approval', 'paused', 'interrupted', 'verifying', 'completed', 'failed', 'blocked'];
+      if (!allowed.includes(String(body.status))) { res.status(400).json({ error: 'Unsupported engineering task status.' }); return; }
+      const updated = control.setWorkStatus(item.id, body.status as import('./src/lib/engineeringControlPlane.ts').WorkStatus, body.verification);
+      res.json({ workItem: updated });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to update engineering task.' });
+    }
+  });
+
+  app.post('/api/engineering/projects/:projectId/checkpoints', requireAuth, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const control = engineeringForOwner(req.user!.uid);
+      if (!control.getProject(req.params.projectId)) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      const body = req.body as { label?: string };
+      const checkpoint = control.createCheckpoint(req.params.projectId, String(body.label ?? ''));
+      res.status(201).json({ checkpoint });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering checkpoint.' });
     }
   });
 
