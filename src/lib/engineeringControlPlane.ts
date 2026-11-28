@@ -75,12 +75,16 @@ export class EngineeringControlPlane {
   }
   const apply= this.db.prepare('INSERT INTO engineering_work_dependencies(work_item_id,depends_on_id,created_at) VALUES(?,?,?)');
   const remove=this.db.prepare('DELETE FROM engineering_work_dependencies WHERE work_item_id=? AND depends_on_id=?');
-  const transaction=this.db.transaction(()=>{
+  this.db.exec('BEGIN IMMEDIATE');
+  try {
    for(const dependencyId of existing) if(!proposed.has(dependencyId)) remove.run(workItemId,dependencyId);
    const current=new Set(existing);
    for(const dependencyId of dependencyIds) if(!current.has(dependencyId)) apply.run(workItemId,dependencyId,now());
-  });
-  transaction();
+   this.db.exec('COMMIT');
+  } catch(error) {
+   this.db.exec('ROLLBACK');
+   throw error;
+  }
   this.record(item.projectId,'work_item.dependencies_changed',{workItemId,dependsOn:dependencyIds});
  }
  listWorkDependencies(workItemId:string):string[] {
