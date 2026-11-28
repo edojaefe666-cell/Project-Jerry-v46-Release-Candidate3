@@ -138,3 +138,22 @@ export function availableBusinessSurplusUsd(totals: BusinessFinancialLedgerTotal
   if (surplus <= 0n || surplus > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
   return Number(surplus) / 100;
 }
+
+/** Exact-cent operating profit before tax obligations and reserve funding. */
+export function businessOperatingProfitUsd(totals: BusinessFinancialLedgerTotals): number {
+  if (!totals.reconciled) return 0;
+  const toCents = (value: number): bigint | null => {
+    if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value * 100))) return null;
+    return BigInt(Math.round(value * 100));
+  };
+  const receipts = toCents(totals.verifiedSettledReceiptsUsd);
+  const deductions = [
+    totals.refundsAndChargebacksUsd,
+    totals.providerAndBankFeesUsd,
+    totals.operatingExpensesUsd,
+  ].map(toCents);
+  if (receipts === null || deductions.some((value) => value === null)) return 0;
+  const profit = receipts - deductions.reduce((sum, value) => sum + (value ?? 0n), 0n);
+  if (profit < -BigInt(Number.MAX_SAFE_INTEGER) || profit > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
+  return Number(profit) / 100;
+}
