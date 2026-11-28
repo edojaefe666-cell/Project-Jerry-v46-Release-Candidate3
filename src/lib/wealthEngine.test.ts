@@ -116,3 +116,71 @@ test('reinvestment recommendations are proposals only and never authorize financ
   assert.equal(report.safeguards.financialExecutionAuthorized, false);
   assert.equal(report.safeguards.reinvestmentRequiresOwnerApproval, true);
 });
+
+
+test('self-development fund fails closed when financial records are unreconciled', async () => {
+  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
+  const result = assessSelfDevelopmentFund({
+    reconciled: false,
+    settledBusinessReceiptsUsd: 5000,
+    refundsAndChargebacksUsd: 0,
+    providerAndBankFeesUsd: 100,
+    operatingExpensesUsd: 1000,
+    taxObligationsUsd: 500,
+    protectedWorkingCapitalAndReservesUsd: 1000,
+    existingCommitmentsUsd: 200,
+  });
+  assert.equal(result.availableToProposeUsd, 0);
+  assert.equal(result.status, 'unavailable_unreconciled');
+  assert.equal(result.financialExecutionAuthorized, false);
+});
+
+test('self-development fund deducts refunds, fees, expenses, taxes, reserves and commitments', async () => {
+  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
+  const result = assessSelfDevelopmentFund({
+    reconciled: true,
+    settledBusinessReceiptsUsd: 10000,
+    refundsAndChargebacksUsd: 500,
+    providerAndBankFeesUsd: 200,
+    operatingExpensesUsd: 2500,
+    taxObligationsUsd: 800,
+    protectedWorkingCapitalAndReservesUsd: 2000,
+    existingCommitmentsUsd: 500,
+  });
+  assert.equal(result.availableToProposeUsd, 3500);
+  assert.equal(result.components.deductionsUsd, 6500);
+  assert.equal(result.requiresExplicitOwnerApproval, true);
+});
+
+test('owner proposal cap limits but never authorizes self-development spending', async () => {
+  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
+  const result = assessSelfDevelopmentFund({
+    reconciled: true,
+    settledBusinessReceiptsUsd: 10000,
+    refundsAndChargebacksUsd: 0,
+    providerAndBankFeesUsd: 0,
+    operatingExpensesUsd: 1000,
+    taxObligationsUsd: 0,
+    protectedWorkingCapitalAndReservesUsd: 1000,
+    existingCommitmentsUsd: 0,
+    ownerConfiguredProposalCapUsd: 1000,
+  });
+  assert.equal(result.availableToProposeUsd, 1000);
+  assert.equal(result.financialExecutionAuthorized, false);
+});
+
+test('invalid or negative financial inputs fail closed', async () => {
+  const { assessSelfDevelopmentFund } = await import('./wealthEngine');
+  const result = assessSelfDevelopmentFund({
+    reconciled: true,
+    settledBusinessReceiptsUsd: 10000,
+    refundsAndChargebacksUsd: -1,
+    providerAndBankFeesUsd: 0,
+    operatingExpensesUsd: 0,
+    taxObligationsUsd: 0,
+    protectedWorkingCapitalAndReservesUsd: 0,
+    existingCommitmentsUsd: 0,
+  });
+  assert.equal(result.availableToProposeUsd, 0);
+  assert.equal(result.status, 'unavailable_unreconciled');
+});
