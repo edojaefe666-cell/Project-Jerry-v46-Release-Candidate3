@@ -14,6 +14,7 @@ import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { paystackPaymentsRouter } from './src/routes/paystackPayments.ts';
 import { wealthLedgerRouter } from './src/routes/wealthLedger.ts';
+import { jerryPhoneRouter } from './src/routes/jerryPhone.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -287,6 +288,7 @@ async function startServer() {
 
   app.use('/api/payments/paystack', paystackPaymentsRouter);
   app.use('/api/wealth', wealthLedgerRouter);
+  app.use('/api/jerry/phone', jerryPhoneRouter);
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
