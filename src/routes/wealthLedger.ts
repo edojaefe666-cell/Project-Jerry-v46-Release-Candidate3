@@ -3,6 +3,7 @@ import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { getOwnerBusinessFinancialLedgerSummary } from '../db/paystackPaymentOrderStore.ts';
 import { submitSelfDevelopmentProposal, listSelfDevelopmentProposals } from '../lib/selfDevelopmentProposal.ts';
 import type { SelfDevelopmentUpgradeProposal } from '../lib/selfDevelopmentProposalTypes.ts';
+import { selfDevelopmentFundSnapshotFromLedger } from '../lib/selfDevelopmentFundSnapshot.ts';
 
 export const wealthLedgerRouter = Router();
 
@@ -53,16 +54,7 @@ wealthLedgerRouter.post('/self-development/proposals', requireAuth, async (req: 
     const result = await submitSelfDevelopmentProposal({
       ownerUid: req.user!.uid,
       proposal,
-      fundSnapshot: {
-        reconciled: summary.totals.reconciled,
-        settledBusinessReceiptsUsd: summary.totals.verifiedSettledReceiptsUsd,
-        refundsAndChargebacksUsd: summary.totals.refundsAndChargebacksUsd,
-        providerAndBankFeesUsd: summary.totals.providerAndBankFeesUsd,
-        operatingExpensesUsd: summary.totals.operatingExpensesUsd,
-        taxObligationsUsd: summary.totals.taxObligationsUsd,
-        protectedWorkingCapitalAndReservesUsd: summary.totals.protectedReservesUsd,
-        existingCommitmentsUsd: summary.totals.existingCommitmentsUsd,
-      },
+      fundSnapshot: selfDevelopmentFundSnapshotFromLedger(summary.totals),
     });
     res.setHeader('Cache-Control', 'no-store');
     res.status(201).json({
