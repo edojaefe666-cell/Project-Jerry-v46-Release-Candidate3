@@ -14,9 +14,21 @@ export function materializeEngineeringWorkBreakdown(
 ): MaterializedEngineeringPlan {
   const known = new Set(breakdown.items.map(item => item.key));
   if (known.size !== breakdown.items.length) throw new Error('Work breakdown keys must be unique.');
+  const byKey = new Map(breakdown.items.map(item => [item.key, item]));
   for (const item of breakdown.items) {
     if (item.dependsOn.some(key => !known.has(key))) throw new Error(`Unknown dependency in work item: ${item.key}`);
   }
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (key: string): void => {
+    if (visiting.has(key)) throw new Error('Work breakdown dependencies contain a cycle.');
+    if (visited.has(key)) return;
+    visiting.add(key);
+    for (const dependency of byKey.get(key)!.dependsOn) visit(dependency);
+    visiting.delete(key);
+    visited.add(key);
+  };
+  for (const item of breakdown.items) visit(item.key);
   const roleMap: Record<string, AgentRole> = {
     research: 'research', architect: 'architect', product: 'product', backend: 'backend',
     frontend: 'frontend', mobile: 'mobile', ai: 'ai', database: 'database',
