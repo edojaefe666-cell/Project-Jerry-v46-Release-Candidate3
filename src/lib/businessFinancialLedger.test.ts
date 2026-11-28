@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { availableBusinessSurplusUsd, calculateBusinessFinancialLedgerTotals } from './businessFinancialLedger.ts';
+import { availableBusinessSurplusUsd, businessOperatingProfitUsd, calculateBusinessFinancialLedgerTotals } from './businessFinancialLedger.ts';
 
 const verified = (eventType: any, usdAmountMinor: number) => ({
   eventType, status: 'verified' as const, usdAmountMinor,
@@ -66,4 +66,17 @@ test('fails closed when an aggregate exceeds safe integer-cent precision', () =>
   ], { complete: true, evidenceCount: 2 });
   assert.equal(totals.reconciled, false);
   assert.equal(availableBusinessSurplusUsd(totals), 0);
+});
+
+test('calculates operating profit before tax and reserves using exact cents', () => {
+  const totals = calculateBusinessFinancialLedgerTotals([
+    verified('receipt', 100001),
+    verified('refund', 1),
+    verified('provider_fee', 1),
+    verified('operating_expense', 1),
+    verified('tax_obligation', 10000),
+    verified('protected_reserve', 20000),
+  ], { complete: true, evidenceCount: 6 });
+  assert.equal(businessOperatingProfitUsd(totals), 999.98);
+  assert.equal(availableBusinessSurplusUsd(totals), 699.98);
 });
