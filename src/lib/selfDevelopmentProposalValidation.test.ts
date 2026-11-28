@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
+import { normalizeSelfDevelopmentProposal, validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
 import type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
 
 function proposal(overrides: Partial<SelfDevelopmentUpgradeProposal> = {}): SelfDevelopmentUpgradeProposal {
@@ -43,4 +43,19 @@ test('rejects a changed or unsupported funding source', () => {
   assert.throws(() => validateSelfDevelopmentProposal(proposal({
     fundingSource: 'owner_wallet' as SelfDevelopmentUpgradeProposal['fundingSource'],
   })));
+});
+
+test('normalizes every proposal field without changing the requested values', () => {
+  const normalized = normalizeSelfDevelopmentProposal(proposal({
+    title: '  Secure build runner  ', purpose: '  Host reproducible builds  ',
+    vendor: ' Example Vendor ', recipient: ' Example Vendor Ltd ',
+    risks: [' outage risk '], alternatives: [' existing CI '], successCriteria: [' builds pass '],
+  }));
+  assert.equal(normalized.title, 'Secure build runner');
+  assert.equal(normalized.purpose, 'Host reproducible builds');
+  assert.equal(normalized.vendor, 'Example Vendor');
+  assert.equal(normalized.recipient, 'Example Vendor Ltd');
+  assert.deepEqual(normalized.risks, ['outage risk']);
+  assert.deepEqual(normalized.alternatives, ['existing CI']);
+  assert.deepEqual(normalized.successCriteria, ['builds pass']);
 });
