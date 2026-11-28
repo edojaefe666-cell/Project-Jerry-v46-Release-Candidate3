@@ -52,3 +52,23 @@ export function addOpportunityValidationFinding(
   };
   return proposals.map((item, itemIndex) => itemIndex === index ? nextProposal : item);
 }
+
+/** An owner decision records project intent only; it never authorizes execution or spending. */
+export function decideOpportunityProjectProposal(
+  proposals: OpportunityProjectProposal[],
+  proposalId: string,
+  decision: 'accepted' | 'declined',
+): OpportunityProjectProposal[] {
+  if (!Array.isArray(proposals) || !proposalId.trim() ||
+      (decision !== 'accepted' && decision !== 'declined')) {
+    throw new Error('Project proposal decision is invalid.');
+  }
+  const index = proposals.findIndex((proposal) => proposal.id === proposalId);
+  if (index < 0) throw new Error('Opportunity project proposal was not found.');
+  if (proposals[index].status !== 'proposed') {
+    throw new Error('Project proposal already has a terminal owner decision.');
+  }
+  return proposals.map((proposal, itemIndex) =>
+    itemIndex === index ? { ...proposal, status: decision } : proposal
+  );
+}
