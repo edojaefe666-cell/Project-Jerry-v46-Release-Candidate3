@@ -1,7 +1,9 @@
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  bigint,
   foreignKey,
+  primaryKey,
   doublePrecision,
   integer,
   index,
@@ -110,7 +112,7 @@ export const storageObjects = pgTable('storage_objects', {
   objectKey: text('object_key').notNull().unique(),
   contentType: text('content_type').notNull(),
   fileName: text('file_name').notNull().default('file'),
-  byteSize: integer('byte_size').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   ownerCreatedIndex: index('storage_objects_user_created_idx').on(table.userId, table.createdAt),
@@ -390,7 +392,7 @@ export const engineeringWorkDependencies = pgTable('engineering_work_dependencie
   dependsOnId: text('depends_on_id').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
-  primary: uniqueIndex('engineering_work_dependencies_pk').on(table.workItemId, table.dependsOnId),
+  primary: primaryKey({ columns: [table.workItemId, table.dependsOnId], name: 'engineering_work_dependencies_pkey' }),
   ownerProjectFk: foreignKey({
     columns: [table.userId, table.projectId],
     foreignColumns: [engineeringProjects.userId, engineeringProjects.id],
@@ -417,7 +419,7 @@ export const engineeringCheckpoints = pgTable('engineering_checkpoints', {
   gitHead: text('git_head'),
   manifestJson: jsonb('manifest_json').notNull(),
   manifestSha256: text('manifest_sha256').notNull(),
-  totalBytes: integer('total_bytes').notNull(),
+  totalBytes: bigint('total_bytes', { mode: 'number' }).notNull(),
   objectPrefix: text('object_prefix').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
