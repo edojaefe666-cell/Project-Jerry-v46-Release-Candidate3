@@ -79,7 +79,33 @@ install_with_retry() {
 
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner
-adb shell am start -W -n com.projectjerry.android/.ui.MainActivity
+# The Android shell can return exit code 0 even when instrumentation reports
+# JUnit failures. Inspect the runner output explicitly so a red test cannot
+# be hidden behind a successful adb process exit code.
+instrumentation_output="$(adb shell am instrument -w com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1)" || {
+  printf '%s\n' "$instrumentation_output"
+  exit 1
+}
+printf '%s\n' "$instrumentation_output"
+if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
+  echo "Android instrumentation reported one or more failed tests."
+  exit 1
+fi
+if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\); then
+  echo "Android instrumentation did not report a complete passing test summary."
+  exit 1
+fi
+
+launch_output="$(adb shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
+  printf '%s\n' "$launch_output"
+  exit 1
+}
+printf '%s\n' "$launch_output"
+if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok; then
+  echo "Jerry MainActivity did not report a successful launch."
+  exit 1
+fi
 sleep 5
-adb shell pidof com.projectjerry.android
+process_id="$(adb shell pidof com.projectjerry.android | tr -d '\r')"
+test -n "$process_id"
+echo "Jerry MainActivity process is running: $process_id"
