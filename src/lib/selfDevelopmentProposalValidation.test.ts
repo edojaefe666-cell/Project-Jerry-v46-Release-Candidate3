@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeSelfDevelopmentProposal, validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
 import type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
+import { buildSelfDevelopmentApprovalScope } from './selfDevelopmentProposal.ts';
 
 function proposal(overrides: Partial<SelfDevelopmentUpgradeProposal> = {}): SelfDevelopmentUpgradeProposal {
   return {
@@ -58,4 +59,27 @@ test('normalizes every proposal field without changing the requested values', ()
   assert.deepEqual(normalized.risks, ['outage risk']);
   assert.deepEqual(normalized.alternatives, ['existing CI']);
   assert.deepEqual(normalized.successCriteria, ['builds pass']);
+});
+
+
+test('approval scope preserves every material term for owner review and binds the full cost', () => {
+  const source = proposal();
+  const scope = buildSelfDevelopmentApprovalScope(source, 220);
+  assert.equal(scope.kind, 'jerry_self_development');
+  assert.equal(scope.proposalId, source.id);
+  assert.equal(scope.capabilityGap, source.capabilityGap);
+  assert.equal(scope.proposedChange, source.proposedChange);
+  assert.equal(scope.vendor, source.vendor);
+  assert.equal(scope.recipient, source.recipient);
+  assert.equal(scope.purpose, source.purpose);
+  assert.equal(scope.expectedBenefit, source.expectedBenefit);
+  assert.deepEqual(scope.risks, source.risks);
+  assert.deepEqual(scope.alternatives, source.alternatives);
+  assert.deepEqual(scope.successCriteria, source.successCriteria);
+  assert.equal(scope.rollbackPlan, source.rollbackPlan);
+  assert.equal(scope.oneTimeCostUsd, 100);
+  assert.equal(scope.recurringCostUsd, 10);
+  assert.equal(scope.durationMonths, 12);
+  assert.equal(scope.totalCostUsd, 220);
+  assert.equal(scope.fundingSource, 'verified_business_surplus');
 });
