@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS jerry_phone_service_configs (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT jerry_phone_active_number_required CHECK (
     status <> 'active' OR (
-      phone_number_e164 ~ '^\\+447[0-9]{9}$'
+      phone_number_e164 ~ '^\+447[0-9]{9}$'
       AND provider_number_sid IS NOT NULL
       AND activation_approval_id IS NOT NULL
       AND activation_approved_at IS NOT NULL
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS jerry_phone_service_configs (
     )
   ),
   CONSTRAINT jerry_phone_number_format CHECK (
-    phone_number_e164 IS NULL OR phone_number_e164 ~ '^\\+447[0-9]{9}$'
+    phone_number_e164 IS NULL OR phone_number_e164 ~ '^\+447[0-9]{9}$'
   ),
   CONSTRAINT jerry_phone_provider_sid_unique UNIQUE(provider, provider_number_sid)
 );
