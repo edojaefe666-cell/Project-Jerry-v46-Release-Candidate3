@@ -45,6 +45,7 @@ import type {
   JerryState,
   MemoryEntry,
   OpportunityAlert,
+  ProductiveAsset,
   OwnerProfile,
   SelfUpgradeProposal,
   TaskExecutionStatus,
@@ -1298,6 +1299,7 @@ export default function App() {
                   salesReports={state.salesReports}
                   opportunities={state.opportunities}
                   incomeStreams={state.incomeStreams}
+                  productiveAssets={state.productiveAssets ?? []}
                   availableCapitalUsd={
                     state.walletAssets.reduce((sum, a) => sum + a.balance * a.usdPrice, 0) * 0.25
                   }
@@ -1344,6 +1346,12 @@ export default function App() {
                     commitState((prev) => ({
                       ...prev,
                       ventures: [venture, ...prev.ventures],
+                    }))
+                  }
+                  onAddProductiveAsset={(asset: ProductiveAsset) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      productiveAssets: [asset, ...(prev.productiveAssets ?? [])],
                     }))
                   }
                   onPromoteToGoal={handlePromoteToGoal}
