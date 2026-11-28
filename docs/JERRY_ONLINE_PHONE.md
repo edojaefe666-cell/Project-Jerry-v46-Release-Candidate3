@@ -119,7 +119,9 @@ The approval must be explicit, authenticated, scoped, revocable and auditable. N
 
 The development branch now contains:
 - `src/lib/jerryPhoneProvider.ts`: Twilio request-signature validation, AES-256-GCM field encryption and delivery-status normalization.
-- `src/routes/jerryPhone.ts`: authenticated read-only service status, approved-device presence heartbeat, signed inbound-SMS webhook and signed SMS delivery-status callback.
+- `src/routes/jerryPhone.ts`: authenticated read-only service status, approved-device presence heartbeat, owner-only encrypted SMS inbox, signed inbound-SMS webhook and signed SMS delivery-status callback.
+- `src/components/JerryPhonePanel.tsx`: Jerry workspace screen showing provider-number status separately from app online/offline presence, plus the owner-only SMS inbox and paid-activation lock.
+- `src/App.tsx` and `src/lib/types.ts`: add the Online Phone workspace tab.
 - `src/lib/jerryPhoneProvider.test.ts`: unit coverage for signature verification, tampering, encryption envelope and delivery-state mapping.
 - `server.ts`: mounts the router at `/api/jerry/phone`.
 - `package.json`: adds the provider security tests to the test suite.
