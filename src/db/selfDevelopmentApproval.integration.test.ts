@@ -13,8 +13,15 @@ const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
 function proposalScope(proposalId: string) {
   return {
     kind: 'jerry_self_development', proposalId, title: 'Jerry secure build upgrade',
+    capabilityGap: 'Builds are not yet independently reproducible.',
+    proposedChange: 'Add isolated reproducible build capacity.',
     vendor: 'Example Provider', recipient: 'Example Provider Ltd',
     purpose: 'Provide isolated reproducible build capacity for Jerry',
+    expectedBenefit: 'Repeatable release builds with auditable artifacts.',
+    risks: ['Provider outage', 'Exposure of build secrets'],
+    alternatives: ['Use existing local build process', 'Use another provider'],
+    successCriteria: ['Two identical clean builds', 'No secret leakage in logs'],
+    rollbackPlan: 'Disable provider integration and return to the last verified build path.',
     currency: 'USD', oneTimeCostUsd: 80, recurringCostUsd: 10,
     durationMonths: 6, totalCostUsd: 140,
     fundingSource: 'verified_business_surplus',
@@ -40,6 +47,11 @@ test('self-development approval is owner-scoped and can only be decided by its o
     approvalId = approval.id;
     assert.equal(approval.status, 'pending');
     assert.equal(approval.ownerUid, owner);
+    assert.equal(approval.scope?.capabilityGap, 'Builds are not yet independently reproducible.');
+    assert.deepEqual(approval.scope?.risks, ['Provider outage', 'Exposure of build secrets']);
+    assert.deepEqual(approval.scope?.alternatives, ['Use existing local build process', 'Use another provider']);
+    assert.deepEqual(approval.scope?.successCriteria, ['Two identical clean builds', 'No secret leakage in logs']);
+    assert.equal(approval.scope?.rollbackPlan, 'Disable provider integration and return to the last verified build path.');
     assert.equal((await listSharedApprovals(owner)).some((item) => item.id === approval.id), true);
     assert.equal((await listSharedApprovals(otherOwner)).some((item) => item.id === approval.id), false);
     assert.equal(await decideSharedApproval(approval.id, 'approved', otherOwner), null,
