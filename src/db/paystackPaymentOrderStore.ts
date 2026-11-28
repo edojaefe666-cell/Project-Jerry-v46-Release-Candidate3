@@ -465,7 +465,9 @@ export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): 
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const rows = await client.query(
-      `SELECT e.event_type,e.status,e.currency,e.usd_amount_minor
+      `SELECT e.event_type,e.status,e.amount_minor,e.currency,e.usd_amount_minor,
+              e.source,e.provider_reference,e.evidence_reference,e.evidence_sha256,
+              e.verified_at,e.idempotency_key
          FROM jerry_business_financial_events e
          JOIN users u ON u.id=e.user_id
         WHERE u.uid=$1
@@ -492,10 +494,23 @@ export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): 
         const eventType = row.event_type;
         const status = row.status;
         const currency = row.currency;
+        const amountRaw = row.amount_minor;
+        const amountMinor = typeof amountRaw === 'string' && /^\\d+$/.test(amountRaw)
+          ? Number(amountRaw)
+          : amountRaw;
+        const source = row.source;
+        const evidenceHash = row.evidence_sha256;
         if (typeof eventType !== 'string' || typeof status !== 'string' ||
             !['receipt','refund','chargeback','provider_fee','bank_fee','operating_expense','tax_obligation','protected_reserve','commitment'].includes(eventType) ||
             !['pending','verified','reversed'].includes(status) ||
-            typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
+            typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency) ||
+            !Number.isSafeInteger(amountMinor) || Number(amountMinor) <= 0 ||
+            typeof source !== 'string' || !['paystack','flutterwave','stripe','paypal','bank_statement','manual_owner_verified'].includes(source) ||
+            typeof row.provider_reference !== 'string' || !row.provider_reference.trim() ||
+            typeof row.evidence_reference !== 'string' || !row.evidence_reference.trim() ||
+            typeof evidenceHash !== 'string' || !/^[a-f0-9]{64}$/.test(evidenceHash) ||
+            typeof row.idempotency_key !== 'string' || !row.idempotency_key.trim() ||
+            (status === 'verified' && !row.verified_at)) {
           throw new Error('Ledger contains an unsupported or malformed accounting row.');
         }
         let usdAmountMinor: number | null = null;
