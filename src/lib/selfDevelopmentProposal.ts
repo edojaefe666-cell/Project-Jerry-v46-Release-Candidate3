@@ -1,7 +1,7 @@
 import { createSharedApproval, listSharedApprovals, type SharedApproval } from '../db/approvalStore.ts';
 import { assessSelfDevelopmentFund, type SelfDevelopmentFundSnapshot } from './wealthEngine.ts';
 import type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
-import { validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
+import { normalizeSelfDevelopmentProposal, validateSelfDevelopmentProposal } from './selfDevelopmentProposalValidation.ts';
 
 export type { SelfDevelopmentUpgradeProposal } from './selfDevelopmentProposalTypes.ts';
 
@@ -26,18 +26,7 @@ export async function submitSelfDevelopmentProposal(input: {
   const ownerUid = input.ownerUid.trim();
   const p = input.proposal;
   const totalCost = validateSelfDevelopmentProposal(p);
-  // Store a canonical, whitespace-normalized business case so the displayed
-  // proposal and the immutable approval scope cannot differ by padding.
-  const normalizedProposal: SelfDevelopmentUpgradeProposal = {
-    ...p,
-    id: p.id.trim(), title: p.title.trim(), capabilityGap: p.capabilityGap.trim(),
-    proposedChange: p.proposedChange.trim(), vendor: p.vendor.trim(),
-    recipient: p.recipient.trim(), purpose: normalizedProposal.purpose.trim(),
-    expectedBenefit: p.expectedBenefit.trim(), rollbackPlan: p.rollbackPlan.trim(),
-    risks: p.risks.map((value) => value.trim()),
-    alternatives: p.alternatives.map((value) => value.trim()),
-    successCriteria: p.successCriteria.map((value) => value.trim()),
-  };
+  const normalizedProposal = normalizeSelfDevelopmentProposal(p);
   const fund = assessSelfDevelopmentFund(input.fundSnapshot);
   if (fund.status !== 'available_for_proposal' || totalCost > fund.availableToProposeUsd) {
     throw new Error('Proposal exceeds the reconciled self-development fund ceiling or records are unavailable.');
