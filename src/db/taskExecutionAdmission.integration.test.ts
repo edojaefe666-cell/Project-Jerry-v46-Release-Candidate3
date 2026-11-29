@@ -61,6 +61,20 @@ test('task execution admission requires exact approval, persists once and suppor
     const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
     assert.ok(approved, 'Owner approval must be explicitly recorded before admission.');
 
+    // Exact approval scope must reject a different authenticated owner even
+    // when the caller knows the task ID, tenant ID and approval ID.
+    await assert.rejects(admitTaskExecution({
+      taskId: task.id, tenantId, ownerUid: ownerUid + '-attacker', action: 'purchase',
+      payload, approvalId: pending.id, idempotencyKey: 'wrong-owner-' + randomUUID(), database: pool,
+    }), /approval|owner|scope/i);
+
+    // A changed action payload cannot reuse the approval under a fresh key.
+    await assert.rejects(admitTaskExecution({
+      taskId: task.id, tenantId, ownerUid, action: 'purchase',
+      payload: { ...payload, amountUsd: 26 },
+      approvalId: pending.id, idempotencyKey: 'wrong-payload-' + randomUUID(), database: pool,
+    }), /approval|scope|budget/i);
+
     const first = await admitTaskExecution({
       taskId: task.id, tenantId, ownerUid, action: 'purchase', payload,
       approvalId: pending.id, idempotencyKey: 'admission-' + randomUUID(), database: pool,
