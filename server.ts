@@ -22,7 +22,7 @@ import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObje
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
 import {
-  createSharedApproval, listSharedApprovals, decideSharedApproval,
+  createSharedApproval, createTaskExecutionApproval, listSharedApprovals, decideSharedApproval,
   reserveSharedApproval, finalizeSharedApprovalReservation, releaseSharedApprovalReservation,
   createSharedContact, listSharedContacts, setSharedContactStatus,
   listSharedSecurityAudit, verifySharedSecurityAudit, auditSharedSecurityEvent,
@@ -36,6 +36,8 @@ import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
 import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/model.ts';
 import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/orchestrator.ts';
 import { isOwnerManagedTaskStatus } from './src/lib/taskOwnerTransition.ts';
+import { buildTaskExecutionApprovalScope } from './src/lib/taskExecutionApproval.ts';
+import { assertTaskExecutionActionMatches } from './src/db/taskExecutionAdmission.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -4644,6 +4646,59 @@ async function startServer() {
   // Owner transitions are limited to planning/review states. This route never
   // grants execution authority or admits work to the queue.
   const taskOrchestrator = new OrchestratorService(taskRepository);
+  // Creates an exact, owner-scoped approval request and links it to the task
+  // in one PostgreSQL transaction. The task remains non-executable until the
+  // owner explicitly decides through the existing approvals endpoint.
+  app.post('/api/jerry/tasks/:taskId/approval', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = req.params.taskId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
+      res.status(400).json({ error: 'taskId must be a canonical UUID.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown> : {};
+    const payload = body.payload;
+    if (Object.keys(body).some(key => !['action','payload','summary'].includes(key)) ||
+        typeof body.action !== 'string' || typeof body.summary !== 'string' ||
+        !body.summary.trim() || body.summary.trim().length > 1000 ||
+        !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+        Object.keys(payload as Record<string, unknown>).length === 0) {
+      res.status(400).json({ error: 'Provide an action, bounded summary and exact non-empty payload.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const tenantId = await getTaskTenantForOwner(ownerUid, req.user!.email ?? 'owner@jerry.workspace');
+      const task = await taskRepository.get(taskId as UUID, tenantId);
+      if (!task) { res.status(404).json({ error: 'Task not found in this owner workspace.' }); return; }
+      const action = body.action as Parameters<typeof buildTaskExecutionApprovalScope>[0]['action'];
+      assertTaskExecutionActionMatches(task, action);
+      const exactPayload = payload as Record<string, unknown>;
+      const scope = buildTaskExecutionApprovalScope({ task, ownerUid, action, payload: exactPayload });
+      const amountUsd = typeof exactPayload.amountUsd === 'number' ? exactPayload.amountUsd : undefined;
+      const approval = await createTaskExecutionApproval({
+        ownerUid, tenantId, taskId, action, summary: body.summary.trim(),
+        amountUsd, scope,
+      });
+      res.status(201).json({
+        approval,
+        taskId,
+        taskStatus: 'waiting_for_approval',
+        executionStatus: 'not_started',
+        dispatchPerformed: false,
+        externalActionsPerformed: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to create task approval.';
+      if (/task|approval|scope|budget|financial|action/i.test(message)) {
+        res.status(409).json({ error: message, status: 'approval_request_rejected' });
+        return;
+      }
+      console.error('Jerry task approval request failed:', error);
+      res.status(503).json({ error: 'Unable to safely create a task-scoped approval. No execution was started.' });
+    }
+  });
+
   app.post('/api/jerry/tasks/:taskId/transition', requireAuth, async (req: AuthRequest, res) => {
     const taskId = req.params.taskId;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
