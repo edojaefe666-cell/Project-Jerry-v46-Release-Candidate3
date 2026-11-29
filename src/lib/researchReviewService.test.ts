@@ -5,12 +5,12 @@ import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
 
 const sources: ResearchSource[] = [
-  { title: 'Source A', url: 'https://alpha.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Evidence A' },
-  { title: 'Source B', url: 'https://beta.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Evidence B' },
+  { title: 'Source A', url: 'https://alpha.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Evidence A: customer demand increased by twelve percent.' },
+  { title: 'Source B', url: 'https://beta.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Evidence B: independent sales data confirms rising demand.' },
 ];
 const generated = { text: JSON.stringify({ claims: [{ claim: 'Demand is rising.', evidence: [
-  { sourceUrl: sources[0].url, supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
-  { sourceUrl: sources[1].url, supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
+  { sourceUrl: sources[0].url, evidenceQuote: 'customer demand increased by twelve percent.', supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+  { sourceUrl: sources[1].url, evidenceQuote: 'independent sales data confirms rising demand.', supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
 ] }] }), provider: 'test-provider', model: 'test-model' };
 function harness(overrides: Partial<ResearchReviewServiceDependencies> = {}) {
   const calls: string[] = [];
