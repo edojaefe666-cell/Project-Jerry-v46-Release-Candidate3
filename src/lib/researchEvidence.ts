@@ -293,6 +293,29 @@ function canonicalCoverageUrl(value: string): string | null {
   }
 }
 
+function parseStrictPublicationDate(value: string): number | null {
+  // Accept calendar dates or ISO-8601 timestamps with an explicit timezone.
+  // Date.parse alone is permissive for some impossible calendar dates.
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})(?:T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(Z|[+-]\\d{2}:\\d{2}))?$/.exec(value);
+  if (!match) return null;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText, , zone] = match;
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
+  const calendar = new Date(Date.UTC(year, month - 1, day));
+  // Date.UTC treats years 0–99 specially; compare through an ISO date string instead.
+  const calendarCheck = new Date(`${yearText}-${monthText}-${dayText}T00:00:00.000Z`);
+  if (!Number.isFinite(calendarCheck.getTime()) ||
+      calendarCheck.toISOString().slice(0, 10) !== `${yearText}-${monthText}-${dayText}`) return null;
+  if (hourText === undefined) return calendarCheck.getTime();
+  const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  if (zone !== "Z") {
+    const offsetHour = Number(zone.slice(1, 3)), offsetMinute = Number(zone.slice(4, 6));
+    if (offsetHour > 23 || offsetMinute > 59) return null;
+  }
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
 /** Measures retrieved-source attribution and date coverage only; it never claims factual support. */
 export function summarizeResearchCoverage(
   sourceUrls: readonly string[],
