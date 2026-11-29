@@ -86,7 +86,9 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     const control = await readSharedExecutionControl(pool);
     assert.equal(control.stopped, false, 'The shared emergency stop must be released for this test.');
     const executionId = randomUUID();
-    const payloadSha256 = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    // Match the canonical payload digest used by the immutable approval scope;
+    // PostgreSQL JSONB may reorder object keys when the worker reloads it.
+    const payloadSha256 = String(scope.payloadSha256);
     await pool.query(
       `INSERT INTO jerry_task_executions
        (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,
