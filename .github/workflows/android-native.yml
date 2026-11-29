@@ -51,6 +51,9 @@ jobs:
       - name: Test connected Android release configuration guard
         run: node --test scripts/verify-android-connected-release.test.mjs
 
+      - name: Validate Android emulator smoke-test shell syntax
+        run: bash -n scripts/android-emulator-smoke.sh
+
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
       - name: Verify connected release configuration and prepare signing keystore
