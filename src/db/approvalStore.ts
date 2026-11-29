@@ -468,3 +468,35 @@ export async function setSharedContactStatus(id:string,status:'active'|'revoked'
     return r.rows[0];
   });
 }
+
+/**
+ * Consume an exact reserved approval inside a caller-owned transaction.
+ * The caller must already hold the shared execution-control lease and must
+ * roll back the transaction if its corresponding execution transition fails.
+ */
+export async function consumeReservedApprovalInTransaction(
+  client: PoolClient,
+  input: {
+    id: string;
+    ownerUid: string;
+    action: SharedHighImpactAction;
+    reservationId: string;
+    scopeHash: string;
+  },
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE jerry_security_approvals
+     SET consumed_at=clock_timestamp(),reservation_id=NULL,reserved_at=NULL
+     WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved'
+       AND consumed_at IS NULL AND reservation_id=$4 AND scope_hash=$5
+       AND created_at >= clock_timestamp()-interval '15 minutes'
+     RETURNING id`,
+    [input.id,input.ownerUid,input.action,input.reservationId,input.scopeHash],
+  );
+  if (result.rowCount !== 1) return false;
+  await audit(client,input.ownerUid,input.ownerUid,'approval.consumed',{
+    id: input.id, reservationId: input.reservationId, consumedAt: new Date().toISOString(),
+    executionStart: true,
+  });
+  return true;
+}
