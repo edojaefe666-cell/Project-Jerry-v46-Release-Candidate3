@@ -50,7 +50,10 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     throw new Error('Evidence must be an array containing at most 100 records.');
   }
   const asOf = input.asOf ?? new Date();
-  if (Number.isNaN(asOf.getTime())) throw new Error('asOf must be a valid date.');
+  if (!(asOf instanceof Date) || Number.isNaN(asOf.getTime())) throw new Error('asOf must be a valid date.');
+  if (input.maxAgeDays !== undefined && !Number.isFinite(input.maxAgeDays)) {
+    throw new Error('maxAgeDays must be a finite number.');
+  }
   const maxAgeDays = Math.min(3_650, Math.max(1, Math.floor(input.maxAgeDays ?? 365)));
   const seen = new Set<string>();
   const support = new Set<string>();
