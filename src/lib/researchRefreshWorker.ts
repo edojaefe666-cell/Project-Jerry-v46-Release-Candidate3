@@ -14,6 +14,7 @@ export interface ResearchRefreshWorkerDependencies {
   authorizeOwnerRefresh: (ownerUid: string, job: ResearchRefreshJob) => Promise<ConsumedResearchRefreshAuthorization>;
   resolveOwnerEmail: (ownerUid: string) => Promise<string>;
   loadPreviousReviewForOwner: (ownerUid: string, reviewId: string) => Promise<MemoryEntry | null>;
+  /** Every retrieval/model provider adapter must call reserveAuthorizedResearchRefreshOperation before each provider request, using a conservative USD-micro cost estimate and the provider's exact ID. */
   createReviewDependencies: (ownerUid: string, ownerEmail: string, authorization: ConsumedResearchRefreshAuthorization) => ResearchRefreshServiceDependencies;
   leaseMs?: number;
   heartbeatMs?: number;
