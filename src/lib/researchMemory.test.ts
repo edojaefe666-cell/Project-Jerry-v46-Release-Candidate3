@@ -140,3 +140,43 @@ test('research memory identity changes when retrieval-provider provenance change
   const twoProviders = createResearchMemoryId({ ...base, sources: [{ ...base.sources[0], retrievedByProviders: ['provider-alpha', 'provider-beta'] }] });
   assert.notEqual(oneProvider, twoProviders);
 });
+
+test('rejects provider outcome summaries with unknown or inconsistent provider IDs', () => {
+  assert.throws(() => buildResearchMemoryEntry({
+    id: 'research-invalid-summary', topic: 'Market demand', createdAt: '2026-11-29T20:00:00.000Z', claims,
+    retrievalSummary: {
+      providersAttempted: ['provider-alpha'],
+      providersSucceeded: ['provider-beta'],
+      providerFailures: [],
+    },
+  }), /summary is malformed/);
+  assert.throws(() => buildResearchMemoryEntry({
+    id: 'research-invalid-failure-code', topic: 'Market demand', createdAt: '2026-11-29T20:00:00.000Z', claims,
+    retrievalSummary: {
+      providersAttempted: ['provider-alpha'],
+      providersSucceeded: [],
+      providerFailures: [{ providerId: 'provider-alpha', reason: 'raw exception text' as never }],
+    },
+  }), /summary is malformed/);
+});
+
+test('research memory identity changes when provider availability changes', () => {
+  const base = {
+    topic: 'market demand', createdAt: '2026-11-29T20:00:00.000Z', claims,
+    sources: [{ url: 'https://alpha.example/report', publishedDate: '2026-11-20', content: 'Alpha evidence' }],
+  };
+  const healthy = createResearchMemoryId({
+    ...base, retrievalSummary: {
+      providersAttempted: ['provider-alpha', 'provider-beta'],
+      providersSucceeded: ['provider-alpha', 'provider-beta'], providerFailures: [],
+    },
+  });
+  const degraded = createResearchMemoryId({
+    ...base, retrievalSummary: {
+      providersAttempted: ['provider-alpha', 'provider-beta'],
+      providersSucceeded: ['provider-alpha'],
+      providerFailures: [{ providerId: 'provider-beta', reason: 'provider_request_failed' }],
+    },
+  });
+  assert.notEqual(healthy, degraded);
+});
