@@ -1923,30 +1923,35 @@ async function startServer() {
       return;
     }
     try {
-      const entries = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
-        area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade', limit: 1000,
+      const result = await withSharedExecutionLease(async () => {
+        const entries = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade', limit: 1000,
+        });
+        const entry = entries.find(item => item.id === req.params.id);
+        if (!entry) return { status: 404, body: { error: 'Book upgrade proposal was not found.' } };
+        const saved = JSON.parse(entry.content) as { schemaVersion: number; status: string; digest: string; proposal: Record<string, unknown> };
+        const currentDigest = createHash('sha256').update(JSON.stringify(saved.proposal), 'utf8').digest('hex');
+        if (saved.schemaVersion !== 1 || saved.digest !== digest || currentDigest !== digest) {
+          return { status: 409, body: { error: 'Proposal changed after review. Refresh before deciding.' } };
+        }
+        if (saved.status !== 'pending_owner_approval') {
+          return { status: 409, body: { error: 'This proposal has already received an owner decision.' } };
+        }
+        const status = decision === 'approve' ? 'owner_approved_for_code_review' : 'owner_rejected';
+        const updated = { ...entry, content: JSON.stringify({ ...saved, status, decidedAt: new Date().toISOString() }),
+          tags: [...new Set([...entry.tags, status])].slice(0, 30) };
+        const persisted = await saveMemoryEntryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', updated);
+        return { status: 200, body: { proposal: persisted, status, codeChangesApplied: false, nextStep: decision === 'approve'
+          ? 'Owner approval recorded for a separate isolated code-review and test workflow. No code was changed.'
+          : 'Proposal rejected. No code was changed.' } };
       });
-      const entry = entries.find(item => item.id === req.params.id);
-      if (!entry) { res.status(404).json({ error: 'Book upgrade proposal was not found.' }); return; }
-      const saved = JSON.parse(entry.content) as { schemaVersion: number; status: string; digest: string; proposal: Record<string, unknown> };
-      const currentDigest = createHash('sha256').update(JSON.stringify(saved.proposal), 'utf8').digest('hex');
-      if (saved.schemaVersion !== 1 || saved.digest !== digest || currentDigest !== digest) {
-        res.status(409).json({ error: 'Proposal changed after review. Refresh before deciding.' });
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      if (isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry emergency stop blocked the owner decision.' });
         return;
       }
-      if (saved.status !== 'pending_owner_approval') {
-        res.status(409).json({ error: 'This proposal has already received an owner decision.' });
-        return;
-      }
-      const status = decision === 'approve' ? 'owner_approved_for_code_review' : 'owner_rejected';
-      const updated = { ...entry, content: JSON.stringify({ ...saved, status, decidedAt: new Date().toISOString() }),
-        tags: [...new Set([...entry.tags, status])].slice(0, 30) };
-      const persisted = await withSharedExecutionLease(() => saveMemoryEntryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', updated));
-      res.json({ proposal: persisted, status, codeChangesApplied: false, nextStep: decision === 'approve'
-        ? 'Owner approval recorded for a separate isolated code-review and test workflow. No code was changed.'
-        : 'Proposal rejected. No code was changed.' });
-    } catch {
-      res.status(503).json({ error: 'Owner proposal decision could not be saved.' });
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Owner proposal decision could not be saved.' });
     }
   });
 
