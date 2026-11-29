@@ -227,3 +227,28 @@ test('Brave and Serper adapters fail closed on upstream HTTP errors', async () =
   await assert.rejects(() => createBraveResearchProvider({ apiKey: 'key', fetchImpl }).search({ query: 'market', maxResults: 2 }), /unsuccessful HTTP/);
   await assert.rejects(() => createSerperResearchProvider({ apiKey: 'key', fetchImpl }).search({ query: 'market', maxResults: 2 }), /unsuccessful HTTP/);
 });
+
+test('multi-provider authorization hook runs immediately before each provider request', async () => {
+  const events:string[]=[];
+  const result=await searchAcrossResearchProviders({
+    query:'authorized refresh',
+    providers:[
+      {id:'tavily',search:async()=>{events.push('request:tavily');return [{title:'A',url:'https://a.example',publishedDate:null,content:'A'}];}},
+      {id:'brave',search:async()=>{events.push('request:brave');return [{title:'B',url:'https://b.example',publishedDate:null,content:'B'}];}},
+    ],
+    beforeProviderRequest:async id=>{events.push('authorize:'+id);},
+  });
+  assert.deepEqual(events,['authorize:tavily','request:tavily','authorize:brave','request:brave']);
+  assert.equal(result.providersSucceeded.length,2);
+});
+test('provider authorization denial prevents that adapter request', async () => {
+  let requested=false;
+  const result=await searchAcrossResearchProviders({
+    query:'blocked refresh',
+    providers:[{id:'tavily',search:async()=>{requested=true;return [];}}],
+    beforeProviderRequest:async()=>{throw new Error('cost ceiling exceeded');},
+  });
+  assert.equal(requested,false);
+  assert.equal(result.providersSucceeded.length,0);
+  assert.equal(result.providerFailures[0].reason,'provider_request_failed');
+});
