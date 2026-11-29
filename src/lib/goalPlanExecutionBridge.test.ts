@@ -68,3 +68,46 @@ test('never silently produces an empty or oversized execution draft', () => {
   incomplete.phases[1].milestones[0].tasks[0].subtasks[0].actionSteps = [];
   assert.throws(() => createExecutionDraftFromGoalPlan(incomplete, options()), /action steps/);
 });
+
+
+test('financial and deployment actions receive distinct mandatory approval gates', () => {
+  const plan = sourcePlan();
+  const steps = plan.phases[1].milestones[0].tasks[0].subtasks[0].actionSteps;
+  steps.push({
+    title: 'Purchase a paid advertising subscription',
+    tools: ['Advertising platform'],
+    resources: ['Campaign budget'],
+    instructions: 'Do not purchase or activate the subscription before explicit owner approval.',
+    dependencies: ['Draft market summary'],
+    deadline: '2026-12-20',
+    completionCheck: 'A purchase decision is documented after approval.',
+  });
+  steps.push({
+    title: 'Deploy the service to production',
+    tools: ['Release pipeline'],
+    resources: ['Production environment'],
+    instructions: 'Prepare release artifacts and wait for explicit owner approval before deployment.',
+    dependencies: ['Draft market summary'],
+    deadline: '2026-12-22',
+    completionCheck: 'A release candidate is verified and deployment approval is recorded.',
+  });
+  const draft = createExecutionDraftFromGoalPlan(plan, options());
+  const financial = draft.tasks.find((task) => task.title.startsWith('Purchase'))!;
+  const deployment = draft.tasks.find((task) => task.title.startsWith('Deploy'))!;
+  assert.equal(financial.kind, 'financial');
+  assert.equal(financial.requiresApproval, true);
+  assert.equal(financial.status, 'awaiting_approval');
+  assert.equal(deployment.kind, 'deployment');
+  assert.equal(deployment.requiresApproval, true);
+  assert.equal(deployment.status, 'awaiting_approval');
+});
+
+test('rejects cyclic dependencies and identifier collisions', () => {
+  const cycle = sourcePlan();
+  cycle.phases[0].milestones[0].tasks[0].subtasks[0].actionSteps[0].dependencies = ['Email customers to offer service'];
+  assert.throws(() => createExecutionDraftFromGoalPlan(cycle, options()), /cycles/);
+  assert.throws(() => createExecutionDraftFromGoalPlan(sourcePlan(), {
+    idFactory: () => 'same-id',
+    now: () => '2026-11-29T12:00:00.000Z',
+  }), /unique non-empty strings/);
+});
