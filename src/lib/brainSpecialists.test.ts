@@ -20,6 +20,35 @@ test('selects business development and project delivery specialists', () => {
   assert.equal(selectBrainSpecialist('Review project progress and blocked tasks', 'planning').id, 'project_manager');
 });
 
+test('recognizes everyday financial commitment language without granting execution authority', () => {
+  for (const message of [
+    'Transfer money to this account',
+    'Can Jerry buy this?',
+    'Subscribe to the service',
+    'Withdraw cash and pay the invoice',
+    'Should I invest in this?',
+    'Review my bank account balance',
+  ]) {
+    assert.equal(selectBrainSpecialist(message, 'chat').id, 'financial_analyst', message);
+  }
+});
+
+test('routes business-building and new-income discovery to business development', () => {
+  for (const message of [
+    'Help me start a business',
+    'Find a new revenue stream',
+    'How can I get my first customers?',
+    'Explore a side hustle',
+    'Help me grow my business',
+  ]) {
+    assert.equal(selectBrainSpecialist(message, 'chat').id, 'business_developer', message);
+  }
+});
+
+test('project delivery intent wins over broad business vocabulary', () => {
+  assert.equal(selectBrainSpecialist('Review the business project backlog', 'chat').id, 'project_manager');
+});
+
 test('business development specialist prohibits unapproved commercial side effects', () => {
   const instruction = buildBrainSpecialistInstruction(selectBrainSpecialist('Explore a business idea and customer acquisition', 'planning'));
   assert.match(instruction, /Do not spend, subscribe, purchase, invest, borrow, sign contracts/i);
