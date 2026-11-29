@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Phone, MessageSquare, Voicemail, RefreshCw, Wifi, WifiOff, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
-import { requestNativeIncomingCallNotifications } from '../lib/nativeDeviceSigning';
+import { registerNativeIncomingVoice, requestNativeIncomingCallNotifications } from '../lib/nativeDeviceSigning';
 
 type PhoneStatus = {
   provider: 'twilio';
@@ -60,6 +60,9 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<'unknown' | 'granted' | 'denied' | 'unavailable'>('unknown');
   const [requestingNotifications, setRequestingNotifications] = useState(false);
+  const [approvedDeviceRegistrationId, setApprovedDeviceRegistrationId] = useState<string | null>(null);
+  const [registeringIncomingVoice, setRegisteringIncomingVoice] = useState(false);
+  const [voiceRegistrationNotice, setVoiceRegistrationNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!idToken) {
@@ -72,6 +75,7 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     setError(null);
     try {
       const headers = { Authorization: `Bearer ${idToken}` };
+      let approvedRegistrationId: string | null = null;
       // Report this installation only if it already has owner-approved device registration.
       // Presence does not grant calling/SMS authority or activate the paid phone number.
       try {
@@ -84,7 +88,7 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
                 device.deviceId === deviceId && device.status === 'active')
             : null;
           if (activeDevice?.id) {
-            await apiFetch('/api/jerry/phone/presence/heartbeat', {
+            const heartbeat = await apiFetch('/api/jerry/phone/presence/heartbeat', {
               method: 'POST',
               headers: { ...headers, 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -92,11 +96,13 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
                 connectionState: navigator.onLine ? 'online' : 'offline',
               }),
             });
+            if (heartbeat.ok && navigator.onLine) approvedRegistrationId = activeDevice.id;
           }
         }
       } catch {
         // Missing approval, network or device identity must never be treated as online.
       }
+      setApprovedDeviceRegistrationId(approvedRegistrationId);
       const response = await apiFetch('/api/jerry/phone/status', { headers });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'Phone service status is unavailable.');
@@ -168,6 +174,36 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       setNotificationPermission('unavailable');
     } finally {
       setRequestingNotifications(false);
+    }
+  };
+
+  const registerIncomingVoice = async () => {
+    if (!idToken || !approvedDeviceRegistrationId || !status?.capabilities.voice || !serviceActive) {
+      setVoiceRegistrationNotice('An active phone service and an online, owner-approved device are required.');
+      return;
+    }
+    if (notificationPermission !== 'granted') {
+      setVoiceRegistrationNotice('Allow incoming-call notifications first. No call registration was attempted.');
+      return;
+    }
+    setRegisteringIncomingVoice(true);
+    setVoiceRegistrationNotice(null);
+    try {
+      const response = await apiFetch('/api/jerry/phone/voice/token', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceRegistrationId: approvedDeviceRegistrationId }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.token !== 'string') {
+        throw new Error(payload.error || 'Jerry could not issue an incoming-only voice token.');
+      }
+      await registerNativeIncomingVoice(payload.token);
+      setVoiceRegistrationNotice('This approved Android device is registered for incoming-call push delivery. Live call answering is not enabled yet.');
+    } catch (err) {
+      setVoiceRegistrationNotice(err instanceof Error ? err.message : 'Incoming-call registration failed.');
+    } finally {
+      setRegisteringIncomingVoice(false);
     }
   };
 
@@ -262,6 +298,25 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
             <button type="button" onClick={() => void requestCallNotifications()} disabled={requestingNotifications || notificationPermission === 'granted'}
               className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
               {requestingNotifications ? 'Requesting…' : notificationPermission === 'granted' ? 'Enabled' : 'Allow alerts'}
+            </button>
+          </div>
+        </article>
+      )}
+
+      {typeof window !== 'undefined' && window.JerryNativeAuth && (
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-semibold text-slate-950">Register this device for incoming calls</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-600">
+                Uses Jerry's short-lived incoming-only token and this Android installation's Firebase push token. Registration is available only while the phone service is active and this approved device is online.
+              </p>
+              {voiceRegistrationNotice && <p role="status" className="mt-2 text-sm text-slate-600">{voiceRegistrationNotice}</p>}
+            </div>
+            <button type="button" onClick={() => void registerIncomingVoice()}
+              disabled={registeringIncomingVoice || !serviceActive || !status?.capabilities.voice || !deviceOnline || !approvedDeviceRegistrationId || notificationPermission !== 'granted'}
+              className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+              {registeringIncomingVoice ? 'Registering…' : 'Register device'}
             </button>
           </div>
         </article>
