@@ -85,10 +85,11 @@ import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySn
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { extractBookDocument } from './src/lib/bookDocumentExtraction.ts';
 import { buildBookChunkAnalysisPrompt, bookChunkAnalysisSystemInstruction, parseBookChunkAnalysis } from './src/lib/bookLearningAnalysis.ts';
-import { createBookCodeUpgradeFingerprint, enrichBookLessonMemoryEntry, learnFromBookText, splitBookTextIntoChunks, type BookSource } from './src/lib/bookLearning.ts';
+import { createBookCodeUpgradeFingerprint, enrichBookLessonMemoryEntry, finalizeBookLearning, splitBookTextIntoChunks, type BookChunkAnalysis, type BookSource } from './src/lib/bookLearning.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import {
   getWorkspaceForUser,
   saveDailySummaryForUser,
@@ -1263,7 +1264,8 @@ async function startServer() {
   const goalPlanRateLimit = createSharedOwnerRateLimiter('goal-plan', 10, 60_000);
   const opportunityRateLimit = createSharedOwnerRateLimiter('opportunity', 10, 60_000);
   const voiceRateLimit = createSharedOwnerRateLimiter('voice', 20, 60_000);
-  const bookLearningRateLimit = createSharedOwnerRateLimiter('book-learning', 2, 60 * 60_000);
+  const bookLearningRateLimit = createSharedOwnerRateLimiter('book-learning', 150, 60 * 60_000);
+  const bookTextCache = new Map<string, { text: string; book: BookSource }>();
 
   const encryptSecurityBackup = (payload: unknown, passphrase: string): string => {
     const salt = randomBytes(16);
