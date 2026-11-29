@@ -17,6 +17,7 @@ export interface ResearchReviewServiceDependencies {
   retrieveSources: (topic: string, signal?: AbortSignal, beforeProviderRequest?: (providerId: string) => Promise<void>) => Promise<readonly ResearchSource[] | MultiProviderResearchResult>;
   generateClaimAnnotations: (input: { ownerUid: string; topic: string; sources: readonly ResearchSource[]; signal?: AbortSignal; reserveAuthorizedOperation?: (provider: string, model: string, estimatedCostMicroUsd: number) => Promise<void> }) => Promise<{ text: string; provider: string; model: string }>;
   isEmergencyStopped: () => boolean | Promise<boolean>;
+  beforeResearchProviderRequest?: (providerId: string) => Promise<void>;
   reserveAuthorizedModelOperation?: (input: { ownerUid: string; provider: string; model: string; estimatedCostMicroUsd: number }) => Promise<void>;
   persistForOwner: (ownerUid: string, ownerEmail: string, entry: MemoryEntry) => Promise<MemoryEntry>;
 }
