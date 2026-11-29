@@ -199,3 +199,10 @@ Stage 6.2 research relevance gate:
 - This rejects obvious unrelated passages even when the quotation is genuinely present in a retrieved source. A regression test covers a real quote attached to an unrelated claim.
 - This gate is deliberately not described as semantic verification: token overlap cannot prove entailment, distinguish all negation/polarity, establish causality, or detect omitted context. Model support/contradiction labels remain untrusted and owner review is still required before reliance.
 - No forecast probabilities, guarantees, financial commitments, or external actions are authorized by research output.
+
+
+Stage 6.3 explicit-polarity consistency:
+- Research annotations are now checked for explicit negation in the claim and its exact source quotation.
+- If the claim and quotation have different explicit-negation status, the annotation is accepted only as contradiction; if their status matches, it is accepted only as support. Ambiguous or contradictory labels are excluded.
+- Regression tests cover a positive claim paired with a negated quotation, an explicit contradiction, and a matching negative claim.
+- This is a narrow lexical safety check, not full semantic reasoning. It does not resolve negation scope, double negatives, sarcasm, modality, causal claims, or omitted context. Claims with only contradictory evidence remain unresolved rather than verified.
