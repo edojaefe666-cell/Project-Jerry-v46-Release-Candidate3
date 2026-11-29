@@ -14,6 +14,7 @@ import {
   verifyTwilioSignature,
 } from '../lib/jerryPhoneProvider.ts';
 import { createNeonStoragePresignedUrl } from '../lib/neonStorageSigning.ts';
+import { isSharedExecutionStopped } from '../db/executionControl.ts';
 
 export const jerryPhoneRouter = Router();
 const pool = createPool();
@@ -186,6 +187,15 @@ async function readBoundedResponse(response: globalThis.Response, maxBytes: numb
 
 /** Incoming voice calls are answered by an explicit voicemail greeting until live app calling is shipped. */
 jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
+  try {
+    if (await isSharedExecutionStopped()) {
+      xml(res, 423, '<Response><Hangup/></Response>');
+      return;
+    }
+  } catch {
+    xml(res, 503, '<Response><Hangup/></Response>');
+    return;
+  }
   const parameters = verifyWebhook(req, 'JERRY_PHONE_TWILIO_VOICE_INBOUND_WEBHOOK_URL');
   if (!parameters) {
     xml(res, 403, '<Response><Hangup/></Response>');
@@ -512,6 +522,15 @@ jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthReques
 
 /** Issue a ten-minute incoming-only Voice SDK token to an owner-approved, online device. */
 jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; incoming voice access is disabled.' });
+      return;
+    }
+  } catch {
+    res.status(503).json({ error: 'Jerry execution control is unavailable; voice access is disabled.' });
+    return;
+  }
   const body = req.body as Record<string, unknown> | undefined;
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
       Object.keys(body).some((key) => key !== 'deviceRegistrationId') ||
@@ -546,7 +565,7 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
     }
     const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
     const token = createTwilioIncomingVoiceToken({
-      accountSid, apiKeySid, apiKeySecret, identity, ttlSeconds: 600,
+      accountSid, apiKeySid, apiKeySecret, identity, ttlSeconds: 60,
     });
     res.setHeader('Cache-Control', 'no-store, private');
     res.setHeader('Pragma', 'no-cache');
