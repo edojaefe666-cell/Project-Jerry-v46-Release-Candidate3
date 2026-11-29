@@ -117,7 +117,7 @@ export function BookLearningStudio() {
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2"><BookOpen className="h-5 w-5 text-indigo-600" /><h2 className="text-sm font-semibold text-slate-900">Jerry Book Learning &amp; Intelligence</h2></div>
-          <p className="mt-1 text-xs text-slate-500">Choose a PDF, TXT or Markdown book already stored in your private vault. Jerry studies it in bounded chunks, compares lessons with shared knowledge and saves only distinct insights.</p>
+          <p className="mt-1 text-xs text-slate-500">Choose a selectable-text PDF, TXT, Markdown, EPUB or DOCX book already stored in your private vault. Jerry studies it in bounded chunks, compares lessons with shared knowledge and saves only distinct insights.</p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading || busy} aria-label="Refresh book learning" className="rounded-lg border border-slate-300 p-2 text-slate-600 disabled:opacity-50"><RefreshCw className="h-4 w-4" /></button>
       </div>
