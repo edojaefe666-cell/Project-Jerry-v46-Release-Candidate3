@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
-import { claimNextTaskExecution } from './taskExecutionWorker.ts';
+import { claimNextTaskExecution, renewTaskExecutionLease } from './taskExecutionWorker.ts';
 import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -109,6 +109,29 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
         [executionId],
       );
       attemptId = attempt.rows[0].attempt_id;
+
+      const renewedExpiry = await renewTaskExecutionLease(pool, {
+        executionId, workerId: 'integration-worker', leaseToken: claimed.leaseToken,
+        fencingToken: claimed.fencingToken, stopEpoch: claimed.stopEpoch,
+        leaseDurationMs: 15_000,
+      });
+      assert.ok(renewedExpiry, 'The current worker must renew its live lease.');
+      assert.ok(Date.parse(renewedExpiry) > Date.now());
+
+      assert.equal(await renewTaskExecutionLease(pool, {
+        executionId, workerId: 'integration-worker', leaseToken: 'incorrect-token',
+        fencingToken: claimed.fencingToken, stopEpoch: claimed.stopEpoch,
+      }), null, 'A wrong lease token must not renew the claim.');
+
+      await pool.query(
+        'UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval \'1 second\' WHERE execution_id=$1',
+        [executionId],
+      );
+      assert.equal(await renewTaskExecutionLease(pool, {
+        executionId, workerId: 'integration-worker', leaseToken: claimed.leaseToken,
+        fencingToken: claimed.fencingToken, stopEpoch: claimed.stopEpoch,
+      }), null, 'An expired lease must never be revived.');
+
     } else {
       assert.equal(await claimNextTaskExecution(pool, { workerId: 'integration-worker' }), null,
         'A stopped execution latch must not admit worker claims.');
