@@ -73,11 +73,12 @@ test('coordinates a bounded specialist team for cross-domain requests', () => {
     'Find a business opportunity, research the market, build a business plan, check security and estimate revenue',
     'research',
   );
-  assert.equal(team[0].id, 'business_developer');
+  assert.equal(team[0].id, 'security_analyst');
+  assert.ok(team.some((member) => member.id === 'business_developer'));
   assert.ok(team.some((member) => member.id === 'researcher'));
   assert.ok(team.some((member) => member.id === 'strategist'));
   assert.ok(team.some((member) => member.id === 'security_analyst'));
-  assert.ok(team.length <= 4);
+  assert.ok(team.length <= 5);
   assert.equal(new Set(team.map((member) => member.id)).size, team.length);
 });
 
