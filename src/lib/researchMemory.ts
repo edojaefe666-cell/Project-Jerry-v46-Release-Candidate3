@@ -18,7 +18,11 @@ function normalizeRetrievalSummary(value: ResearchRetrievalSummary | undefined):
       new Set(value.providersSucceeded).size !== value.providersSucceeded.length ||
       !Array.isArray(value.providerFailures) || value.providerFailures.length > 8 ||
       value.providerFailures.some(item => !item || !validId(item.providerId) || !value.providersAttempted.includes(item.providerId) ||
-        !['provider_request_aborted','provider_request_failed','provider_returned_invalid_source_list'].includes(item.reason))) {
+        !['provider_request_aborted','provider_request_failed','provider_returned_invalid_source_list'].includes(item.reason)) ||
+      new Set(value.providerFailures.map(item => item.providerId)).size !== value.providerFailures.length ||
+      value.providersSucceeded.some(id => value.providerFailures.some(item => item.providerId === id)) ||
+      value.providersAttempted.some(id => !value.providersSucceeded.includes(id) &&
+        !value.providerFailures.some(item => item.providerId === id))) {
     throw new Error('Research provider outcome summary is malformed.');
   }
   return {
