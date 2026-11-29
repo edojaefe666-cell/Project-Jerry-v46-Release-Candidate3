@@ -15,7 +15,7 @@ test('lease renewal is fenced by owner, token, and current lease expiry',async()
 test('lists only distinct due queued owner identities with a bounded batch',async()=>{
  const db=fake([[{owner_uid:'owner-a'},{owner_uid:'owner-b'},{owner_uid:'owner-a'},{owner_uid:''},{owner_uid:'x'.repeat(257)}]]);
  const owners=await listDueResearchRefreshOwnerUids(10,db);
- assert.deepEqual(owners,['owner-a','owner-b','owner-a']);
+ assert.deepEqual(owners,['owner-a','owner-b']);
  assert.match(db.calls[0].sql,/status='queued'/);
  assert.match(db.calls[0].sql,/available_at<=now\(\)/);
  assert.match(db.calls[0].sql,/attempt_count<max_attempts/);
