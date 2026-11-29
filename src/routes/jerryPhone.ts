@@ -214,21 +214,22 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
     const fromCipher = encryptPhoneField(from, process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY ?? '');
     const toCipher = encryptPhoneField(to, process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY ?? '');
     const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
-    await pool.query(
+    const insertedCall = await pool.query(
       `INSERT INTO jerry_phone_calls
        (id,user_id,phone_config_id,provider_call_sid,direction,from_number_ciphertext,
         to_number_ciphertext,call_status,started_at,created_at,updated_at)
        VALUES($1,$2,$3,$4,'inbound',$5,$6,'ringing',now(),now(),now())
-       ON CONFLICT(provider_call_sid) DO NOTHING`,
+       ON CONFLICT(provider_call_sid) DO NOTHING RETURNING id`,
       [randomUUID(), owner.user_id, owner.id, callSid, fromCipher, toCipher],
     );
-    await pool.query(
-      `INSERT INTO jerry_phone_audit_events
-       (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
-       VALUES($1,$2,$3,'inbound_call',$4,$5,'{"recording":"voicemail_only"}')
-       ON CONFLICT(id) DO NOTHING`,
-      [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
-    );
+    if (insertedCall.rowCount) {
+      await pool.query(
+        `INSERT INTO jerry_phone_audit_events
+         (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+         VALUES($1,$2,$3,'inbound_call',$4,$5,'{"recording":"voicemail_only"}')`,
+        [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
+      );
+    }
     xml(res, 200, buildInboundVoicemailTwiml(recordingCallback));
   } catch {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
@@ -322,20 +323,22 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
         [objectId, owner.user_id, objectKey, `voicemail-${recordingSid}.jvvm`, encrypted.length],
       );
       const storageId = object.rows[0].id as string;
-      await client.query(
+      const savedCall = await client.query(
         `UPDATE jerry_phone_calls
          SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
              call_status='completed',ended_at=now(),duration_seconds=$3,updated_at=now()
-         WHERE id=$1 AND voicemail_storage_object_id IS NULL`,
+         WHERE id=$1 AND voicemail_storage_object_id IS NULL RETURNING id`,
         [owner.id, storageId, duration],
       );
       const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
-      await client.query(
-        `INSERT INTO jerry_phone_audit_events
-         (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
-         VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
-        [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
-      );
+      if (savedCall.rowCount) {
+        await client.query(
+          `INSERT INTO jerry_phone_audit_events
+           (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+           VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
+          [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
+        );
+      }
       await client.query(
         `INSERT INTO jerry_phone_webhook_inbox
          (id,provider,provider_event_key,payload_sha256,signature_verified,processing_status,processed_at)
