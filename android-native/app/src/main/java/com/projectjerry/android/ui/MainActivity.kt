@@ -28,6 +28,10 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.JavaScriptReplyProxy
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.messaging.FirebaseMessaging
+import com.twilio.voice.RegistrationException
+import com.twilio.voice.RegistrationListener
+import com.twilio.voice.Voice
 import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
@@ -135,6 +139,55 @@ class MainActivity : AppCompatActivity() {
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
             when (message.optString("type")) {
+                "registerIncomingVoice" -> {
+                    val accessToken = message.optString("accessToken")
+                    require(accessToken.length in 100..8192 &&
+                        accessToken.matches(Regex("[A-Za-z0-9_.-]+"))) {
+                        "A valid short-lived incoming-only voice token is required."
+                    }
+                    FirebaseMessaging.getInstance().token.addOnCompleteListener { tokenTask ->
+                        if (!tokenTask.isSuccessful || tokenTask.result.isNullOrBlank()) {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Firebase push messaging is not configured or its device token is unavailable.").toString()
+                            )
+                        } else {
+                            try {
+                                Voice.register(
+                                    accessToken,
+                                    Voice.RegistrationChannel.FCM,
+                                    tokenTask.result,
+                                    object : RegistrationListener {
+                                        override fun onRegistered(accessToken: String, fcmToken: String) {
+                                            replyProxy.postMessage(
+                                                JSONObject().put("ok", true).put("requestId", requestId)
+                                                    .put("registered", true).toString()
+                                            )
+                                        }
+
+                                        override fun onError(
+                                            registrationException: RegistrationException,
+                                            accessToken: String,
+                                            fcmToken: String
+                                        ) {
+                                            replyProxy.postMessage(
+                                                JSONObject().put("ok", false).put("requestId", requestId)
+                                                    .put("error", "Twilio rejected incoming-call registration: " +
+                                                        (registrationException.message ?: "registration failed")).toString()
+                                            )
+                                        }
+                                    }
+                                )
+                            } catch (_: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", "Incoming-call registration could not be started.").toString()
+                                )
+                            }
+                        }
+                    }
+                    true
+                }
                 "requestIncomingCallNotifications" -> {
                     if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
                         replyProxy.postMessage(
