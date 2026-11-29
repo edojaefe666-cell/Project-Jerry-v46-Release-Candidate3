@@ -32,13 +32,19 @@ test('book review decisions are written with authenticated owner and exact propo
   assert.match(pool.calls[0].sql, /WHERE jerry_book_patch_review_decisions\.proposal_sha256=EXCLUDED\.proposal_sha256/);
 });
 
-test('conflicting or stale owner decisions are rejected instead of overwritten', async () => {
-  const pool = fakePool(async () => ({ rows: [] }));
+test('owner can explicitly revoke or replace a prior review decision', async () => {
+  const digest = 'b'.repeat(64);
+  const pool = fakePool(async (_sql, values) => ({
+    rows: [{
+      owner_uid: values?.[0], proposal_id: values?.[1], proposal_sha256: values?.[2],
+      decision: values?.[3], decided_at: new Date('2026-11-29T16:05:00.000Z'),
+    }],
+  }));
   const store = new BookPatchDeliveryStore(pool as any);
-  await assert.rejects(
-    store.decide('owner-A', 'proposal-A', 'b'.repeat(64), 'rejected'),
-    /conflicting or stale owner decision/i,
-  );
+  const result = await store.decide('owner-A', 'proposal-A', digest, 'rejected');
+  assert.equal(result.decision, 'rejected');
+  assert.equal(result.proposalSha256, digest);
+  assert.match(pool.calls[0].sql, /decision=EXCLUDED\.decision/);
 });
 
 test('review decision history is tenant-scoped and bounded', async () => {
