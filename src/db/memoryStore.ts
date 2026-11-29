@@ -22,6 +22,29 @@ export function validateMemoryEntry(entry: MemoryEntry): string | null {
   return null;
 }
 
+export function researchMemoryReplayMatches(
+  existing: {
+    title: string;
+    content: string;
+    outcome: string | null;
+    tags: string[];
+    createdAt: Date;
+  },
+  expected: {
+    title: string;
+    content: string;
+    outcome: string | null;
+    tags: string[];
+    createdAt: Date;
+  },
+): boolean {
+  return existing.title === expected.title &&
+    existing.content === expected.content &&
+    existing.outcome === expected.outcome &&
+    JSON.stringify(existing.tags) === JSON.stringify(expected.tags) &&
+    existing.createdAt.getTime() === expected.createdAt.getTime();
+}
+
 export async function saveResearchMemoryEntryForUser(uid: string, email: string, entry: MemoryEntry): Promise<MemoryEntry> {
   const validationError = validateMemoryEntry(entry);
   if (validationError) throw new Error(validationError);
@@ -63,14 +86,7 @@ export async function saveResearchMemoryEntryForUser(uid: string, email: string,
       !row.tags.includes('research') || !row.tags.includes('evidence-review')) {
     throw new Error('Research memory identity collides with a non-research memory record.');
   }
-  const expectedCreatedAt = new Date(values.createdAt).getTime();
-  if (
-    row.title !== values.title ||
-    row.content !== values.content ||
-    row.outcome !== values.outcome ||
-    JSON.stringify(row.tags) !== JSON.stringify(values.tags) ||
-    row.createdAt.getTime() !== expectedCreatedAt
-  ) {
+  if (!researchMemoryReplayMatches(row, values)) {
     throw new Error('Research memory identity replay does not match the original immutable review.');
   }
   return {
