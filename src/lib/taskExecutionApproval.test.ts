@@ -134,7 +134,7 @@ test('persisted execution snapshot rehashes payload, task definition and exact a
 });
 
 test('financial task approval binds exact USD amount recipient and purpose', () => {
-  const t = task({ kind: 'purchase' });
+  const t = task({ kind: 'purchase', resourceBudget: { maxUsdMinor: 5000, maxDurationSeconds: 60, maxAttempts: 1, allowedScopes: ['purchase.submit'] } });
   const ownerUid = 'firebase-owner-uid';
   const payload = {
     amountUsd: 42.5,
