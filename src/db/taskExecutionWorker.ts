@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { consumeReservedApprovalInTransaction, getSharedApproval, type SharedHighImpactAction } from './approvalStore.ts';
+import { consumeReservedApprovalInTransaction, getSharedApproval, releaseSharedApprovalReservation, type SharedHighImpactAction } from './approvalStore.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { assertTaskExecutionSnapshotMatches } from '../lib/taskExecutionApproval.ts';
 import type { Task } from '../lib/orchestration/model.ts';
@@ -395,4 +395,144 @@ export async function beginTaskExecution(
   } finally {
     client.release();
   }
+}
+
+
+export interface RecoverExpiredTaskExecutionsOptions {
+  /** Maximum number of expired leases to process in one short transaction. */
+  limit?: number;
+}
+
+export interface RecoverExpiredTaskExecutionsResult {
+  examined: number;
+  cancelledBeforeDispatch: number;
+  reconciliationRequired: number;
+}
+
+/**
+ * Quarantine expired worker leases without ever replaying an external action.
+ *
+ * A claimed execution has not consumed its owner approval or crossed the
+ * execution-start boundary, so it is cancelled and its exact reservation is
+ * released. An executing execution with a provider-dispatch event is moved to
+ * reconciliation_required because the provider may have accepted the request.
+ * An executing execution without that event is safely cancelled: the worker
+ * never reached the durable dispatch boundary.
+ */
+export async function recoverExpiredTaskExecutions(
+  pool: Pool,
+  options: RecoverExpiredTaskExecutionsOptions = {},
+): Promise<RecoverExpiredTaskExecutionsResult> {
+  const limit = options.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    throw new Error('Expired task execution recovery limit must be between 1 and 500.');
+  }
+
+  const client = await pool.connect();
+  const released: Array<{ approvalId: string; ownerUid: string; reservationId: string }> = [];
+  let cancelledBeforeDispatch = 0;
+  let reconciliationRequired = 0;
+  try {
+    await client.query('BEGIN');
+    const expired = await client.query<{
+      execution_id: string;
+      tenant_id: string;
+      owner_uid: string;
+      approval_id: string;
+      approval_reservation_id: string;
+      attempt_count: number;
+      fencing_token: string;
+      stop_epoch: string;
+      status: 'claimed' | 'executing';
+      provider_dispatch_started: boolean;
+    }>(
+      `SELECT execution.execution_id,execution.tenant_id,execution.owner_uid,
+              execution.approval_id,execution.approval_reservation_id,
+              execution.attempt_count,execution.fencing_token::text,
+              execution.stop_epoch::text,execution.status,
+              EXISTS (
+                SELECT 1 FROM jerry_task_execution_events event
+                WHERE event.execution_id=execution.execution_id
+                  AND event.tenant_id=execution.tenant_id
+                  AND event.attempt_number=execution.attempt_count
+                  AND event.fencing_token=execution.fencing_token
+                  AND event.event_type='provider_dispatch_started'
+              ) AS provider_dispatch_started
+       FROM jerry_task_executions execution
+       WHERE execution.status IN ('claimed','executing')
+         AND execution.lease_expires_at <= clock_timestamp()
+       ORDER BY execution.lease_expires_at,execution.execution_id
+       LIMIT $1
+       FOR UPDATE OF execution SKIP LOCKED`,
+      [limit],
+    );
+
+    for (const row of expired.rows) {
+      const dispatched = row.provider_dispatch_started;
+      const nextStatus = dispatched ? 'reconciliation_required' : 'cancelled';
+      const failureCode = dispatched
+        ? 'worker_lease_expired_after_provider_dispatch'
+        : 'worker_lease_expired_before_provider_dispatch';
+      const changed = await client.query(
+        `UPDATE jerry_task_executions
+         SET status=$4,failure_code=$5,
+             lease_token_sha256=NULL,lease_expires_at=NULL,
+             finished_at=CASE WHEN $4='cancelled' THEN clock_timestamp() ELSE NULL END,
+             updated_at=clock_timestamp()
+         WHERE execution_id=$1 AND tenant_id=$2
+           AND status=$3 AND lease_expires_at <= clock_timestamp()
+         RETURNING execution_id`,
+        [row.execution_id,row.tenant_id,row.status,nextStatus,failureCode],
+      );
+      if (changed.rowCount !== 1) continue;
+
+      await client.query(
+        `INSERT INTO jerry_task_execution_events
+         (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,
+          worker_id,stop_epoch,details_json)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)`,
+        [
+          randomUUID(),row.execution_id,row.tenant_id,row.attempt_count,
+          row.fencing_token,dispatched ? 'reconciliation_required' : 'execution_cancelled',
+          'jerry-lease-recovery',Number(row.stop_epoch),
+          JSON.stringify({
+            reason:'worker_lease_expired',
+            previousStatus:row.status,
+            providerDispatchStarted:dispatched,
+            automaticRetry:false,
+          }),
+        ],
+      );
+
+      if (dispatched) reconciliationRequired += 1;
+      else {
+        cancelledBeforeDispatch += 1;
+        if (row.status === 'claimed') {
+          released.push({
+            approvalId:row.approval_id,
+            ownerUid:row.owner_uid,
+            reservationId:row.approval_reservation_id,
+          });
+        }
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  // Release only approvals that were never consumed by beginTaskExecution.
+  for (const reservation of released) {
+    await releaseSharedApprovalReservation(
+      reservation.approvalId,reservation.ownerUid,reservation.reservationId,
+    );
+  }
+  return {
+    examined:cancelledBeforeDispatch + reconciliationRequired,
+    cancelledBeforeDispatch,
+    reconciliationRequired,
+  };
 }
