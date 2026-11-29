@@ -26,6 +26,12 @@ assert.equal(review.claims[0].independentSourceCount, 2);
 assert.deepEqual(review.claims[0].supportingSourceUrls, [sources[0].url, sources[1].url].sort());
 const storedReview = JSON.parse(review.memoryEntry.content);
 assert.deepEqual(storedReview.claims[0].supportingSourceUrls, [sources[0].url, sources[1].url].sort());
+assert.equal(storedReview.sourceManifest.length, 2);
+assert.equal(storedReview.sourceManifest[0].publisherDomain, 'alpha.example');
+assert.equal(storedReview.sourceManifest[0].publishedAt, sources[0].publishedDate);
+assert.match(storedReview.sourceManifest[0].contentSha256, /^[a-f0-9]{64}$/);
+assert.equal(storedReview.sourceManifest[0].title, 'One');
+
 assert.equal(review.memoryEntry.area, 'knowledge_experience');
 assert.match(review.memoryEntry.content, /evidence assessments, not guarantees/);
 assert.equal(review.sourceCount, 2);
