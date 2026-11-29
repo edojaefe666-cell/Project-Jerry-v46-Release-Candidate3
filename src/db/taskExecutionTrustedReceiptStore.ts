@@ -29,6 +29,7 @@ export async function verifyAndRecordTrustedProviderReceipt(input:{
   ownerUid:string;
   executionId:string;
   receipt:SignedProviderReceipt;
+  expectedProviderName:string;
   signatureHex:string;
   registry:TrustedProviderReceiptKeyRegistry;
   database?:Pool;
