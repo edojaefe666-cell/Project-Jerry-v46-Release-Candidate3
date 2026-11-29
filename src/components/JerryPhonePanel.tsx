@@ -68,6 +68,8 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     if (!idToken) {
       setStatus(null);
       setMessages([]);
+      setApprovedDeviceRegistrationId(null);
+      setVoiceRegistrationNotice(null);
       setError('Sign in to view Jerry phone service.');
       return;
     }
@@ -146,6 +148,7 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       setError(err instanceof Error ? err.message : 'Phone service is unavailable.');
       setStatus(null);
       setMessages([]);
+      setApprovedDeviceRegistrationId(null);
     } finally {
       setLoading(false);
     }
