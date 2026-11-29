@@ -580,8 +580,9 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
   const accountSid = process.env.TWILIO_ACCOUNT_SID?.trim() ?? '';
   const apiKeySid = process.env.TWILIO_API_KEY_SID?.trim() ?? '';
   const apiKeySecret = process.env.TWILIO_API_KEY_SECRET?.trim() ?? '';
-  if (!accountSid || !apiKeySid || !apiKeySecret) {
-    res.status(503).json({ error: 'Jerry incoming voice credentials are not configured.' });
+  const pushCredentialSid = process.env.TWILIO_PUSH_CREDENTIAL_SID?.trim() ?? '';
+  if (!accountSid || !apiKeySid || !apiKeySecret || !/^CR[0-9a-fA-F]{32}$/.test(pushCredentialSid)) {
+    res.status(503).json({ error: 'Jerry incoming voice and FCM push credentials are not configured.' });
     return;
   }
   try {
@@ -603,7 +604,7 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
     }
     const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
     const token = createTwilioIncomingVoiceToken({
-      accountSid, apiKeySid, apiKeySecret, identity, ttlSeconds: 60,
+      accountSid, apiKeySid, apiKeySecret, identity, pushCredentialSid, ttlSeconds: 60,
     });
     res.setHeader('Cache-Control', 'no-store, private');
     res.setHeader('Pragma', 'no-cache');
