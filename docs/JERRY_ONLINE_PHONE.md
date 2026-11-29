@@ -129,7 +129,9 @@ The development branch now contains:
 
 ### Required secret configuration (not set by this change)
 
+- `TWILIO_ACCOUNT_SID`: Twilio account SID, stored only as a cloud secret.
 - `TWILIO_AUTH_TOKEN`: Twilio auth token, stored only as a cloud secret.
+- `TWILIO_API_KEY_SID` and `TWILIO_API_KEY_SECRET`: server-side API key credentials used only to mint 60-second incoming-only Voice SDK tokens.
 - `JERRY_PHONE_TWILIO_INBOUND_SMS_WEBHOOK_URL`: exact public HTTPS URL configured for the Twilio inbound SMS webhook, including path and any query string.
 - `JERRY_PHONE_TWILIO_SMS_STATUS_WEBHOOK_URL`: exact public HTTPS URL configured for Twilio SMS status callbacks.
 - `JERRY_PHONE_TWILIO_VOICE_INBOUND_WEBHOOK_URL`: exact public HTTPS URL configured for inbound voice callbacks.
