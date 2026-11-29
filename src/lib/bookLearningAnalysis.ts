@@ -9,7 +9,7 @@ const SYSTEM_INSTRUCTION = [
   'Suggest code improvements only when a concrete software lesson genuinely applies. A suggestion is a proposal, never an instruction to edit code or deploy.',
   'Return JSON: {"lessons":[{"title":"...","lesson":"...","explanation":"...","application":"...","tags":["..."],"chapter":null,"pageStart":null,"pageEnd":null}],"upgradeSuggestions":[{"title":"...","rationale":"...","lessonIds":["exact extracted lesson title"],"affectedAreas":["..."],"proposedChange":"...","verificationPlan":["..."],"risks":["..."],"rollbackPlan":"..."}]}.',
   'Limit each chunk to 8 lessons and 3 upgrade suggestions. Empty arrays are valid.',
-].join(' ');
+  ].join('\n\n');
 
 function boundedString(value: unknown, field: string, max: number, required = false): string | undefined {
   if (value === undefined || value === null) return required ? (() => { throw new Error(`Book analysis ${field} is required.`); })() : undefined;
@@ -42,7 +42,7 @@ export function buildBookChunkAnalysisPrompt(book: BookSource, chunk: BookTextCh
     chunk.text,
     'SOURCE TEXT END',
     'Return only the exact JSON schema from the system instruction.',
-  ].join('\\n\\n');
+  ].join('\n\n');
 }
 
 export function bookChunkAnalysisSystemInstruction(): string {
@@ -51,7 +51,7 @@ export function bookChunkAnalysisSystemInstruction(): string {
 
 export function parseBookChunkAnalysis(raw: string): BookChunkAnalysis {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > 40_000) throw new Error('Book analysis response is empty or too large.');
-  const json = raw.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '');
+  const json = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   let value: unknown;
   try { value = JSON.parse(json); } catch { throw new Error('Book analysis provider did not return valid JSON.'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Book analysis response must be an object.');
