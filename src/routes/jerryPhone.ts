@@ -6,6 +6,7 @@ import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import {
   decryptPhoneField,
   decryptVoicemailAudio,
+  buildInboundVoicemailTwiml,
   encryptPhoneField,
   encryptVoicemailAudio,
   mapTwilioMessageStatus,
@@ -161,11 +162,6 @@ jerryPhoneRouter.post('/webhooks/twilio/sms/status', async (req, res) => {
   }
 });
 
-function xmlEscape(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;');
-}
-
 async function readBoundedResponse(response: globalThis.Response, maxBytes: number): Promise<Buffer> {
   const length = Number(response.headers.get('content-length') ?? 0);
   if (length > maxBytes) throw new Error('Provider media exceeds Jerry voicemail size limit.');
@@ -233,13 +229,7 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
        ON CONFLICT(id) DO NOTHING`,
       [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
     );
-    const callback = xmlEscape(recordingCallback);
-    xml(res, 200,
-      `<?xml version="1.0" encoding="UTF-8"?><Response>
-        <Say voice="alice">You have reached Jerry. Live app calling is not available yet. Please leave a voicemail after the tone. Your message will be encrypted and stored for the account owner.</Say>
-        <Record maxLength="120" playBeep="true" trim="trim-silence" recordingStatusCallback="${callback}" recordingStatusCallbackMethod="POST"/>
-        <Say voice="alice">Thank you. Your message has been saved for Jerry.</Say><Hangup/>
-      </Response>`);
+    xml(res, 200, buildInboundVoicemailTwiml(recordingCallback));
   } catch {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
   }
