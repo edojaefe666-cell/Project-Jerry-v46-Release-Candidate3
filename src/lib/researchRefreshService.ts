@@ -33,7 +33,9 @@ export async function runOwnerResearchRefresh(
       !input.previousReview.tags.includes('evidence-review')) {
     throw new Error('A previously stored research review is required.');
   }
-  if (!input.previousReview.id || !input.refreshedReviewId.trim()) {\n    throw new Error('Previous and refreshed review identities are required.');\n  }
+  if (!input.previousReview.id || !input.refreshedReviewId.trim()) {
+    throw new Error('Previous and refreshed review identities are required.');
+  }
   const refreshed = await runOwnerResearchReview({
     ownerUid: input.ownerUid,
     ownerEmail: input.ownerEmail,
