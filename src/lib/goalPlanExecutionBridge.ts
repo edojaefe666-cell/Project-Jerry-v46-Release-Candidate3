@@ -61,7 +61,7 @@ function assertAcyclic(tasks: GoalTask[]): void {
 /**
  * Converts a validated Brain plan into a reviewable execution draft.
  * It does not authorize the goal, dispatch tasks, spend funds, or call external systems.
- * High-impact steps remain separately gated and optional until owner approval.
+ * High-impact steps remain required plan items but cannot start without separate owner approval.
  */
 export function createExecutionDraftFromGoalPlan(
   plan: ValidatedGoalPlan,
@@ -105,7 +105,7 @@ export function createExecutionDraftFromGoalPlan(
               dependencies: step.dependencies,
               kind: classification.kind,
               requiresApproval: classification.requiresApproval,
-              optional: classification.requiresApproval,
+              optional: false,
             });
           }
         }
