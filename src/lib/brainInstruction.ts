@@ -17,6 +17,7 @@ export const JERRY_BRAIN_BASE_INSTRUCTION = [
 ].join(' ');
 
 export interface JerryBrainInstruction {
+  task: ModelTask;
   specialist: BrainSpecialist;
   systemInstruction: string;
 }
@@ -24,6 +25,7 @@ export interface JerryBrainInstruction {
 export function buildJerryBrainInstruction(message: string, task: ModelTask): JerryBrainInstruction {
   const specialist = selectBrainSpecialist(message, task);
   return {
+    task,
     specialist,
     systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\n\n' + buildBrainSpecialistInstruction(specialist),
   };
