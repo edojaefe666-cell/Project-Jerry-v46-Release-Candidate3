@@ -132,6 +132,8 @@ The development branch now contains:
 - `TWILIO_AUTH_TOKEN`: Twilio auth token, stored only as a cloud secret.
 - `JERRY_PHONE_TWILIO_INBOUND_SMS_WEBHOOK_URL`: exact public HTTPS URL configured for the Twilio inbound SMS webhook, including path and any query string.
 - `JERRY_PHONE_TWILIO_SMS_STATUS_WEBHOOK_URL`: exact public HTTPS URL configured for Twilio SMS status callbacks.
+- `JERRY_PHONE_TWILIO_VOICE_INBOUND_WEBHOOK_URL`: exact public HTTPS URL configured for inbound voice callbacks.
+- `JERRY_PHONE_TWILIO_VOICEMAIL_WEBHOOK_URL`: exact public HTTPS URL configured for completed voicemail recording callbacks.
 - `JERRY_PHONE_DATA_ENCRYPTION_KEY`: base64-encoded random 32-byte AES key, held only in the cloud secret manager and backed up/recovered under Jerry's key-management policy.
 
 Do not put any of these values in Android assets, source control, client JavaScript, logs or support tickets. A missing secret causes webhook processing to fail closed.
@@ -143,6 +145,10 @@ Do not put any of these values in Android assets, source control, client JavaScr
 - `POST /api/jerry/phone/presence/heartbeat`: owner-authenticated heartbeat from a device registration that is already approved. This endpoint updates presence only.
 - `POST /api/jerry/phone/webhooks/twilio/sms/inbound`: signature-verified inbound SMS; encrypted phone endpoints and body are persisted; webhook event IDs are deduplicated.
 - `POST /api/jerry/phone/webhooks/twilio/sms/status`: signature-verified outbound-message delivery callback. No outbound sender is currently enabled.
+- `POST /api/jerry/phone/webhooks/twilio/voice/inbound`: signature-verified incoming call; currently answers with a caller notice and a maximum 120-second voicemail recording prompt. Live app answering is not yet implemented.
+- `POST /api/jerry/phone/webhooks/twilio/voicemail/recording`: signature-verified recording callback; downloads media only from the expected Twilio recording URL, encrypts it with AES-256-GCM and copies it to Jerry's private object storage.
+- `GET /api/jerry/phone/voicemails`: owner-only voicemail index.
+- `GET /api/jerry/phone/voicemails/:callId/audio`: owner-scoped private retrieval; audio is decrypted server-side and returned with no-store headers.
 
 ### Explicitly not complete
 
@@ -157,3 +163,11 @@ The current code does **not** yet:
 - render a Jerry Online Phone screen in the Android app.
 
 These are remaining engineering tasks, not capabilities to imply from the database and webhook foundation. Provider webhook handling must pass CI and deployment security review before any production configuration is attempted.
+
+### Inbound voice and voicemail implementation notes
+
+Inbound Twilio calls now have a voicemail-only fallback while Jerry's live app calling client is unfinished. The caller hears a clear notice that live app answering is not available yet, then may leave a message for up to 120 seconds. The recording callback is signature-verified; the recording URL is restricted to the expected Twilio account and recording SID; media downloads are bounded; voicemail audio is AES-256-GCM encrypted before upload to the existing private Neon object-storage bucket. The owner-only playback endpoint decrypts only after verifying the authenticated account owns the call. No public storage URL is returned.
+
+Required voice callbacks must be configured as exact HTTPS URLs in the cloud secret manager. The existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `JERRY_STORAGE_BUCKET` storage configuration must also be available. Missing configuration fails closed. The caller receives a recording notice before the beep. Voicemail retention/deletion controls and Twilio-side recording cleanup still need implementation.
+
+**Important distinction:** this delivers inbound calls to voicemail, not a live Jerry conversation. The Android app cannot yet answer a live Twilio call or place an outbound call. Those require the Voice SDK/WebRTC client, short-lived owner-bound access tokens, call routing/presence handling, scoped per-call owner approval and Android 10 incoming-call UI. Outbound calling remains disabled.
