@@ -31,6 +31,11 @@ type JerryVoicemail = {
   byte_size: number;
 };
 type IncomingCall = { callSid: string };
+declare global {
+  interface Window {
+    __jerryPendingIncomingCall?: { callSid: string; cancelled?: boolean } | null;
+  }
+}
 type PhoneMessage = {
   id: string;
   direction: 'inbound' | 'outbound';
@@ -197,6 +202,9 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     };
     window.addEventListener('jerry-native-incoming-call', onIncomingCall);
     window.addEventListener('jerry-native-call-state', onCallState);
+    if (window.__jerryPendingIncomingCall) {
+      onIncomingCall(new CustomEvent('jerry-native-incoming-call', { detail: window.__jerryPendingIncomingCall }));
+    }
     return () => {
       window.removeEventListener('jerry-native-incoming-call', onIncomingCall);
       window.removeEventListener('jerry-native-call-state', onCallState);
