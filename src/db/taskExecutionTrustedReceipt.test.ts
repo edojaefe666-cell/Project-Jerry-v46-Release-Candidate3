@@ -162,3 +162,11 @@ test('in-memory trust-root revocation rejects duplicate revocation attempts',()=
   guarded.revoke('test-provider','duplicate-revoke-key',new Date(Date.now()-1000).toISOString());
   assert.throws(()=>guarded.revoke('test-provider','duplicate-revoke-key',new Date(Date.now()).toISOString()),/already revoked/);
 });
+
+test('registry rejects reintroducing identical public-key material under a new key ID',()=>{
+  const guarded=createTrustedProviderReceiptKeyRegistry();
+  const publicKeyPem=publicKey.export({type:'spki',format:'pem'}).toString();
+  const common={providerName:'test-provider',publicKeyPem,actions:['contract'],notBefore:'2026-11-01T00:00:00.000Z',notAfter:'2027-01-01T00:00:00.000Z'};
+  guarded.register({...common,keyId:'first-identity'});
+  assert.throws(()=>guarded.register({...common,keyId:'replacement-identity'}),/already exists under another trust identity/);
+});
