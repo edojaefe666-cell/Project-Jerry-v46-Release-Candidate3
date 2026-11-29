@@ -92,3 +92,15 @@ test('model output cannot select another owner for generation or persistence', a
   await runOwnerResearchReview(input, h.dependencies);
 });
 console.log('researchReviewService tests passed');
+
+test('identical evidence reviews reuse the same immutable memory identity', async () => {
+  const ids: string[] = [];
+  const h = harness({
+    persistForOwner: async (_uid, _email, entry) => { ids.push(entry.id); return entry; },
+  });
+  await runOwnerResearchReview(input, h.dependencies);
+  await runOwnerResearchReview({ ...input, id: 'a-new-request-id', createdAt: '2026-11-23T00:00:00.000Z' }, h.dependencies);
+  assert.equal(ids.length, 2);
+  assert.equal(ids[0], ids[1]);
+  assert.match(ids[0], /^research-[a-f0-9]{64}$/);
+});
