@@ -3851,15 +3851,18 @@ async function startServer() {
         return;
       }
       assertHostedProviderSpendEnabled('Tavily live research');
-      await withSharedExecutionLease(async () => {
+      const research = await withSharedExecutionLease(async () => {
         if (execution.signal.aborted) throw new Error('Jerry daily research was cancelled before source retrieval.');
         await reserveConfiguredProviderOperation(req.user!.uid);
-      });
-      const research = await searchLiveResearch({
-        query: `Current customer problems, demand, competitor offers, pricing and practical legitimate business opportunities relevant to Nigeria. Focus: ${focusHint || 'low-capital, fast-to-validate opportunities'}. Avoid these existing ideas: ${existingTitles.slice(0, 12).join('; ') || 'none'}.`,
-        apiKey: researchApiKey,
-        maxResults: 5,
-        signal: execution.signal,
+        // Hold the shared execution lease through the paid retrieval request.
+        // A stop on another server instance cannot commit between admission
+        // and the external request; a local stop still aborts the request.
+        return searchLiveResearch({
+          query: `Current customer problems, demand, competitor offers, pricing and practical legitimate business opportunities relevant to Nigeria. Focus: ${focusHint || 'low-capital, fast-to-validate opportunities'}. Avoid these existing ideas: ${existingTitles.slice(0, 12).join('; ') || 'none'}.`,
+          apiKey: researchApiKey,
+          maxResults: 5,
+          signal: execution.signal,
+        });
       });
       if (research.sources.length === 0) {
         res.status(503).json({ error: 'Research returned no usable sources. No opportunity estimates were generated.', status: 'not_generated' });
