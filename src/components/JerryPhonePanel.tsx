@@ -173,6 +173,101 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     if (voicemailUrl) URL.revokeObjectURL(voicemailUrl);
   }, [voicemailUrl]);
 
+  useEffect(() => {
+    const onIncomingCall = (event: Event) => {
+      const detail = (event as CustomEvent<{ callSid?: string; cancelled?: boolean }>).detail;
+      if (!detail?.callSid) return;
+      if (detail.cancelled) {
+        setIncomingCall((current) => current?.callSid === detail.callSid ? null : current);
+        setCallState('cancelled');
+        setCallActionNotice('The caller cancelled before you answered.');
+      } else {
+        setIncomingCall({ callSid: detail.callSid });
+        setCallState('ringing');
+        setCallActionNotice(null);
+      }
+    };
+    const onCallState = (event: Event) => {
+      const detail = (event as CustomEvent<{ callSid?: string; state?: string }>).detail;
+      if (!detail?.state) return;
+      setCallState(detail.state);
+      if (['connected', 'connecting', 'reconnecting', 'disconnected', 'failed', 'rejected', 'cancelled'].includes(detail.state)) {
+        setIncomingCall(null);
+      }
+    };
+    window.addEventListener('jerry-native-incoming-call', onIncomingCall);
+    window.addEventListener('jerry-native-call-state', onCallState);
+    return () => {
+      window.removeEventListener('jerry-native-incoming-call', onIncomingCall);
+      window.removeEventListener('jerry-native-call-state', onCallState);
+    };
+  }, []);
+
+  const acceptIncomingCall = async () => {
+    if (!idToken || !approvedDeviceRegistrationId || !incomingCall || !serviceActive || !deviceOnline) {
+      setCallActionNotice('An active phone service and online, owner-approved device are required.');
+      return;
+    }
+    setCallActionBusy(true);
+    setCallActionNotice('Checking call authorization…');
+    try {
+      const headers = { Authorization: 'Bearer ' + idToken, 'Content-Type': 'application/json' };
+      const requestBody = { callSid: incomingCall.callSid, deviceRegistrationId: approvedDeviceRegistrationId };
+      const authorizeResponse = await apiFetch('/api/jerry/phone/voice/accept/authorize', {
+        method: 'POST', headers, body: JSON.stringify(requestBody),
+      });
+      const authorization = await authorizeResponse.json().catch(() => ({}));
+      if (!authorizeResponse.ok || typeof authorization.permit !== 'string') {
+        throw new Error(authorization.error || 'Jerry did not authorize this call.');
+      }
+      const consumeResponse = await apiFetch('/api/jerry/phone/voice/accept/consume', {
+        method: 'POST', headers, body: JSON.stringify({ ...requestBody, permit: authorization.permit }),
+      });
+      const consumed = await consumeResponse.json().catch(() => ({}));
+      if (!consumeResponse.ok || consumed.consumed !== true) {
+        throw new Error(consumed.error || 'Jerry could not confirm the one-time call authorization.');
+      }
+      setCallActionNotice('Authorization confirmed. Android will request microphone access if needed.');
+      await acceptNativeIncomingVoice(incomingCall.callSid);
+      setCallState('connecting');
+      setIncomingCall(null);
+      setCallActionNotice('Connecting…');
+    } catch (err) {
+      setCallActionNotice(err instanceof Error ? err.message : 'Jerry could not answer this call.');
+    } finally {
+      setCallActionBusy(false);
+    }
+  };
+
+  const rejectIncomingCall = async () => {
+    if (!incomingCall) return;
+    setCallActionBusy(true);
+    setCallActionNotice(null);
+    try {
+      await rejectNativeIncomingVoice(incomingCall.callSid);
+      setIncomingCall(null);
+      setCallState('rejected');
+      setCallActionNotice('Call rejected.');
+    } catch (err) {
+      setCallActionNotice(err instanceof Error ? err.message : 'Jerry could not reject this call.');
+    } finally {
+      setCallActionBusy(false);
+    }
+  };
+
+  const hangUpCall = async () => {
+    setCallActionBusy(true);
+    try {
+      await disconnectNativeIncomingVoice();
+      setCallActionNotice('Call ended.');
+      setCallState('disconnected');
+    } catch (err) {
+      setCallActionNotice(err instanceof Error ? err.message : 'Jerry could not end this call.');
+    } finally {
+      setCallActionBusy(false);
+    }
+  };
+
   const requestCallNotifications = async () => {
     setRequestingNotifications(true);
     try {
