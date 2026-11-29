@@ -2610,7 +2610,7 @@ async function startServer() {
       );
       const brainRequest = prepareBrainRequest({
         message: message.trim(),
-        history: history as Array<{ role: 'user' | 'jerry'; content: string }>,
+        history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
         contextSummary,
         memories: relevantMemories,
       });
