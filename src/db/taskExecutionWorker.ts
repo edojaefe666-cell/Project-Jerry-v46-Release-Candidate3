@@ -1,0 +1,155 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+
+export interface ClaimedTaskExecution {
+  executionId: string;
+  tenantId: string;
+  taskId: string;
+  ownerUserId: number;
+  ownerUid: string;
+  action: string;
+  payload: Record<string, unknown>;
+  payloadSha256: string;
+  taskDefinitionSha256: string;
+  approvalId: string;
+  approvalReservationId: string;
+  approvalScopeSha256: string;
+  idempotencyKey: string;
+  attemptNumber: number;
+  fencingToken: string;
+  stopEpoch: number;
+  leaseToken: string;
+  leaseExpiresAt: string;
+}
+
+export interface ClaimTaskExecutionOptions {
+  workerId: string;
+  leaseDurationMs?: number;
+  now?: Date;
+}
+
+/**
+ * Atomically claims one admitted execution. The execution-control row lock is
+ * held only for this short database transaction; it is never held across provider
+ * work. Owner stop may wait for this transaction, but not for a running provider.
+ *
+ * The returned lease token is a one-time secret. Only its SHA-256 digest is
+ * persisted. A worker must revalidate task, payload and approval snapshots,
+ * create a cancellation guard for stopEpoch, and use the idempotency key before
+ * any external dispatch.
+ */
+export async function claimNextTaskExecution(
+  pool: Pool,
+  options: ClaimTaskExecutionOptions,
+): Promise<ClaimedTaskExecution | null> {
+  const workerId = options.workerId.trim();
+  if (!workerId || workerId.length > 256) throw new Error('A valid worker identity is required.');
+  const leaseDurationMs = options.leaseDurationMs ?? 30_000;
+  if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000) {
+    throw new Error('Task execution lease must be between 1 and 300 seconds.');
+  }
+  const now = options.now ?? new Date();
+  if (!Number.isFinite(now.getTime())) throw new Error('A valid claim timestamp is required.');
+
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const control = await client.query<{ stopped: boolean; epoch: string }>(
+      'SELECT stopped, epoch FROM jerry_execution_control WHERE id=1 FOR SHARE',
+    );
+    if (control.rowCount !== 1 || control.rows[0].stopped) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const stopEpoch = Number(control.rows[0].epoch);
+    if (!Number.isSafeInteger(stopEpoch) || stopEpoch < 1) {
+      throw new Error('Jerry execution-control epoch is invalid; refusing to claim work.');
+    }
+
+    const candidate = await client.query<{
+      execution_id: string;
+      tenant_id: string;
+      task_id: string;
+      owner_user_id: number;
+      owner_uid: string;
+      action: string;
+      payload_json: Record<string, unknown>;
+      payload_sha256: string;
+      task_definition_sha256: string;
+      approval_id: string;
+      approval_reservation_id: string;
+      approval_scope_sha256: string;
+      idempotency_key: string;
+      attempt_count: number;
+      max_attempts: number;
+    }>(
+      `SELECT execution_id,tenant_id,task_id,owner_user_id,owner_uid,action,
+              payload_json,payload_sha256,task_definition_sha256,approval_id,
+              approval_reservation_id,approval_scope_sha256,idempotency_key,
+              attempt_count,max_attempts
+       FROM jerry_task_executions
+       WHERE status='admitted' AND stop_epoch=$1 AND attempt_count < max_attempts
+       ORDER BY created_at,execution_id
+       FOR UPDATE SKIP LOCKED
+       LIMIT 1`,
+      [stopEpoch],
+    );
+    if (candidate.rowCount !== 1) {
+      await client.query('COMMIT');
+      return null;
+    }
+    const row = candidate.rows[0];
+    if (!row.payload_json || Array.isArray(row.payload_json) || typeof row.payload_json !== 'object') {
+      await client.query(
+        `UPDATE jerry_task_executions
+         SET status='reconciliation_required',failure_code='missing_immutable_payload',
+             updated_at=now()
+         WHERE execution_id=$1 AND status='admitted'`,
+        [row.execution_id],
+      );
+      await client.query('COMMIT');
+      return null;
+    }
+
+    const attemptNumber = row.attempt_count + 1;
+    const fencingTokenResult = await client.query<{ fencing_token: string }>(
+      `UPDATE jerry_task_executions
+       SET status='claimed',attempt_count=attempt_count+1,
+           fencing_token=fencing_token+1,lease_token_sha256=$2,
+           lease_expires_at=$3::timestamptz,started_at=COALESCE(started_at,$4::timestamptz),
+           updated_at=$4::timestamptz
+       WHERE execution_id=$1 AND status='admitted' AND stop_epoch=$5
+       RETURNING fencing_token`,
+      [
+        row.execution_id,
+        createHash('sha256').update(leaseTokenForHashPlaceholder()).digest('hex'),
+        new Date(now.getTime() + leaseDurationMs).toISOString(),
+        now.toISOString(),
+        stopEpoch,
+      ],
+    );
+    if (fencingTokenResult.rowCount !== 1) throw new Error('Task execution claim lost its row lock unexpectedly.');
+    const fencingToken = fencingTokenResult.rows[0].fencing_token;
+    const attemptId = randomUUID();
+    await client.query(
+      `INSERT INTO jerry_task_execution_attempts
+       (attempt_id,execution_id,tenant_id,attempt_number,fencing_token,status,worker_id,stop_epoch,started_at)
+       VALUES($1,$2,$3,$4,$5,'claimed',$6,$7,$8::timestamptz)`,
+      [attemptId,row.execution_id,row.tenant_id,attemptNumber,fencingToken,workerId,stopEpoch,now.toISOString()],
+    );
+    await client.query('COMMIT');
+
+    // Replace the persisted digest with a digest of the generated secret in the
+    // same transaction before returning it to the caller.
+    throw new Error('Internal claim token generation placeholder must be replaced before enabling worker claims.');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function leaseTokenForHashPlaceholder(): string {
+  return 'CLAIM_TOKEN_PLACEHOLDER_MUST_NOT_BE_USED';
+}
