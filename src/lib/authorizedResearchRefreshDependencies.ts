@@ -2,7 +2,8 @@ import { reserveAuthorizedResearchRefreshOperation, type ConsumedResearchRefresh
 import { reserveConfiguredProviderOperation } from '../db/providerOperationStore.ts';
 import { assertHostedProviderSpendEnabled } from './providerSpendPolicy.ts';
 import { searchAcrossResearchProviders, type ResearchSearchProvider } from './liveResearch.ts';
-import { generateWithModelFallback, type ProviderConfiguration } from './providerAdapters.ts';
+import { generateWithModelFallback } from './providerAdapters.ts';
+import type { ProviderConfiguration } from './modelRouter.ts';
 import type { ResearchReviewServiceDependencies } from './researchReviewService.ts';
 import type { MemoryEntry } from './types.ts';
 
