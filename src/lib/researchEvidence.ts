@@ -178,3 +178,36 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
     disclaimer: 'Scenario analysis only; not a verified outcome, probability forecast, or financial recommendation.',
   };
 }
+
+export interface ResearchCoverage {
+  sourceCount: number;
+  independentPublisherDomains: string[];
+  newestPublishedAt: string | null;
+  oldestPublishedAt: string | null;
+  status: 'no_sources' | 'single_publisher' | 'multi_publisher_unverified';
+  warning: string;
+}
+
+/** Measures attribution coverage only; it never claims that a source proves a proposition. */
+export function summarizeResearchCoverage(
+  sourceUrls: readonly string[],
+  sources: readonly { url: string; publishedDate: string | null }[],
+): ResearchCoverage {
+  const allowed = new Map(sources.map(source => [source.url, source]));
+  const selected = [...new Set(sourceUrls)].filter(url => allowed.has(url));
+  const domains = [...new Set(selected.map(normalizedHost).filter((host): host is string => Boolean(host)))].sort();
+  const dates = selected.map(url => allowed.get(url)?.publishedDate)
+    .filter((date): date is string => typeof date === 'string' && !Number.isNaN(new Date(date).getTime()))
+    .map(date => new Date(date).toISOString())
+    .sort();
+  const status: ResearchCoverage['status'] = selected.length === 0 ? 'no_sources'
+    : domains.length < 2 ? 'single_publisher' : 'multi_publisher_unverified';
+  return {
+    sourceCount: selected.length,
+    independentPublisherDomains: domains,
+    newestPublishedAt: dates.at(-1) ?? null,
+    oldestPublishedAt: dates[0] ?? null,
+    status,
+    warning: 'Source coverage is not fact verification. Read and independently assess the cited evidence before relying on this opportunity.',
+  };
+}
