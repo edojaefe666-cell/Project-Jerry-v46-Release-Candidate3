@@ -325,3 +325,11 @@ Stage 6.13 — independent publisher families for predictive signals:
 - Signals that repeat an already-counted publisher family are excluded and surfaced as limiting factors. A directional scenario still requires at least two current, independently attributed signals.
 - Added regression coverage where four signals across two parent/subdomain families yield only two usable signals and retain low confidence.
 - This is conservative publisher-family deduplication, not proof that a source supports its signal or that publishers have independent ownership. No probabilities, guarantees or financial recommendations are introduced.
+
+
+Stage 6.14 — research coverage URL and publication-date integrity:
+- Research coverage now canonicalizes safe HTTP(S) URLs (including fragment removal) before matching requested citations to the retrieved-source manifest. Credential-bearing, non-HTTP(S), malformed and non-retrieved URLs are excluded.
+- Publisher-family counts are based only on matched retrieved sources; parent/subdomain hosts remain one family and public-suffix boundaries are not guessed.
+- Coverage now reports undated/malformed publication dates and future-dated records separately. Future dates are excluded from the displayed oldest/newest publication-date range; invalid dates are never silently presented as current.
+- The reference timestamp is validated and injectable for deterministic tests. Added regression coverage for canonical URL matching, unsafe/unretrieved URLs, future dates, undated/malformed dates and invalid reference time.
+- Coverage remains attribution metadata, not fact verification or semantic source support.
