@@ -47,11 +47,33 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
   const expectedProviderName=await (input.resolveProvider ?? (value=>resolveTrustedProviderForAction(value,database,input.now)))(action);
   const adapter=input.providerRegistry.resolve(expectedProviderName,action);
   if(!adapter) return {status:'provider_not_configured'};
-  const response=await adapter.lookupReceipt({
-    executionId:input.executionId,idempotencyKey:String(row.idempotencyKey),action,
-    ...(row.externalReference ? {externalReference:String(row.externalReference)} : {}),
-    signal:input.signal,
+  if (input.signal.aborted) {
+    throw new Error('Provider receipt lookup was cancelled before the provider request started.');
+  }
+  const abortError = () => new Error('Provider receipt lookup was cancelled or timed out.');
+  let removeAbortListener = () => {};
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    input.signal.addEventListener('abort', onAbort, { once: true });
+    removeAbortListener = () => input.signal.removeEventListener('abort', onAbort);
+    if (input.signal.aborted) onAbort();
   });
+  let response: Awaited<ReturnType<typeof adapter.lookupReceipt>> | null;
+  try {
+    // Do not trust adapters to cooperate with AbortSignal. Race the provider
+    // promise against cancellation so an unresponsive adapter cannot pin the
+    // authenticated request or the shared emergency-stop lease indefinitely.
+    response = await Promise.race([
+      adapter.lookupReceipt({
+        executionId:input.executionId,idempotencyKey:String(row.idempotencyKey),action,
+        ...(row.externalReference ? {externalReference:String(row.externalReference)} : {}),
+        signal:input.signal,
+      }),
+      aborted,
+    ]);
+  } finally {
+    removeAbortListener();
+  }
   if(!response) return {status:'receipt_not_found',providerName:expectedProviderName};
   const receipt=response.receipt as SignedProviderReceipt;
   if(!receipt || receipt.providerName!==expectedProviderName ||
