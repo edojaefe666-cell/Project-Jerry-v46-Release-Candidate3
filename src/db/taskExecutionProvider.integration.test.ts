@@ -1,0 +1,189 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { createPool } from './index.ts';
+import { getTaskTenantForOwner } from './taskTenant.ts';
+import { PostgresTaskRepository } from './taskRepository.ts';
+import { readSharedExecutionControl } from './executionControl.ts';
+import { claimNextTaskExecution } from './taskExecutionWorker.ts';
+import {
+  ProviderConfirmedNotAcceptedError,
+  runClaimedTaskExecution,
+} from './taskExecutionProvider.ts';
+import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
+import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
+import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
+
+const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
+const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
+
+function makeTask(tenantId: UUID): Task {
+  const now = new Date().toISOString() as ISODateTime;
+  const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
+  return {
+    id: randomUUID() as UUID, entityType: 'task', schemaVersion: 1,
+    createdAt: now, createdBy: actor, updatedAt: now, updatedBy: actor,
+    version: 1, tenantId, businessId: null, correlationId: randomUUID() as UUID,
+    causationId: null, archivedAt: null, metadata: {},
+    goalId: null, milestoneId: null, parentTaskId: null,
+    title: 'Provider worker integration test', description: 'Exercise a fake provider only',
+    kind: 'research', status: 'queued', priority: 3, assignedEngineId: null,
+    assignedAgentId: null, dependencyTaskIds: [], idempotencyKey: `provider-task-${randomUUID()}`,
+    attemptCount: 0, maxAttempts: 3, nextAttemptAt: null, startedAt: null, completedAt: null,
+    checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
+    authorizationId: randomUUID() as UUID, verificationId: null,
+    resourceBudget: { maxUsdMinor: null, maxDurationSeconds: 60, maxAttempts: 3, allowedScopes: [] },
+    failure: null,
+  };
+}
+
+test('provider worker persists confirmed, rejected and uncertain fake-provider outcomes safely', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Provider worker integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  const pool = createPool();
+
+  async function admitAndClaim(label: string) {
+    const ownerUid = `provider-worker-${label}-${randomUUID()}`;
+    const tenantId = await getTaskTenantForOwner(ownerUid, `${ownerUid}@example.invalid`);
+    const owner = await pool.query(
+      'SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1',
+      [tenantId],
+    );
+    assert.equal(owner.rowCount, 1);
+    const task = makeTask(tenantId as UUID);
+    const payload = { testOnly: true, scenario: label, nonce: randomUUID() };
+    const scope = buildTaskExecutionApprovalScope({
+      task, ownerUid, action: 'high_impact_change', payload,
+    });
+    const pending = await createSharedApproval({
+      action: 'high_impact_change',
+      summary: `Fake-provider integration scenario: ${label}`,
+      ownerUid,
+      scope,
+    });
+    task.authorizationId = pending.id as UUID;
+    await new PostgresTaskRepository(pool).create(task);
+    const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
+    assert.ok(approved);
+    const reservationId = randomUUID();
+    await pool.query(
+      `UPDATE jerry_security_approvals
+       SET reservation_id=$1,reserved_at=now()
+       WHERE id=$2 AND owner_uid=$3 AND status='approved'`,
+      [reservationId,approved.id,ownerUid],
+    );
+    const control = await readSharedExecutionControl(pool);
+    assert.equal(control.stopped, false, 'The shared emergency stop must be released for this test.');
+    const executionId = randomUUID();
+    const payloadSha256 = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    await pool.query(
+      `INSERT INTO jerry_task_executions
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,
+        payload_sha256,payload_json,task_definition_sha256,approval_id,
+        approval_reservation_id,approval_scope_sha256,status,max_attempts,stop_epoch)
+       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8::jsonb,$9,$10,$11,$12,'admitted',3,$13)`,
+      [executionId,tenantId,task.id,owner.rows[0].owner_user_id,ownerUid,
+       `provider-exec-${randomUUID()}`,payloadSha256,JSON.stringify(payload),
+       String(scope.taskDefinitionSha256),approved.id,reservationId,approved.scopeHash,control.epoch],
+    );
+    const claim = await claimNextTaskExecution(pool,{workerId:`fake-provider-worker-${label}`});
+    assert.ok(claim);
+    assert.equal(claim.executionId,executionId);
+    return { claim, executionId };
+  }
+
+  try {
+    const success = await admitAndClaim('success');
+    let successCalls = 0;
+    const successOutcome = await runClaimedTaskExecution({
+      pool,claim:success.claim,workerId:'fake-provider-worker-success',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async request=>{
+          successCalls += 1;
+          assert.equal(request.executionId,success.executionId);
+          assert.equal(request.action,'high_impact_change');
+          assert.equal(request.payload.testOnly,true);
+          assert.equal(request.signal.aborted,false);
+          return {
+            externalReference:`fake-receipt-${success.executionId}`,
+            result:{accepted:true,providerMode:'test-only'},
+          };
+        },
+      },
+    });
+    assert.deepEqual(successOutcome,{
+      status:'succeeded',externalReference:`fake-receipt-${success.executionId}`,
+    });
+    assert.equal(successCalls,1,'The adapter must be invoked exactly once.');
+    const successRow=await pool.query(
+      'SELECT status,external_reference,result_json FROM jerry_task_executions WHERE execution_id=$1',
+      [success.executionId],
+    );
+    assert.equal(successRow.rows[0].status,'succeeded');
+    assert.equal(successRow.rows[0].external_reference,`fake-receipt-${success.executionId}`);
+    assert.equal(successRow.rows[0].result_json.accepted,true);
+    const successEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [success.executionId],
+    );
+    assert.deepEqual(successEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','execution_succeeded',
+    ]);
+
+    const rejected=await admitAndClaim('confirmed-not-accepted');
+    let rejectedCalls=0;
+    const rejectedOutcome=await runClaimedTaskExecution({
+      pool,claim:rejected.claim,workerId:'fake-provider-worker-confirmed-not-accepted',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async()=>{
+          rejectedCalls += 1;
+          throw new ProviderConfirmedNotAcceptedError('Fake provider confirmed no acceptance.');
+        },
+      },
+    });
+    assert.equal(rejectedCalls,1);
+    assert.equal(rejectedOutcome.status,'failed');
+    const rejectedRow=await pool.query(
+      'SELECT status,failure_code FROM jerry_task_executions WHERE execution_id=$1',
+      [rejected.executionId],
+    );
+    assert.equal(rejectedRow.rows[0].status,'failed');
+    assert.equal(rejectedRow.rows[0].failure_code,'provider_confirmed_not_accepted');
+
+    const uncertain=await admitAndClaim('uncertain-timeout');
+    let uncertainCalls=0;
+    const uncertainOutcome=await runClaimedTaskExecution({
+      pool,claim:uncertain.claim,workerId:'fake-provider-worker-uncertain',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async()=>{
+          uncertainCalls += 1;
+          throw new Error('Simulated network timeout after request dispatch.');
+        },
+      },
+    });
+    assert.equal(uncertainCalls,1);
+    assert.equal(uncertainOutcome.status,'reconciliation_required');
+    const uncertainRow=await pool.query(
+      'SELECT status,failure_code,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [uncertain.executionId],
+    );
+    assert.equal(uncertainRow.rows[0].status,'reconciliation_required');
+    assert.equal(uncertainRow.rows[0].failure_code,'Error');
+    assert.equal(uncertainRow.rows[0].finished_at,null);
+    const uncertainEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [uncertain.executionId],
+    );
+    assert.deepEqual(uncertainEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','reconciliation_required',
+    ]);
+  } finally {
+    await pool.end();
+  }
+});
