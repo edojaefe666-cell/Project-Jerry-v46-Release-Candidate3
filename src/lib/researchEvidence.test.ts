@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { assessPredictiveScenario, verifyResearchClaim } from './researchEvidence.ts';
+
+const asOf = new Date('2026-11-29T12:00:00.000Z');
+
+test('corroborates a claim only with two independent current publisher domains', () => {
+  const result = verifyResearchClaim({
+    claim: 'A stated market trend is occurring.',
+    asOf,
+    evidence: [
+      { sourceUrl: 'https://www.alpha.example/report', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+      { sourceUrl: 'https://beta.example/data', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
+      { sourceUrl: 'https://alpha.example/duplicate', publishedAt: '2026-11-22', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'corroborated');
+  assert.equal(result.confidence, 'moderate');
+  assert.equal(result.independentSourceCount, 2);
+});
+
+test('one source, stale evidence, and low-relevance sources cannot verify a claim', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim',
+    asOf,
+    evidence: [
+      { sourceUrl: 'https://one.example/a', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://two.example/b', publishedAt: '2020-01-01', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://three.example/c', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 0.1 },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.staleSourceCount, 1);
+});
+
+test('reports conflicting current evidence instead of hiding disagreement', () => {
+  const result = verifyResearchClaim({
+    claim: 'A disputed claim',
+    asOf,
+    evidence: [
+      { sourceUrl: 'https://support.example/a', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+      { sourceUrl: 'https://against.example/b', publishedAt: '2026-11-21', supportsClaim: false, contradictsClaim: true, relevance: 0.9 },
+    ],
+  });
+  assert.equal(result.assessment, 'conflicted');
+  assert.equal(result.confidence, 'low');
+  assert.equal(result.supportingSources.length, 1);
+  assert.equal(result.contradictingSources.length, 1);
+});
+
+test('rejects malformed claims and evidence overflow', () => {
+  assert.throws(() => verifyResearchClaim({ claim: ' ', evidence: [] }), /Claim/);
+  assert.throws(() => verifyResearchClaim({ claim: 'x', evidence: Array(101).fill({}) }), /100/);
+});
+
+test('predictive assessment exposes direction and limits without invented probabilities', () => {
+  const result = assessPredictiveScenario({
+    horizonDays: 30,
+    signals: [
+      { label: 'Demand rising', direction: 'positive', strength: 0.8, observedAt: '2026-11-20', sourceUrls: ['https://a.example/report'] },
+      { label: 'Costs rising', direction: 'negative', strength: 0.2, observedAt: '2026-11-21', sourceUrls: ['https://b.example/report'] },
+      { label: 'Distribution improving', direction: 'positive', strength: 0.6, observedAt: '2026-11-22', sourceUrls: ['https://c.example/report'] },
+      { label: 'Competitor activity', direction: 'neutral', strength: 0.2, observedAt: '2026-11-23', sourceUrls: ['https://d.example/report'] },
+    ],
+  }, asOf);
+  assert.equal(result.direction, 'upside');
+  assert.equal(result.confidence, 'moderate');
+  assert.match(result.disclaimer, /not a verified outcome/);
+  assert.equal('probability' in result, false);
+});
+
+test('insufficient current signals produce no directional forecast', () => {
+  const result = assessPredictiveScenario({
+    horizonDays: 7,
+    signals: [
+      { label: 'Only one signal', direction: 'positive', strength: 1, observedAt: '2026-11-20', sourceUrls: ['https://a.example'] },
+    ],
+  }, asOf);
+  assert.equal(result.direction, 'insufficient');
+  assert.equal(result.confidence, 'low');
+});
+
+test('rejects invalid forecast horizons', () => {
+  assert.throws(() => assessPredictiveScenario({ horizonDays: 0, signals: [] }, asOf), /horizon/);
+});
