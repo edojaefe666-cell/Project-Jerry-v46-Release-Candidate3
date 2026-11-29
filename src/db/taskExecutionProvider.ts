@@ -152,6 +152,7 @@ async function persistOutcome(
        WHERE execution_id=$1 AND tenant_id=$2
          AND status='executing' AND fencing_token=$3::bigint
          AND stop_epoch=$4 AND lease_token_sha256=$5
+         AND lease_expires_at > clock_timestamp()
        RETURNING execution_id`,
       [claim.executionId,claim.tenantId,claim.fencingToken,claim.stopEpoch,
        createHash('sha256').update(claim.leaseToken).digest('hex'),
