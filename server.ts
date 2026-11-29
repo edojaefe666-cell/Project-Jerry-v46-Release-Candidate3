@@ -1835,11 +1835,22 @@ async function startServer() {
         codeChangesApplied: false,
       }));
     } catch (error) {
+      const message = error instanceof Error ? error.message : 'Book learning failed.';
+      if (progressRecord) {
+        try {
+          progressRecord = {
+            ...progressRecord,
+            content: JSON.stringify({ schemaVersion: 1, bookId: body.fileId, status: 'incomplete',
+              processedChunks: processedChunkIds.length, processedChunkIds,
+              sourceCoverage: 'incomplete', failureReason: message.slice(0, 180), updatedAt: new Date().toISOString() }),
+          };
+          await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+        } catch { /* emergency stop or database outage must not be bypassed to write progress */ }
+      }
       if (execution.signal.aborted || isEmergencyStopActive()) {
         if (!res.headersSent) res.status(423).json({ error: 'Jerry emergency stop interrupted book learning.', status: 'cancelled' });
         return;
       }
-      const message = error instanceof Error ? error.message : 'Book learning failed.';
       res.status(/provider|model|quota|configured/i.test(message) ? 503 : 422).json({
         error: message.slice(0, 240), sourceCoverage: 'incomplete', persisted: false,
       });
