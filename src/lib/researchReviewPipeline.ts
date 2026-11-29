@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
 import { verifyResearchClaim, type FactVerificationResult } from './researchEvidence.ts';
+import { resolveResearchPublisherIdentity } from './researchPublisherRegistry.ts';
 import { buildResearchMemoryEntry, createResearchMemoryId } from './researchMemory.ts';
 
 export interface ResearchReviewCandidate {
@@ -125,6 +126,7 @@ export function buildLiveResearchReview(input: {
         contradictsClaim: annotation.contradictsClaim,
         relevance: annotation.relevance as number,
         contentFingerprint: createHash('sha256').update(source.content.normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim()).digest('hex'),
+        ...(resolveResearchPublisherIdentity(source.url) ? { publisherIdentity: resolveResearchPublisherIdentity(source.url)! } : {}),
       }];
     });
     return verifyResearchClaim({ claim: record.claim, evidence });
