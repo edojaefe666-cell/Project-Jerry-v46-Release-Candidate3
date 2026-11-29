@@ -2,10 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { CheckSquare, Square, Plus, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
 import { computeGoalProgress } from '../lib/jerryEngine';
 import type { Goal } from '../lib/types';
+import type { ExecutionGoal } from '../lib/goalExecutionControlPlane';
 import { apiFetch } from '../lib/apiClient';
 
 interface GoalsPlannerProps {
   goals: Goal[];
+  executionDrafts: ExecutionGoal[];
+  onAddExecutionDraft: (draft: ExecutionGoal) => void;
   onAddGoal: (goal: Goal) => void;
   onToggleStep: (goalId: string, actionStepId: string) => void;
   onAuthorizeGoal: (goalId: string) => void;
@@ -13,6 +16,8 @@ interface GoalsPlannerProps {
 
 export function GoalsPlanner({
   goals,
+  executionDrafts,
+  onAddExecutionDraft,
   onAddGoal,
   onToggleStep,
   onAuthorizeGoal,
@@ -43,11 +48,12 @@ export function GoalsPlanner({
           weeklyHours: Number(weeklyHours) || 10,
         }),
       });
-      const data = (await response.json()) as { goal?: Goal; error?: string };
+      const data = (await response.json()) as { goal?: Goal; executionDraft?: ExecutionGoal; error?: string };
       if (!response.ok || !data.goal) {
         throw new Error(data.error || 'Failed to build eight-level plan.');
       }
       onAddGoal(data.goal);
+      if (data.executionDraft) onAddExecutionDraft(data.executionDraft);
       setSelectedGoalId(data.goal.id);
       setObjective('');
     } catch (err) {
@@ -132,6 +138,41 @@ export function GoalsPlanner({
           <p className="mt-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
             {error}
           </p>
+        )}
+
+        {executionDrafts.length > 0 && (
+          <section className="mt-5 border border-amber-200 bg-amber-50/50 rounded-lg p-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-slate-900">Execution drafts</h2>
+              <span className="text-xs font-medium text-amber-800">Proposed · Not authorized</span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              These drafts preserve dependencies and verification checks. No task is running. Financial, external and deployment tasks require separate owner approval.
+            </p>
+            <div className="mt-3 space-y-3">
+              {executionDrafts.slice(0, 3).map((draft) => (
+                <div key={draft.id} className="rounded-md border border-slate-200 bg-white p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm font-medium text-slate-900">{draft.title}</p>
+                    <span className="text-[11px] text-slate-500 whitespace-nowrap">{draft.tasks.length} action steps</span>
+                  </div>
+                  <div className="mt-2 space-y-1">
+                    {draft.tasks.slice(0, 5).map((task) => (
+                      <div key={task.id} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 truncate">{task.title}</span>
+                        <span className={task.requiresApproval ? 'text-amber-800 font-medium whitespace-nowrap' : 'text-slate-500 whitespace-nowrap'}>
+                          {task.requiresApproval ? 'Approval required' : 'Queued draft'}
+                        </span>
+                      </div>
+                    ))}
+                    {draft.tasks.length > 5 && (
+                      <p className="text-[11px] text-slate-500">+ {draft.tasks.length - 5} more steps</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </section>
 
