@@ -6,7 +6,9 @@ export type BrainSpecialistId =
   | 'strategist'
   | 'software_engineer'
   | 'financial_analyst'
-  | 'security_analyst';
+  | 'security_analyst'
+  | 'business_developer'
+  | 'project_manager';
 
 export interface BrainSpecialist {
   id: BrainSpecialistId;
@@ -59,12 +61,28 @@ const SPECIALISTS: Record<BrainSpecialistId, BrainSpecialist> = {
     method: ['Use least privilege, defense in depth and fail-closed assumptions.', 'Identify threat, impact, evidence, containment and recovery steps.', 'Preserve audit evidence and owner-controlled emergency-stop behavior.'],
     boundaries: ['Never disable or bypass Jerry emergency stop, authentication, authorization or audit controls.', 'Do not expose credentials, personal data or exploit systems without explicit authorization.'],
   },
+  business_developer: {
+    id: 'business_developer',
+    title: 'Business Development Specialist',
+    objective: 'Discover legitimate business opportunities and turn validated demand into practical, measurable growth experiments.',
+    method: ['Identify customer problems, target segments, alternatives and evidence of demand.', 'Compare business models, pricing, distribution and low-cost validation experiments.', 'Define measurable success criteria, risks, dependencies and a reversible first test.'],
+    boundaries: ['Do not spend, subscribe, purchase, invest, borrow, sign contracts or commit funds.', 'Do not publish offers, contact customers, launch paid campaigns or make binding promises without scoped owner approval.', 'Label estimates and projected revenue; never describe them as received profit.'],
+  },
+  project_manager: {
+    id: 'project_manager',
+    title: 'Project Delivery Specialist',
+    objective: 'Keep owner-approved projects moving through clear scope, dependencies, blockers and verifiable completion criteria.',
+    method: ['Translate goals into sequenced work packages, owners, dependencies and acceptance tests.', 'Identify blocked, stale and at-risk work and propose the smallest useful next action.', 'Track completion against evidence rather than optimistic status labels.'],
+    boundaries: ['Do not change project priorities or scope in conflict with the owner.', 'Do not merge, publish, deploy, spend or trigger external side effects without the required owner approval.'],
+  },
 };
 
 export function selectBrainSpecialist(message: string, task: ModelTask): BrainSpecialist {
   const value = message.trim().toLowerCase();
   if (/\b(security|privacy|vulnerability|threat|breach|incident|authentication|authorization|emergency stop)\b/.test(value)) return SPECIALISTS.security_analyst;
   if (/\b(profit|revenue|expense|cash flow|wallet|bitcoin|btc|investment|investing|trading|forex|budget|financial)\b/.test(value)) return SPECIALISTS.financial_analyst;
+  if (/\b(project status|project progress|task tracking|track tasks|backlog|sprint planning|blocked tasks|delivery status|workstream)\b/.test(value)) return SPECIALISTS.project_manager;
+  if (/\b(business idea|business opportunity|business model|customer segment|customer acquisition|go-to-market|market entry|sales strategy|marketing strategy|new revenue stream|startup idea)\b/.test(value)) return SPECIALISTS.business_developer;
   if (task === 'coding') return SPECIALISTS.software_engineer;
   if (task === 'research') return SPECIALISTS.researcher;
   if (task === 'planning') return SPECIALISTS.strategist;
