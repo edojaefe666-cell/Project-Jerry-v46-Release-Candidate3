@@ -147,6 +147,39 @@ export async function saveMemoryEntryForUser(uid: string, email: string, entry: 
   };
 }
 
+export async function getMemoryEntryForUserById(
+  uid: string,
+  email: string,
+  id: string,
+): Promise<MemoryEntry | null> {
+  if (typeof id !== 'string' || !id.trim() || id.length > 160) {
+    throw new Error('Memory id is invalid.');
+  }
+  const user = await getOrCreateUser(uid, email);
+  const rows = await db.select({
+    id: memoryEntries.id,
+    category: memoryEntries.category,
+    memoryArea: memoryEntries.memoryArea,
+    title: memoryEntries.title,
+    content: memoryEntries.content,
+    outcome: memoryEntries.outcome,
+    tags: memoryEntries.tags,
+    createdAt: memoryEntries.createdAt,
+  }).from(memoryEntries)
+    .where(and(eq(memoryEntries.id, id), eq(memoryEntries.userId, user.id)))
+    .limit(1);
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    ...row,
+    category: row.category as MemoryEntry['category'],
+    area: row.memoryArea as JerryMemoryArea,
+    outcome: row.outcome as MemoryEntry['outcome'],
+    tags: row.tags as string[],
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 export async function searchMemoryForUser(
   uid: string,
   email: string,
