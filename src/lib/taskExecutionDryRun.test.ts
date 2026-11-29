@@ -66,3 +66,11 @@ test('dry run is deterministic and has no execution side effects', () => {
   assert.deepEqual(a.items.map(x => x.taskId), b.items.map(x => x.taskId));
   assert.equal(a.dispatchPerformed, false);
 });
+
+test('emergency stop blocks an otherwise-ready task in every dry-run', () => {
+  const candidate = task(4);
+  const result = buildTaskExecutionDryRun({ ...context, emergencyStopActive: true, tasks: [candidate] });
+  assert.equal(result.summary.readyForOwnerReview, 0);
+  assert.equal(result.items[0].decision, 'blocked');
+  assert.ok(result.items[0].blockers.includes('emergency_stop_active'));
+});
