@@ -1724,7 +1724,7 @@ async function startServer() {
         signal: execution.signal,
       }, {
         assertProviderSpend: () => assertHostedProviderSpendEnabled('multi-provider live research review'),
-        reserveProviderOperation: uid => reserveConfiguredProviderOperation(uid),
+        reserveProviderOperation: async uid => { for (const _provider of researchProviders) await reserveConfiguredProviderOperation(uid); },
         retrieveSources: async (topic, signal) => withSharedExecutionLease(async () => {
           if (signal?.aborted) throw new Error('Research review was cancelled before retrieval.');
           return searchAcrossResearchProviders({ query: topic, providers: researchProviders, maxResults: 5, signal });
@@ -1824,7 +1824,7 @@ async function startServer() {
         refreshedReviewId: randomUUID(), refreshedAt: new Date().toISOString(), signal: execution.signal,
       }, {
         assertProviderSpend: () => assertHostedProviderSpendEnabled('multi-provider live research refresh'),
-        reserveProviderOperation: ownerUid => reserveConfiguredProviderOperation(ownerUid),
+        reserveProviderOperation: async ownerUid => { for (const _provider of researchProviders) await reserveConfiguredProviderOperation(ownerUid); },
         retrieveSources: async (topic, signal) => withSharedExecutionLease(async () => {
           if (signal?.aborted) throw new Error('Research refresh was cancelled before retrieval.');
           return (await searchAcrossResearchProviders({ query: topic, providers: researchProviders, maxResults: 5, signal })).sources;
@@ -5534,8 +5534,8 @@ async function startServer() {
       assertHostedProviderSpendEnabled('multi-provider live research');
       const research = await withSharedExecutionLease(async () => {
         if (execution.signal.aborted) throw new Error('Jerry daily research was cancelled before source retrieval.');
-        await reserveConfiguredProviderOperation(req.user!.uid);
-        // Hold the shared execution lease through the paid retrieval request.
+        for (const _provider of researchProviders) await reserveConfiguredProviderOperation(req.user!.uid);
+        // Reserve one provider operation per adapter before any paid retrieval request.
         // A stop on another server instance cannot commit between admission
         // and the external request; a local stop still aborts the request.
         return searchAcrossResearchProviders({
