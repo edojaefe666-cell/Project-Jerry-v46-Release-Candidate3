@@ -1693,7 +1693,7 @@ async function startServer() {
       }
       if (!['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(metadata.contentType) &&
           !/\\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
-        res.status(415).json({ error: 'Book learning currently supports selectable-text PDF, TXT and Markdown files.' });
+        res.status(415).json({ error: 'Book learning supports selectable-text PDF, TXT, Markdown, EPUB and DOCX files. Scanned-PDF OCR is not yet available.' });
         return;
       }
       const signed = createNeonStoragePresignedUrl({
