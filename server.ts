@@ -4724,7 +4724,7 @@ async function startServer() {
       const items=await listOwnerTrustedProviderReceipts(req.user!.uid,req.params.executionId);
       res.json({
         items,
-        cryptographicSignatureVerified:true,
+        signaturesWereCryptographicallyVerifiedAtIntake:true,
         providerSourceAuthenticityVerified:false,
         realWorldOutcomeIndependentlyConfirmed:false,
         ledgerStatusChanged:false,retryAuthorized:false,
