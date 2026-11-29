@@ -51,6 +51,12 @@ Owner-visible execution history and reconciliation review are also implemented:
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
 
+Owner-attested reconciliation evidence intake is now implemented as a separate, append-only review artifact:
+- Migration `0040_task_execution_reconciliation_evidence.sql` stores the owner decision (`confirmed_effect`, `confirmed_no_effect`, or `unresolved`), evidence source/reference, SHA-256 digest, observation time and bounded owner statement.
+- Database constraints and a trigger bind each record to the same authenticated owner and a quarantined `reconciliation_required` execution. Evidence records reject update/delete; duplicate evidence digest + decision pairs are rejected.
+- Authenticated owner endpoints accept and list reconciliation evidence. The write and hash-chained audit event commit in one transaction.
+- These are explicitly owner-attested records, not provider-verified facts. Even `confirmed_no_effect` does not clear quarantine, change the original execution, create a new approval, authorize retry, or dispatch anything. Any future retry must be a separate reviewed workflow with independently verifiable no-effect evidence and a fresh exact-scope owner approval.
+
 The remaining Phase 5 release gate is current-branch lint/build/test verification, a successful disposable-Postgres integration run, Android 10 emulator acceptance, and confirmation that the worker/ledger recovery gates still pass. GitHub Actions currently fails before job steps are reported, so no current-branch CI pass is established. Live dispatch remains disabled by design until Phase 4 acceptance and separate adapter-specific security reviews are completed.
 
 1. Materialize approved Phase 4 action drafts into canonical, owner-scoped Task Engine records with stable IDs and dependency edges.
