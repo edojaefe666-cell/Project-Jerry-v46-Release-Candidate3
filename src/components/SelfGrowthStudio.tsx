@@ -868,7 +868,6 @@ export function SelfGrowthStudio({
                           Run Verification Tests
                         </button>
                         <span
-                          title={deployCheck.reason}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md"
                         >
                           <ShieldAlert className="w-3.5 h-3.5" />
