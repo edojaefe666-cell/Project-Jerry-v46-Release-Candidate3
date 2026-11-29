@@ -131,7 +131,7 @@ export interface MultiProviderResearchResult {
   sources: ResearchSource[];
   providersAttempted: string[];
   providersSucceeded: string[];
-  providerFailures: Array<{ providerId: string; reason: string }>;
+  providerFailures: Array<{ providerId: string; reason: 'provider_request_aborted' | 'provider_request_failed' | 'provider_returned_invalid_source_list' }>;
 }
 
 /**
@@ -171,7 +171,7 @@ export async function searchAcrossResearchProviders(input: {
   const sources: ResearchSource[] = [];
   const sourceIndexByUrl = new Map<string, number>();
   const succeeded: string[] = [];
-  const failures: Array<{ providerId: string; reason: string }> = [];
+  const failures: Array<{ providerId: string; reason: 'provider_request_aborted' | 'provider_request_failed' | 'provider_returned_invalid_source_list' }> = [];
   settled.forEach((result, index) => {
     const provider = input.providers[index];
     if (result.status === 'rejected') {
