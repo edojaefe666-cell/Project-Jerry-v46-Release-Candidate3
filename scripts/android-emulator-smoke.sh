@@ -88,11 +88,19 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # The Android shell can return exit code 0 even when instrumentation reports
 # JUnit failures. Inspect the runner output explicitly so a red test cannot
 # be hidden behind a successful adb process exit code.
-instrumentation_output="$(adb_safe shell am instrument -w com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1)" || {
-  printf '%s\n' "$instrumentation_output"
+# Instrumentation includes Android Keystore/ECDH/AES-GCM integration tests.
+# Allow more than the generic 45-second ADB probe timeout, and stream output
+# so a slow or wedged test reports its last visible progress in CI.
+instrumentation_log="$(mktemp)"
+if ! timeout --foreground 240s adb shell am instrument -w \
+  com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
+  echo "Android instrumentation command failed or exceeded its 240-second limit."
+  cat "$instrumentation_log"
+  rm -f "$instrumentation_log"
   exit 1
-}
-printf '%s\n' "$instrumentation_output"
+fi
+instrumentation_output="$(cat "$instrumentation_log")"
+rm -f "$instrumentation_log"
 if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
   echo "Android instrumentation reported one or more failed tests."
   exit 1
