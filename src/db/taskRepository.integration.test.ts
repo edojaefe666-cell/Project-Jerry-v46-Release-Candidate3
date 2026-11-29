@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { OrchestratorService } from '../lib/orchestration/orchestrator.ts';
-import type { Task, UUID } from '../lib/orchestration/model.ts';
+import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
 const enabled = process.env.JERRY_TASK_TEST_DATABASE === '1';
 const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
@@ -12,7 +12,7 @@ const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
 function makeTask(tenantId: UUID, idempotencyKey: string): Task {
   const id = randomUUID() as UUID;
   const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
-  const now = new Date().toISOString();
+  const now = new Date().toISOString() as ISODateTime;
   return {
     id, entityType: 'task', schemaVersion: 1,
     createdAt: now, createdBy: actor, updatedAt: now, updatedBy: actor,
