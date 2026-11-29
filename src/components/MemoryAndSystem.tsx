@@ -8,6 +8,7 @@ import type { JerryMemoryArea, MemoryEntry, OwnerProfile, PhoneIntegrationItem }
 import { OwnerAvatar } from './OwnerAvatar';
 import { PrivateFileVault } from './PrivateFileVault';
 import { EncryptedMemoryVault } from './EncryptedMemoryVault';
+import { BookLearningStudio } from './BookLearningStudio';
 
 interface MemoryAndSystemProps {
   owner: OwnerProfile;
@@ -187,6 +188,7 @@ export function MemoryAndSystem({
   return (
     <div className="space-y-6">
       <PrivateFileVault />
+      <BookLearningStudio />
       <EncryptedMemoryVault />
       {/* Persistent Memory & Continuous Learning */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
