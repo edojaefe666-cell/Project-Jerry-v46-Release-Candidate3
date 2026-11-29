@@ -2025,9 +2025,23 @@ async function startServer() {
 
   app.get('/api/book-learning/proposals', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const entries = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
-        area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade', limit: 100,
-      });
+      const entries: MemoryEntry[] = [];
+      let cursor: { createdAt: string; id: string } | undefined;
+      let historyComplete = false;
+      for (let page = 0; page < 21; page += 1) {
+        const batch = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+          limit: 1000, before: cursor,
+        });
+        entries.push(...batch);
+        if (batch.length < 1000) { historyComplete = true; break; }
+        const last = batch[batch.length - 1];
+        cursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!historyComplete) {
+        res.status(503).json({ error: 'Book proposal history exceeds the safe review limit. No partial proposal list was returned.' });
+        return;
+      }
       const proposals = entries.flatMap(entry => {
         try {
           const saved = JSON.parse(entry.content) as { schemaVersion?: number; status?: string; digest?: string; sourceBookTitle?: string; proposal?: unknown };
@@ -2055,10 +2069,23 @@ async function startServer() {
     }
     try {
       const result = await withSharedExecutionLease(async () => {
-        const entries = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
-          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade', limit: 1000,
-        });
-        const entry = entries.find(item => item.id === req.params.id);
+        let entry: MemoryEntry | undefined;
+        let cursor: { createdAt: string; id: string } | undefined;
+        let historyComplete = false;
+        for (let page = 0; page < 21; page += 1) {
+          const batch = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+            area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+            limit: 1000, before: cursor,
+          });
+          entry = batch.find(item => item.id === req.params.id);
+          if (entry) break;
+          if (batch.length < 1000) { historyComplete = true; break; }
+          const last = batch[batch.length - 1];
+          cursor = { createdAt: last.createdAt, id: last.id };
+        }
+        if (!entry && !historyComplete) {
+          return { status: 503, body: { error: 'Proposal history exceeds the safe review limit. No decision was recorded.' } };
+        }
         if (!entry) return { status: 404, body: { error: 'Book upgrade proposal was not found.' } };
         const saved = JSON.parse(entry.content) as { schemaVersion: number; status: string; digest: string; proposal: Record<string, unknown> };
         const currentDigest = createHash('sha256').update(JSON.stringify(saved.proposal), 'utf8').digest('hex');
