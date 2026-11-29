@@ -403,3 +403,41 @@ test('research coverage keeps identical duplicate date metadata deterministic', 
   assert.equal(report.undatedSourceCount, 0);
   assert.equal(report.newestPublishedAt, '2026-11-20T00:00:00.000Z');
 });
+
+test('research coverage accepts strict ISO dates and timezone-qualified timestamps', () => {
+  const report = summarizeResearchCoverage(
+    ['https://date.example/day', 'https://time.example/instant'],
+    [
+      { url: 'https://date.example/day', publishedDate: '2026-11-20' },
+      { url: 'https://time.example/instant', publishedDate: '2026-11-21T03:30:00+01:00' },
+    ],
+    asOf,
+  );
+  assert.equal(report.undatedSourceCount, 0);
+  assert.equal(report.newestPublishedAt, '2026-11-21T02:30:00.000Z');
+  assert.equal(report.oldestPublishedAt, '2026-11-20T00:00:00.000Z');
+});
+
+test('research coverage rejects rollover dates, invalid clock values and ambiguous date strings', () => {
+  const values = [
+    '2026-02-30',
+    '2026-13-01',
+    '2026-11-20T25:00:00Z',
+    '2026-11-20T12:61:00Z',
+    '2026-11-20T12:00:60Z',
+    '2026-11-20T12:00:00',
+    '11/20/2026',
+    'November 20, 2026',
+  ];
+  const urls = values.map((_, index) => `https://invalid-${index}.example/story`);
+  const report = summarizeResearchCoverage(
+    urls,
+    values.map((publishedDate, index) => ({ url: urls[index], publishedDate })),
+    asOf,
+  );
+  assert.equal(report.sourceCount, values.length);
+  assert.equal(report.undatedSourceCount, values.length);
+  assert.equal(report.futureDatedSourceCount, 0);
+  assert.equal(report.newestPublishedAt, null);
+  assert.equal(report.oldestPublishedAt, null);
+});
