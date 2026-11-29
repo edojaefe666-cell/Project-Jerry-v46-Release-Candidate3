@@ -61,6 +61,8 @@ import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './
 import { verifyAndRecordTrustedProviderReceipt, listOwnerTrustedProviderReceipts } from './src/db/taskExecutionTrustedReceiptStore.ts';
 import { loadTrustedProviderReceiptKeyRegistry, resolveTrustedProviderForAction } from './src/db/taskExecutionTrustedKeyStore.ts';
 import type { SignedProviderReceipt } from './src/db/taskExecutionTrustedReceipt.ts';
+import { lookupAndRecordTrustedProviderReceipt } from './src/db/taskExecutionTrustedReceiptLookup.ts';
+import { taskExecutionReceiptLookupProviders } from './src/db/taskExecutionReceiptLookupProviders.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4715,6 +4717,36 @@ async function startServer() {
       console.error('Jerry evidence integrity verification failed:',error);
       res.status(503).json({error:'Unable to verify evidence content integrity.'});
     }
+  });
+
+  // Read-only provider receipt lookup. This never dispatches or replays the original task.
+  app.post('/api/jerry/tasks/executions/:executionId/trusted-receipts/lookup', requireAuth, async (req: AuthRequest, res) => {
+    const body=req.body && typeof req.body==='object' && !Array.isArray(req.body) ? req.body as Record<string,unknown> : {};
+    if(Object.keys(body).length!==0) { res.status(400).json({error:'Receipt lookup accepts an empty request body; provider identity and execution scope are server-derived.'}); return; }
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),10_000);
+    try {
+      const result=await lookupAndRecordTrustedProviderReceipt({
+        ownerUid:req.user!.uid,
+        executionId:req.params.executionId,
+        signal:controller.signal,
+        providerRegistry:taskExecutionReceiptLookupProviders,
+      });
+      res.json({
+        ...result,
+        providerSourceAuthenticityVerified:false,
+        realWorldOutcomeIndependentlyConfirmed:false,
+        ledgerStatusChanged:false,retryAuthorized:false,
+        dispatchPerformed:false,externalActionsPerformed:false,
+      });
+    } catch(error) {
+      const message=error instanceof Error ? error.message : '';
+      if(/not found for this authenticated owner/i.test(message)) { res.status(404).json({error:'Execution not found for this owner.'}); return; }
+      if(/only for quarantined executions|No currently trusted provider|Multiple trusted providers|provider.*not configured/i.test(message)) { res.status(409).json({error:message}); return; }
+      if(controller.signal.aborted) { res.status(504).json({error:'Provider receipt lookup timed out; no task was dispatched.'}); return; }
+      console.error('Jerry read-only trusted receipt lookup failed:',error);
+      res.status(503).json({error:'Trusted provider receipt lookup is unavailable.'});
+    } finally { clearTimeout(timeout); }
   });
 
   // Owner-submitted signed provider receipts are verified against server-pinned trust roots.
