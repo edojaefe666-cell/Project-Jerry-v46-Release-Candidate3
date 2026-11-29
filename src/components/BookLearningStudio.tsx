@@ -3,6 +3,7 @@ import { BookOpen, CheckCircle2, RefreshCw, ShieldCheck, XCircle } from 'lucide-
 import { apiFetch } from '../lib/apiClient';
 
 type VaultBook = { id: string; fileName: string; contentType: string; byteSize: number };
+type ReadingProgress = { id: string; bookId: string; bookTitle?: string; status: string; totalChunks: number; processedChunks: number; sourceCoverage: string };
 type UpgradeProposal = {
   id: string;
   title: string;
@@ -20,6 +21,7 @@ export function BookLearningStudio() {
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [proposals, setProposals] = useState<UpgradeProposal[]>([]);
+  const [progress, setProgress] = useState<ReadingProgress[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,6 +50,23 @@ export function BookLearningStudio() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!busy) return;
+    let active = true;
+    const refreshProgress = async () => {
+      try {
+        const response = await apiFetch('/api/book-learning/progress');
+        const payload = await response.json() as { progress?: ReadingProgress[] };
+        if (active && response.ok && Array.isArray(payload.progress)) setProgress(payload.progress);
+      } catch { /* transient progress polling errors do not cancel the book analysis */ }
+    };
+    void refreshProgress();
+    const timer = window.setInterval(() => { void refreshProgress(); }, 2500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [busy]);
+
+
 
   const processBook = async () => {
     if (!selectedFileId || busy) return;
@@ -116,6 +135,10 @@ export function BookLearningStudio() {
         {busy ? 'Processing / saving…' : 'Read book and learn'}
       </button>
       {busy && <div className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800" role="status">Sequential analysis is in progress. Jerry will not report completion until every extracted chunk has been processed.</div>}
+      {busy && progress.filter(item => item.status === 'processing').slice(0, 1).map(item => <div key={item.id} className="space-y-1">
+        <div className="flex justify-between text-xs text-slate-600"><span>Reading {item.bookTitle || 'selected book'}</span><span>{item.processedChunks}/{item.totalChunks} chunks</span></div>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: String(item.totalChunks ? Math.min(100, item.processedChunks / item.totalChunks * 100) : 0) + '%' }} /></div>
+      </div>)}
       {message && <p className="text-xs text-slate-600" role="status">{message}</p>}
       {report && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-1 text-xs text-emerald-900">
         <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-4 w-4" /> Complete coverage of extracted text: {report.book.title}</p>
