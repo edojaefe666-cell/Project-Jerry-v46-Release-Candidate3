@@ -340,3 +340,10 @@ Stage 6.15 — bounded research coverage inputs:
 - Individual URLs are limited to 2,048 characters and publication-date strings to 100 characters; oversized values are excluded from coverage rather than parsed or persisted into the summary.
 - Added regression tests for both collection caps and oversized URL/date fields.
 - These limits bound this deterministic summary operation; upstream retrieval, request-body limits and database storage still require their own independent bounds. Coverage remains attribution metadata, not fact verification.
+
+
+Stage 6.16 — conflicting source-manifest metadata:
+- Canonical duplicate URLs with conflicting publication-date metadata are now treated as undated rather than trusting the first provider's record.
+- Identical date metadata for canonical duplicates remains one source and one date observation.
+- Added regression tests for conflicting and identical duplicate manifest records.
+- This avoids order-dependent recency claims when multiple retrieval providers describe the same canonical source differently. It does not independently verify a publisher's publication date.
