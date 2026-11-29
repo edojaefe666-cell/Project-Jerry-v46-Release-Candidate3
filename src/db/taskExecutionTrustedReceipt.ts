@@ -137,6 +137,8 @@ export class TrustedProviderReceiptKeyRegistry {
         expiresAt <= issuedAt || expiresAt - issuedAt > 15 * 60_000) {
       return { verified: false, reason: 'invalid_time_window' };
     }
+    if (issuedAt < keyStart) return { verified: false, reason: 'key_not_yet_valid' };
+    if (issuedAt > keyEnd) return { verified: false, reason: 'key_expired' };
     if (issuedAt > now + skew) return { verified: false, reason: 'future_receipt' };
     if (expiresAt <= now) return { verified: false, reason: 'expired_receipt' };
 
