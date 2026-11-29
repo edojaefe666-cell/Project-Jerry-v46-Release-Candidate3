@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
-  finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
+  finalizeSharedApprovalReservation, getSharedApproval, consumeSharedApproval, restoreSharedSecuritySnapshot,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -31,6 +31,24 @@ test('shared PostgreSQL approval reservation is single-winner across independent
     });
     approvalId = approval.id;
     assert.equal((await decideSharedApproval(approval.id, 'approved', ownerUid))?.status, 'approved');
+    const directApproval = await createSharedApproval({
+      action: 'high_impact_change', summary: 'Stop-gated direct consumption test', ownerUid,
+    });
+    assert.equal((await decideSharedApproval(directApproval.id, 'approved', ownerUid))?.status, 'approved');
+
+    // The stop latch must serialize with both reservation and direct consumption.
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='approval stop-gate test',updated_by='test-fixture',updated_at=now() WHERE id=1");
+    await assert.rejects(
+      reserveSharedApproval(approval.id, 'high_impact_change', ownerUid, idA),
+      /emergency stop/i,
+    );
+    await assert.rejects(
+      consumeSharedApproval(directApproval.id, 'high_impact_change', ownerUid),
+      /emergency stop/i,
+    );
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=false,epoch=epoch+1,reason='approval test resumed',updated_by='test-fixture',updated_at=now() WHERE id=1");
 
     const winners = await Promise.all([
       reserveSharedApproval(approval.id, 'high_impact_change', ownerUid, idA),
