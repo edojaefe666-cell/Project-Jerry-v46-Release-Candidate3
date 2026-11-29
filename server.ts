@@ -40,8 +40,6 @@ import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExe
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
-import { BookPatchDeliveryStore } from './src/db/bookPatchDeliveryStore.ts';
-import { prepareBookPatchDelivery } from './src/lib/bookCodeUpgradeDelivery.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
@@ -4157,7 +4155,6 @@ async function startServer() {
 
   // Book-derived code proposals use a separate review ledger. A review decision
   // authorizes verification for review only; it never applies or deploys code.
-  const bookPatchDeliveryStore = new BookPatchDeliveryStore();
 
   app.get('/api/jerry/book-patch-reviews', requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -4189,6 +4186,7 @@ async function startServer() {
     try {
       const uid = req.user!.uid;
       const workspace = await getWorkspaceForUser(uid, req.user!.email ?? 'owner@jerry.workspace');
+      if (!workspace) { res.status(404).json({ error: 'Owner workspace not found.' }); return; }
       const proposal = workspace.selfUpgrades?.find(item => item.id === String(req.params.proposalId));
       if (!proposal) { res.status(404).json({ error: 'Code proposal not found.' }); return; }
       const proposalSha256 = createHash('sha256').update(JSON.stringify({
