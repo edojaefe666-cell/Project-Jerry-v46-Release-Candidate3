@@ -1,3 +1,4 @@
+import type { ResearchPublisherIdentity } from './researchPublisherRegistry.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assessPredictiveScenario, summarizeResearchCoverage, verifyResearchClaim } from './researchEvidence.ts';
@@ -188,4 +189,43 @@ test('stale or irrelevant copies do not suppress a later current relevant source
   assert.equal(result.assessment, 'corroborated');
   assert.equal(result.independentSourceCount, 2);
   assert.equal(result.staleSourceCount, 1);
+});
+
+test('registry identity groups reviewed publisher aliases across unrelated hostnames', () => {
+  const identity: ResearchPublisherIdentity = { publisherId: 'daily-journal', syndicationGroupId: null, registryVerified: true };
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://daily.example/story', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1, publisherIdentity: identity },
+      { sourceUrl: 'https://daily-news.example/story', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1, publisherIdentity: identity },
+      { sourceUrl: 'https://independent.example/report', publishedAt: '2026-11-22', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'corroborated');
+  assert.equal(result.independentSourceCount, 2);
+  assert.ok(result.reasons.some(reason => /server-owned publisher identity metadata/.test(reason)));
+});
+
+test('registry syndication families group separate publishers carrying shared wire content', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://wire-a.example/story', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1, publisherIdentity: { publisherId: 'wire-a', syndicationGroupId: 'wire-family', registryVerified: true } },
+      { sourceUrl: 'https://wire-b.example/story', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1, publisherIdentity: { publisherId: 'wire-b', syndicationGroupId: 'wire-family', registryVerified: true } },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.independentSourceCount, 1);
+});
+
+test('unregistered publisher hosts are not falsely labeled registry verified', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://unknown-a.example/story', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://unknown-b.example/story', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'corroborated');
+  assert.ok(!result.reasons.some(reason => /server-owned publisher identity metadata/.test(reason)));
 });
