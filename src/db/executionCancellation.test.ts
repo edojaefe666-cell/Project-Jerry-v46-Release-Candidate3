@@ -40,16 +40,13 @@ test('owner stop notification aborts the provider signal without a database leas
 });
 
 test('stop followed by resume still invalidates an older admitted epoch', async () => {
-  const guard = await createExecutionCancellationGuard({
-    admittedEpoch: 3,
-    readControl: async () => ({ stopped: false, epoch: 5 }),
-  });
-  try {
-    assert.equal(guard.signal.aborted, true);
-    await assert.rejects(guard.assertCurrent(), /epoch changed/);
-  } finally {
-    guard.close();
-  }
+  await assert.rejects(
+    createExecutionCancellationGuard({
+      admittedEpoch: 3,
+      readControl: async () => ({ stopped: false, epoch: 5 }),
+    }),
+    /epoch changed/,
+  );
 });
 
 test('control database failure aborts closed before provider dispatch', async () => {
