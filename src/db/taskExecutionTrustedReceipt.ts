@@ -111,7 +111,7 @@ export class TrustedProviderReceiptKeyRegistry {
     entry.revokedAt = new Date(timestamp).toISOString();
   }
 
-  /** Add a new key ID for rotation; old keys remain verifiable only for receipts issued before revocation. */
+  /** Add a new key ID for rotation. Revoked old keys are not accepted for new verification attempts. */
   rotate(input: TrustedProviderReceiptKey): void {
     this.register(input);
   }
