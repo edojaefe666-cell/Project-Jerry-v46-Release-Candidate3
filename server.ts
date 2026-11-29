@@ -4742,18 +4742,6 @@ async function startServer() {
         approvalId: body.approvalId.trim(),
         idempotencyKey,
       });
-      await auditSharedSecurityEvent(ownerUid, 'task.execution_admitted', {
-        executionId: admitted.executionId,
-        tenantId,
-        taskId,
-        approvalId: admitted.approvalId,
-        action: body.action,
-        idempotencyKey,
-        stopEpoch: admitted.stopEpoch,
-        reused: admitted.reused,
-        dispatchPerformed: false,
-        externalActionsPerformed: false,
-      });
       res.status(admitted.reused ? 200 : 202).json({
         execution: admitted,
         status: admitted.status,
