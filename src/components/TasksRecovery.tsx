@@ -131,6 +131,7 @@ export function TasksRecovery({
   const [trustedReceiptDrafts,setTrustedReceiptDrafts] = useState<Record<string,string>>({});
   const [trustedSignatureDrafts,setTrustedSignatureDrafts] = useState<Record<string,string>>({});
   const [submittingTrustedReceiptId,setSubmittingTrustedReceiptId] = useState<string|null>(null);
+  const [lookingUpTrustedReceiptId,setLookingUpTrustedReceiptId] = useState<string|null>(null);
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -195,6 +196,18 @@ export function TasksRecovery({
     } catch(error) { setFeedback(error instanceof Error ? error.message : 'Unable to load trusted provider receipts.'); }
   };
 
+  const handleLookupTrustedReceipt = async (executionId:string) => {
+    if(lookingUpTrustedReceiptId) return;
+    setLookingUpTrustedReceiptId(executionId);
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/trusted-receipts/lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})});
+      const data=await response.json() as {error?:string;status?:string;providerSourceAuthenticityVerified?:boolean;realWorldOutcomeIndependentlyConfirmed?:boolean;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if(!response.ok || data.providerSourceAuthenticityVerified!==false || data.realWorldOutcomeIndependentlyConfirmed!==false || data.ledgerStatusChanged!==false || data.retryAuthorized!==false || data.dispatchPerformed!==false || data.externalActionsPerformed!==false) throw new Error(data.error || 'Read-only receipt lookup failed its safety checks.');
+      await handleLoadTrustedReceipts(executionId);
+      setFeedback(data.status==='verified_and_recorded'?'Signed provider receipt retrieved, verified and recorded. No task was dispatched.':data.status==='receipt_not_found'?'Provider returned no signed receipt. The execution remains quarantined.':'No read-only provider adapter is configured. The execution remains quarantined.');
+    } catch(error) { setFeedback(error instanceof Error ? error.message : 'Unable to query provider receipt.'); }
+    finally { setLookingUpTrustedReceiptId(null); }
+  };
   const handleSubmitTrustedReceipt = async (executionId:string) => {
     if(submittingTrustedReceiptId) return;
     let receipt:unknown;
@@ -881,7 +894,7 @@ export function TasksRecovery({
               </div>
               {item.status === 'reconciliation_required' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Human reconciliation required. Verify the provider outcome independently; Jerry will not replay this action automatically.</div>}
               {item.status === 'reconciliation_required' && <div className="space-y-3 rounded-lg border border-indigo-200 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-800">Signed provider receipt</strong><button type="button" onClick={()=>void handleLoadTrustedReceipts(item.executionId)} className="text-xs underline">Load verified receipt history</button></div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-800">Signed provider receipt</strong><div className="flex flex-wrap gap-3"><button type="button" disabled={lookingUpTrustedReceiptId!==null} onClick={()=>void handleLookupTrustedReceipt(item.executionId)} className="text-xs underline disabled:opacity-50">{lookingUpTrustedReceiptId===item.executionId?'Checking provider…':'Check provider (read-only)'}</button><button type="button" onClick={()=>void handleLoadTrustedReceipts(item.executionId)} className="text-xs underline">Load receipt history</button></div></div>
                 <p className="text-[11px] text-slate-600">Paste a provider-signed receipt and its Ed25519 signature. Jerry selects the expected provider from its server-side trusted registry; you cannot choose the trust root here.</p>
                 <textarea rows={5} value={trustedReceiptDrafts[item.executionId] ?? ''} onChange={e=>setTrustedReceiptDrafts(current=>({...current,[item.executionId]:e.target.value}))} placeholder="Signed receipt JSON" className="w-full rounded border p-2 font-mono text-[11px]"/>
                 <input value={trustedSignatureDrafts[item.executionId] ?? ''} onChange={e=>setTrustedSignatureDrafts(current=>({...current,[item.executionId]:e.target.value}))} placeholder="128-character hexadecimal Ed25519 signature" className="w-full rounded border p-2 font-mono text-[11px]"/>
