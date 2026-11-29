@@ -72,10 +72,15 @@ wait_for_package_manager
 install_with_retry() {
   local apk="$1" attempt
   for attempt in $(seq 1 5); do
-    if adb install -r "$apk"; then
+    # Bound adb install itself: API 29 Package Installer can wedge even
+    # after Package Manager briefly reports ready. Never let one install
+    # consume the entire workflow's 20-minute smoke-test budget.
+    if timeout --foreground 90s adb install -r "$apk"; then
       return 0
     fi
-    echo "APK install attempt $attempt failed; waiting for Package Manager."
+    echo "APK install attempt $attempt failed or timed out; collecting state and waiting for Package Manager."
+    adb_safe devices -l || true
+    adb_safe shell getprop sys.boot_completed || true
     wait_for_package_manager
     sleep 2
   done
