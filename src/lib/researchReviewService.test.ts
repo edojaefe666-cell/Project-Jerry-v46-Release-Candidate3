@@ -67,7 +67,7 @@ test('emergency stop before work prevents provider reservation and persistence',
 
 test('emergency stop after model generation prevents memory persistence', async () => {
   let checks = 0;
-  const h = harness({ isEmergencyStopped: () => ++checks >= 3 });
+  const h = harness({ isEmergencyStopped: () => ++checks >= 4 });
   await assert.rejects(runOwnerResearchReview(input, h.dependencies), /emergency stop/i);
   assert.equal(h.savedOwner(), null);
   assert.ok(!h.calls.some(call => call.startsWith('persist:')));
