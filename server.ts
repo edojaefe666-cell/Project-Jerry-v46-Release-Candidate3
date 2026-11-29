@@ -49,6 +49,7 @@ import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from
 import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
 import { runOwnerResearchRefresh } from './src/lib/researchRefreshService.ts';
+import { planResearchRefreshSchedule } from './src/lib/researchRefreshScheduler.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
@@ -1860,6 +1861,37 @@ async function startServer() {
   // Resumable book learning processes exactly one bounded source chunk per
   // authenticated request. Chunk analyses and progress are persisted in shared
   // owner memory, so mobile disconnects, app restarts and worker restarts can resume.
+  // Read-only owner-scoped preview of research reviews that are due for refresh.
+  // This planner never calls providers, spends credits, creates jobs, or mutates memory.
+  app.get('/api/research/refresh/schedule', requireAuth, researchReviewRateLimit, async (req: AuthRequest, res) => {
+    const requestedLimit = req.query.limit === undefined ? 10 : Number(req.query.limit);
+    if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 50) {
+      res.status(400).json({ error: 'Schedule preview limit must be an integer from 1 to 50.' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    try {
+      const entries = await searchMemoryForUser(uid, email, {
+        query: 'research', category: 'lesson', area: 'knowledge_experience', limit: 1000,
+      });
+      const schedule = planResearchRefreshSchedule({
+        entries, asOf: new Date().toISOString(), maxItems: requestedLimit,
+      });
+      res.status(200).json({
+        ...schedule,
+        execution: 'preview_only',
+        providerCallsMade: 0,
+        providerSpend: 0,
+        memoryMutations: 0,
+        caveat: 'Due items are recommendations only. Refresh execution still requires an explicit owner action and the normal provider-spend and emergency-stop controls.',
+      });
+    } catch {
+      res.status(503).json({ error: 'Jerry could not prepare the owner research refresh schedule.' });
+    }
+  });
+
+
   app.post('/api/book-learning/process', requireAuth, requireExecutionEnabled, bookLearningRateLimit, async (req: AuthRequest, res) => {
     const body = req.body as { fileId?: unknown; title?: unknown; author?: unknown };
     if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.fileId !== 'string' ||
