@@ -139,3 +139,26 @@ test('registry is empty by default and never trusts self-submitted keys',()=>{
   const value=receipt();
   assert.deepEqual(empty.verify(value,signature(value),expected),{verified:false,reason:'unknown_key'});
 });
+
+test('in-memory trust-root revocation rejects future-dated timestamps',()=>{
+  const guarded=createTrustedProviderReceiptKeyRegistry();
+  guarded.register({
+    providerName:'test-provider',keyId:'future-revoke-key',
+    publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+    actions:['contract'],notBefore:'2026-11-01T00:00:00.000Z',
+    notAfter:'2027-01-01T00:00:00.000Z',
+  });
+  assert.throws(()=>guarded.revoke('test-provider','future-revoke-key',new Date(Date.now()+60*60*1000).toISOString()),/future-dated/);
+});
+
+test('in-memory trust-root revocation rejects duplicate revocation attempts',()=>{
+  const guarded=createTrustedProviderReceiptKeyRegistry();
+  guarded.register({
+    providerName:'test-provider',keyId:'duplicate-revoke-key',
+    publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+    actions:['contract'],notBefore:'2026-11-01T00:00:00.000Z',
+    notAfter:'2027-01-01T00:00:00.000Z',
+  });
+  guarded.revoke('test-provider','duplicate-revoke-key',new Date(Date.now()-1000).toISOString());
+  assert.throws(()=>guarded.revoke('test-provider','duplicate-revoke-key',new Date(Date.now()).toISOString()),/already revoked/);
+});
