@@ -70,3 +70,11 @@ test('owner cancellation during retrieval aborts the pipeline before generation 
  assert.equal(h.calls.includes('generate'),false);
  assert.equal(h.calls.includes('persist'),false);
 });
+test('authorization bound to another topic is terminally rejected before provider calls',async()=>{
+ const h=harness({authorizeOwnerRefresh:async(uid,j)=>({id:'auth-1',ownerUid:uid,jobId:j.id,reviewId:j.reviewId,topic:'Different topic',maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()})});
+ const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
+ assert.equal(result.status,'failed');
+ assert.equal(h.calls.includes('retrieve'),false);
+ assert.equal(h.calls.includes('generate'),false);
+ assert.ok(h.calls.includes('fail:false'));
+});
