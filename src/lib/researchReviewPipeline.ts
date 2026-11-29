@@ -126,7 +126,7 @@ export function buildLiveResearchReview(input: {
         supportsClaim: annotation.supportsClaim,
         contradictsClaim: annotation.contradictsClaim,
         relevance: annotation.relevance as number,
-        contentFingerprint: createHash('sha256').update(source.content.normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim()).digest('hex'),
+        contentFingerprint: createHash('sha256').update(source.content.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex'),
         ...(publisherIdentity ? { publisherIdentity } : {}),
       }];
     });
