@@ -1,23 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-adb wait-for-device
+# Bound every ADB invocation so a wedged API 29 emulator cannot hang CI
+# beyond the smoke-test step timeout while leaving no useful diagnostics.
+adb_safe() {
+  timeout --foreground 45s adb "$@"
+}
+
+timeout --foreground 180s adb wait-for-device
 for attempt in $(seq 1 60); do
-  boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+  boot_completed="$(adb_safe shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
   if [[ "$boot_completed" == "1" ]]; then
     break
   fi
   sleep 2
 done
 
-test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
-test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
+test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
+test "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
 
 # Probe the actual Package Manager operation rather than service check,
 # which is unreliable on some API 29 Google APIs emulator images.
 package_manager_ready=false
 for attempt in $(seq 1 90); do
-  package_list="$(adb shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
+  package_list="$(adb_safe shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
   if printf '%s\n' "$package_list" | grep -q '^package:'; then
     package_manager_ready=true
     echo "Package Manager is responding (attempt $attempt)."
@@ -29,10 +35,10 @@ done
 
 if [[ "$package_manager_ready" != "true" ]]; then
   echo "Package Manager did not become ready. Emulator diagnostics:"
-  adb devices -l || true
-  adb shell getprop sys.boot_completed || true
-  adb shell getprop init.svc.bootanim || true
-  adb shell service list || true
+  adb_safe devices -l || true
+  adb_safe shell getprop sys.boot_completed || true
+  adb_safe shell getprop init.svc.bootanim || true
+  adb_safe shell service list || true
   adb logcat -d -t 1200 || true
   exit 1
 fi
@@ -43,9 +49,9 @@ fi
 wait_for_package_manager() {
   local attempt package_list
   for attempt in $(seq 1 60); do
-    package_list="$(adb shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
+    package_list="$(adb_safe shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
     if printf '%s\n' "$package_list" | grep -q '^package:' &&
-       adb shell pm path android >/dev/null 2>&1; then
+       adb_safe shell pm path android >/dev/null 2>&1; then
       echo "Package Manager is ready (attempt $attempt)."
       return 0
     fi
@@ -53,9 +59,9 @@ wait_for_package_manager() {
     sleep 3
   done
   echo "Package Manager is unavailable; collecting focused diagnostics."
-  adb devices -l || true
-  adb shell getprop sys.boot_completed || true
-  adb shell service check package || true
+  adb_safe devices -l || true
+  adb_safe shell getprop sys.boot_completed || true
+  adb_safe shell service check package || true
   adb logcat -d -t 500 | grep -i -E 'PackageManager|system_server|FATAL EXCEPTION|am_crash' | tail -n 100 || true
   return 1
 }
@@ -82,7 +88,7 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # The Android shell can return exit code 0 even when instrumentation reports
 # JUnit failures. Inspect the runner output explicitly so a red test cannot
 # be hidden behind a successful adb process exit code.
-instrumentation_output="$(adb shell am instrument -w com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1)" || {
+instrumentation_output="$(adb_safe shell am instrument -w com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1)" || {
   printf '%s\n' "$instrumentation_output"
   exit 1
 }
@@ -96,7 +102,7 @@ if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\); 
   exit 1
 fi
 
-launch_output="$(adb shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
+launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
   printf '%s\n' "$launch_output"
   exit 1
 }
@@ -106,6 +112,6 @@ if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok; then
   exit 1
 fi
 sleep 5
-process_id="$(adb shell pidof com.projectjerry.android | tr -d '\r')"
+process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
 test -n "$process_id"
 echo "Jerry MainActivity process is running: $process_id"
