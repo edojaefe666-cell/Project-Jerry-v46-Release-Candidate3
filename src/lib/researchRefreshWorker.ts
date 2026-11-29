@@ -1,4 +1,5 @@
 import type { MemoryEntry } from './types.ts';
+import type { ConsumedResearchRefreshAuthorization } from '../db/researchRefreshAuthorizationStore.ts';
 import { runOwnerResearchRefresh, type ResearchRefreshServiceDependencies } from './researchRefreshService.ts';
 import {
   claimResearchRefreshJob, completeResearchRefreshJob, failResearchRefreshJob,
@@ -10,10 +11,10 @@ export interface ResearchRefreshWorkerDependencies {
   workerEnabled: boolean;
   isEmergencyStopped: () => boolean | Promise<boolean>;
   /** Must verify a current, explicit owner authorization for this exact refresh and its provider-cost ceiling. */
-  authorizeOwnerRefresh: (ownerUid: string, job: ResearchRefreshJob) => Promise<void>;
+  authorizeOwnerRefresh: (ownerUid: string, job: ResearchRefreshJob) => Promise<ConsumedResearchRefreshAuthorization>;
   resolveOwnerEmail: (ownerUid: string) => Promise<string>;
   loadPreviousReviewForOwner: (ownerUid: string, reviewId: string) => Promise<MemoryEntry | null>;
-  createReviewDependencies: (ownerUid: string, ownerEmail: string) => ResearchRefreshServiceDependencies;
+  createReviewDependencies: (ownerUid: string, ownerEmail: string, authorization: ConsumedResearchRefreshAuthorization) => ResearchRefreshServiceDependencies;
   leaseMs?: number;
   heartbeatMs?: number;
   queue?: {
@@ -98,7 +99,14 @@ export async function runOneOwnerResearchRefreshJob(
   }, heartbeatMs);
   heartbeat.unref?.();
   try {
-    await dependencies.authorizeOwnerRefresh(ownerUid, job);
+    const authorization = await dependencies.authorizeOwnerRefresh(ownerUid, job);
+    if (!authorization || authorization.ownerUid !== ownerUid || authorization.jobId !== job.id ||
+        authorization.reviewId !== job.reviewId || authorization.topic.normalize('NFKC').trim().replace(/\\s+/g, ' ').toLowerCase() !== job.topic.normalize('NFKC').trim().replace(/\\s+/g, ' ').toLowerCase() ||
+        !Number.isSafeInteger(authorization.maxCostMicros) || authorization.maxCostMicros < 0 ||
+        !Number.isSafeInteger(authorization.maxOperations) || authorization.maxOperations < 1 ||
+        !Array.isArray(authorization.allowedProviderIds) || authorization.allowedProviderIds.length < 1) {
+      throw new Error('Owner authorization does not match the exact queued research refresh scope.');
+    }
     if (controller.signal.aborted || await dependencies.isEmergencyStopped()) {
       throw new Error('Emergency stop blocked research refresh before provider work.');
     }
@@ -116,7 +124,7 @@ export async function runOneOwnerResearchRefreshJob(
     const result = await runOwnerResearchRefresh({
       ownerUid, ownerEmail, previousReview, topic: job.topic,
       refreshedReviewId, refreshedAt, signal: controller.signal,
-    }, dependencies.createReviewDependencies(ownerUid, ownerEmail));
+    }, dependencies.createReviewDependencies(ownerUid, ownerEmail, authorization));
     if (controller.signal.aborted || leaseLost || cancelled || await dependencies.isEmergencyStopped()) {
       throw new Error('Research refresh stopped before job completion.');
     }
