@@ -45,6 +45,8 @@ import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
 import { createExecutionDraftFromGoalPlan } from './src/lib/goalPlanExecutionBridge.ts';
+import { buildCanonicalTasksFromExecutionDraft } from './src/lib/goalPlanTaskRecords.ts';
+import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -3739,6 +3741,72 @@ async function startServer() {
       }
       console.error('Jerry task creation failed:', error);
       res.status(500).json({ error: 'Unable to persist Jerry task.' });
+    }
+  });
+
+  // Persist a proposed execution draft as canonical tenant-scoped tasks.
+  // Idempotent task keys make a retry safe if a multi-record write is interrupted.
+  // This endpoint never authorizes, queues, dispatches or executes any task.
+  app.post('/api/jerry/execution-drafts/persist', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    if (Object.keys(body).some((key) => key !== 'executionDraft') ||
+        !body.executionDraft || typeof body.executionDraft !== 'object' || Array.isArray(body.executionDraft)) {
+      res.status(400).json({ error: 'Provide one proposed executionDraft object.' });
+      return;
+    }
+    let execution: Awaited<ReturnType<typeof registerSharedExecution>> | undefined;
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const tenantId = await getTaskTenantForOwner(uid, email);
+      const tasks = buildCanonicalTasksFromExecutionDraft(body.executionDraft as ExecutionGoal, {
+        tenantId,
+        ownerActorId: tenantId,
+      });
+      execution = await registerSharedExecution();
+      if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+        res.status(423).json({ error: 'Jerry emergency stop blocks execution-draft persistence.', status: 'cancelled' });
+        return;
+      }
+      const persisted = await withSharedExecutionLease(async () => {
+        const records: Task[] = [];
+        for (const task of tasks) {
+          if (execution!.signal.aborted) throw new Error('Execution-draft persistence was interrupted.');
+          records.push(await taskRepository.create(task));
+        }
+        return records;
+      });
+      res.status(200).json({
+        executionDraftId: body.executionDraft.id,
+        tasks: persisted,
+        count: persisted.length,
+        persistence: 'complete',
+        executionStatus: 'not_started',
+        authorizationStatus: 'not_authorized',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (execution?.signal.aborted || isEmergencyStopActive()) {
+        if (!res.headersSent) res.status(423).json({ error: 'Jerry emergency stop interrupted draft persistence.', status: 'cancelled' });
+        return;
+      }
+      if (/idempotency key was reused/i.test(message)) {
+        res.status(409).json({ error: 'A task idempotency key conflicts with an existing different task.' });
+        return;
+      }
+      if (/proposed execution draft|canonical UUID|dependencies|approval gate|Draft task|draft task/i.test(message)) {
+        res.status(400).json({ error: message });
+        return;
+      }
+      console.error('Jerry execution-draft persistence failed:', error);
+      res.status(500).json({
+        error: 'Execution-draft persistence did not finish. Retry the same draft safely; already-created task records are idempotent.',
+        persistence: 'incomplete',
+      });
+    } finally {
+      execution?.release();
     }
   });
 
