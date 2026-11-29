@@ -70,15 +70,15 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
   if (bytes.byteLength < 8 || bytes.byteLength > 8 * 1024 * 1024) throw new Error('PDF must be between 8 bytes and 8 MB.');
   const source = Buffer.from(bytes).toString('latin1');
   if (!source.startsWith('%PDF-')) throw new Error('The selected file is not a valid PDF document.');
-  if (/\\/Encrypt\\b/.test(source)) throw new Error('Encrypted PDFs are not supported. Export an unlocked copy first.');
+  if (/\/Encrypt\b/.test(source)) throw new Error('Encrypted PDFs are not supported. Export an unlocked copy first.');
   const warnings: string[] = [];
   const texts: string[] = [];
-  const streamPattern = /stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream/g;
+  const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   for (const match of source.matchAll(streamPattern)) {
     const streamStart = (match.index ?? 0) + match[0].indexOf(match[1]);
     const dictionary = source.slice(Math.max(0, (match.index ?? 0) - 1200), match.index ?? 0);
     let decoded = match[1];
-    if (/\\/FlateDecode\\b/.test(dictionary)) {
+    if (/\/FlateDecode\b/.test(dictionary)) {
       try {
         const raw = Buffer.from(bytes).subarray(streamStart, streamStart + Buffer.byteLength(match[1], 'latin1'));
         decoded = inflateSync(raw, { maxOutputLength: 16 * 1024 * 1024 }).toString('latin1');
@@ -86,13 +86,13 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
         warnings.push('A compressed PDF stream could not be decoded.');
         continue;
       }
-    } else if (/\\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)\\b/.test(dictionary)) {
+    } else if (/\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)\b/.test(dictionary)) {
       continue;
     }
     const extracted = extractTextOperators(decoded);
     if (extracted) texts.push(extracted);
   }
-  const text = texts.join('\\n\\n').replace(/\\u0000/g, '').trim();
+  const text = texts.join('\\n\\n').replace(/\u0000/g, '').trim();
   if (text.length < 40) throw new Error('No selectable text was found. This may be a scanned/image-only PDF; OCR is not yet available.');
   if (text.length > 5_000_000) throw new Error('Extracted PDF text exceeds the 5 MB learning limit.');
   if (warnings.length) warnings.push('Some PDF streams were skipped; Jerry will only claim coverage of the text that was successfully extracted.');
