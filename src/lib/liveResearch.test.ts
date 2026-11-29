@@ -243,12 +243,10 @@ test('multi-provider authorization hook runs immediately before each provider re
 });
 test('provider authorization denial prevents that adapter request', async () => {
   let requested=false;
-  const result=await searchAcrossResearchProviders({
+  await assert.rejects(()=>searchAcrossResearchProviders({
     query:'blocked refresh',
     providers:[{id:'tavily',search:async()=>{requested=true;return [];}}],
     beforeProviderRequest:async()=>{throw new Error('cost ceiling exceeded');},
-  });
+  }),/All configured research providers failed/);
   assert.equal(requested,false);
-  assert.equal(result.providersSucceeded.length,0);
-  assert.equal(result.providerFailures[0].reason,'provider_request_failed');
 });
