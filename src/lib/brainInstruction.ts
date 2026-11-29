@@ -24,10 +24,13 @@ export interface JerryBrainInstruction {
 }
 
 export function buildJerryBrainInstruction(message: string, task: ModelTask): JerryBrainInstruction {
-  const specialist = selectBrainSpecialist(message, task);
+  const specialistTeam = selectBrainSpecialistTeam(message, task);
+  const specialist = specialistTeam[0];
   return {
     task,
     specialist,
-    systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\n\n' + buildBrainSpecialistInstruction(specialist),
+    specialistTeam,
+    systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\\n\\n' +
+      specialistTeam.map(buildBrainSpecialistInstruction).join('\\n\\n'),
   };
 }
