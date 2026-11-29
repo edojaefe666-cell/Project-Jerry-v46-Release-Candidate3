@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BookOpen, CheckCircle2, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { apiFetch } from '../lib/apiClient';
+
+type VaultBook = { id: string; fileName: string; contentType: string; byteSize: number };
+type UpgradeProposal = {
+  id: string;
+  title: string;
+  status: string;
+  digest: string;
+  proposal: {
+    title: string; rationale: string; affectedAreas: string[];
+    proposedChange: string; verificationPlan: string[]; risks: string[]; rollbackPlan: string;
+  };
+};
+
+export function BookLearningStudio() {
+  const [files, setFiles] = useState<VaultBook[]>([]);
+  const [selectedFileId, setSelectedFileId] = useState('');
+  const [title, setTitle] = useState('');
+  const [author, setAuthor] = useState('');
+  const [proposals, setProposals] = useState<UpgradeProposal[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+  const [report, setReport] = useState<{
+    book: { title: string }; totalChunks: number; processedChunks: number;
+    extractedCharacters: number; newLessons: number; matchedLessons: Array<{ title: string; disposition: string }>;
+    proposals: UpgradeProposal[]; sourceCoverage: string;
+  } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [fileResponse, proposalResponse] = await Promise.all([
+        apiFetch('/api/storage/files'),
+        apiFetch('/api/book-learning/proposals'),
+      ]);
+      const fileData = await fileResponse.json() as { files?: VaultBook[]; error?: string };
+      const proposalData = await proposalResponse.json() as { proposals?: UpgradeProposal[]; error?: string };
+      if (!fileResponse.ok || !Array.isArray(fileData.files)) throw new Error(fileData.error || 'Private vault files could not be loaded.');
+      if (!proposalResponse.ok || !Array.isArray(proposalData.proposals)) throw new Error(proposalData.error || 'Book proposals could not be loaded.');
+      setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown'].includes(file.contentType) || /\\.(pdf|txt|md)$/i.test(file.fileName)));
+      setProposals(proposalData.proposals);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Book learning data is unavailable.');
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const processBook = async () => {
+    if (!selectedFileId || busy) return;
+    setBusy(true); setMessage('Reading the private file, extracting text and analysing every chunk in order…'); setReport(null);
+    try {
+      const response = await apiFetch('/api/book-learning/process', {
+        method: 'POST', body: JSON.stringify({ fileId: selectedFileId, title: title.trim(), author: author.trim() }),
+      });
+      const payload = await response.json() as {
+        error?: string; book?: { title: string }; totalChunks?: number; processedChunks?: number;
+        extractedCharacters?: number; newLessons?: number; matchedLessons?: Array<{ title: string; disposition: string }>;
+        proposals?: UpgradeProposal[]; sourceCoverage?: string;
+      };
+      if (!response.ok || !payload.book || payload.sourceCoverage !== 'complete') throw new Error(payload.error || 'Jerry could not confirm complete source coverage.');
+      setReport({
+        book: payload.book, totalChunks: payload.totalChunks ?? 0, processedChunks: payload.processedChunks ?? 0,
+        extractedCharacters: payload.extractedCharacters ?? 0, newLessons: payload.newLessons ?? 0,
+        matchedLessons: payload.matchedLessons ?? [], proposals: payload.proposals ?? [], sourceCoverage: payload.sourceCoverage,
+      });
+      setMessage('Book analysis and shared-memory persistence completed.');
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Book learning failed. No complete coverage was recorded.');
+    } finally { setBusy(false); }
+  };
+
+  const decide = async (proposal: UpgradeProposal, decision: 'approve' | 'reject') => {
+    setBusy(true); setMessage('Recording your decision…');
+    try {
+      const response = await apiFetch(`/api/book-learning/proposals/${encodeURIComponent(proposal.id)}/decision`, {
+        method: 'POST', body: JSON.stringify({ decision, digest: proposal.digest }),
+      });
+      const payload = await response.json() as { error?: string; nextStep?: string };
+      if (!response.ok) throw new Error(payload.error || 'Owner decision could not be saved.');
+      setMessage(payload.nextStep || 'Decision recorded.');
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Owner decision failed.');
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="rounded-xl border border-indigo-200 bg-white p-5 space-y-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2"><BookOpen className="h-5 w-5 text-indigo-600" /><h2 className="text-sm font-semibold text-slate-900">Jerry Book Learning &amp; Intelligence</h2></div>
+          <p className="mt-1 text-xs text-slate-500">Choose a PDF, TXT or Markdown book already stored in your private vault. Jerry studies it in bounded chunks, compares lessons with shared knowledge and saves only distinct insights.</p>
+        </div>
+        <button type="button" onClick={() => void load()} disabled={loading || busy} aria-label="Refresh book learning" className="rounded-lg border border-slate-300 p-2 text-slate-600 disabled:opacity-50"><RefreshCw className="h-4 w-4" /></button>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="space-y-1 text-xs text-slate-600">Private book file
+          <select value={selectedFileId} onChange={event => { setSelectedFileId(event.target.value); const file = files.find(item => item.id === event.target.value); if (file && !title) setTitle(file.fileName.replace(/\\.(pdf|txt|md)$/i, '')); }} disabled={loading || busy} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+            <option value="">Choose from private vault…</option>
+            {files.map(file => <option key={file.id} value={file.id}>{file.fileName} ({Math.ceil(file.byteSize / 1024)} KB)</option>)}
+          </select>
+        </label>
+        <label className="space-y-1 text-xs text-slate-600">Book title
+          <input value={title} onChange={event => setTitle(event.target.value)} maxLength={240} placeholder="Book title" className="w-full rounded-lg border border-slate-300 p-2 text-sm" />
+        </label>
+        <label className="space-y-1 text-xs text-slate-600">Author (optional)
+          <input value={author} onChange={event => setAuthor(event.target.value)} maxLength={160} placeholder="Author name" className="w-full rounded-lg border border-slate-300 p-2 text-sm" />
+        </label>
+      </div>
+      <button type="button" onClick={() => void processBook()} disabled={!selectedFileId || busy || loading} className="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">
+        {busy ? 'Processing / saving…' : 'Read book and learn'}
+      </button>
+      {busy && <div className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800" role="status">Sequential analysis is in progress. Jerry will not report completion until every extracted chunk has been processed.</div>}
+      {message && <p className="text-xs text-slate-600" role="status">{message}</p>}
+      {report && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-1 text-xs text-emerald-900">
+        <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-4 w-4" /> Complete coverage of extracted text: {report.book.title}</p>
+        <p>{report.processedChunks}/{report.totalChunks} chunks · {report.extractedCharacters.toLocaleString()} characters · {report.newLessons} new lessons saved · {report.matchedLessons.length} duplicate/related lessons reviewed</p>
+      </div>}
+      {report?.matchedLessons?.length ? <div className="space-y-1"><h3 className="text-xs font-semibold text-slate-800">Compared with existing knowledge</h3>{report.matchedLessons.map((item, index) => <p key={index} className="text-xs text-slate-600">{item.disposition === 'duplicate' ? 'Duplicate skipped' : 'Related lesson flagged for enrichment'}: {item.title}</p>)}</div> : null}
+      <div className="border-t border-slate-100 pt-4 space-y-3">
+        <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-indigo-600" /><h3 className="text-xs font-semibold text-slate-900">Code improvement proposals — owner review</h3></div>
+        <p className="text-xs text-slate-500">Approval only authorizes a separate isolated code-review and test workflow. It does not change code, deploy, spend money or bypass existing security approvals.</p>
+        {proposals.length === 0 ? <p className="text-xs text-slate-500">No book-derived code proposals are awaiting review.</p> : proposals.map(proposal => (
+          <article key={proposal.id} className="rounded-lg border border-slate-200 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2"><h4 className="text-xs font-semibold text-slate-900">{proposal.proposal.title}</h4><span className="text-[10px] text-slate-500">{proposal.status.replaceAll('_', ' ')}</span></div>
+            <p className="text-xs text-slate-600">{proposal.proposal.rationale}</p>
+            <p className="text-xs text-slate-700"><strong>Proposed:</strong> {proposal.proposal.proposedChange}</p>
+            <p className="text-xs text-slate-600"><strong>Areas:</strong> {proposal.proposal.affectedAreas.join(', ')}</p>
+            <p className="text-xs text-slate-600"><strong>Verification:</strong> {proposal.proposal.verificationPlan.join(' · ')}</p>
+            <p className="text-xs text-slate-600"><strong>Risks:</strong> {proposal.proposal.risks.join(' · ')}</p>
+            <p className="text-xs text-slate-600"><strong>Rollback:</strong> {proposal.proposal.rollbackPlan}</p>
+            {proposal.status === 'pending_owner_approval' ? <div className="flex flex-wrap gap-2 pt-1">
+              <button type="button" disabled={busy} onClick={() => void decide(proposal, 'approve')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs text-white disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> Approve for code review</button>
+              <button type="button" disabled={busy} onClick={() => void decide(proposal, 'reject')} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-700 disabled:opacity-40"><XCircle className="h-3.5 w-3.5" /> Reject</button>
+            </div> : <p className="text-[11px] text-slate-500">Decision recorded. No production code was changed.</p>}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
