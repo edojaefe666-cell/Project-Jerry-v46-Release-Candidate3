@@ -42,6 +42,7 @@ test('stores research review as searchable knowledge memory and preserves uncert
   assert.equal(entry.outcome, 'correction');
   const stored = JSON.parse(entry.content);
   assert.equal(stored.recordType, 'research_evidence_review');
+  assert.deepEqual(stored.sourceManifest, []);
   assert.equal(stored.claims[0].assessment, 'corroborated');
   assert.deepEqual(stored.claims[0].supportingSourceUrls, ['https://alpha.example/report', 'https://beta.example/data']);
   assert.deepEqual(stored.claims[0].contradictingSourceUrls, []);
@@ -64,6 +65,15 @@ test('rejects malformed assessment records instead of persisting them', () => {
     createdAt: '2026-11-29',
     claims: [{ ...claims[0], assessment: 'certain' } as unknown as FactVerificationResult],
   }), /malformed/);
+});
+
+
+test('rejects malformed source provenance and credential-bearing URLs', () => {
+  const base = { id: 'x', topic: 'Topic', createdAt: '2026-11-29', claims };
+  assert.throws(() => buildResearchMemoryEntry({ ...base, sources: [] }), /1–5 retrieved sources/);
+  assert.throws(() => buildResearchMemoryEntry({ ...base, sources: [
+    { title: 'Unsafe', url: 'https://user:pass@example.com/report', publishedDate: null, content: 'Extract' },
+  ] }), /unsafe URL/);
 });
 
 test('research identity is stable across source ordering and changes when evidence changes', () => {
