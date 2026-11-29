@@ -34,3 +34,17 @@ export async function completeResearchRefreshJob(i:{ownerUid:string;jobId:string
 export async function failResearchRefreshJob(i:{ownerUid:string;jobId:string;leaseToken:string;error:string;retryable:boolean;retryDelayMs?:number},q:Queryable=pool):Promise<'retry_scheduled'|'failed'|'lease_lost'>{const delay=i.retryDelayMs??30000;if(!Number.isSafeInteger(delay)||delay<1000||delay>86400000||typeof i.error!=='string'||!i.error.trim())throw new Error('Research refresh failure details are invalid.');const r=await q.query("UPDATE jerry_research_refresh_jobs SET status=CASE WHEN $4::boolean AND attempt_count<max_attempts THEN 'queued' ELSE 'failed' END,available_at=CASE WHEN $4::boolean AND attempt_count<max_attempts THEN now()+($5*interval '1 millisecond') ELSE available_at END,lease_token=NULL,lease_until=NULL,completed_at=CASE WHEN $4::boolean AND attempt_count<max_attempts THEN NULL ELSE now() END,last_error=left($6,1000),updated_at=now() WHERE owner_uid=$1 AND id=$2 AND status='leased' AND lease_token=$3 AND lease_until>now() RETURNING status",[owner(i.ownerUid),jobId(i.jobId),i.leaseToken,i.retryable,delay,i.error.trim()]);const s=r.rows[0]?.status;return s==='queued'?'retry_scheduled':s==='failed'?'failed':'lease_lost';}
 export async function cancelResearchRefreshJob(i:{ownerUid:string;jobId:string},q:Queryable=pool):Promise<boolean>{const r=await q.query("UPDATE jerry_research_refresh_jobs SET status='cancelled',lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now() WHERE owner_uid=$1 AND id=$2 AND status IN ('queued','leased') RETURNING id",[owner(i.ownerUid),jobId(i.jobId)]);return r.rows.length===1;}
 export async function listResearchRefreshJobsForOwner(i:{ownerUid:string;limit?:number},q:Queryable=pool):Promise<ResearchRefreshJob[]>{const limit=i.limit??50;if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new Error('Research refresh history limit must be from 1 to 100.');const r=await q.query('SELECT * FROM jerry_research_refresh_jobs WHERE owner_uid=$1 ORDER BY created_at DESC,id DESC LIMIT $2',[owner(i.ownerUid),limit]);return (r.rows as JobRow[]).map(mapJob);}
+
+/** Returns only owners with currently due queued work; never exposes job payloads. */
+export async function listDueResearchRefreshOwnerUids(limit = 20, q: Queryable = pool): Promise<string[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+    throw new Error('Research refresh worker owner batch limit must be from 1 to 100.');
+  }
+  const result = await q.query(
+    "SELECT DISTINCT owner_uid FROM jerry_research_refresh_jobs WHERE status='queued' AND available_at<=now() AND attempt_count<max_attempts ORDER BY owner_uid LIMIT $1",
+    [limit],
+  );
+  return result.rows.map(row => row.owner_uid).filter((uid): uid is string =>
+    typeof uid === 'string' && uid.trim().length > 0 && uid.length <= 256,
+  );
+}
