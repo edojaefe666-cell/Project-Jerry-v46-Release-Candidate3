@@ -31,7 +31,14 @@ Implemented in this branch:
 - The Android Tasks & Recovery screen can load the preview and offers owner-only pause, return-to-planning and cancel transitions for eligible planning-state tasks. These controls do not authorize execution.
 - Regression tests cover dependency verification, high-impact blocks, emergency stop, tenant isolation, duplicate identities and deterministic output.
 
-The remaining Phase 5 release gate is verification of this integration on the current branch, Android 10 emulator acceptance, and confirmation that the pre-existing durable worker/ledger recovery gates still pass. Live dispatch remains disabled by design until Phase 4 is accepted and separate adapter-specific security reviews are completed.
+A further admission-boundary module has now been added, but is not wired to an HTTP route or worker loop:
+- `admitTaskExecution` re-reads the tenant task, requires queued state and exact task authorization ID, checks every dependency is completed and verified, and maps task kinds to an explicit action allowlist.
+- It reserves the exact owner approval, revalidates the task definition under the shared emergency-stop lease, and inserts one immutable admitted ledger row with payload/task/scope hashes and the current stop epoch.
+- Stable owner/tenant/idempotency-derived reservation IDs make safe retries possible; an existing idempotency key is returned only when owner, task, action, approval and payload hashes all match.
+- Financial approval scopes now carry exact USD amount, recipient and purpose, compare the stored approval amount during worker validation, and reject amounts exceeding or lacking an explicit task USD budget.
+- Added unit tests for admission state, owner approval binding, dependency verification, action allowlists, financial amount/recipient/purpose and budget boundaries, plus a disposable-Postgres integration test for one-time admission and idempotent replay.
+
+The admission helper does not call a provider and no public route invokes it yet. The remaining Phase 5 release gate is wiring a guarded owner endpoint and worker composition only after Phase 4 acceptance, then verifying the integration on the current branch, Android 10 emulator acceptance, and confirming the pre-existing durable worker/ledger recovery gates still pass. Live dispatch remains disabled by design until separate adapter-specific security reviews are completed.
 
 1. Materialize approved Phase 4 action drafts into canonical, owner-scoped Task Engine records with stable IDs and dependency edges.
 2. Implement a deterministic dispatcher that selects only ready tasks whose dependencies are verified complete.
