@@ -6,6 +6,8 @@ export interface ClaimEvidence {
   supportsClaim: boolean;
   contradictsClaim: boolean;
   relevance: number;
+  /** SHA-256 of normalized retrieved content; identical copies are not independent publishers. */
+  contentFingerprint?: string;
 }
 
 export interface FactVerificationInput {
@@ -38,6 +40,12 @@ function normalizedHost(value: string): string | null {
   }
 }
 
+function samePublisherFamily(left: string, right: string): boolean {
+  // Collapse a parent host with its subdomains, but never guess registrable
+  // domains across public-suffix boundaries (for example, co.uk).
+  return left === right || left.endsWith(`.${right}`) || right.endsWith(`.${left}`);
+}
+
 /**
  * Deterministic evidence triage, not an oracle. Model-proposed support labels are
  * treated as untrusted annotations; a claim is never marked corroborated from
@@ -56,6 +64,8 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
   }
   const maxAgeDays = Math.min(3_650, Math.max(1, Math.floor(input.maxAgeDays ?? 365)));
   const seen = new Set<string>();
+  const contentFingerprints = new Set<string>();
+  const publisherHosts = new Set<string>();
   const support = new Set<string>();
   const contradiction = new Set<string>();
   const supportUrls = new Set<string>();
@@ -71,6 +81,12 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     const host = normalizedHost(item.sourceUrl);
     if (!host || seen.has(item.sourceUrl) || item.supportsClaim === item.contradictsClaim) continue;
     seen.add(item.sourceUrl);
+    if (item.contentFingerprint !== undefined) {
+      if (!/^[a-f0-9]{64}$/.test(item.contentFingerprint) || contentFingerprints.has(item.contentFingerprint)) continue;
+      contentFingerprints.add(item.contentFingerprint);
+    }
+    if ([...publisherHosts].some(existing => samePublisherFamily(existing, host))) continue;
+    publisherHosts.add(host);
     // Unknown publication dates are not evidence of recency. Keep them out
     // of corroboration/conflict counts rather than silently treating them as current.
     if (item.publishedAt === null) {
