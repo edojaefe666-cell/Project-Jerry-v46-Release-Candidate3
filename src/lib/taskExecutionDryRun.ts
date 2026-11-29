@@ -84,6 +84,7 @@ export function buildTaskExecutionDryRun(input: {
     } else {
       if (input.emergencyStopActive) blockers.push('emergency_stop_active');
       if (HIGH_IMPACT.has(task.kind)) blockers.push('task_scoped_owner_approval_and_capability_adapter_required');
+      if (!task.authorizationId) blockers.push('authorization_record_missing');
       if (task.status !== 'authorized' && task.status !== 'queued') {
         blockers.push(task.status === 'waiting_for_approval'
           ? 'awaiting_owner_approval'
@@ -117,7 +118,9 @@ export function buildTaskExecutionDryRun(input: {
     stopEpoch: input.stopEpoch,
     emergencyStopActive: input.emergencyStopActive,
     items: items.map(item => ({
-      taskId: item.taskId, version: item.version, decision: item.decision, blockers: item.blockers,
+      taskId: item.taskId, version: item.version, status: item.status,
+      decision: item.decision, blockers: item.blockers,
+      dependencyTaskIds: item.dependencyTaskIds,
     })),
   });
   const counts = {
