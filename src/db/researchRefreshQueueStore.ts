@@ -4,7 +4,7 @@ import { createPool } from './index.ts';
 type Queryable = Pick<Pool, 'query'>;
 const pool: Pool = createPool();
 export type ResearchRefreshJobStatus = 'queued' | 'leased' | 'succeeded' | 'failed' | 'cancelled';
-export interface ResearchRefreshJob { id:string; ownerUid:string; reviewId:string; topic:string; idempotencyKey:string; status:ResearchRefreshJobStatus; attemptCount:number; maxAttempts:number; availableAt:string; leaseToken:string|null; leaseUntil:string|null; lastError:string|null; createdAt:string; updatedAt:string; }
+export interface ResearchRefreshJob { id:string; ownerUid:string; reviewId:string; topic:string; idempotencyKey:string; status:ResearchRefreshJobStatus; attemptCount:number; maxAttempts:number; availableAt:string; leaseUntil:string|null; lastError:string|null; createdAt:string; updatedAt:string; }
 export interface ClaimedResearchRefreshJob extends ResearchRefreshJob { leaseToken: string; }
 type JobRow = { id:string;owner_uid:string;review_id:string;topic:string;idempotency_key:string;status:ResearchRefreshJobStatus;attempt_count:number;max_attempts:number;available_at:Date|string;lease_token:string|null;lease_until:Date|string|null;last_error:string|null;created_at:Date|string;updated_at:Date|string };
 function mapJob(r:JobRow):ResearchRefreshJob{return {id:r.id,ownerUid:r.owner_uid,reviewId:r.review_id,topic:r.topic,idempotencyKey:r.idempotency_key,status:r.status,attemptCount:Number(r.attempt_count),maxAttempts:Number(r.max_attempts),availableAt:new Date(r.available_at).toISOString(),leaseUntil:r.lease_until?new Date(r.lease_until).toISOString():null,lastError:r.last_error,createdAt:new Date(r.created_at).toISOString(),updatedAt:new Date(r.updated_at).toISOString()};}
