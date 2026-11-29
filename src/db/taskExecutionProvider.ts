@@ -54,6 +54,51 @@ export type TaskExecutionRunOutcome =
   | { status: 'failed'; reason: string }
   | { status: 'reconciliation_required'; reason: string };
 
+const RESULT_MAX_BYTES = 16 * 1024;
+const RESULT_MAX_DEPTH = 6;
+const RESULT_MAX_ARRAY_ITEMS = 100;
+const RESULT_MAX_STRING_LENGTH = 2_000;
+const SENSITIVE_RESULT_KEY = /(?:secret|token|password|credential|authorization|api.?key|private.?key|seed.?phrase|access.?key)/i;
+
+/** Reject provider metadata that could leak credentials or overwhelm durable storage. */
+export function validateProviderResultMetadata(value: unknown): Record<string, unknown> | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      Object.getPrototypeOf(value) !== Object.prototype) {
+    throw new Error('Provider result metadata must be a plain JSON object.');
+  }
+  const visit = (item: unknown, depth: number): unknown => {
+    if (depth > RESULT_MAX_DEPTH) throw new Error('Provider result metadata exceeds the maximum nesting depth.');
+    if (item === null || typeof item === 'boolean') return item;
+    if (typeof item === 'string') {
+      if (item.length > RESULT_MAX_STRING_LENGTH) throw new Error('Provider result metadata contains an oversized string.');
+      return item;
+    }
+    if (typeof item === 'number') {
+      if (!Number.isFinite(item)) throw new Error('Provider result metadata contains a non-finite number.');
+      return item;
+    }
+    if (Array.isArray(item)) {
+      if (item.length > RESULT_MAX_ARRAY_ITEMS) throw new Error('Provider result metadata contains an oversized array.');
+      return item.map(entry => visit(entry, depth + 1));
+    }
+    if (!item || typeof item !== 'object' || Object.getPrototypeOf(item) !== Object.prototype) {
+      throw new Error('Provider result metadata must contain only JSON-safe values.');
+    }
+    const output: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(item)) {
+      if (SENSITIVE_RESULT_KEY.test(key)) throw new Error('Provider result metadata contains a prohibited sensitive field.');
+      output[key] = visit(child, depth + 1);
+    }
+    return output;
+  };
+  const safe = visit(value, 0) as Record<string, unknown>;
+  if (Buffer.byteLength(JSON.stringify(safe), 'utf8') > RESULT_MAX_BYTES) {
+    throw new Error('Provider result metadata exceeds the durable size limit.');
+  }
+  return safe;
+}
+
 function safeFailureCode(error: unknown): string {
   const raw = error instanceof Error ? error.name : 'provider_error';
   return raw.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) || 'provider_error';
@@ -191,11 +236,14 @@ export async function runClaimedTaskExecution(
   const parent = new AbortController();
   let guard: ExecutionCancellationGuard | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let heartbeatInFlight: Promise<void> | undefined;
+  let heartbeatStopped = false;
   let providerInvoked = false;
   let dispatchRecorded = false;
   let heartbeatLost = false;
 
-  const renew = async () => {
+  const renewOnce = async () => {
+    if (heartbeatStopped) return;
     try {
       const expiry = await renewTaskExecutionLease(pool,{
         executionId:claim.executionId,workerId,leaseToken:claim.leaseToken,
@@ -209,6 +257,18 @@ export async function runClaimedTaskExecution(
       heartbeatLost = true;
       parent.abort(new Error('Execution lease could not be verified; provider operation must stop.'));
     }
+  };
+  // Single-flight renewal prevents slow database calls from overlapping and
+  // racing one another when the pool is under load.
+  const scheduleRenew = () => {
+    if (heartbeatStopped || heartbeatInFlight) return;
+    heartbeatInFlight = renewOnce().finally(() => { heartbeatInFlight = undefined; });
+  };
+  const stopHeartbeat = async () => {
+    heartbeatStopped = true;
+    if (heartbeat) clearInterval(heartbeat);
+    heartbeat = undefined;
+    await heartbeatInFlight;
   };
 
   try {
@@ -226,7 +286,7 @@ export async function runClaimedTaskExecution(
       parentSignal:parent.signal,
     });
     const intervalMs = Math.max(500,Math.floor(leaseDurationMs/3));
-    heartbeat = setInterval(() => { void renew(); },intervalMs);
+    heartbeat = setInterval(scheduleRenew,intervalMs);
 
     await guard.assertCurrent();
     dispatchRecorded = await recordProviderDispatchStarted(pool,claim,workerId,providerName);
@@ -252,16 +312,19 @@ export async function runClaimedTaskExecution(
         !receipt.externalReference.trim() || receipt.externalReference.length > 512) {
       throw new Error('Provider returned no valid stable external reference.');
     }
+    await stopHeartbeat();
+    const result = validateProviderResultMetadata(receipt.result);
     const saved = await persistOutcome(pool,claim,workerId,{
       status:'succeeded',eventType:'execution_succeeded',
       externalReference:receipt.externalReference,
-      result:receipt.result,
+      result,
       details:{provider:providerName},
     });
     if (!saved) return {status:'reconciliation_required',reason:'Provider returned a receipt but the fenced durable completion write was rejected.'};
     return {status:'succeeded',externalReference:receipt.externalReference};
   } catch (error) {
     const confirmedNotAccepted = error instanceof ProviderConfirmedNotAcceptedError;
+    await stopHeartbeat();
     if (!providerInvoked) {
       await persistOutcome(pool,claim,workerId,{
         status:'cancelled',eventType:'execution_cancelled',
@@ -292,7 +355,7 @@ export async function runClaimedTaskExecution(
         : 'Provider outcome is uncertain and durable reconciliation recording failed; operator investigation is required.',
     };
   } finally {
-    if (heartbeat) clearInterval(heartbeat);
+    await stopHeartbeat();
     parent.abort(new Error('Execution worker finished.'));
     guard?.close();
   }
