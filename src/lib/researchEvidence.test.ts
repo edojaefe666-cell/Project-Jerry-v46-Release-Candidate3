@@ -287,3 +287,20 @@ test('research coverage does not confuse unrelated hosts sharing a public suffix
   );
   assert.deepEqual(report.independentPublisherDomains, ['publisher-one.co.uk', 'publisher-two.co.uk']);
 });
+
+
+test('predictive assessments do not count repeated parent and subdomain publishers as independent signals', () => {
+  const result = assessPredictiveScenario({
+    horizonDays: 30,
+    signals: [
+      { label: 'First publisher signal', direction: 'positive', strength: 0.8, observedAt: '2026-11-20', sourceUrls: ['https://example.com/market'] },
+      { label: 'Same publisher subdomain', direction: 'positive', strength: 0.8, observedAt: '2026-11-21', sourceUrls: ['https://news.example.com/market'] },
+      { label: 'Second publisher signal', direction: 'positive', strength: 0.8, observedAt: '2026-11-22', sourceUrls: ['https://independent.example/report'] },
+      { label: 'Second publisher subdomain', direction: 'positive', strength: 0.8, observedAt: '2026-11-23', sourceUrls: ['https://data.independent.example/report'] },
+    ],
+  }, asOf);
+  assert.equal(result.direction, 'upside');
+  assert.equal(result.confidence, 'low');
+  assert.equal(result.supportingSignals.length, 2);
+  assert.ok(result.limitingFactors.filter(reason => /repeated an already-counted publisher family/.test(reason)).length === 2);
+});
