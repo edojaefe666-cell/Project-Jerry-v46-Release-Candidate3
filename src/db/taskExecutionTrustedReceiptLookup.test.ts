@@ -27,7 +27,7 @@ const signal=()=>new AbortController().signal;
 test('receipt lookup does not call any adapter when registry is empty',async()=>{
   const db=database();let resolved=0;
   const result=await lookupAndRecordTrustedProviderReceipt({
-    ownerUid,executionId,signal:signal(),database:db.pool,
+    ownerUid,executionId,signal:signal(),database:db.pool,withLease:async work=>work(),
     providerRegistry:new TaskExecutionReceiptLookupProviderRegistry(),
     resolveProvider:async()=>{resolved++;return 'trusted-provider';},
   });
@@ -39,7 +39,7 @@ test('receipt lookup does not call any adapter when registry is empty',async()=>
 test('receipt lookup is restricted to quarantined executions',async()=>{
   const db=database('succeeded');
   await assert.rejects(lookupAndRecordTrustedProviderReceipt({
-    ownerUid,executionId,signal:signal(),database:db.pool,
+    ownerUid,executionId,signal:signal(),database:db.pool,withLease:async work=>work(),
     providerRegistry:new TaskExecutionReceiptLookupProviderRegistry(),
     resolveProvider:async()=> 'trusted-provider',
   }),/only for quarantined executions/);
@@ -52,7 +52,7 @@ test('read-only adapter receives the existing execution identity and missing rec
     lookupReceipt:async(value)=>{request=value;return null;},
   }});
   const result=await lookupAndRecordTrustedProviderReceipt({
-    ownerUid,executionId,signal:signal(),database:db.pool,providerRegistry:registry,
+    ownerUid,executionId,signal:signal(),database:db.pool,withLease:async work=>work(),providerRegistry:registry,
     resolveProvider:async()=> 'trusted-provider',
     record:async()=>{recorded++;throw new Error('must not record');},
   });
@@ -72,7 +72,7 @@ test('adapter receipt identity mismatch is rejected before trusted receipt stora
     lookupReceipt:async()=>({receipt:{...receipt,executionId:'123e4567-e89b-42d3-a456-426614174001'},signatureHex:'a'.repeat(128)}),
   }});
   await assert.rejects(lookupAndRecordTrustedProviderReceipt({
-    ownerUid,executionId,signal:signal(),database:db.pool,providerRegistry:registry,
+    ownerUid,executionId,signal:signal(),database:db.pool,withLease:async work=>work(),providerRegistry:registry,
     resolveProvider:async()=> 'trusted-provider',
     record:async()=>{recorded++;throw new Error('must not record');},
   }),/does not match the trusted provider and execution/);
@@ -87,7 +87,7 @@ test('matching signed receipt flows through immutable verifier/store without tas
   }});
   const record={record:{trustedReceiptId:'receipt-row',executionId}};
   const result=await lookupAndRecordTrustedProviderReceipt({
-    ownerUid,executionId,signal:signal(),database:db.pool,providerRegistry:registry,
+    ownerUid,executionId,signal:signal(),database:db.pool,withLease:async work=>work(),providerRegistry:registry,
     resolveProvider:async()=> 'trusted-provider',
     loadKeys:async()=>({} as never),
     record:(async (input:{expectedProviderName:string;receipt:typeof receipt})=>{captured=input;return record as never;}) as never,
