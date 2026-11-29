@@ -86,6 +86,30 @@ test('registry rejects duplicate trust roots and non-Ed25519 public keys',()=>{
   }),/Ed25519/);
 });
 
+test('rejects keys revoked before verification time',()=>{
+  const revoked=createTrustedProviderReceiptKeyRegistry();
+  revoked.register({
+    providerName:'test-provider',keyId:'revoked-key',
+    publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+    actions:['contract'],notBefore:'2026-11-01T00:00:00.000Z',
+    notAfter:'2027-01-01T00:00:00.000Z',revokedAt:'2026-11-29T11:59:00.000Z',
+  });
+  const value=receipt({keyId:'revoked-key'});
+  assert.deepEqual(revoked.verify(value,signature(value),expected),{verified:false,reason:'revoked_key'});
+});
+
+test('receipt issue time must fall inside the trusted key validity window',()=>{
+  const futureKey=createTrustedProviderReceiptKeyRegistry();
+  futureKey.register({
+    providerName:'test-provider',keyId:'future-key',
+    publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+    actions:['contract'],notBefore:'2026-11-29T11:59:30.000Z',
+    notAfter:'2027-01-01T00:00:00.000Z',
+  });
+  const value=receipt({keyId:'future-key',issuedAt:'2026-11-29T11:59:00.000Z'});
+  assert.deepEqual(futureKey.verify(value,signature(value),expected),{verified:false,reason:'key_not_yet_valid'});
+});
+
 test('registry is empty by default and never trusts self-submitted keys',()=>{
   const empty=createTrustedProviderReceiptKeyRegistry();
   const value=receipt();
