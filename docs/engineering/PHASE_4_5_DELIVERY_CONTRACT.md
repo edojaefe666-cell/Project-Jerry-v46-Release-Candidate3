@@ -192,3 +192,10 @@ Stage 6 research evidence hardening:
 - Missing, too-short, too-long, forged, or paraphrased-but-not-verbatim quotes are excluded; if the remaining eligible evidence is insufficient, the claim remains `insufficient`.
 - This is source-grounding validation, not semantic proof: a quoted passage may still be misinterpreted by the model. Claim support/contradiction remains an untrusted annotation and must be reviewed; no research result authorizes financial commitments or external actions.
 - Pipeline and owner research-service fixtures now exercise verbatim source quotes and fabricated quote rejection. Test execution remains pending until a functioning CI runner is available.
+
+
+Stage 6.2 research relevance gate:
+- In addition to exact verbatim quotation presence, the research review pipeline now requires a conservative lexical overlap between meaningful claim terms and the quoted passage (at least half of distinct claim terms, rounded up).
+- This rejects obvious unrelated passages even when the quotation is genuinely present in a retrieved source. A regression test covers a real quote attached to an unrelated claim.
+- This gate is deliberately not described as semantic verification: token overlap cannot prove entailment, distinguish all negation/polarity, establish causality, or detect omitted context. Model support/contradiction labels remain untrusted and owner review is still required before reliance.
+- No forecast probabilities, guarantees, financial commitments, or external actions are authorized by research output.
