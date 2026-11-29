@@ -27,10 +27,22 @@ export function BrainConsole({ state, onAppendMessages, onSpeakText }: BrainCons
     const waysCount = (state.dailyDiscoveries ?? []).length;
     const prevDay = (state.dailyProfitHistory ?? []).slice(-1)[0];
     const topInsights = (state.humanInsights ?? []).slice(0, 2).map((h) => h.title).join('; ');
+    const walletLines = state.walletAssets.map((asset) => {
+      const freshness = asset.isLiveOnChainBalance
+        ? `live-balance flag; last sync: ${asset.lastSyncedAt ?? 'unknown'}`
+        : `not marked as live; last sync: ${asset.lastSyncedAt ?? 'unknown'}`;
+      return `- ${asset.symbol}: ${asset.balance} on ${asset.network}; indicative USD price: ${asset.usdPrice}; price source: ${asset.priceSource ?? 'unspecified'}; ${freshness}`;
+    }).join('\\n');
+    const incomeLines = state.incomeStreams.map((stream) =>
+      `- ${stream.name} (${stream.status}): reported monthly revenue ${stream.monthlyRevenueUsd}, expenses ${stream.monthlyExpenseUsd}; ${stream.automationLevel}`
+    ).join('\\n');
+    const externalWalletLines = state.externalWallets.map((wallet) =>
+      `- ${wallet.provider}: ${wallet.connected ? 'connected' : 'not connected'}; network ${wallet.network}; last sync ${wallet.lastSyncedAt}`
+    ).join('\\n');
     const previousDaySummary = prevDay
       ? `Previous recorded day: ${prevDay.profitUsd} on ${prevDay.date}`
       : 'No verified previous-day profit record is available.';
-    return `Owner: ${state.owner.name}\nConfigured daily profit-reserve target: ${state.owner.dailyProfitThresholdUsd}\nConfigured weekly target: ${state.owner.weeklyProfitMinimumUsd}\nConfigured monthly target: ${state.owner.monthlyProfitMinimumUsd}\n${previousDaySummary}\nSaved discovery records: ${waysCount}\nSaved memory records: ${state.memories.length}\nHuman understanding principles: ${topInsights || 'No saved principles are available.'}\nAutonomy threshold: ${state.owner.autonomyThresholdUsd}\nGoals:\n${goalLines}\nTasks:\n${taskLines}`;
+    return `Owner: ${state.owner.name}\nConfigured daily profit-reserve target: ${state.owner.dailyProfitThresholdUsd}\nConfigured weekly target: ${state.owner.weeklyProfitMinimumUsd}\nConfigured monthly target: ${state.owner.monthlyProfitMinimumUsd}\n${previousDaySummary}\nSaved discovery records: ${waysCount}\nSaved memory records: ${state.memories.length}\nHuman understanding principles: ${topInsights || 'No saved principles are available.'}\nAutonomy threshold: ${state.owner.autonomyThresholdUsd}\nProfit reserve (workspace-reported, not independently verified here): ${state.profitReserveUsd}\nWallet assets (workspace snapshot; do not describe as live unless explicitly flagged and freshly synced):\n${walletLines || 'No wallet asset snapshot available.'}\nExternal wallet connections:\n${externalWalletLines || 'No external wallet connection records.'}\nIncome streams (workspace-reported, not audited):\n${incomeLines || 'No income stream records available.'}\nGoals:\n${goalLines}\nTasks:\n${taskLines}`;
   };
 
   const sendMessage = async (textToSend: string) => {
