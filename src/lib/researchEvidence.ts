@@ -272,7 +272,11 @@ export function summarizeResearchCoverage(
 ): ResearchCoverage {
   const allowed = new Map(sources.map(source => [source.url, source]));
   const selected = [...new Set(sourceUrls)].filter(url => allowed.has(url));
-  const domains = [...new Set(selected.map(normalizedHost).filter((host): host is string => Boolean(host)))].sort();
+  const hosts = [...new Set(selected.map(normalizedHost).filter((host): host is string => Boolean(host)))].sort();
+  // A publisher's parent host and subdomains are one source family. Do not
+  // guess registrable domains across public-suffix boundaries.
+  const domains = hosts.filter((host, index) =>
+    !hosts.slice(0, index).some(existing => samePublisherFamily(existing, host)));
   const dates = selected.map(url => allowed.get(url)?.publishedDate)
     .filter((date): date is string => typeof date === 'string' && !Number.isNaN(new Date(date).getTime()))
     .map(date => new Date(date).toISOString())
