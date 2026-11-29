@@ -2,7 +2,7 @@ import type { MemoryEntry } from './types.ts';
 import { runOwnerResearchRefresh, type ResearchRefreshServiceDependencies } from './researchRefreshService.ts';
 import {
   claimResearchRefreshJob, completeResearchRefreshJob, failResearchRefreshJob,
-  listResearchRefreshJobsForOwner, renewResearchRefreshLease,
+  getResearchRefreshJobForOwner, renewResearchRefreshLease,
   type ClaimedResearchRefreshJob,\n  type ResearchRefreshJob,
 } from '../db/researchRefreshQueueStore.ts';
 
@@ -20,7 +20,7 @@ export interface ResearchRefreshWorkerDependencies {
     claim: typeof claimResearchRefreshJob;
     complete: typeof completeResearchRefreshJob;
     fail: typeof failResearchRefreshJob;
-    list: typeof listResearchRefreshJobsForOwner;
+    get: typeof getResearchRefreshJobForOwner;
     renew: typeof renewResearchRefreshLease;
   };
 }
@@ -42,7 +42,7 @@ export async function runOneOwnerResearchRefreshJob(
   if (await dependencies.isEmergencyStopped()) return { status: 'stopped' };
   const queue = dependencies.queue ?? {
     claim: claimResearchRefreshJob, complete: completeResearchRefreshJob,
-    fail: failResearchRefreshJob, list: listResearchRefreshJobsForOwner,
+    fail: failResearchRefreshJob, get: getResearchRefreshJobForOwner,
     renew: renewResearchRefreshLease,
   };
   const leaseMs = dependencies.leaseMs ?? 60000;
@@ -70,8 +70,7 @@ export async function runOneOwnerResearchRefreshJob(
         controller.abort(new Error('Emergency stop activated.'));
         return;
       }
-      const current = await queue.list({ ownerUid, limit: 100 });
-      const currentJob = current.find(item => item.id === job.id);
+      const currentJob = await queue.get({ ownerUid, jobId: job.id });
       if (!currentJob || currentJob.status === 'cancelled') {
         cancelled = true;
         controller.abort(new Error('Job cancelled by owner.'));
