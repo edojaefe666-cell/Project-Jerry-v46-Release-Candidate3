@@ -49,6 +49,7 @@ import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemory
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
 import { createExecutionDraftFromGoalPlan } from './src/lib/goalPlanExecutionBridge.ts';
 import { buildCanonicalTasksFromExecutionDraft } from './src/lib/goalPlanTaskRecords.ts';
+import { buildTaskExecutionDryRun } from './src/lib/taskExecutionDryRun.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4415,6 +4416,36 @@ async function startServer() {
     } catch (error) {
       console.error('Jerry task list failed:', error);
       res.status(500).json({ error: 'Unable to load Jerry tasks.' });
+    }
+  });
+
+  // Deterministic scheduler preview only: never admits or dispatches work.
+  // It is owner/tenant scoped and observes the shared emergency-stop latch.
+  app.get('/api/jerry/tasks/dry-run', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const rawLimit = req.query.limit;
+      const limit = rawLimit === undefined ? 100 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
+        return;
+      }
+      const [tasks, control] = await Promise.all([
+        taskRepository.list(tenantId, limit),
+        readSharedExecutionControl(),
+      ]);
+      const dryRun = buildTaskExecutionDryRun({
+        tenantId,
+        tasks,
+        emergencyStopActive: control.stopped,
+        stopEpoch: Number(control.epoch),
+      });
+      res.json(dryRun);
+    } catch (error) {
+      console.error('Jerry task execution dry-run failed:', error);
+      res.status(503).json({ error: 'Unable to produce a safe task execution preview.' });
     }
   });
 
