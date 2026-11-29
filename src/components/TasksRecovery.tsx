@@ -23,6 +23,8 @@ type OwnerExecutionHistory = {
   events:Array<{eventType:string;workerId:string;createdAt:string}>;
   reviewNotes:Array<{noteId:string;disposition:'reviewed'|'needs_follow_up';note:string;createdAt:string}>;
 };
+type OwnerReconciliation = { reconciliationId:string; executionId:string; decision:'confirmed_effect'|'confirmed_no_effect'|'unresolved'; evidenceSource:string; evidenceReference:string; evidenceSha256:string; observedAt:string; ownerStatement:string; createdAt:string };
+type ReconciliationDraft = { decision:'confirmed_effect'|'confirmed_no_effect'|'unresolved'; evidenceSource:'provider_dashboard'|'bank_statement'|'blockchain_explorer'|'recipient_confirmation'|'service_record'|'other'; evidenceReference:string; evidenceSha256:string; observedAt:string; ownerStatement:string };
 type CanonicalDryRun = {
   mode: 'dry_run';
   dryRunId: string;
@@ -117,6 +119,9 @@ export function TasksRecovery({
   const [loadingExecutionHistory,setLoadingExecutionHistory] = useState(false);
   const [reviewDrafts,setReviewDrafts] = useState<Record<string,string>>({});
   const [savingReviewId,setSavingReviewId] = useState<string|null>(null);
+  const [reconciliationItems,setReconciliationItems] = useState<Record<string,OwnerReconciliation[]>>({});
+  const [reconciliationDrafts,setReconciliationDrafts] = useState<Record<string,ReconciliationDraft>>({});
+  const [savingReconciliationId,setSavingReconciliationId] = useState<string|null>(null);
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -190,6 +195,32 @@ export function TasksRecovery({
     } catch(err) {
       setFeedback(err instanceof Error ? err.message : 'Unable to save review note.');
     } finally { setSavingReviewId(null); }
+  };
+
+  const defaultReconciliationDraft = (): ReconciliationDraft => ({decision:'unresolved',evidenceSource:'other',evidenceReference:'',evidenceSha256:'',observedAt:new Date().toISOString().slice(0,16),ownerStatement:''});
+  const handleLoadReconciliation = async (executionId:string) => {
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/reconciliation');
+      const data=await response.json() as {items?:OwnerReconciliation[];error?:string;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if(!response.ok || !Array.isArray(data.items) || data.ledgerStatusChanged!==false || data.retryAuthorized!==false || data.dispatchPerformed!==false || data.externalActionsPerformed!==false) throw new Error(data.error || 'Reconciliation evidence response was not safe.');
+      setReconciliationItems(current=>({...current,[executionId]:data.items!}));
+    } catch(err) { setFeedback(err instanceof Error ? err.message : 'Unable to load reconciliation evidence.'); }
+  };
+  const handleSaveReconciliation = async (executionId:string) => {
+    const draft=reconciliationDrafts[executionId] ?? defaultReconciliationDraft();
+    if(savingReconciliationId || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !draft.ownerStatement.trim()) return;
+    setSavingReconciliationId(executionId);
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/reconciliation',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...draft,observedAt:new Date(draft.observedAt).toISOString()}),
+      });
+      const data=await response.json() as {error?:string;reconciliation?:OwnerReconciliation;evidenceIndependentlyVerifiedByJerry?:boolean;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if(!response.ok || !data.reconciliation || data.evidenceIndependentlyVerifiedByJerry!==false || data.ledgerStatusChanged!==false || data.retryAuthorized!==false || data.dispatchPerformed!==false || data.externalActionsPerformed!==false) throw new Error(data.error || 'Reconciliation record could not be verified.');
+      setReconciliationDrafts(current=>({...current,[executionId]:defaultReconciliationDraft()}));
+      await handleLoadReconciliation(executionId);
+      setFeedback('Owner-attested evidence recorded. Jerry has not independently verified it; quarantine remains and no retry is authorized.');
+    } catch(err) { setFeedback(err instanceof Error ? err.message : 'Unable to save reconciliation evidence.'); }
+    finally { setSavingReconciliationId(null); }
   };
 
   const handleRunDailyRoutine = async () => {
@@ -787,6 +818,22 @@ export function TasksRecovery({
                 {item.attempts.map(attempt=><p key={attempt.attemptNumber} className="text-[11px] text-slate-500">Attempt {attempt.attemptNumber}: {attempt.status} · {attempt.workerId}{attempt.failureCode ? ' · '+attempt.failureCode : ''}</p>)}
               </div>
               {item.status === 'reconciliation_required' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Human reconciliation required. Verify the provider outcome independently; Jerry will not replay this action automatically.</div>}
+              {item.status === 'reconciliation_required' && (() => {
+                const draft=reconciliationDrafts[item.executionId] ?? defaultReconciliationDraft();
+                const updateDraft=(patch:Partial<ReconciliationDraft>)=>setReconciliationDrafts(current=>({...current,[item.executionId]:{...(current[item.executionId] ?? defaultReconciliationDraft()),...patch}}));
+                return <div className="space-y-3 rounded-lg border border-amber-200 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-800">Owner evidence record</strong><button type="button" onClick={()=>void handleLoadReconciliation(item.executionId)} className="text-xs underline">Load evidence history</button></div>
+                  {(reconciliationItems[item.executionId] ?? []).map(entry=><div key={entry.reconciliationId} className="rounded bg-slate-50 p-2 text-[11px] text-slate-700"><strong>{entry.decision.replaceAll('_',' ')}</strong> · {entry.evidenceSource.replaceAll('_',' ')} · {new Date(entry.createdAt).toLocaleString()}<p className="break-all">{entry.evidenceReference}</p><p>{entry.ownerStatement}</p><p className="font-mono break-all">SHA-256: {entry.evidenceSha256}</p></div>)}
+                  <p className="text-[11px] text-amber-800">This is an owner attestation only. Jerry does not inspect or verify the referenced evidence. Even “confirmed no effect” does not clear quarantine, approve a retry, or dispatch anything.</p>
+                  <label className="block text-xs">Observed outcome<select value={draft.decision} onChange={e=>updateDraft({decision:e.target.value as ReconciliationDraft['decision']})} className="mt-1 w-full rounded border p-2"><option value="unresolved">Unresolved</option><option value="confirmed_effect">Effect confirmed</option><option value="confirmed_no_effect">No effect confirmed by owner</option></select></label>
+                  <label className="block text-xs">Evidence source<select value={draft.evidenceSource} onChange={e=>updateDraft({evidenceSource:e.target.value as ReconciliationDraft['evidenceSource']})} className="mt-1 w-full rounded border p-2"><option value="provider_dashboard">Provider dashboard</option><option value="bank_statement">Bank statement</option><option value="blockchain_explorer">Blockchain explorer</option><option value="recipient_confirmation">Recipient confirmation</option><option value="service_record">Service record</option><option value="other">Other</option></select></label>
+                  <input value={draft.evidenceReference} onChange={e=>updateDraft({evidenceReference:e.target.value})} maxLength={1024} placeholder="Evidence reference / URL / record ID" className="w-full rounded border p-2 text-xs"/>
+                  <input value={draft.evidenceSha256} onChange={e=>updateDraft({evidenceSha256:e.target.value.toLowerCase()})} maxLength={64} placeholder="64-character SHA-256 digest of evidence" className="w-full rounded border p-2 font-mono text-xs"/>
+                  <input type="datetime-local" value={draft.observedAt} onChange={e=>updateDraft({observedAt:e.target.value})} className="w-full rounded border p-2 text-xs"/>
+                  <textarea rows={2} maxLength={2000} value={draft.ownerStatement} onChange={e=>updateDraft({ownerStatement:e.target.value})} placeholder="Describe exactly what was checked and what the evidence shows" className="w-full rounded border p-2 text-xs"/>
+                  <button type="button" disabled={savingReconciliationId!==null || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !draft.ownerStatement.trim()} onClick={()=>void handleSaveReconciliation(item.executionId)} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{savingReconciliationId===item.executionId?'Saving…':'Record owner attestation'}</button>
+                </div>;
+              })()}
               {item.reviewNotes.map(note=><p key={note.noteId} className="text-xs text-slate-700"><strong>{note.disposition.replaceAll('_',' ')}:</strong> {note.note}</p>)}
               <textarea rows={2} maxLength={2000} value={reviewDrafts[item.executionId] ?? ''} onChange={e=>setReviewDrafts(current=>({...current,[item.executionId]:e.target.value}))} placeholder="What did you verify, or what still needs follow-up?" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900" />
               <div className="flex flex-wrap gap-2">
