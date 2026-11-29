@@ -31,6 +31,16 @@ function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: bo
   return { kind: 'operations', requiresApproval: false };
 }
 
+function approvalReasonFor(kind: GoalTaskKind): string {
+  if (kind === 'financial') {
+    return 'Financial approval must be separately authenticated and scoped to the exact amount and currency, recipient or destination, purpose, funding source, fees, timing and risks. No financial action is authorized by this draft.';
+  }
+  if (kind === 'deployment') {
+    return 'Deployment approval must identify the exact version, production destination, scope, expected impact, rollback plan and verification evidence. No deployment is authorized by this draft.';
+  }
+  return 'External-action approval must identify the exact recipient or account, channel, action and final content or payload. No external communication or account change is authorized by this draft.';
+}
+
 function assertAcyclic(tasks: GoalTask[]): void {
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const visiting = new Set<string>();
@@ -128,9 +138,7 @@ export function createExecutionDraftFromGoalPlan(
       dependsOn: row.dependencies.map((dependency) => taskIds.get(dependency)!),
       requiresApproval: row.requiresApproval,
       optional: row.optional,
-      approvalReason: row.requiresApproval
-        ? 'This action can affect money, an external party, an account, or production. Obtain separate explicit owner approval for the exact action and scope.'
-        : undefined,
+      approvalReason: row.requiresApproval ? approvalReasonFor(row.kind) : undefined,
       attempts: 0,
       updatedAt: createdAt,
     };
