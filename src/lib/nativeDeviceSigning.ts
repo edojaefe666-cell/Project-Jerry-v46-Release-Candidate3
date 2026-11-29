@@ -46,6 +46,7 @@ type NativeBridgeReply = {
   permission?: string;
   granted?: boolean;
   required?: boolean;
+  registered?: boolean;
 };
 
 type NativeBridge = {
@@ -127,6 +128,18 @@ export async function requestNativeIncomingCallNotifications(): Promise<{ grante
     throw new Error('Android did not return a valid notification permission status.');
   }
   return { granted: reply.granted, required: reply.required };
+}
+
+/** Registers this native device with Twilio using a short-lived, backend-issued incoming-only token. */
+export async function registerNativeIncomingVoice(accessToken: string): Promise<void> {
+  if (typeof accessToken !== 'string' || accessToken.length < 100 || accessToken.length > 8192 ||
+      !/^[A-Za-z0-9_.-]+$/.test(accessToken)) {
+    throw new Error('The incoming voice token is invalid.');
+  }
+  const reply = await requestNative<NativeBridgeReply>('registerIncomingVoice', { accessToken });
+  if (reply.registered !== true) {
+    throw new Error('Android did not confirm incoming-call registration.');
+  }
 }
 
 /** Creates the device identity on first explicit enrollment request, then returns its public JWK. */
