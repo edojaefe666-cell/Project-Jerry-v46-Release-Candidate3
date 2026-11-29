@@ -81,16 +81,19 @@ test('research identity is stable across source ordering and changes when eviden
     { url: 'https://alpha.example/report', publishedDate: '2026-11-20', content: 'Alpha evidence' },
     { url: 'https://beta.example/report', publishedDate: '2026-11-21', content: 'Beta evidence' },
   ];
-  const first = createResearchMemoryId({ topic: '  Local Market Demand ', sources, claims });
-  const reordered = createResearchMemoryId({ topic: 'local market demand', sources: [...sources].reverse(), claims });
+  const first = createResearchMemoryId({ topic: '  Local Market Demand ', createdAt: '2026-11-29T20:00:00.000Z', sources, claims });
+  const reordered = createResearchMemoryId({ topic: 'local market demand', createdAt: '2026-11-29T20:00:00.000Z', sources: [...sources].reverse(), claims });
   assert.equal(first, reordered);
+  assert.notEqual(first, createResearchMemoryId({ topic: 'local market demand', createdAt: '2026-11-30T20:00:00.000Z', sources, claims }));
   assert.notEqual(first, createResearchMemoryId({
     topic: 'local market demand',
+    createdAt: '2026-11-29T20:00:00.000Z',
     sources: [{ ...sources[0], content: 'Changed alpha evidence' }, sources[1]],
     claims,
   }));
   assert.notEqual(first, createResearchMemoryId({
     topic: 'local market demand',
+    createdAt: '2026-11-29T20:00:00.000Z',
     sources: [{ ...sources[0], title: 'Revised report title' }, sources[1]],
     claims,
   }));
