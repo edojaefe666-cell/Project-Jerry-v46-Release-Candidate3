@@ -174,3 +174,13 @@ Trusted-key revocation consistency (Phase 5.18):
 - Duplicate revocation is an explicit irreversible-state error rather than a silent success, matching the durable trust-root store.
 - Added regression tests for future-dated and duplicate in-memory revocation. These checks prevent an alternate in-process verification path from weakening the durable key-lifecycle policy.
 - This does not provision keys, enable providers, or authorize task retry/dispatch.
+
+
+Trusted-provider key identity and rotation hardening (Phase 5.19):
+- A public signing key is now treated as one immutable trust identity across provider/key IDs. Re-registering the same key material under a replacement ID is rejected, even if the prior identity has expired or been revoked.
+- Registration canonicalizes the Ed25519 SubjectPublicKeyInfo PEM before persistence and fingerprinting, preventing alternate PEM whitespace/formatting from creating a second identity for the same key.
+- Migration `0045_unique_trusted_provider_key_fingerprint.sql` adds a unique database index over the durable public-key fingerprint. It deliberately aborts if existing records already contain duplicate fingerprints so an operator must reconcile them explicitly rather than silently deleting or selecting trust roots.
+- The in-memory receipt registry applies the same no-key-reuse rule, closing the alternate verifier path. Rotation therefore requires a newly generated Ed25519 key and a distinct key ID; old/new key overlap remains possible only with distinct key material and their independently configured validity windows.
+- Added regression tests for durable registration rejection on duplicate fingerprints and in-memory rejection of the same key under another identity. Existing rotation tests continue to cover new-key overlap and immediate old-key revocation.
+- Restart recovery continues to rebuild the verifier from the durable key table plus append-only revocation ledger. Expired keys remain unusable by receipt verification/provider resolution; revoked identities cannot be reactivated or overwritten.
+- This phase does not provision production keys, enable provider adapters, change execution ledger state, authorize retries, or enable dispatch. Current-branch CI, database migration execution, and Android release verification remain required before acceptance.
