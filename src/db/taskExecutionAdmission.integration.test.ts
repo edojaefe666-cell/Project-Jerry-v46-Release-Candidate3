@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
-import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
+import { createTaskExecutionApproval, decideSharedApproval } from './approvalStore.ts';
 import { admitTaskExecution } from './taskExecutionAdmission.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
@@ -21,11 +21,11 @@ function makePurchaseTask(tenantId: UUID): Task {
     version: 1, tenantId, businessId: null, correlationId: randomUUID() as UUID,
     causationId: null, archivedAt: null, metadata: {}, goalId: null, milestoneId: null,
     parentTaskId: null, title: 'Approved purchase test', description: 'Test-only exact purchase approval',
-    kind: 'purchase', status: 'queued', priority: 3, assignedEngineId: null,
+    kind: 'purchase', status: 'waiting_for_approval', priority: 3, assignedEngineId: null,
     assignedAgentId: null, dependencyTaskIds: [], idempotencyKey: 'admission-task-' + randomUUID(),
     attemptCount: 0, maxAttempts: 2, nextAttemptAt: null, startedAt: null,
     completedAt: null, checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
-    authorizationId: randomUUID() as UUID, verificationId: null,
+    authorizationId: null, verificationId: null,
     resourceBudget: { maxUsdMinor: 5000, maxDurationSeconds: 60, maxAttempts: 2, allowedScopes: ['purchase.submit'] },
     failure: null,
   };
@@ -49,17 +49,23 @@ test('task execution admission requires exact approval, persists once and suppor
       purpose: 'Purchase test materials for Jerry development',
       item: 'test materials',
     };
+    await new PostgresTaskRepository(pool).create(task);
     const scope = buildTaskExecutionApprovalScope({
       task, ownerUid, action: 'purchase', payload,
     });
-    const pending = await createSharedApproval({
+    const pending = await createTaskExecutionApproval({
       action: 'purchase', summary: 'Integration-only exact task purchase approval',
-      amountUsd: 25, scope, ownerUid,
+      amountUsd: 25, scope, ownerUid, taskId: task.id, tenantId,
     });
     task.authorizationId = pending.id as UUID;
-    await new PostgresTaskRepository(pool).create(task);
+    const linked = await new PostgresTaskRepository(pool).get(task.id, tenantId);
+    assert.equal(linked?.authorizationId, pending.id, 'Approval and task linkage must commit atomically.');
+    assert.equal(linked?.status, 'waiting_for_approval', 'A pending approval must not queue the task.');
     const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
     assert.ok(approved, 'Owner approval must be explicitly recorded before admission.');
+    const ownerApprovedTask = await new PostgresTaskRepository(pool).get(task.id, tenantId);
+    assert.equal(ownerApprovedTask?.status, 'queued', 'The owner decision must queue the linked task atomically.');
+    task.status = 'queued';
 
     // Exact approval scope must reject a different authenticated owner even
     // when the caller knows the task ID, tenant ID and approval ID.
