@@ -22,8 +22,10 @@ export function buildCanonicalTasksFromExecutionDraft(
   draft: ExecutionGoal,
   input: { tenantId: UUID; ownerActorId: UUID; now?: string },
 ): Task[] {
-  if (!draft || draft.status !== 'proposed' || !Array.isArray(draft.tasks) ||
-      draft.tasks.length < 2 || draft.tasks.length > 1600) {
+  if (!draft || typeof draft !== 'object' || draft.status !== 'proposed' || !Array.isArray(draft.tasks) ||
+      draft.tasks.length < 2 || draft.tasks.length > 1600 ||
+      typeof draft.title !== 'string' || !draft.title.trim() || draft.title.length > 160 ||
+      typeof draft.description !== 'string' || draft.description.length > 4000) {
     throw new Error('Only a bounded proposed execution draft can be persisted.');
   }
   if (!UUID_PATTERN.test(draft.id)) throw new Error('Execution draft ID must be a canonical UUID.');
@@ -32,6 +34,10 @@ export function buildCanonicalTasksFromExecutionDraft(
   }
   const ids = new Set<string>();
   for (const task of draft.tasks) {
+    if (!task || typeof task !== 'object' || !Object.hasOwn(kindMap, task.kind) ||
+        typeof task.requiresApproval !== 'boolean' || typeof task.status !== 'string') {
+      throw new Error('Draft task kind, approval flag and status must be valid.');
+    }
     if (!UUID_PATTERN.test(task.id) || ids.has(task.id)) throw new Error('Every draft task must have a unique canonical UUID.');
     ids.add(task.id);
     if (!task.title.trim() || task.title.length > 160 || !task.description.trim() || task.description.length > 4000) {
