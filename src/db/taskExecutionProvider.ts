@@ -54,6 +54,27 @@ export type TaskExecutionRunOutcome =
   | { status: 'failed'; reason: string }
   | { status: 'reconciliation_required'; reason: string };
 
+export interface SingleFlightHeartbeat {
+  tick: () => void;
+  stop: () => Promise<void>;
+}
+
+/** Serialize asynchronous lease renewals and wait for the active renewal on shutdown. */
+export function createSingleFlightHeartbeat(renew: () => Promise<void>): SingleFlightHeartbeat {
+  let stopped = false;
+  let inFlight: Promise<void> | undefined;
+  return {
+    tick: () => {
+      if (stopped || inFlight) return;
+      inFlight = Promise.resolve().then(renew).finally(() => { inFlight = undefined; });
+    },
+    stop: async () => {
+      stopped = true;
+      await inFlight;
+    },
+  };
+}
+
 const RESULT_MAX_BYTES = 16 * 1024;
 const RESULT_MAX_DEPTH = 6;
 const RESULT_MAX_ARRAY_ITEMS = 100;
@@ -236,8 +257,7 @@ export async function runClaimedTaskExecution(
   const parent = new AbortController();
   let guard: ExecutionCancellationGuard | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let heartbeatInFlight: Promise<void> | undefined;
-  let heartbeatStopped = false;
+  let heartbeatController: SingleFlightHeartbeat | undefined;
   let providerInvoked = false;
   let dispatchRecorded = false;
   let heartbeatLost = false;
@@ -259,16 +279,12 @@ export async function runClaimedTaskExecution(
     }
   };
   // Single-flight renewal prevents slow database calls from overlapping and
-  // racing one another when the pool is under load.
-  const scheduleRenew = () => {
-    if (heartbeatStopped || heartbeatInFlight) return;
-    heartbeatInFlight = renewOnce().finally(() => { heartbeatInFlight = undefined; });
-  };
+  // waits for the active renewal before the worker finalizes its durable state.
+  heartbeatController = createSingleFlightHeartbeat(renewOnce);
   const stopHeartbeat = async () => {
-    heartbeatStopped = true;
     if (heartbeat) clearInterval(heartbeat);
     heartbeat = undefined;
-    await heartbeatInFlight;
+    await heartbeatController?.stop();
   };
 
   try {
@@ -286,7 +302,7 @@ export async function runClaimedTaskExecution(
       parentSignal:parent.signal,
     });
     const intervalMs = Math.max(500,Math.floor(leaseDurationMs/3));
-    heartbeat = setInterval(scheduleRenew,intervalMs);
+    heartbeat = setInterval(() => heartbeatController?.tick(),intervalMs);
 
     await guard.assertCurrent();
     dispatchRecorded = await recordProviderDispatchStarted(pool,claim,workerId,providerName);
