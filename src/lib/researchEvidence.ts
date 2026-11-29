@@ -304,6 +304,7 @@ function parseStrictPublicationDate(value: string): number | null {
   if (!Number.isFinite(calendarCheck.getTime()) ||
       calendarCheck.toISOString().slice(0, 10) !== `${yearText}-${monthText}-${dayText}`) return null;
   if (hourText === undefined) return calendarCheck.getTime();
+  if (!zone) return null;
   const hour = Number(hourText), minute = Number(minuteText), second = Number(secondText);
   if (hour > 23 || minute > 59 || second > 59) return null;
   if (zone !== "Z") {
