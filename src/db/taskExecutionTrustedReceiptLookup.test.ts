@@ -57,7 +57,11 @@ test('read-only adapter receives the existing execution identity and missing rec
     record:async()=>{recorded++;throw new Error('must not record');},
   });
   assert.deepEqual(result,{status:'receipt_not_found',providerName:'trusted-provider'});
-  assert.deepEqual(request,{executionId,idempotencyKey,action,signal:request && (request as {signal:AbortSignal}).signal});
+  const captured=request as {executionId:string;idempotencyKey:string;action:string;signal:AbortSignal};
+  assert.equal(captured.executionId,executionId);
+  assert.equal(captured.idempotencyKey,idempotencyKey);
+  assert.equal(captured.action,action);
+  assert.equal(captured.signal instanceof AbortSignal,true);
   assert.equal(recorded,0);
 });
 
