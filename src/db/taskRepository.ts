@@ -95,7 +95,7 @@ export class PostgresTaskRepository implements TaskRepository {
       const updated = await client.query(
         `UPDATE jerry_tasks
          SET business_id=$3,status=$4,version=$5,task_json=$6::jsonb,updated_at=$7
-         WHERE task_id=$1 AND tenant_id=$2 AND version=$8
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$8 AND status=$9
          RETURNING task_id`,
         [task.id, task.tenantId, task.businessId, task.status, task.version,
           JSON.stringify(task), task.updatedAt, expectedVersion, auditRecord.from],
