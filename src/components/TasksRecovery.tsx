@@ -25,6 +25,7 @@ type OwnerExecutionHistory = {
 };
 type OwnerReconciliation = { reconciliationId:string; executionId:string; decision:'confirmed_effect'|'confirmed_no_effect'|'unresolved'; evidenceSource:string; evidenceReference:string; evidenceSha256:string; observedAt:string; ownerStatement:string; createdAt:string };
 type ReconciliationDraft = { decision:'confirmed_effect'|'confirmed_no_effect'|'unresolved'; evidenceSource:'provider_dashboard'|'bank_statement'|'blockchain_explorer'|'recipient_confirmation'|'service_record'|'other'; evidenceReference:string; evidenceSha256:string; observedAt:string; ownerStatement:string };
+type EvidenceIntegrityCheck = { integrityCheckId:string; reconciliationId:string; executionId:string; claimedSha256:string; computedSha256:string; contentBytes:number; integrityMatches:boolean; checkedAt:string };
 type CanonicalDryRun = {
   mode: 'dry_run';
   dryRunId: string;
@@ -122,6 +123,9 @@ export function TasksRecovery({
   const [reconciliationItems,setReconciliationItems] = useState<Record<string,OwnerReconciliation[]>>({});
   const [reconciliationDrafts,setReconciliationDrafts] = useState<Record<string,ReconciliationDraft>>({});
   const [savingReconciliationId,setSavingReconciliationId] = useState<string|null>(null);
+  const [evidenceContentDrafts,setEvidenceContentDrafts] = useState<Record<string,string>>({});
+  const [integrityChecks,setIntegrityChecks] = useState<Record<string,EvidenceIntegrityCheck[]>>({});
+  const [checkingEvidenceId,setCheckingEvidenceId] = useState<string|null>(null);
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -207,6 +211,31 @@ export function TasksRecovery({
       setReconciliationItems(current=>({...current,[executionId]:data.items!}));
     } catch(err) { setFeedback(err instanceof Error ? err.message : 'Unable to load reconciliation evidence.'); }
   };
+  const handleVerifyEvidenceContent = async (executionId:string,reconciliationId:string) => {
+    const evidenceContent=evidenceContentDrafts[reconciliationId] ?? '';
+    if(!evidenceContent.trim() || checkingEvidenceId) return;
+    setCheckingEvidenceId(reconciliationId);
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/reconciliation/'+encodeURIComponent(reconciliationId)+'/integrity-checks',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({evidenceContent}),
+      });
+      const data=await response.json() as {error?:string;check?:EvidenceIntegrityCheck;evidenceIntegrityVerified?:boolean;sourceAuthenticityVerified?:boolean;executionOutcomeVerified?:boolean;evidenceContentPersisted?:boolean;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if(!response.ok || !data.check || data.evidenceIntegrityVerified!==data.check.integrityMatches || data.sourceAuthenticityVerified!==false || data.executionOutcomeVerified!==false || data.evidenceContentPersisted!==false || data.ledgerStatusChanged!==false || data.retryAuthorized!==false || data.dispatchPerformed!==false || data.externalActionsPerformed!==false) throw new Error(data.error || 'Evidence integrity result failed its safety checks.');
+      setIntegrityChecks(current=>({...current,[reconciliationId]:[...(current[reconciliationId] ?? []),data.check!]}));
+      setEvidenceContentDrafts(current=>({...current,[reconciliationId]:''}));
+      setFeedback(data.check.integrityMatches ? 'Evidence digest matches the supplied UTF-8 content. Source authenticity and execution outcome remain unverified.' : 'Evidence digest mismatch. The evidence does not match the owner-claimed SHA-256 digest.');
+    } catch(err) { setFeedback(err instanceof Error ? err.message : 'Unable to verify evidence content.'); }
+    finally { setCheckingEvidenceId(null); }
+  };
+  const handleLoadEvidenceIntegrityChecks = async (executionId:string,reconciliationId:string) => {
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/reconciliation/'+encodeURIComponent(reconciliationId)+'/integrity-checks');
+      const data=await response.json() as {items?:EvidenceIntegrityCheck[];error?:string;sourceAuthenticityVerified?:boolean;executionOutcomeVerified?:boolean;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if(!response.ok || !Array.isArray(data.items) || data.sourceAuthenticityVerified!==false || data.executionOutcomeVerified!==false || data.ledgerStatusChanged!==false || data.retryAuthorized!==false || data.dispatchPerformed!==false || data.externalActionsPerformed!==false) throw new Error(data.error || 'Evidence integrity history response was not safe.');
+      setIntegrityChecks(current=>({...current,[reconciliationId]:data.items!}));
+    } catch(err) { setFeedback(err instanceof Error ? err.message : 'Unable to load evidence integrity history.'); }
+  };
+
   const handleSaveReconciliation = async (executionId:string) => {
     const draft=reconciliationDrafts[executionId] ?? defaultReconciliationDraft();
     if(savingReconciliationId || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !Number.isFinite(new Date(draft.observedAt).getTime()) || !draft.ownerStatement.trim()) return;
@@ -824,7 +853,13 @@ export function TasksRecovery({
                 const updateDraft=(patch:Partial<ReconciliationDraft>)=>setReconciliationDrafts(current=>({...current,[item.executionId]:{...(current[item.executionId] ?? defaultReconciliationDraft()),...patch}}));
                 return <div className="space-y-3 rounded-lg border border-amber-200 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-xs text-slate-800">Owner evidence record</strong><button type="button" onClick={()=>void handleLoadReconciliation(item.executionId)} className="text-xs underline">Load evidence history</button></div>
-                  {(reconciliationItems[item.executionId] ?? []).map(entry=><div key={entry.reconciliationId} className="rounded bg-slate-50 p-2 text-[11px] text-slate-700"><strong>{entry.decision.replaceAll('_',' ')}</strong> · {entry.evidenceSource.replaceAll('_',' ')} · {new Date(entry.createdAt).toLocaleString()}<p className="break-all">{entry.evidenceReference}</p><p>{entry.ownerStatement}</p><p className="font-mono break-all">SHA-256: {entry.evidenceSha256}</p></div>)}
+                  {(reconciliationItems[item.executionId] ?? []).map(entry=><div key={entry.reconciliationId} className="space-y-2 rounded bg-slate-50 p-2 text-[11px] text-slate-700"><strong>{entry.decision.replaceAll('_',' ')}</strong> · {entry.evidenceSource.replaceAll('_',' ')} · {new Date(entry.createdAt).toLocaleString()}<p className="break-all">{entry.evidenceReference}</p><p>{entry.ownerStatement}</p><p className="font-mono break-all">SHA-256: {entry.evidenceSha256}</p>
+                    <p className="text-[10px] text-slate-500">Paste the exact UTF-8 text used to calculate this digest. Maximum 64 KiB; the content is hashed in memory and not stored.</p>
+                    <textarea rows={3} value={evidenceContentDrafts[entry.reconciliationId] ?? ''} onChange={e=>setEvidenceContentDrafts(current=>({...current,[entry.reconciliationId]:e.target.value}))} placeholder="Paste exact evidence text for digest comparison" className="w-full rounded border p-2 text-xs"/>
+                    <div className="flex flex-wrap gap-2"><button type="button" disabled={checkingEvidenceId!==null || !(evidenceContentDrafts[entry.reconciliationId] ?? '').trim()} onClick={()=>void handleVerifyEvidenceContent(item.executionId,entry.reconciliationId)} className="rounded border px-3 py-1.5 text-xs disabled:opacity-50">{checkingEvidenceId===entry.reconciliationId?'Checking…':'Verify content digest'}</button><button type="button" onClick={()=>void handleLoadEvidenceIntegrityChecks(item.executionId,entry.reconciliationId)} className="rounded border px-3 py-1.5 text-xs">Load check history</button></div>
+                    {(integrityChecks[entry.reconciliationId] ?? []).map(check=><p key={check.integrityCheckId} className={check.integrityMatches?'text-emerald-700':'text-rose-700'}>{check.integrityMatches?'Digest matches':'Digest mismatch'} · {check.contentBytes} bytes · {new Date(check.checkedAt).toLocaleString()}<span className="block break-all font-mono">Computed: {check.computedSha256}</span></p>)}
+                    <p className="text-[10px] text-amber-800">A digest match proves byte integrity only. It does not authenticate the source or prove whether the external action occurred.</p>
+                  </div>)}
                   <p className="text-[11px] text-amber-800">This is an owner attestation only. Jerry does not inspect or verify the referenced evidence. Even “confirmed no effect” does not clear quarantine, approve a retry, or dispatch anything.</p>
                   <label className="block text-xs">Observed outcome<select value={draft.decision} onChange={e=>updateDraft({decision:e.target.value as ReconciliationDraft['decision']})} className="mt-1 w-full rounded border p-2"><option value="unresolved">Unresolved</option><option value="confirmed_effect">Effect confirmed</option><option value="confirmed_no_effect">No effect confirmed by owner</option></select></label>
                   <label className="block text-xs">Evidence source<select value={draft.evidenceSource} onChange={e=>updateDraft({evidenceSource:e.target.value as ReconciliationDraft['evidenceSource']})} className="mt-1 w-full rounded border p-2"><option value="provider_dashboard">Provider dashboard</option><option value="bank_statement">Bank statement</option><option value="blockchain_explorer">Blockchain explorer</option><option value="recipient_confirmation">Recipient confirmation</option><option value="service_record">Service record</option><option value="other">Other</option></select></label>
