@@ -14,6 +14,9 @@ export function inferBrainTask(message: string): ModelTask {
   const planning = /\b(plan|planning|roadmap|milestone|strategy|prioriti[sz]e|timeline|execution steps|break (?:this|it) down|goal setting)\b/;
   if (planning.test(text)) return 'planning';
 
+  const sensitiveAnalysis = /\\b(security audit|security review|privacy review|vulnerability|threat model|incident analysis|authentication review|authorization review|cash flow analysis|financial analysis|profitability analysis|investment risk analysis|expense analysis|revenue analysis|budget analysis)\\b/;
+  if (sensitiveAnalysis.test(text)) return 'research';
+
   const research = /\b(research|investigate|compare|competitor|market size|market demand|find evidence|sources|latest|benchmark|due diligence|analyse|analyze)\b/;
   if (research.test(text)) return 'research';
 
