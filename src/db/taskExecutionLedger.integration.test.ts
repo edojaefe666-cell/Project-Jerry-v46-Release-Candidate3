@@ -64,12 +64,12 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
     const insert = await pool.query(
       `INSERT INTO jerry_task_executions
        (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,
-        task_definition_sha256,approval_id,approval_reservation_id,status,max_attempts,stop_epoch)
-       VALUES($1,$2,$3,$4,$5,$6,'research.execute',$7,$8,$9,$10,'admitted',3,$11)
+        task_definition_sha256,approval_id,approval_reservation_id,approval_scope_sha256,status,max_attempts,stop_epoch)
+       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8,$9,$10,$11,'admitted',3,$12)
        RETURNING status,fencing_token,attempt_count`,
       [executionId, tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
         `exec-${randomUUID()}`, 'a'.repeat(64), 'b'.repeat(64),
-        approvedApproval.id, reservationId, control.epoch],
+        approvedApproval.id, reservationId, approvedApproval.scopeHash, control.epoch],
     );
     assert.deepEqual(insert.rows[0], { status: 'admitted', fencing_token: '0', attempt_count: 0 });
 
@@ -119,7 +119,7 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING execution_id`,
       [randomUUID(), tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
         (await pool.query('SELECT idempotency_key FROM jerry_task_executions WHERE execution_id=$1', [executionId])).rows[0].idempotency_key,
-        'a'.repeat(64), 'b'.repeat(64), secondApproval.id, secondReservationId, control.epoch],
+        'a'.repeat(64), 'b'.repeat(64), secondApproval.id, secondReservationId, secondApproval.scopeHash, control.epoch],
     );
     assert.equal(duplicate.rowCount, 0, 'Execution idempotency key must be unique within a tenant.');
   } finally {
