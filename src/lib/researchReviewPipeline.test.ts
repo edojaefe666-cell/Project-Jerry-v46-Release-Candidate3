@@ -64,3 +64,14 @@ const quoteMissing = buildLiveResearchReview({
 });
 assert.equal(quoteMissing.claims[0].assessment, 'insufficient');
 assert.equal(quoteMissing.claims[0].independentSourceCount, 0);
+
+const irrelevantQuotes = buildLiveResearchReview({
+  id: 'research-review-4', topic: 'Market demand',
+  createdAt: '2026-11-22T00:00:00.000Z', sources,
+  candidates: [{ claim: 'Quantum satellites discovered ocean planets.', evidence: [
+    { sourceUrl: sources[0].url, evidenceQuote: 'customer demand increased by twelve percent.', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    { sourceUrl: sources[1].url, evidenceQuote: 'independent sales data shows demand increased.', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+  ] }],
+});
+assert.equal(irrelevantQuotes.claims[0].assessment, 'insufficient');
+assert.equal(irrelevantQuotes.claims[0].independentSourceCount, 0);
