@@ -76,7 +76,7 @@ export async function runOneOwnerResearchRefreshJob(
         controller.abort(new Error('Job cancelled by owner.'));
         return;
       }
-      if (currentJob.status !== 'leased') {
+      if (currentJob.status !== 'leased' || currentJob.leaseToken !== job.leaseToken) {
         leaseLost = true;
         controller.abort(new Error('Research refresh lease was lost.'));
         return;
