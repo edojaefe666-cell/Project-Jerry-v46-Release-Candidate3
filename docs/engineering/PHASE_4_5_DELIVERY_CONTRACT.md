@@ -147,3 +147,9 @@ Trusted provider key lifecycle audit:
 - Audit events bind provider name, key ID, actor, public-key fingerprint, allowed actions, event time, and revocation reason where applicable. They do not copy private keys or provider credentials.
 - Database triggers reject update/delete of lifecycle audit records. A read-only query returns the immutable event history.
 - Disposable-Postgres integration coverage asserts both registration and revocation audit events are present. This test has not yet run successfully in CI.
+
+
+Trusted-key audit transaction failure tests:
+- Added a focused unit test with a fault-injected PostgreSQL client. It forces the audit insert to fail during both key registration and key revocation.
+- Each case asserts the lifecycle operation issues ROLLBACK, never COMMIT, and releases its database client. This protects the atomic trust-root-plus-audit invariant independently of the disposable-Postgres integration suite.
+- The test is included in the standard package test command. Execution remains pending because GitHub Actions has not started the job steps on the current branch.
