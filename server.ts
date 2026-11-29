@@ -50,6 +50,7 @@ import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
 import { runOwnerResearchRefresh } from './src/lib/researchRefreshService.ts';
 import { planResearchRefreshSchedule } from './src/lib/researchRefreshScheduler.ts';
+import { enqueueResearchRefreshJob, listResearchRefreshJobsForOwner } from './src/db/researchRefreshQueueStore.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
@@ -1861,6 +1862,61 @@ async function startServer() {
   // Resumable book learning processes exactly one bounded source chunk per
   // authenticated request. Chunk analyses and progress are persisted in shared
   // owner memory, so mobile disconnects, app restarts and worker restarts can resume.
+  // Queue only explicitly selected due reviews. Enqueue is durable and idempotent,
+  // but it does not invoke a model or activate a background worker.
+  app.post('/api/research/refresh/jobs', requireAuth, researchReviewRateLimit, async (req: AuthRequest, res) => {
+    const body = req.body as { reviewIds?: unknown };
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        !Array.isArray(body.reviewIds) || body.reviewIds.length < 1 || body.reviewIds.length > 10 ||
+        body.reviewIds.some(id => typeof id !== 'string' || !id.trim() || id.length > 160) ||
+        new Set(body.reviewIds).size !== body.reviewIds.length) {
+      res.status(400).json({ error: 'Select 1–10 distinct due research review IDs.' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    try {
+      const entries = await searchMemoryForUser(uid, email, {
+        query: 'research', category: 'lesson', area: 'knowledge_experience', limit: 1000,
+      });
+      const schedule = planResearchRefreshSchedule({ entries, asOf: new Date().toISOString(), maxItems: 50 });
+      const selected = body.reviewIds.map(id => schedule.due.find(item => item.reviewId === id));
+      if (selected.some(item => !item)) {
+        res.status(409).json({ error: 'One or more selected reviews are no longer due or are not in this owner workspace. Refresh the schedule preview.' });
+        return;
+      }
+      const jobs = [];
+      for (const item of selected) {
+        const queued = await enqueueResearchRefreshJob({
+          ownerUid: uid, reviewId: item!.reviewId, topic: item!.topic,
+          idempotencyKey: item!.idempotencyKey, maxAttempts: 4,
+        });
+        jobs.push({ job: queued.job, created: queued.created });
+      }
+      res.status(202).json({
+        jobs, queuedCount: jobs.length, providerCallsMade: 0, providerSpend: 0,
+        workerEnabled: false,
+        caveat: 'Jobs are queued for owner-visible review only. No provider work starts until a separately authorized worker is enabled.',
+      });
+    } catch {
+      res.status(503).json({ error: 'Jerry could not persist the selected research refresh jobs.' });
+    }
+  });
+
+  app.get('/api/research/refresh/jobs', requireAuth, researchReviewRateLimit, async (req: AuthRequest, res) => {
+    const rawLimit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) {
+      res.status(400).json({ error: 'Research refresh job history limit must be from 1 to 100.' });
+      return;
+    }
+    try {
+      const jobs = await listResearchRefreshJobsForOwner({ ownerUid: req.user!.uid, limit: rawLimit });
+      res.status(200).json({ jobs, workerEnabled: false });
+    } catch {
+      res.status(503).json({ error: 'Jerry could not load research refresh job history.' });
+    }
+  });
+
   // Read-only owner-scoped preview of research reviews that are due for refresh.
   // This planner never calls providers, spends credits, creates jobs, or mutates memory.
   app.get('/api/research/refresh/schedule', requireAuth, researchReviewRateLimit, async (req: AuthRequest, res) => {
