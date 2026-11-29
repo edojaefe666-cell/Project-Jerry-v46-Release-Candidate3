@@ -30,6 +30,8 @@ function harness(overrides: Partial<ResearchRefreshWorkerDependencies> = {}) {
   resolveOwnerEmail:async()=> 'owner@example.invalid',
   loadPreviousReviewForOwner:async(uid,id)=>{calls.push('load:'+uid+':'+id);return previous;},
   createReviewDependencies:()=>({
+   beforeResearchProviderRequest:async()=>{calls.push('authorize-search');},
+   reserveAuthorizedModelOperation:async()=>{calls.push('authorize-model');},
    assertProviderSpend:()=>{calls.push('spend');},
    reserveProviderOperation:async()=>{calls.push('reserve');},
    retrieveSources:async()=>{calls.push('retrieve');return [{title:'A',url:'https://a.example/x',publishedDate:'2026-11-20',content:'Demand evidence alpha'},{title:'B',url:'https://b.example/x',publishedDate:'2026-11-21',content:'Demand evidence beta'}];},
@@ -59,6 +61,8 @@ test('owner cancellation during retrieval aborts the pipeline before generation 
   leaseMs:5000,heartbeatMs:1000,
   queue:{claim:async()=>job,complete:async()=>{h.calls.push('complete');return true;},fail:async()=> 'failed',get:async()=>({status:'cancelled',leaseToken:null}),renew:async()=>true},
   createReviewDependencies:(uid,email)=>({
+   beforeResearchProviderRequest:async()=>{h.calls.push('authorize-search');},
+   reserveAuthorizedModelOperation:async()=>{h.calls.push('authorize-model');},
    assertProviderSpend:()=>{h.calls.push('spend');},reserveProviderOperation:async()=>{h.calls.push('reserve');},
    retrieveSources:async(_topic,signal)=>new Promise(resolve=>{signal?.addEventListener('abort',()=>resolve(priorSources),{once:true});}),
    generateClaimAnnotations:async()=>{h.calls.push('generate');return {provider:'test',model:'test',text:'{}'};},
@@ -84,4 +88,16 @@ test('expired or over-limit consumed authorization is rejected before provider w
  const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
  assert.equal(result.status,'failed');
  assert.equal(h.calls.includes('retrieve'),false);
+});
+
+test('worker refuses adapters missing either exact provider reservation hook',async()=>{
+ const h=harness({createReviewDependencies:()=>({
+  assertProviderSpend:()=>{},reserveProviderOperation:async()=>{},retrieveSources:async()=>priorSources,
+  generateClaimAnnotations:async()=>({text:'{}',provider:'test',model:'test'}),
+  isEmergencyStopped:()=>false,persistForOwner:async(_u,_e,e)=>e,
+ })});
+ const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
+ assert.equal(result.status,'failed');
+ assert.equal(h.calls.includes('retrieve'),false);
+ assert.equal(h.calls.includes('generate'),false);
 });
