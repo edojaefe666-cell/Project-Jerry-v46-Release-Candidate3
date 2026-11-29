@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { registerTrustedProviderKey, revokeTrustedProviderKey } from './taskExecutionTrustedKeyStore.ts';
 
-function fakeDatabase(failAudit=false,revoking=false) {
+function fakeDatabase(failAudit=false,revoking=false,alreadyRevoked=false) {
   const calls:string[]=[];
   const client={
     query:async(sql:string)=>{
@@ -12,6 +12,7 @@ function fakeDatabase(failAudit=false,revoking=false) {
       if(sql.includes('INSERT INTO jerry_trusted_provider_key_audit')&&failAudit) throw new Error('audit write unavailable');
       if(sql.includes('INSERT INTO jerry_trusted_provider_keys')) return {rows:[{registeredAt:'2026-11-29T12:00:00.000Z'}],rowCount:1};
       if(sql.includes('SELECT public_key_sha256')) return {rows:[{publicKeySha256:'a'.repeat(64),actions:['outgoing_payment']}],rowCount:1};
+      if(sql.includes('SELECT 1 FROM jerry_trusted_provider_key_revocations')) return {rows:alreadyRevoked?[{present:1}]:[],rowCount:alreadyRevoked?1:0};
       if(sql.includes('INSERT INTO jerry_trusted_provider_key_revocations')) return {rows:[{recordedAt:'2026-11-29T12:00:00.000Z'}],rowCount:1};
       return {rows:[],rowCount:1};
     },
@@ -45,3 +46,25 @@ test('key revocation rolls back when immutable audit insertion fails',async()=>{
   assert.ok(!fake.calls.includes('COMMIT'));
   assert.ok(fake.calls.includes('RELEASE'));
 });
+
+
+test('trusted provider key revocation is irreversible and rejects duplicates',async()=>{
+  const fake=fakeDatabase(false,true,true);
+  await assert.rejects(revokeTrustedProviderKey({
+    providerName:'provider-a',keyId:'key-a',revokedAt:new Date().toISOString(),
+    revokedBy:'release-admin',reason:'duplicate revocation',database:fake.db,
+  }),/already revoked/);
+  assert.ok(fake.calls.includes('BEGIN'));
+  assert.ok(fake.calls.includes('ROLLBACK'));
+  assert.ok(!fake.calls.includes('COMMIT'));
+});
+
+test('trusted provider key revocation rejects future-dated effective times',async()=>{
+  const fake=fakeDatabase(false,true);
+  await assert.rejects(revokeTrustedProviderKey({
+    providerName:'provider-a',keyId:'key-a',revokedAt:new Date(Date.now()+60*60*1000).toISOString(),
+    revokedBy:'release-admin',reason:'future revocation',database:fake.db,
+  }),/future-dated/);
+  assert.equal(fake.calls.length,0);
+});
+
