@@ -104,3 +104,23 @@ test('identical evidence refreshed at different times creates distinct immutable
   assert.notEqual(ids[0], ids[1]);
   assert.match(ids[0], /^research-[a-f0-9]{64}$/);
 });
+
+test('multi-provider outcomes are returned and persisted with owner research memory', async () => {
+  const retrievalSummary = {
+    providersAttempted: ['provider-alpha', 'provider-beta'],
+    providersSucceeded: ['provider-alpha'],
+    providerFailures: [{ providerId: 'provider-beta', reason: 'provider_request_failed' as const }],
+  };
+  let persisted: MemoryEntry | null = null;
+  const h = harness({
+    retrieveSources: async () => ({
+      query: 'Market demand',
+      sources,
+      ...retrievalSummary,
+    }),
+    persistForOwner: async (_uid, _email, entry) => { persisted = entry; return entry; },
+  });
+  const result = await runOwnerResearchReview(input, h.dependencies);
+  assert.deepEqual(result.retrievalSummary, retrievalSummary);
+  assert.deepEqual(JSON.parse((persisted as MemoryEntry).content).retrievalSummary, retrievalSummary);
+});
