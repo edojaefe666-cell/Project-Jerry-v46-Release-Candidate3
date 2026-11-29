@@ -21,6 +21,13 @@ import com.twilio.voice.Voice
  * notifies the owner to open Jerry; it deliberately does not answer or reject.
  */
 class JerryTwilioMessagingService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        // A changed FCM token invalidates the prior Twilio device binding.
+        // Re-registration requires a fresh owner-authenticated backend token.
+        getSharedPreferences(VOICE_REGISTRATION_PREFS, MODE_PRIVATE)
+            .edit().putBoolean(VOICE_REGISTRATION_STALE, true).apply()
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         if (message.data.isEmpty()) return
         try {
@@ -84,6 +91,8 @@ class JerryTwilioMessagingService : FirebaseMessagingService() {
     companion object {
         const val INCOMING_CALL_CHANNEL_ID = "jerry_incoming_calls"
         const val INCOMING_CALL_NOTIFICATION_ID = 72130
+        const val VOICE_REGISTRATION_PREFS = "jerry_voice_registration"
+        const val VOICE_REGISTRATION_STALE = "fcm_token_registration_stale"
     }
 }
 
