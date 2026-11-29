@@ -111,3 +111,19 @@ export function decryptVoicemailAudio(envelope: Buffer, base64Key: string): Buff
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
+
+export function buildInboundVoicemailTwiml(recordingCallbackUrl: string): string {
+  let callback: URL;
+  try { callback = new URL(recordingCallbackUrl); }
+  catch { throw new Error('Voicemail callback URL is invalid.'); }
+  if (callback.protocol !== 'https:' || callback.username || callback.password || callback.hash) {
+    throw new Error('Voicemail callback URL must be a clean HTTPS URL.');
+  }
+  const escaped = callback.toString().replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;');
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>
+    <Say voice="alice">You have reached Jerry. Live app calling is not available yet. Please leave a voicemail after the tone. Your message will be encrypted and stored for the account owner.</Say>
+    <Record maxLength="120" playBeep="true" trim="trim-silence" recordingStatusCallback="${escaped}" recordingStatusCallbackMethod="POST"/>
+    <Say voice="alice">Thank you. Your message has been saved for Jerry.</Say><Hangup/>
+  </Response>`;
+}
