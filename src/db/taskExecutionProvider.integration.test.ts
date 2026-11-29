@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
-import { readSharedExecutionControl } from './executionControl.ts';
+import { readSharedExecutionControl, updateSharedExecutionControl } from './executionControl.ts';
 import { claimNextTaskExecution } from './taskExecutionWorker.ts';
 import {
   ProviderConfirmedNotAcceptedError,
@@ -92,7 +92,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     const claim = await claimNextTaskExecution(pool,{workerId:`fake-provider-worker-${label}`});
     assert.ok(claim);
     assert.equal(claim.executionId,executionId);
-    return { claim, executionId };
+    return { claim, executionId, ownerUid };
   }
 
   try {
@@ -183,6 +183,75 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.deepEqual(uncertainEvents.rows.map(row=>row.event_type),[
       'execution_started','provider_dispatch_started','reconciliation_required',
     ]);
+
+    const beforeStop=await admitAndClaim('owner-stop-before-dispatch');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:beforeStop.ownerUid,
+      reason:'Integration test owner stop before provider dispatch',
+    });
+    let beforeStopCalls=0;
+    const beforeStopOutcome=await runClaimedTaskExecution({
+      pool,claim:beforeStop.claim,workerId:'fake-provider-worker-stop-before',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        beforeStopCalls += 1;
+        return {externalReference:'must-not-be-created'};
+      }},
+    });
+    assert.equal(beforeStopCalls,0,'Emergency stop before execution start must prevent provider invocation.');
+    assert.equal(beforeStopOutcome.status,'cancelled');
+    const beforeStopRow=await pool.query(
+      'SELECT status,lease_token_sha256,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [beforeStop.executionId],
+    );
+    assert.equal(beforeStopRow.rows[0].status,'cancelled');
+    assert.equal(beforeStopRow.rows[0].lease_token_sha256,null);
+    assert.ok(beforeStopRow.rows[0].finished_at);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:beforeStop.ownerUid,
+      reason:'Integration test owner resumed after pre-dispatch stop',
+    });
+
+    const duringStop=await admitAndClaim('owner-stop-during-dispatch');
+    let duringStopCalls=0;
+    const duringStopOutcome=await runClaimedTaskExecution({
+      pool,claim:duringStop.claim,workerId:'fake-provider-worker-stop-during',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async request=>{
+          duringStopCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:duringStop.ownerUid,
+            reason:'Integration test owner stop during provider request',
+          });
+          await new Promise<never>((_resolve,reject)=>{
+            const abort=()=>reject(request.signal.reason instanceof Error
+              ? request.signal.reason : new Error('Provider signal aborted by owner stop.'));
+            if(request.signal.aborted) abort();
+            else request.signal.addEventListener('abort',abort,{once:true});
+          });
+        },
+      },
+    });
+    assert.equal(duringStopCalls,1,'Provider is invoked once before the owner stop.');
+    assert.equal(duringStopOutcome.status,'reconciliation_required');
+    const duringStopRow=await pool.query(
+      'SELECT status,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [duringStop.executionId],
+    );
+    assert.equal(duringStopRow.rows[0].status,'reconciliation_required');
+    assert.equal(duringStopRow.rows[0].finished_at,null);
+    const duringStopEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [duringStop.executionId],
+    );
+    assert.deepEqual(duringStopEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','reconciliation_required',
+    ]);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:duringStop.ownerUid,
+      reason:'Integration test owner resumed after provider reconciliation case',
+    });
   } finally {
     await pool.end();
   }
