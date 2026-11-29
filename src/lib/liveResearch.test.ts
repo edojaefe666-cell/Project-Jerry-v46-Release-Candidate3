@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { searchLiveResearch, searchAcrossResearchProviders } from './liveResearch';
+import { searchLiveResearch, searchAcrossResearchProviders, createTavilyResearchProvider } from './liveResearch';
 
 test('returns bounded source references and strips unsafe URL components', async () => {
   let request: any;
@@ -138,4 +138,22 @@ test('multi-provider search rejects duplicate adapters and honors cancellation',
   await assert.rejects(() => searchAcrossResearchProviders({
     query: 'market', providers: [provider], signal: controller.signal,
   }), /owner emergency stop/);
+});
+
+test('Tavily adapter conforms to the common provider interface', async () => {
+  const adapter = createTavilyResearchProvider({
+    apiKey: 'test-key',
+    fetchImpl: async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.query, 'adapter query');
+      assert.equal(body.max_results, 2);
+      return new Response(JSON.stringify({ results: [
+        { title: 'Tavily result', url: 'https://tavily.example/story', content: 'A retrieved extract.' },
+      ] }), { status: 200 });
+    },
+  });
+  assert.equal(adapter.id, 'tavily');
+  const sources = await adapter.search({ query: 'adapter query', maxResults: 2 });
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].url, 'https://tavily.example/story');
 });
