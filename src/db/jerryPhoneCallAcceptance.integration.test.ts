@@ -113,10 +113,10 @@ test('Jerry incoming-call acceptance grants are owner-bound, immutable and consu
     );
     await assert.rejects(
       pool.query(
-        'INSERT INTO jerry_phone_call_acceptance_grants
+        `INSERT INTO jerry_phone_call_acceptance_grants
          (id,user_id,phone_config_id,phone_call_id,provider_call_sid,
           device_registration_id,permit_sha256,expires_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval \'30 seconds\')',
+         VALUES($1,$2,$3,$4,$5,$6,$7,now()+interval '30 seconds')`,
         [randomUUID(), userId, configId, callId, providerCallSid,
           deviceRegistrationId, createHash('sha256').update(randomUUID()).digest('hex')],
       ),
