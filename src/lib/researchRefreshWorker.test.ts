@@ -78,3 +78,10 @@ test('authorization bound to another topic is terminally rejected before provide
  assert.equal(h.calls.includes('generate'),false);
  assert.ok(h.calls.includes('fail:false'));
 });
+
+test('expired or over-limit consumed authorization is rejected before provider work',async()=>{
+ const h=harness({consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>({id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic,maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:'2020-01-01T00:00:00.000Z',consumedAt:new Date().toISOString()})});
+ const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
+ assert.equal(result.status,'failed');
+ assert.equal(h.calls.includes('retrieve'),false);
+});
