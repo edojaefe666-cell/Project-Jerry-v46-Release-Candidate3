@@ -349,3 +349,26 @@ test('research coverage counts undated and malformed publication dates without i
 test('research coverage rejects an invalid reference timestamp', () => {
   assert.throws(() => summarizeResearchCoverage([], [], new Date(Number.NaN)), /valid date/);
 });
+
+
+test('research coverage rejects oversized input collections before processing', () => {
+  const tooManyUrls = Array.from({ length: 501 }, (_, i) => `https://source-${i}.example/report`);
+  const tooManySources = tooManyUrls.map(url => ({ url, publishedDate: null }));
+  assert.throws(() => summarizeResearchCoverage(tooManyUrls, []), /at most 500 records/);
+  assert.throws(() => summarizeResearchCoverage([], tooManySources), /at most 500 records/);
+});
+
+test('research coverage excludes overlong URLs and publication-date values', () => {
+  const longUrl = `https://long.example/${'x'.repeat(2_050)}`;
+  const report = summarizeResearchCoverage(
+    ['https://valid.example/report', longUrl],
+    [
+      { url: 'https://valid.example/report', publishedDate: 'x'.repeat(101) },
+      { url: longUrl, publishedDate: '2026-11-20' },
+    ],
+    asOf,
+  );
+  assert.equal(report.sourceCount, 0);
+  assert.equal(report.undatedSourceCount, 0);
+  assert.equal(report.futureDatedSourceCount, 0);
+});
