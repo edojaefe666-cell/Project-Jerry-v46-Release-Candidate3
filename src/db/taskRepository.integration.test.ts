@@ -77,7 +77,10 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
       'SELECT task_version,from_status,to_status FROM jerry_task_transition_audit WHERE tenant_id=$1 AND task_id=$2',
       [tenantId, task.id],
     );
-    assert.deepEqual(audit.rows, [{ task_version: 2, from_status: 'authorized', to_status: 'queued' }]);
+    assert.deepEqual(audit.rows, [
+      { task_version: 1, from_status: '__created__', to_status: 'authorized' },
+      { task_version: 2, from_status: 'authorized', to_status: 'queued' },
+    ]);
     await assert.rejects(
       pool.query('UPDATE jerry_task_transition_audit SET reason=$1 WHERE tenant_id=$2 AND task_id=$3', ['tamper', tenantId, task.id]),
       /append-only/i,
