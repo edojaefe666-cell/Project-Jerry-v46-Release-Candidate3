@@ -14,6 +14,7 @@ import { addOwnerTaskExecutionReconciliation } from './taskExecutionReconciliati
 import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './taskExecutionEvidenceIntegrity.ts';
 import { verifyAndRecordTrustedProviderReceipt, listOwnerTrustedProviderReceipts } from './taskExecutionTrustedReceiptStore.ts';
 import { createTrustedProviderReceiptKeyRegistry, serializeTrustedProviderReceipt, type SignedProviderReceipt } from './taskExecutionTrustedReceipt.ts';
+import { registerTrustedProviderKey, revokeTrustedProviderKey, loadTrustedProviderReceiptKeyRegistry, listTrustedProviderKeyRegistry } from './taskExecutionTrustedKeyStore.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -464,6 +465,43 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     });
     assert.equal(trustedReceipt.verification.verified,true);
     assert.equal(trustedReceipt.record.outcome,'settled');
+
+    // Persist a separate test-only trust root, reload it from PostgreSQL, then revoke it.
+    const persistedKey=await registerTrustedProviderKey({
+      key:{
+        providerName:'fake-persisted-provider',keyId:'persisted-ed25519-'+randomUUID(),
+        publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+        actions:[String(executionBinding.rows[0].action)],
+        notBefore:new Date(now.getTime()-60_000).toISOString(),
+        notAfter:new Date(now.getTime()+60*60_000).toISOString(),
+      },
+      registeredBy:'disposable-integration-test',database:pool,
+    });
+    const persistedRegistry=await loadTrustedProviderReceiptKeyRegistry(pool);
+    const persistedReceipt:SignedProviderReceipt={
+      ...signedReceipt,providerName:persistedKey.providerName,keyId:persistedKey.keyId,
+      receiptId:'persisted-receipt-'+randomUUID(),
+    };
+    const persistedSignature=signEd25519(null,Buffer.from(serializeTrustedProviderReceipt(persistedReceipt),'utf8'),privateKey).toString('hex');
+    assert.equal(persistedRegistry.verify(persistedReceipt,persistedSignature,{
+      providerName:persistedKey.providerName,executionId:admitted.executionId,
+      idempotencyKey:String(executionBinding.rows[0].idempotency_key),
+      action:String(executionBinding.rows[0].action),now,
+    }).verified,true,'A durable public key should be available after registry reload.');
+    await revokeTrustedProviderKey({
+      providerName:persistedKey.providerName,keyId:persistedKey.keyId,
+      revokedAt:now.toISOString(),revokedBy:'disposable-integration-test',
+      reason:'Exercise durable key revocation',database:pool,
+    });
+    const revokedRegistry=await loadTrustedProviderReceiptKeyRegistry(pool);
+    assert.deepEqual(revokedRegistry.verify(persistedReceipt,persistedSignature,{
+      providerName:persistedKey.providerName,executionId:admitted.executionId,
+      idempotencyKey:String(executionBinding.rows[0].idempotency_key),
+      action:String(executionBinding.rows[0].action),now,
+    }),{verified:false,reason:'revoked_key'});
+    const registryHistory=await listTrustedProviderKeyRegistry(pool);
+    assert.ok(registryHistory.keys.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId));
+    assert.ok(registryHistory.revocations.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId));
     await assert.rejects(
       verifyAndRecordTrustedProviderReceipt({
         ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
