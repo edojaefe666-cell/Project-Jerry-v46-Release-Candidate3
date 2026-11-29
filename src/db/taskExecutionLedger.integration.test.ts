@@ -96,6 +96,18 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
 
     let attemptId: string;
     if (!control.stopped) {
+      assert.equal(await claimNextTaskExecution(pool, {
+        workerId: 'integration-worker', allowedActions: [],
+      }), null, 'An empty provider action allowlist must not claim admitted work.');
+      assert.equal(await claimNextTaskExecution(pool, {
+        workerId: 'integration-worker', allowedActions: ['unregistered_test_action'],
+      }), null, 'A task without a registered provider action must remain admitted and unclaimed.');
+      const stillAdmitted = await pool.query(
+        'SELECT status,attempt_count FROM jerry_task_executions WHERE execution_id=$1',
+        [executionId],
+      );
+      assert.equal(stillAdmitted.rows[0].status, 'admitted');
+      assert.equal(stillAdmitted.rows[0].attempt_count, 0);
       const claimed = await claimNextTaskExecution(pool, { workerId: 'integration-worker' });
       assert.ok(claimed, 'A running execution latch should permit an admitted execution claim.');
       assert.equal(claimed.executionId, executionId);
