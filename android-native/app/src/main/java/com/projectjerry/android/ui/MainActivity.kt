@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
     private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
+    private var pendingNotificationPermissionRequestId: String? = null
 
     // Notifications are optional and requested only after the trusted Jerry UI asks.
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -52,9 +53,11 @@ class MainActivity : AppCompatActivity() {
     ) { granted ->
         val reply = pendingNotificationPermissionReply
         pendingNotificationPermissionReply = null
+        val requestId = pendingNotificationPermissionRequestId
+        pendingNotificationPermissionRequestId = null
         reply?.postMessage(
-            JSONObject().put("ok", true).put("permission", "POST_NOTIFICATIONS")
-                .put("granted", granted).toString()
+            JSONObject().put("ok", true).put("requestId", requestId)
+                .put("permission", "POST_NOTIFICATIONS").put("granted", granted).put("required", true).toString()
         )
     }
 
@@ -135,20 +138,21 @@ class MainActivity : AppCompatActivity() {
                 "requestIncomingCallNotifications" -> {
                     if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
                         replyProxy.postMessage(
-                            JSONObject().put("ok", true).put("permission", "POST_NOTIFICATIONS")
-                                .put("granted", true).put("required", false).toString()
+                            JSONObject().put("ok", true).put("requestId", requestId)
+                                .put("permission", "POST_NOTIFICATIONS").put("granted", true).put("required", false).toString()
                         )
                     } else if (ContextCompat.checkSelfPermission(
                             this, Manifest.permission.POST_NOTIFICATIONS
                         ) == PackageManager.PERMISSION_GRANTED) {
                         replyProxy.postMessage(
-                            JSONObject().put("ok", true).put("permission", "POST_NOTIFICATIONS")
-                                .put("granted", true).put("required", true).toString()
+                            JSONObject().put("ok", true).put("requestId", requestId)
+                                .put("permission", "POST_NOTIFICATIONS").put("granted", true).put("required", true).toString()
                         )
                     } else if (pendingNotificationPermissionReply != null) {
                         throw IllegalStateException("A notification permission request is already in progress.")
                     } else {
                         pendingNotificationPermissionReply = replyProxy
+                        pendingNotificationPermissionRequestId = requestId
                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                     true
@@ -782,6 +786,7 @@ class MainActivity : AppCompatActivity() {
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
         pendingNotificationPermissionReply = null
+        pendingNotificationPermissionRequestId = null
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
