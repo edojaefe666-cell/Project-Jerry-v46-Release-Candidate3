@@ -441,3 +441,31 @@ test('research coverage rejects rollover dates, invalid clock values and ambiguo
   assert.equal(report.newestPublishedAt, null);
   assert.equal(report.oldestPublishedAt, null);
 });
+
+test('claim verification rejects ambiguous and impossible publication dates consistently', () => {
+  const result = verifyResearchClaim({
+    claim: 'A market claim',
+    asOf,
+    evidence: [
+      { sourceUrl: 'https://one.example/report', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://two.example/report', publishedAt: '11/21/2026', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://three.example/report', publishedAt: '2026-02-30', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.independentSourceCount, 1);
+  assert.equal(result.staleSourceCount, 2);
+});
+
+test('predictive scenarios reject timezone-less and locale-dependent observation dates', () => {
+  const result = assessPredictiveScenario({
+    horizonDays: 30,
+    signals: [
+      { label: 'Ambiguous timestamp', direction: 'positive', strength: 0.9, observedAt: '2026-11-20T12:00:00', sourceUrls: ['https://one.example/report'] },
+      { label: 'Locale date', direction: 'positive', strength: 0.9, observedAt: '11/21/2026', sourceUrls: ['https://two.example/report'] },
+    ],
+  }, asOf);
+  assert.equal(result.direction, 'insufficient');
+  assert.equal(result.supportingSignals.length, 0);
+  assert.equal(result.limitingFactors.filter(reason => /stale or invalidly dated/.test(reason)).length, 2);
+});
