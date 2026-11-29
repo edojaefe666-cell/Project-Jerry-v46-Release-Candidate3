@@ -11,6 +11,8 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
+import android.util.Log
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -896,6 +898,13 @@ class MainActivity : AppCompatActivity() {
             settings.setSupportMultipleWindows(false)
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    val line = "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e("JerryWebView", line)
+                    else Log.d("JerryWebView", line)
+                    return true
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     val origin = request.origin
                     val trustedLocalOrigin = origin.scheme == "https" &&
@@ -927,13 +936,37 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onReceivedError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    error: android.webkit.WebResourceError
+                ) {
+                    Log.e("JerryWebView", "Load error ${error.errorCode} for ${request.url}: ${error.description}")
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    errorResponse: android.webkit.WebResourceResponse
+                ) {
+                    Log.e("JerryWebView", "HTTP ${errorResponse.statusCode} for ${request.url}")
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
+                    Log.d("JerryWebView", "Page finished: $url; title=${view.title}")
+
                     if (url == "https://localhost/public/index.html") dispatchPendingIncomingCall()
                 }
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
-                ) = assetLoader.shouldInterceptRequest(request.url)
+                ) {
+                    val response = assetLoader.shouldInterceptRequest(request.url)
+                    if (request.url.host == "localhost") {
+                        Log.d("JerryWebView", "Asset ${request.url.encodedPath}: ${if (response == null) "not found" else "served"}")
+                    }
+                    return response
+                }
 
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
