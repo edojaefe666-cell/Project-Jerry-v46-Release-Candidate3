@@ -213,3 +213,127 @@ export async function searchAcrossResearchProviders(input: {
     providerFailures: failures,
   };
 }
+
+
+export interface ConfiguredResearchProviderKeys {
+  tavilyApiKey?: string;
+  braveApiKey?: string;
+  serperApiKey?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+/** Brave Search API adapter. Search snippets are extracts, not independently verified facts. */
+export function createBraveResearchProvider(input: {
+  apiKey: string; fetchImpl?: typeof fetch; timeoutMs?: number; id?: string;
+}): ResearchSearchProvider {
+  return {
+    id: input.id ?? 'brave',
+    search: async ({ query, maxResults, signal }) => {
+      const apiKey = input.apiKey.trim();
+      if (!apiKey) throw new Error('Brave API key is not configured.');
+      const url = new URL('https://api.search.brave.com/res/v1/web/search');
+      url.searchParams.set('q', query);
+      url.searchParams.set('count', String(Math.min(5, maxResults)));
+      url.searchParams.set('country', 'NG');
+      url.searchParams.set('search_lang', 'en');
+      const payload = await fetchResearchJson({
+        url: url.toString(), headers: { Accept: 'application/json', 'X-Subscription-Token': apiKey },
+        fetchImpl: input.fetchImpl, timeoutMs: input.timeoutMs, signal,
+      });
+      const web = payload && typeof payload === 'object' ? (payload as Record<string, unknown>).web : null;
+      const raw = web && typeof web === 'object' ? (web as Record<string, unknown>).results : null;
+      if (!Array.isArray(raw)) throw new Error('Brave returned an invalid search result list.');
+      return normalizeSearchProviderResults(raw, {
+        url: 'url', title: 'title', content: 'description', publishedDate: 'page_age',
+      }, maxResults);
+    },
+  };
+}
+
+/** Serper Google Search API adapter. Returned snippets remain unverified source extracts. */
+export function createSerperResearchProvider(input: {
+  apiKey: string; fetchImpl?: typeof fetch; timeoutMs?: number; id?: string;
+}): ResearchSearchProvider {
+  return {
+    id: input.id ?? 'serper',
+    search: async ({ query, maxResults, signal }) => {
+      const apiKey = input.apiKey.trim();
+      if (!apiKey) throw new Error('Serper API key is not configured.');
+      const payload = await fetchResearchJson({
+        url: 'https://google.serper.dev/search',
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-API-KEY': apiKey },
+        body: JSON.stringify({ q: query, gl: 'ng', hl: 'en', num: Math.min(5, maxResults) }),
+        fetchImpl: input.fetchImpl, timeoutMs: input.timeoutMs, signal,
+      });
+      const raw = payload && typeof payload === 'object' ? (payload as Record<string, unknown>).organic : null;
+      if (!Array.isArray(raw)) throw new Error('Serper returned an invalid organic result list.');
+      return normalizeSearchProviderResults(raw, {
+        url: 'link', title: 'title', content: 'snippet', publishedDate: 'date',
+      }, maxResults);
+    },
+  };
+}
+
+async function fetchResearchJson(input: {
+  url: string; method?: 'GET' | 'POST'; headers: Record<string, string>;
+  body?: string; fetchImpl?: typeof fetch; timeoutMs?: number; signal?: AbortSignal;
+}): Promise<unknown> {
+  const controller = new AbortController();
+  const abort = () => controller.abort(input.signal?.reason ?? new Error('Research request cancelled.'));
+  if (input.signal?.aborted) abort();
+  else input.signal?.addEventListener('abort', abort, { once: true });
+  const timeout = Math.min(15_000, Math.max(1_000, input.timeoutMs ?? 10_000));
+  const timer = setTimeout(() => controller.abort(new Error('Research provider timed out.')), timeout);
+  try {
+    if (controller.signal.aborted) throw input.signal?.reason instanceof Error ? input.signal.reason : new Error('Research request cancelled.');
+    const response = await (input.fetchImpl ?? fetch)(input.url, {
+      method: input.method ?? 'GET', headers: input.headers, body: input.body, signal: controller.signal,
+    });
+    if (!response.ok) throw new Error('Research provider returned an unsuccessful HTTP response.');
+    const payload: unknown = await response.json();
+    if (controller.signal.aborted) throw input.signal?.reason instanceof Error ? input.signal.reason : new Error('Research request cancelled.');
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Research provider returned invalid JSON data.');
+    return payload;
+  } finally {
+    clearTimeout(timer);
+    input.signal?.removeEventListener('abort', abort);
+  }
+}
+
+function normalizeSearchProviderResults(
+  raw: unknown[],
+  fields: { url: string; title: string; content: string; publishedDate: string },
+  maxResults: number,
+): ResearchSource[] {
+  const seen = new Set<string>();
+  const sources: ResearchSource[] = [];
+  for (const value of raw) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const item = value as Record<string, unknown>;
+    const url = normalizeSourceUrl(item[fields.url]);
+    const title = typeof item[fields.title] === 'string' ? item[fields.title].trim().slice(0, 240) : '';
+    const content = typeof item[fields.content] === 'string' ? item[fields.content].trim().slice(0, 6000) : '';
+    if (!url || !title || !content || seen.has(url)) continue;
+    seen.add(url);
+    sources.push({ title, url, content, publishedDate: normalizeDate(item[fields.publishedDate]) });
+    if (sources.length >= Math.min(5, maxResults)) break;
+  }
+  return sources;
+}
+
+/** Builds only adapters whose server-side secrets are configured; no keys are embedded in source. */
+export function createConfiguredResearchProviders(input: ConfiguredResearchProviderKeys): ResearchSearchProvider[] {
+  const providers: ResearchSearchProvider[] = [];
+  if (input.tavilyApiKey?.trim()) providers.push(createTavilyResearchProvider({
+    apiKey: input.tavilyApiKey, fetchImpl: input.fetchImpl, timeoutMs: input.timeoutMs,
+  }));
+  if (input.braveApiKey?.trim()) providers.push(createBraveResearchProvider({
+    apiKey: input.braveApiKey, fetchImpl: input.fetchImpl, timeoutMs: input.timeoutMs,
+  }));
+  if (input.serperApiKey?.trim()) providers.push(createSerperResearchProvider({
+    apiKey: input.serperApiKey, fetchImpl: input.fetchImpl, timeoutMs: input.timeoutMs,
+  }));
+  return providers;
+}
