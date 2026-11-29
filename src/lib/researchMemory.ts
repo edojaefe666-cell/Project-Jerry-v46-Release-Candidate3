@@ -6,6 +6,7 @@ export function createResearchMemoryId(input: {
   topic: string;
   sources: readonly { url: string; publishedDate?: string; content: string }[];
   claims: readonly FactVerificationResult[];
+  sources?: readonly { title: string; url: string; publishedDate: string | null; content: string }[];
 }): string {
   const topic = input.topic.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!topic || input.sources.length < 1 || input.sources.length > 5) {
@@ -52,6 +53,31 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
   if (!Array.isArray(input.claims) || input.claims.length < 1 || input.claims.length > 50) {
     throw new Error('Research memory requires 1–50 reviewed claims.');
   }
+  const sourceManifest = input.sources === undefined ? [] : (() => {
+    if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > 5) {
+      throw new Error('Research provenance requires 1–5 retrieved sources.');
+    }
+    return input.sources.map((source, index) => {
+      if (!source || typeof source.title !== 'string' || !source.title.trim() || source.title.length > 240 ||
+          typeof source.url !== 'string' || source.url.length > 2048 ||
+          typeof source.content !== 'string' || !source.content.trim() || source.content.length > 6_000 ||
+          (source.publishedDate !== null && (typeof source.publishedDate !== 'string' || Number.isNaN(new Date(source.publishedDate).getTime())))) {
+        throw new Error(`Research source ${index + 1} is malformed.`);
+      }
+      let parsed: URL;
+      try { parsed = new URL(source.url); } catch { throw new Error(`Research source ${index + 1} has an invalid URL.`); }
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new Error(`Research source ${index + 1} has an unsafe URL.`);
+      }
+      return {
+        title: source.title.trim(),
+        url: source.url,
+        publisherDomain: parsed.hostname.toLowerCase().replace(/^www\\./, ''),
+        publishedAt: source.publishedDate === null ? null : new Date(source.publishedDate).toISOString(),
+        contentSha256: createHash('sha256').update(source.content).digest('hex'),
+      };
+    }).sort((a, b) => a.url.localeCompare(b.url));
+  })();
   const claims = input.claims.map((claim, index) => {
     if (!claim || typeof claim.claim !== 'string' || !claim.claim.trim() ||
         !['corroborated', 'conflicted', 'insufficient'].includes(claim.assessment) ||
@@ -78,6 +104,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
     recordType: 'research_evidence_review',
     topic,
     reviewedAt: createdAt.toISOString(),
+    sourceManifest,
     interpretation: 'Research notes are evidence assessments, not guarantees. Conflicted and insufficient claims remain unresolved.',
     claims,
   };
