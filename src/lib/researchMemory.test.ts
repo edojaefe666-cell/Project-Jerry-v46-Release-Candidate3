@@ -104,3 +104,39 @@ test('research identity is stable across source ordering and changes when eviden
     claims: [{ ...claims[0], assessment: 'insufficient' }, claims[1]],
   }));
 });
+
+test('persists validated provider provenance in the source manifest', () => {
+  const entry = buildResearchMemoryEntry({
+    id: 'research-provider-provenance',
+    topic: 'Market demand',
+    createdAt: '2026-11-29T20:00:00.000Z',
+    claims,
+    sources: [
+      { title: 'Alpha', url: 'https://alpha.example/report', publishedDate: '2026-11-20', content: 'Evidence', retrievedByProviders: ['provider-beta', 'provider-alpha', 'provider-alpha'] },
+    ],
+  });
+  const manifest = JSON.parse(entry.content).sourceManifest;
+  assert.deepEqual(manifest[0].retrievedByProviders, ['provider-alpha', 'provider-beta']);
+});
+
+test('rejects invalid retrieval-provider identifiers in persisted provenance', () => {
+  assert.throws(() => buildResearchMemoryEntry({
+    id: 'research-provider-invalid',
+    topic: 'Market demand',
+    createdAt: '2026-11-29T20:00:00.000Z',
+    claims,
+    sources: [
+      { title: 'Alpha', url: 'https://alpha.example/report', publishedDate: null, content: 'Evidence', retrievedByProviders: ['provider alpha'] },
+    ],
+  }), /malformed/);
+});
+
+test('research memory identity changes when retrieval-provider provenance changes', () => {
+  const base = {
+    topic: 'market demand', createdAt: '2026-11-29T20:00:00.000Z', claims,
+    sources: [{ url: 'https://alpha.example/report', publishedDate: '2026-11-20', content: 'Alpha evidence' }],
+  };
+  const oneProvider = createResearchMemoryId({ ...base, sources: [{ ...base.sources[0], retrievedByProviders: ['provider-alpha'] }] });
+  const twoProviders = createResearchMemoryId({ ...base, sources: [{ ...base.sources[0], retrievedByProviders: ['provider-alpha', 'provider-beta'] }] });
+  assert.notEqual(oneProvider, twoProviders);
+});
