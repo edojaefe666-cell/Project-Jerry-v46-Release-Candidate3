@@ -125,6 +125,37 @@ export async function loadTrustedProviderReceiptKeyRegistry(
   return registry;
 }
 
+/** Resolve a single provider for an execution action from currently valid, unrevoked trust roots.
+ * Multiple key IDs for one provider are allowed during rotation; multiple providers
+ * claiming the same action are ambiguous and must block receipt intake.
+ */
+export async function resolveTrustedProviderForAction(
+  action:string,
+  database:Pool=createPool(),
+  now:Date=new Date(),
+):Promise<string> {
+  if(!action || action.length>128 || !Number.isFinite(now.getTime())) {
+    throw new Error('A valid action and timestamp are required for provider resolution.');
+  }
+  const result=await database.query(
+    `SELECT DISTINCT k.provider_name
+     FROM jerry_trusted_provider_keys k
+     WHERE $1=ANY(k.allowed_actions)
+       AND k.not_before <= $2::timestamptz
+       AND k.not_after > $2::timestamptz
+       AND NOT EXISTS (
+         SELECT 1 FROM jerry_trusted_provider_key_revocations r
+         WHERE r.provider_name=k.provider_name AND r.key_id=k.key_id
+           AND r.revoked_at <= $2::timestamptz
+       )
+     ORDER BY k.provider_name`,
+    [action,now.toISOString()],
+  );
+  if(result.rowCount===0) throw new Error('No currently trusted provider is configured for this execution action.');
+  if(result.rowCount!==1) throw new Error('Multiple trusted providers claim this action; receipt intake is blocked until configuration is unambiguous.');
+  return String(result.rows[0].provider_name);
+}
+
 export async function listTrustedProviderKeyRegistry(
   database:Pool=createPool(),
 ):Promise<{keys:PersistedTrustedProviderKey[];revocations:TrustedProviderKeyRevocation[]}> {
