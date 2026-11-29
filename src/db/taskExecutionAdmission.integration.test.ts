@@ -464,6 +464,14 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     });
     assert.equal(trustedReceipt.verification.verified,true);
     assert.equal(trustedReceipt.record.outcome,'settled');
+    await assert.rejects(
+      verifyAndRecordTrustedProviderReceipt({
+        ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
+        signatureHex,registry,database:pool,now,
+      }),
+      /duplicate key|unique constraint/i,
+      'A previously recorded provider/key/receipt identity must not be replayed.',
+    );
     const trustedHistory=await listOwnerTrustedProviderReceipts(ownerUid,admitted.executionId,pool);
     assert.equal(trustedHistory.length,1);
     assert.equal((await listOwnerTrustedProviderReceipts(ownerUid+'-other',admitted.executionId,pool)).length,0);
@@ -474,6 +482,13 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
       [ownerUid,admitted.executionId],
     );
     assert.equal(trustedAudit.rowCount,1);
+    const replayAudit=await pool.query(
+      `SELECT count(*)::int AS count FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='task.execution_trusted_provider_receipt_verified'
+         AND details->>'executionId'=$2`,
+      [ownerUid,admitted.executionId],
+    );
+    assert.equal(replayAudit.rows[0].count,1,'Rejected receipt replay must not append a success audit event.');
     assert.equal(trustedAudit.rows[0].details.trustedKeySignatureVerified,true);
     assert.equal(trustedAudit.rows[0].details.providerSourceAuthenticityVerified,false);
     assert.equal(trustedAudit.rows[0].details.realWorldOutcomeIndependentlyConfirmed,false);
