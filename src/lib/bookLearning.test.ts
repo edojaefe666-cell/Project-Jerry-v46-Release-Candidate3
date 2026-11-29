@@ -75,7 +75,7 @@ test('creates a traceable book lesson in the shared knowledge and experience mem
 const suggestion: BookCodeUpgradeSuggestion = {
   title: 'Add evidence checks to planning',
   rationale: 'The book recommends validating assumptions before committing to a plan.',
-  lessonIds: ['lesson-1'],
+  lessonIds: ['Use evidence before deciding'],
   affectedAreas: ['goal-planning'],
   proposedChange: 'Add a required evidence checklist to proposed plans.',
   verificationPlan: ['Unit tests for missing evidence', 'Regression test for existing plans'],
@@ -127,6 +127,7 @@ test('studies every book chunk before returning lessons and upgrade proposals', 
   assert.deepEqual(calls, result.processedChunkIds);
   assert.equal(result.newLessonEntries.length, 1);
   assert.equal(result.codeUpgradeProposals.length, 1);
+  assert.deepEqual(result.codeUpgradeProposals[0].lessonIds, ['lesson-1']);
   assert.equal(result.codeUpgradeProposals[0].applied, false);
 });
 
