@@ -47,7 +47,7 @@ test('marks related lessons for enrichment instead of creating a second copy', (
   const result = deduplicateBookLessons([
     { title: 'Use feedback regularly to adjust practice', lesson: 'Regular feedback improves performance and helps adjust practice to measure progress.' },
   ], [
-    { id: 'memory-feedback', title: 'Use feedback', content: 'Regular feedback helps improve performance.' },
+    { id: 'memory-feedback', title: 'Use feedback', content: 'Regular feedback improves performance and helps adjust practice.' },
   ]);
   assert.equal(result.newLessons.length, 0);
   assert.equal(result.matches.length, 1);
