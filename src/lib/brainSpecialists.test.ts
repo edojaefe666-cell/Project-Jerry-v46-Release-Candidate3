@@ -15,6 +15,17 @@ test('sensitive domain specialists take precedence over generic task routing', (
   assert.equal(selectBrainSpecialist('Analyze cash flow and profit', 'chat').id, 'financial_analyst');
 });
 
+test('selects business development and project delivery specialists', () => {
+  assert.equal(selectBrainSpecialist('Find a business opportunity and go-to-market strategy', 'research').id, 'business_developer');
+  assert.equal(selectBrainSpecialist('Review project progress and blocked tasks', 'planning').id, 'project_manager');
+});
+
+test('business development specialist prohibits unapproved commercial side effects', () => {
+  const instruction = buildBrainSpecialistInstruction(selectBrainSpecialist('Explore a business idea and customer acquisition', 'planning'));
+  assert.match(instruction, /Do not spend, subscribe, purchase, invest, borrow, sign contracts/i);
+  assert.match(instruction, /Do not publish offers, contact customers, launch paid campaigns/i);
+});
+
 test('financial specialist explicitly prohibits financial execution', () => {
   const profile = selectBrainSpecialist('Review investment risks', 'research');
   const instruction = buildBrainSpecialistInstruction(profile);
