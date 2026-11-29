@@ -38,3 +38,20 @@ export function selfUpgradeIntegrityMatches(
     equal(actual.testSha256, expected.testSha256) &&
     equal(actual.verificationDigest, expected.verificationDigest);
 }
+
+export function isSelfUpgradeApprovalReady(input: {
+  code: string;
+  testCode: string;
+  securityAuditPassed: boolean;
+  testStatus: 'pending' | 'passed' | 'failed';
+  verifiedAt?: string;
+  sourceSha256?: string;
+  testSha256?: string;
+  verificationDigest?: string;
+}): boolean {
+  return input.securityAuditPassed === true &&
+    input.testStatus === 'passed' &&
+    typeof input.verifiedAt === 'string' &&
+    Number.isFinite(Date.parse(input.verifiedAt)) &&
+    selfUpgradeIntegrityMatches(input.code, input.testCode, input);
+}
