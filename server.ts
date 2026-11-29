@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
+import { createSelfUpgradeIntegrity, selfUpgradeIntegrityMatches } from './src/lib/selfUpgradeIntegrity.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
@@ -2438,8 +2439,9 @@ async function startServer() {
         if (target.kind === 'self_upgrade' && decision === 'approved') {
           const proposal = (current.selfUpgrades ?? []).find((item) => item.id === target.subjectId);
           if (!proposal) throw new Error('Self-upgrade proposal not found.');
-          if (!proposal.securityAuditPassed || proposal.testStatus !== 'passed') {
-            throw new Error('Self-upgrade cannot be approved before security and test verification pass.');
+          if (!proposal.securityAuditPassed || proposal.testStatus !== 'passed' || !proposal.verifiedAt ||
+              !selfUpgradeIntegrityMatches(proposal.code, proposal.testCode, proposal)) {
+            throw new Error('Self-upgrade cannot be approved: security, isolated tests and exact source/test digest verification must all pass. Re-verify the unchanged proposal.');
           }
         }
         const selfUpgrades = (current.selfUpgrades ?? []).map((upgrade) => target.kind === 'self_upgrade' && upgrade.id === target.subjectId ? { ...upgrade, approvalStatus: decision === 'approved' ? 'approved' as const : 'rejected' as const } : upgrade);
@@ -3957,6 +3959,8 @@ async function startServer() {
         // Never trust browser-supplied security or test results.
         securityAuditPassed: codeAudit.passed,
         securityAuditNotes: codeAudit.notes,
+        ...createSelfUpgradeIntegrity(String(proposal.code), String(proposal.testCode)),
+        verifiedAt: undefined,
         testStatus: 'pending',
         testReport: 'Awaiting server-side verification; runtime tests have not been executed.',
         approvalStatus: 'awaiting_permission',
@@ -3986,6 +3990,7 @@ async function startServer() {
       const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, `self-upgrade-verify:${upgradeId}`, async (current) => {
         const proposal = current.selfUpgrades?.find((item) => item.id === upgradeId);
         if (!proposal) throw new Error('Self-upgrade proposal not found.');
+        const integrity = createSelfUpgradeIntegrity(proposal.code, proposal.testCode);
         const audit = auditSelfProgrammedCode(proposal.code);
         let securityAuditPassed = audit.passed;
         let securityAuditNotes = audit.notes;
@@ -4004,7 +4009,7 @@ async function startServer() {
         } else {
           testStatus = 'failed';
         }
-        const updated = { ...proposal, securityAuditPassed, securityAuditNotes, testStatus, testReport, approvalStatus: 'awaiting_permission' as const };
+        const updated = { ...proposal, ...integrity, verifiedAt: testStatus === 'passed' ? new Date().toISOString() : undefined, securityAuditPassed, securityAuditNotes, testStatus, testReport, approvalStatus: 'awaiting_permission' as const };
         const state = { ...current, selfUpgrades: (current.selfUpgrades ?? []).map((item) => item.id === upgradeId ? updated : item) };
         return { state, response: { proposal: updated, state } };
       }));
