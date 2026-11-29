@@ -115,11 +115,3 @@ sleep 5
 process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
 test -n "$process_id"
 echo "Jerry MainActivity process is running: $process_id"
-; then
-  echo "Jerry MainActivity did not report a successful launch."
-  exit 1
-fi
-sleep 5
-process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
-test -n "$process_id"
-echo "Jerry MainActivity process is running: $process_id"
