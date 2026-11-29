@@ -126,7 +126,7 @@ export function buildInboundVoicemailTwiml(recordingCallbackUrl: string, actionU
   const recordingCallback = validateCallback(recordingCallbackUrl);
   const actionCallback = validateCallback(actionUrl);
   return `<?xml version="1.0" encoding="UTF-8"?><Response>
-    <Say voice="alice">You have reached Jerry. Live app calling is not available yet. Please leave a voicemail after the tone. Your message will be encrypted and stored for the account owner.</Say>
+    <Say voice="alice">You have reached Jerry. NOT AVAILABLE. Please leave a message after the tone. Your message will be encrypted and stored for the account owner.</Say>
     <Record maxLength="120" playBeep="true" trim="trim-silence" action="${actionCallback}" method="POST" recordingStatusCallback="${recordingCallback}" recordingStatusCallbackMethod="POST"/>
     <Say voice="alice">Thank you. Your message has been saved for Jerry.</Say><Hangup/>
   </Response>`;
