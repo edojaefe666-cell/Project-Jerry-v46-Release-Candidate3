@@ -52,6 +52,16 @@ Owner-visible execution history and reconciliation review are also implemented:
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
 
+Trusted signed provider receipt verification has now been added as a separate evidence layer:
+- `taskExecutionTrustedReceipt.ts` defines an explicit Ed25519 trust-root registry and verifies canonical signed receipts bound to provider name, key ID, execution ID, exact idempotency key, action, receipt ID, outcome and a short expiry window.
+- Trust roots are empty by default. Keys must be provisioned deliberately by reviewed composition code; a key or provider name supplied by the receipt itself is never trusted automatically. RSA and other non-Ed25519 keys are rejected.
+- Verification rejects unknown/revoked/out-of-window keys, provider/action mismatches, altered signatures, mismatched execution/idempotency binding, future receipts and expired or overlong receipts.
+- Migration `0042_task_execution_trusted_provider_receipts.sql` adds an append-only owner-bound receipt ledger with unique provider/key/receipt identity and database checks against the execution owner, action, idempotency key and quarantine state.
+- `taskExecutionTrustedReceiptStore.ts` verifies and persists receipt/signature digests and non-secret receipt metadata with an atomic hash-chained audit event. Raw signed receipt content and signatures are not persisted.
+- A valid signature establishes that the receipt was signed by the holder of a deliberately trusted key. It does not independently establish that the provider service itself is genuine or that a real-world payment/action settled. The audit explicitly records both limitations.
+- Receipt outcomes are evidence only. Even a signed `not_found` or `rejected` receipt does not clear quarantine, change execution status, authorize retry or dispatch work.
+- The default registry remains empty and no provider trust roots or live receipt endpoints are configured. The disposable-Postgres integration test uses a generated test-only Ed25519 key and fake receipt; it has not yet been executed successfully in this environment.
+
 Byte-level evidence integrity checks are now implemented separately from reconciliation attestations:
 - Migration `0041_task_execution_evidence_integrity.sql` adds an append-only verification ledger bound by database trigger to the owner, execution, reconciliation record and claimed digest.
 - Authenticated owner endpoints accept the exact UTF-8 evidence text (1 byte to 64 KiB), calculate SHA-256 server-side, persist only the computed digest, byte count and match/mismatch result, and expose owner-scoped check history.
