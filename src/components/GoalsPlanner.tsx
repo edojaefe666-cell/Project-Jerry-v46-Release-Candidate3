@@ -27,6 +27,8 @@ export function GoalsPlanner({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
+  const [persistingDrafts, setPersistingDrafts] = useState<Record<string, boolean>>({});
+  const [persistedDrafts, setPersistedDrafts] = useState<Record<string, number>>({});
 
   const selectedGoal = goals.find((g) => g.id === selectedGoalId) ?? goals[0];
 
@@ -57,6 +59,28 @@ export function GoalsPlanner({
       setError(err instanceof Error ? err.message : 'Unable to generate goal.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const persistExecutionDraft = async (draft: ExecutionGoal) => {
+    if (persistingDrafts[draft.id] || persistedDrafts[draft.id] !== undefined) return;
+    setPersistingDrafts((current) => ({ ...current, [draft.id]: true }));
+    setError(null);
+    try {
+      const response = await apiFetch('/api/jerry/execution-drafts/persist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ executionDraft: draft }),
+      });
+      const data = (await response.json()) as { count?: number; error?: string; persistence?: string; executionStatus?: string };
+      if (!response.ok || data.persistence !== 'complete' || typeof data.count !== 'number') {
+        throw new Error(data.error || 'Jerry could not persist this execution draft.');
+      }
+      setPersistedDrafts((current) => ({ ...current, [draft.id]: data.count! }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to persist execution draft.');
+    } finally {
+      setPersistingDrafts((current) => ({ ...current, [draft.id]: false }));
     }
   };
 
@@ -152,6 +176,19 @@ export function GoalsPlanner({
                   <div className="flex items-start justify-between gap-3">
                     <p className="text-sm font-medium text-slate-900">{draft.title}</p>
                     <span className="text-[11px] text-slate-500 whitespace-nowrap">{draft.tasks.length} action steps</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void persistExecutionDraft(draft)}
+                      disabled={Boolean(persistingDrafts[draft.id]) || persistedDrafts[draft.id] !== undefined}
+                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      {persistingDrafts[draft.id] ? 'Saving tasks…'
+                        : persistedDrafts[draft.id] !== undefined ? `Saved ${persistedDrafts[draft.id]} durable tasks`
+                        : 'Save to Jerry task system'}
+                    </button>
+                    <span className="text-[11px] text-slate-500">Saved tasks remain proposed; nothing is authorized or running.</span>
                   </div>
                   <div className="mt-2 space-y-1">
                     {draft.tasks.slice(0, 5).map((task) => (
