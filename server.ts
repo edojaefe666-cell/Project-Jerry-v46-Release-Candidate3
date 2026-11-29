@@ -4713,12 +4713,15 @@ async function startServer() {
     const idempotencyHeader = req.headers['idempotency-key'];
     const idempotencyKey = typeof idempotencyHeader === 'string' ? idempotencyHeader.trim() : '';
     const payload = body.payload;
+    const payloadJson = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? JSON.stringify(payload)
+      : undefined;
     if (Object.keys(body).some(key => !allowedFields.has(key)) ||
         typeof body.action !== 'string' || !actions.has(body.action) ||
         typeof body.approvalId !== 'string' || !body.approvalId.trim() || body.approvalId.length > 256 ||
         !payload || typeof payload !== 'object' || Array.isArray(payload) ||
         Object.keys(payload as Record<string, unknown>).length === 0 ||
-        JSON.stringify(payload).length > 64_000 ||
+        !payloadJson || payloadJson.length > 64_000 ||
         !idempotencyKey || idempotencyKey.length > 256 || /[\r\n]/.test(idempotencyKey)) {
       res.status(400).json({
         error: 'Provide only action, exact payload and approvalId, plus an Idempotency-Key header (1–256 characters).',
