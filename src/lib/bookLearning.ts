@@ -1,0 +1,243 @@
+import type { MemoryEntry } from './types.ts';
+
+export interface BookSource {
+  id: string;
+  title: string;
+  author?: string;
+  fileName?: string;
+  language?: string;
+  edition?: string;
+}
+
+export interface BookTextChunk {
+  id: string;
+  bookId: string;
+  index: number;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+}
+
+export interface BookLessonCandidate {
+  title: string;
+  lesson: string;
+  explanation?: string;
+  application?: string;
+  tags?: string[];
+  chapter?: string;
+  pageStart?: number;
+  pageEnd?: number;
+}
+
+export interface BookLessonMatch {
+  candidate: BookLessonCandidate;
+  matchedMemoryId: string;
+  similarity: number;
+  disposition: 'duplicate' | 'merge_into_existing';
+}
+
+export interface BookLessonDeduplication {
+  newLessons: BookLessonCandidate[];
+  matches: BookLessonMatch[];
+}
+
+/** Split extracted book text into bounded, overlapping chunks without silently dropping the tail. */
+export function splitBookTextIntoChunks(
+  bookId: string,
+  sourceText: string,
+  maximumCharacters = 12_000,
+  overlapCharacters = 600,
+): BookTextChunk[] {
+  if (!bookId.trim()) throw new Error('A book id is required.');
+  const text = sourceText.replace(/\r\n?/g, '\n').trim();
+  if (!text) throw new Error('Book text is empty.');
+  if (!Number.isSafeInteger(maximumCharacters) || maximumCharacters < 1_000 || maximumCharacters > 24_000) {
+    throw new Error('Book chunk size must be between 1,000 and 24,000 characters.');
+  }
+  if (!Number.isSafeInteger(overlapCharacters) || overlapCharacters < 0 || overlapCharacters >= maximumCharacters / 2) {
+    throw new Error('Book chunk overlap must be non-negative and less than half the chunk size.');
+  }
+
+  const chunks: BookTextChunk[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(text.length, start + maximumCharacters);
+    if (end < text.length) {
+      const paragraphBreak = text.lastIndexOf('\n\n', end);
+      const sentenceBreak = text.lastIndexOf('. ', end);
+      const boundary = Math.max(paragraphBreak, sentenceBreak);
+      if (boundary > start + Math.floor(maximumCharacters * 0.55)) end = boundary + (boundary === paragraphBreak ? 2 : 1);
+    }
+    const chunkText = text.slice(start, end).trim();
+    if (chunkText) chunks.push({
+      id: `${bookId}:chunk:${chunks.length + 1}`,
+      bookId,
+      index: chunks.length,
+      startOffset: start,
+      endOffset: end,
+      text: chunkText,
+    });
+    if (end >= text.length) break;
+    start = Math.max(start + 1, end - overlapCharacters);
+  }
+  if (chunks.length === 0 || chunks[chunks.length - 1].endOffset < text.length) {
+    throw new Error('Book chunking did not cover the complete source text.');
+  }
+  return chunks;
+}
+
+const STOP_WORDS = new Set([
+  'a','an','and','are','as','at','be','by','for','from','in','into','is','it','of','on','or','that','the','their','this','to','was','with',
+]);
+
+function lessonTokens(value: string): Set<string> {
+  return new Set(value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/)
+    .filter(token => token.length > 1 && !STOP_WORDS.has(token)));
+}
+
+function similarity(left: string, right: string): number {
+  const a = lessonTokens(left);
+  const b = lessonTokens(right);
+  if (!a.size || !b.size) return 0;
+  let intersection = 0;
+  for (const token of a) if (b.has(token)) intersection += 1;
+  return intersection / (a.size + b.size - intersection);
+}
+
+function lessonText(candidate: BookLessonCandidate): string {
+  return [candidate.title, candidate.lesson, candidate.explanation, candidate.application].filter(Boolean).join(' ');
+}
+
+/**
+ * Prevents a new book from duplicating Jerry's previous lessons. Strong matches
+ * are skipped; near-matches are routed to an existing lesson for enrichment review.
+ * Existing memory is never overwritten by this pure function.
+ */
+export function deduplicateBookLessons(
+  candidates: readonly BookLessonCandidate[],
+  existing: readonly Pick<MemoryEntry, 'id' | 'title' | 'content'>[],
+  duplicateThreshold = 0.82,
+  mergeThreshold = 0.62,
+): BookLessonDeduplication {
+  if (!(duplicateThreshold > mergeThreshold && duplicateThreshold <= 1 && mergeThreshold >= 0)) {
+    throw new Error('Lesson similarity thresholds are invalid.');
+  }
+  const newLessons: BookLessonCandidate[] = [];
+  const matches: BookLessonMatch[] = [];
+  const seen = new Set<string>();
+
+  for (const candidate of candidates) {
+    if (!candidate.title?.trim() || !candidate.lesson?.trim()) continue;
+    const text = lessonText(candidate);
+    const fingerprint = [...lessonTokens(text)].sort().join('|');
+    if (!fingerprint || seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+
+    let best: { id: string; score: number } | undefined;
+    for (const memory of existing) {
+      const score = similarity(text, `${memory.title} ${memory.content}`);
+      if (!best || score > best.score) best = { id: memory.id, score };
+    }
+    for (const prior of newLessons) {
+      const score = similarity(text, lessonText(prior));
+      if (score >= duplicateThreshold) {
+        best = { id: `new:${newLessons.indexOf(prior)}`, score };
+        break;
+      }
+    }
+    if (best && best.score >= mergeThreshold) {
+      matches.push({
+        candidate,
+        matchedMemoryId: best.id,
+        similarity: Number(best.score.toFixed(4)),
+        disposition: best.score >= duplicateThreshold ? 'duplicate' : 'merge_into_existing',
+      });
+    } else {
+      newLessons.push(candidate);
+    }
+  }
+  return { newLessons, matches };
+}
+
+export function createBookLessonMemoryEntry(
+  id: string,
+  book: BookSource,
+  lesson: BookLessonCandidate,
+  createdAt: string,
+): MemoryEntry {
+  if (!id.trim() || !book.id.trim() || !book.title.trim()) throw new Error('Book lesson identity and source are required.');
+  if (!lesson.title.trim() || !lesson.lesson.trim()) throw new Error('A book lesson requires a title and lesson.');
+  const source = [
+    `book-id:${book.id}`,
+    `book:${book.title.slice(0, 60)}`,
+    book.author ? `author:${book.author.slice(0, 50)}` : '',
+    lesson.chapter ? `chapter:${lesson.chapter.slice(0, 50)}` : '',
+    lesson.pageStart ? `page-start:${lesson.pageStart}` : '',
+    lesson.pageEnd ? `page-end:${lesson.pageEnd}` : '',
+  ].filter(Boolean);
+  return {
+    id,
+    category: 'lesson',
+    area: 'knowledge_experience',
+    title: lesson.title.trim().slice(0, 240),
+    content: [
+      lesson.lesson.trim(),
+      lesson.explanation?.trim() ? `Explanation: ${lesson.explanation.trim()}` : '',
+      lesson.application?.trim() ? `Application: ${lesson.application.trim()}` : '',
+      `Source: ${book.title}${book.author ? ` by ${book.author}` : ''}.`,
+    ].filter(Boolean).join('\n\n').slice(0, 20_000),
+    outcome: 'insight',
+    tags: ['book-learning', 'owner-recommended-book', ...(lesson.tags ?? []).filter(tag => typeof tag === 'string').slice(0, 20), ...source].slice(0, 30),
+    createdAt,
+  };
+}
+
+export interface BookCodeUpgradeSuggestion {
+  title: string;
+  rationale: string;
+  lessonIds: string[];
+  affectedAreas: string[];
+  proposedChange: string;
+  verificationPlan: string[];
+  risks: string[];
+  rollbackPlan: string;
+}
+
+export interface BookCodeUpgradeProposal extends BookCodeUpgradeSuggestion {
+  id: string;
+  sourceBookId: string;
+  status: 'pending_owner_approval';
+  requiresOwnerApproval: true;
+  applied: false;
+}
+
+/** Turn book-derived improvement ideas into reviewable proposals, never live code changes. */
+export function createBookCodeUpgradeProposals(
+  book: BookSource,
+  suggestions: readonly BookCodeUpgradeSuggestion[],
+  existingProposalFingerprints: readonly string[] = [],
+): BookCodeUpgradeProposal[] {
+  const seen = new Set(existingProposalFingerprints);
+  const proposals: BookCodeUpgradeProposal[] = [];
+  for (const [index, suggestion] of suggestions.entries()) {
+    if (!suggestion.title.trim() || !suggestion.rationale.trim() || !suggestion.proposedChange.trim() ||
+        !suggestion.rollbackPlan.trim() || suggestion.lessonIds.length === 0 ||
+        suggestion.verificationPlan.length === 0 || suggestion.affectedAreas.length === 0) continue;
+    const fingerprint = lessonTokens([
+      suggestion.title, suggestion.rationale, suggestion.proposedChange, ...suggestion.affectedAreas,
+    ].join(' '));
+    const key = [...fingerprint].sort().join('|');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    proposals.push({
+      ...suggestion,
+      id: `book-upgrade:${book.id}:${index + 1}`,
+      sourceBookId: book.id,
+      status: 'pending_owner_approval',
+      requiresOwnerApproval: true,
+      applied: false,
+    });
+  }
+  return proposals;
+}
