@@ -48,6 +48,14 @@ export function createAuthorizedResearchRefreshDependencies(input: {
     // Per-provider reservations occur immediately before each actual adapter.
     reserveProviderOperation: async () => undefined,
     beforeResearchProviderRequest: reserveSearch,
+    reserveAuthorizedModelOperation: async ({ ownerUid: requestOwner, provider, estimatedCostMicroUsd }) => {
+      if (requestOwner !== ownerUid) throw new Error('Research refresh model owner scope mismatch.');
+      const reserved = await reserveAuthorizedResearchRefreshOperation({
+        authorizationId: authorization.id, ownerUid, jobId: authorization.jobId,
+        providerId: provider, estimatedCostMicros: estimatedCostMicroUsd,
+      });
+      if (!reserved) throw new Error('Owner research refresh model authorization or cost ceiling was exceeded.');
+    },
     retrieveSources: async (topic, signal, beforeProviderRequest) => searchAcrossResearchProviders({
       query: topic, providers: input.providers, maxResults: 5, signal,
       beforeProviderRequest: beforeProviderRequest ?? reserveSearch,
