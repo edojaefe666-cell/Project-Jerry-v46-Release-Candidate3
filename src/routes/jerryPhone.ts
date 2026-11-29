@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import express from 'express';
 import { createPool } from '../db/index.ts';
@@ -637,6 +637,151 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
     });
   } catch {
     res.status(503).json({ error: 'Jerry incoming voice token could not be issued.' });
+  }
+});
+
+/** Issue a short-lived, call-specific permit only after rechecking owner, device, service and emergency-stop state. */
+jerryPhoneRouter.post('/voice/accept/authorize', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
+      return;
+    }
+  } catch {
+    res.status(503).json({ error: 'Jerry execution control is unavailable; call acceptance is disabled.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !['deviceRegistrationId','callSid'].includes(key)) ||
+      typeof body.deviceRegistrationId !== 'string' ||
+      !/^[A-Za-z0-9_-]{8,128}$/.test(body.deviceRegistrationId) ||
+      typeof body.callSid !== 'string' || !/^CA[0-9a-fA-F]{32}$/.test(body.callSid)) {
+    res.status(400).json({ error: 'An approved device ID and valid incoming call SID are required.' });
+    return;
+  }
+  try {
+    const eligible = await pool.query(
+      `SELECT call.id AS call_id, config.id AS config_id, device.id AS device_id
+       FROM users owner
+       JOIN jerry_phone_calls call ON call.user_id=owner.id
+       JOIN jerry_phone_service_configs config
+         ON config.id=call.phone_config_id AND config.user_id=owner.id
+       JOIN device_registrations device
+         ON device.user_id=owner.id AND device.id=$3 AND device.status='active'
+       JOIN jerry_phone_device_presence presence
+         ON presence.user_id=owner.id AND presence.device_registration_id=device.id
+       WHERE owner.uid=$1 AND call.provider_call_sid=$2
+         AND call.direction='inbound' AND call.call_status='ringing'
+         AND config.status='active' AND config.voice_enabled=true
+         AND presence.connection_state='online'
+         AND presence.last_heartbeat_at>now()-interval '90 seconds'
+       LIMIT 1`,
+      [req.user!.uid, body.callSid, body.deviceRegistrationId],
+    );
+    if (!eligible.rowCount) {
+      res.status(403).json({ error: 'This incoming call is not eligible for acceptance by the active, approved device.' });
+      return;
+    }
+    // Re-check after eligibility lookup to close the ordinary stop/lookup race.
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
+      return;
+    }
+    const rawPermit = randomBytes(32).toString('base64url');
+    const permitHash = createHash('sha256').update(rawPermit, 'utf8').digest('hex');
+    const grant = await pool.query(
+      `INSERT INTO jerry_phone_call_acceptance_grants
+       (id,user_id,phone_config_id,phone_call_id,provider_call_sid,device_registration_id,
+        permit_sha256,expires_at,created_at)
+       VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4,$5,$6,$7,now()+interval '30 seconds',now())
+       ON CONFLICT(provider_call_sid) DO UPDATE SET
+         id=EXCLUDED.id,phone_config_id=EXCLUDED.phone_config_id,
+         phone_call_id=EXCLUDED.phone_call_id,device_registration_id=EXCLUDED.device_registration_id,
+         permit_sha256=EXCLUDED.permit_sha256,expires_at=EXCLUDED.expires_at,created_at=now()
+       WHERE jerry_phone_call_acceptance_grants.consumed_at IS NULL
+         AND jerry_phone_call_acceptance_grants.expires_at<=now()
+       RETURNING expires_at`,
+      [randomUUID(), req.user!.uid, eligible.rows[0].config_id, eligible.rows[0].call_id,
+        body.callSid, eligible.rows[0].device_id, permitHash],
+    );
+    if (!grant.rowCount) {
+      res.status(409).json({ error: 'A permit for this call is already active or has already been consumed.' });
+      return;
+    }
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(200).json({
+      authorized: true,
+      callSid: body.callSid,
+      permit: rawPermit,
+      expiresAt: grant.rows[0].expires_at,
+    });
+  } catch {
+    res.status(503).json({ error: 'Jerry could not authorize this incoming call.' });
+  }
+});
+
+/** Consume the call-specific permit once, immediately before the native SDK accepts the invite. */
+jerryPhoneRouter.post('/voice/accept/consume', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
+      return;
+    }
+  } catch {
+    res.status(503).json({ error: 'Jerry execution control is unavailable; call acceptance is disabled.' });
+    return;
+  }
+  const body = req.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => !['deviceRegistrationId','callSid','permit'].includes(key)) ||
+      typeof body.deviceRegistrationId !== 'string' ||
+      !/^[A-Za-z0-9_-]{8,128}$/.test(body.deviceRegistrationId) ||
+      typeof body.callSid !== 'string' || !/^CA[0-9a-fA-F]{32}$/.test(body.callSid) ||
+      typeof body.permit !== 'string' || !/^[A-Za-z0-9_-]{40,64}$/.test(body.permit)) {
+    res.status(400).json({ error: 'A device ID, call SID and valid one-time permit are required.' });
+    return;
+  }
+  try {
+    const permitHash = createHash('sha256').update(body.permit, 'utf8').digest('hex');
+    const consumed = await pool.query(
+      `UPDATE jerry_phone_call_acceptance_grants grant_row
+       SET consumed_at=now()
+       FROM users owner,device_registrations device,jerry_phone_device_presence presence,
+            jerry_phone_service_configs config,jerry_phone_calls call
+       WHERE grant_row.user_id=owner.id AND owner.uid=$1
+         AND grant_row.provider_call_sid=$2 AND grant_row.permit_sha256=$3
+         AND grant_row.device_registration_id=$4 AND device.id=grant_row.device_registration_id
+         AND device.user_id=owner.id AND device.status='active'
+         AND presence.user_id=owner.id AND presence.device_registration_id=device.id
+         AND presence.connection_state='online'
+         AND presence.last_heartbeat_at>now()-interval '90 seconds'
+         AND config.id=grant_row.phone_config_id AND config.user_id=owner.id
+         AND config.status='active' AND config.voice_enabled=true
+         AND call.id=grant_row.phone_call_id AND call.user_id=owner.id
+         AND call.provider_call_sid=grant_row.provider_call_sid
+         AND call.direction='inbound' AND call.call_status='ringing'
+         AND grant_row.expires_at>now() AND grant_row.consumed_at IS NULL
+       RETURNING grant_row.id`,
+      [req.user!.uid, body.callSid, permitHash, body.deviceRegistrationId],
+    );
+    if (!consumed.rowCount) {
+      res.status(403).json({ error: 'The call permit is invalid, expired, already used, or no longer eligible.' });
+      return;
+    }
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.status(200).json({ authorized: true, callSid: body.callSid, consumed: true });
+  } catch {
+    res.status(503).json({ error: 'Jerry could not consume the incoming call permit.' });
   }
 });
 
