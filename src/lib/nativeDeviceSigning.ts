@@ -98,6 +98,7 @@ function bridge(): NativeBridge {
 function requestNative<T>(
   type: string,
   payload: Record<string, unknown> = {},
+  timeoutMs = 15_000,
 ): Promise<T> {
   const native = bridge();
   const requestId = crypto.randomUUID().replace(/-/g, '_');
@@ -105,7 +106,7 @@ function requestNative<T>(
     const timeout = setTimeout(() => {
       pending.delete(requestId);
       reject(new Error('Android Keystore request timed out.'));
-    }, 15_000);
+    }, timeoutMs);
     pending.set(requestId, {
       resolve: (reply) => resolve(reply as T),
       reject,
@@ -136,7 +137,7 @@ export async function registerNativeIncomingVoice(accessToken: string): Promise<
       !/^[A-Za-z0-9_.-]+$/.test(accessToken)) {
     throw new Error('The incoming voice token is invalid.');
   }
-  const reply = await requestNative<NativeBridgeReply>('registerIncomingVoice', { accessToken });
+  const reply = await requestNative<NativeBridgeReply>('registerIncomingVoice', { accessToken }, 30_000);
   if (reply.registered !== true) {
     throw new Error('Android did not confirm incoming-call registration.');
   }
