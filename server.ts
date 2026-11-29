@@ -42,6 +42,9 @@ import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExe
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, saveResearchMemoryEntryForUser, searchMemoryForUser, getMemoryEntryForUserById } from './src/db/memoryStore.ts';
+import { listDueResearchRefreshOwnerUids } from './src/db/researchRefreshQueueStore.ts';
+import { createAuthorizedResearchRefreshDependencies } from './src/lib/authorizedResearchRefreshDependencies.ts';
+import { runDueResearchRefreshWorkerBatch } from './src/lib/researchRefreshWorkerRuntime.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchAcrossResearchProviders, createConfiguredResearchProviders, checkResearchProviderConnectivity } from './src/lib/liveResearch.ts';
@@ -6082,6 +6085,91 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Jerry Partner Server running on http://0.0.0.0:${PORT}`);
   });
+
+
+  // Research refresh worker is opt-in, bounded and owner-scoped. It remains
+  // dormant unless both worker execution and paid-provider use are explicitly enabled.
+  if (process.env.JERRY_RESEARCH_REFRESH_WORKER_ENABLED === '1') {
+    if (process.env.JERRY_PAID_SERVICES_ENABLED !== '1') {
+      console.warn('Research refresh worker remains disabled: hosted paid-services gate is off.');
+    } else {
+      let refreshWorkerTickInFlight = false;
+      const workerEmergencyStop = async (): Promise<boolean> => {
+        try {
+          const shared = await readSharedExecutionControl();
+          return shared.stopped || isEmergencyStopActive();
+        } catch {
+          return true;
+        }
+      };
+      const runResearchRefreshWorkerTick = async () => {
+        if (refreshWorkerTickInFlight || await workerEmergencyStop()) return;
+        refreshWorkerTickInFlight = true;
+        try {
+          const providers = createConfiguredResearchProviders({
+            tavilyApiKey: process.env.TAVILY_API_KEY,
+            braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+            serperApiKey: process.env.SERPER_API_KEY,
+          });
+          if (providers.length < 2) return;
+          let searchCostMicros: Record<string, number> = {};
+          try {
+            const parsed: unknown = JSON.parse(process.env.JERRY_RESEARCH_PROVIDER_COST_MICROS_JSON ?? '{}');
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              searchCostMicros = parsed as Record<string, number>;
+            }
+          } catch {
+            console.error('Research refresh worker paused: provider cost configuration is invalid.');
+            return;
+          }
+          const configuration = providerConfigurationFromEnvironment(process.env);
+          const batch = await runDueResearchRefreshWorkerBatch({
+            workerEnabled: true,
+            isEmergencyStopped: workerEmergencyStop,
+            maxOwners: 5,
+            listOwners: listDueResearchRefreshOwnerUids,
+            resolveOwnerEmail: async (ownerUid) => {
+              const ownerRecord = await adminAuth.getUser(ownerUid);
+              return ownerRecord.email ?? '';
+            },
+            createOwnerDependencies: (ownerUid, ownerEmail) => ({
+              workerEnabled: true,
+              isEmergencyStopped: workerEmergencyStop,
+              resolveOwnerEmail: async () => ownerEmail,
+              loadPreviousReviewForOwner: (uid, reviewId) =>
+                getMemoryEntryForUserById(uid, ownerEmail, reviewId),
+              createReviewDependencies: (uid, email, authorization) =>
+                createAuthorizedResearchRefreshDependencies({
+                  ownerUid: uid,
+                  authorization,
+                  providers,
+                  configuration,
+                  estimateSearchCostMicros: (providerId) => searchCostMicros[providerId],
+                  isEmergencyStopped: workerEmergencyStop,
+                  persistForOwner: saveResearchMemoryEntryForUser,
+                }),
+            }),
+          });
+          if (batch.ownersChecked > 0) {
+            console.log('Research refresh worker batch completed:', {
+              ownersChecked: batch.ownersChecked,
+              succeeded: batch.results.filter(item => item.result.status === 'succeeded').length,
+              failed: batch.results.filter(item => item.result.status === 'failed').length,
+            });
+          }
+        } catch {
+          console.error('Research refresh worker tick failed closed.');
+        } finally {
+          refreshWorkerTickInFlight = false;
+        }
+      };
+      const refreshWorkerTimer = setInterval(() => {
+        void runResearchRefreshWorkerTick();
+      }, 15_000);
+      refreshWorkerTimer.unref();
+      void runResearchRefreshWorkerTick();
+    }
+  }
 
   // Recover journal events after crashes or transient PostgreSQL failures.
   // The outbox is durable and tenant-scoped; the worker is best-effort and
