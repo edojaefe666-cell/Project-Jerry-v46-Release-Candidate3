@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSelfUpgradeIntegrity, selfUpgradeIntegrityMatches } from './selfUpgradeIntegrity.ts';
+import { createSelfUpgradeIntegrity, selfUpgradeIntegrityMatches, isSelfUpgradeApprovalReady } from './selfUpgradeIntegrity.ts';
 
 test('binds verification to exact source and exact tests', () => {
   const source = 'export const answer = 42;';
@@ -22,4 +22,20 @@ test('verification digest cannot be replayed with a different source/test pair',
   const integrity = createSelfUpgradeIntegrity('source A', 'tests A');
   assert.equal(selfUpgradeIntegrityMatches('source B', 'tests A', integrity), false);
   assert.equal(selfUpgradeIntegrityMatches('source A', 'tests B', integrity), false);
+});
+
+test('owner approval is blocked unless security, isolated tests, timestamp and exact digests all pass', () => {
+  const source = 'const feature = true;';
+  const testCode = 'if (!feature) throw new Error("failed");';
+  const integrity = createSelfUpgradeIntegrity(source, testCode);
+  const base = {
+    code: source, testCode, securityAuditPassed: true as const,
+    testStatus: 'passed' as const, verifiedAt: '2026-11-29T15:00:00.000Z',
+    ...integrity,
+  };
+  assert.equal(isSelfUpgradeApprovalReady(base), true);
+  assert.equal(isSelfUpgradeApprovalReady({ ...base, securityAuditPassed: false }), false);
+  assert.equal(isSelfUpgradeApprovalReady({ ...base, testStatus: 'pending' }), false);
+  assert.equal(isSelfUpgradeApprovalReady({ ...base, verifiedAt: undefined }), false);
+  assert.equal(isSelfUpgradeApprovalReady({ ...base, code: source + ' ' }), false);
 });
