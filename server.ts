@@ -29,6 +29,9 @@ import {
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
+import { PostgresTaskRepository } from './src/db/taskRepository.ts';
+import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
+import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/model.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -3676,6 +3679,150 @@ async function startServer() {
         return;
       }
       res.status(502).json({ error: 'Isolated upgrade verification failed. No deployment was performed.' });
+    }
+  });
+
+  // Durable task APIs expose only tenant-scoped planning records. Creation
+  // starts at "discovered"; this route cannot authorize, queue or execute work.
+  const taskRepository = new PostgresTaskRepository();
+  const taskKinds = new Set<TaskKind>([
+    'research', 'analysis', 'planning', 'engineering', 'marketing',
+    'customer_operations', 'financial', 'external_communication',
+    'purchase', 'investment', 'contract', 'deployment', 'device_action',
+    'verification', 'maintenance',
+  ]);
+
+  app.get('/api/jerry/tasks', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const tenantId = await getTaskTenantForOwner(uid, email);
+      const rawLimit = req.query.limit;
+      const limit = rawLimit === undefined ? 50 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
+        return;
+      }
+      const tasks = await taskRepository.list(tenantId, limit);
+      res.json({ tasks, count: tasks.length });
+    } catch (error) {
+      console.error('Jerry task list failed:', error);
+      res.status(500).json({ error: 'Unable to load Jerry tasks.' });
+    }
+  });
+
+  app.get('/api/jerry/tasks/:taskId', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = req.params.taskId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
+      res.status(400).json({ error: 'taskId must be a canonical UUID.' });
+      return;
+    }
+    try {
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const task = await taskRepository.get(taskId as UUID, tenantId);
+      if (!task) {
+        res.status(404).json({ error: 'Task not found.' });
+        return;
+      }
+      res.json({ task });
+    } catch (error) {
+      console.error('Jerry task lookup failed:', error);
+      res.status(500).json({ error: 'Unable to load Jerry task.' });
+    }
+  });
+
+  app.post('/api/jerry/tasks', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    const allowedFields = new Set(['title', 'description', 'kind', 'priority']);
+    if (Object.keys(body).some((key) => !allowedFields.has(key))) {
+      res.status(400).json({ error: 'Only title, description, kind and priority are accepted.' });
+      return;
+    }
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
+    const kind = body.kind;
+    const priority = body.priority === undefined ? 3 : body.priority;
+    const idempotencyHeader = req.headers['idempotency-key'];
+    const idempotencyKey = typeof idempotencyHeader === 'string' ? idempotencyHeader.trim() : '';
+    if (!title || title.length > 160 || description.length > 4000 ||
+        typeof kind !== 'string' || !taskKinds.has(kind as TaskKind) ||
+        !Number.isInteger(priority) || Number(priority) < 1 || Number(priority) > 5 ||
+        !idempotencyKey || idempotencyKey.length > 256 || /[\r\n]/.test(idempotencyKey)) {
+      res.status(400).json({
+        error: 'Provide a title (1–160 chars), description (up to 4000 chars), valid task kind, priority (1–5), and Idempotency-Key (1–256 chars).',
+      });
+      return;
+    }
+
+    try {
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const now = new Date().toISOString() as ISODateTime;
+      const ownerActor = { kind: 'owner' as const, id: tenantId };
+      const task: Task = {
+        id: randomUUID() as UUID,
+        entityType: 'task',
+        schemaVersion: 1,
+        createdAt: now,
+        createdBy: ownerActor,
+        updatedAt: now,
+        updatedBy: ownerActor,
+        version: 1,
+        tenantId,
+        businessId: null,
+        correlationId: randomUUID() as UUID,
+        causationId: null,
+        archivedAt: null,
+        metadata: {},
+        goalId: null,
+        milestoneId: null,
+        parentTaskId: null,
+        title,
+        description,
+        kind: kind as TaskKind,
+        status: 'discovered',
+        priority: Number(priority) as 1 | 2 | 3 | 4 | 5,
+        assignedEngineId: null,
+        assignedAgentId: null,
+        dependencyTaskIds: [],
+        idempotencyKey,
+        attemptCount: 0,
+        maxAttempts: 3,
+        nextAttemptAt: null,
+        startedAt: null,
+        completedAt: null,
+        checkpointRef: null,
+        resultSummary: null,
+        acceptanceCriteria: [],
+        authorizationId: null,
+        verificationId: null,
+        resourceBudget: {
+          maxUsdMinor: null,
+          maxDurationSeconds: 900,
+          maxAttempts: 3,
+          allowedScopes: [],
+        },
+        failure: null,
+      };
+      const persisted = await taskRepository.create(task);
+      res.status(200).json({
+        task: persisted,
+        replayed: persisted.id !== task.id,
+        executionStatus: 'not_started',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/idempotency key was reused/i.test(message)) {
+        res.status(409).json({ error: 'Idempotency-Key was already used with a different task request.' });
+        return;
+      }
+      console.error('Jerry task creation failed:', error);
+      res.status(500).json({ error: 'Unable to persist Jerry task.' });
     }
   });
 
