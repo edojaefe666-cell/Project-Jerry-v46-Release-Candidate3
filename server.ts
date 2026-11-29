@@ -54,6 +54,7 @@ import { createExecutionDraftFromGoalPlan } from './src/lib/goalPlanExecutionBri
 import { buildCanonicalTasksFromExecutionDraft } from './src/lib/goalPlanTaskRecords.ts';
 import { buildTaskExecutionDryRun } from './src/lib/taskExecutionDryRun.ts';
 import { admitTaskExecution } from './src/db/taskExecutionAdmission.ts';
+import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './src/db/taskExecutionHistory.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4460,6 +4461,63 @@ async function startServer() {
     } catch (error) {
       console.error('Jerry task execution dry-run failed:', error);
       res.status(503).json({ error: 'Unable to produce a safe task execution preview.' });
+    }
+  });
+
+  // Owner-only immutable execution history. Payloads and approval secrets are never returned.
+  app.get('/api/jerry/tasks/executions/history', requireAuth, async (req: AuthRequest, res) => {
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined ? 50 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      res.status(400).json({ error: 'limit must be an integer between 1 and 100.' });
+      return;
+    }
+    try {
+      const items = await listOwnerTaskExecutionHistory(req.user!.uid,limit);
+      res.json({
+        items,
+        count: items.length,
+        dispatchPerformed: false,
+        externalActionsPerformed: false,
+      });
+    } catch (error) {
+      console.error('Jerry task execution history failed:',error);
+      res.status(503).json({ error: 'Unable to load owner execution history.' });
+    }
+  });
+
+  // Review notes annotate the immutable record; they cannot change execution state or authorize retry.
+  app.post('/api/jerry/tasks/executions/:executionId/review', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string,unknown> : {};
+    if (Object.keys(body).some(key => !['disposition','note'].includes(key)) ||
+        !['reviewed','needs_follow_up'].includes(String(body.disposition)) ||
+        typeof body.note !== 'string' || !body.note.trim() || body.note.trim().length > 2000) {
+      res.status(400).json({ error: 'Provide disposition (reviewed or needs_follow_up) and a note of 1–2000 characters.' });
+      return;
+    }
+    try {
+      const result = await addOwnerTaskExecutionReviewNote({
+        ownerUid:req.user!.uid,
+        executionId:req.params.executionId,
+        disposition:body.disposition as 'reviewed'|'needs_follow_up',
+        note:body.note,
+      });
+      res.status(201).json({
+        review:result,
+        ledgerStatusChanged:false,
+        retryAuthorized:false,
+        dispatchPerformed:false,
+        externalActionsPerformed:false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/valid execution|review disposition|not found for this owner/i.test(message)) {
+        res.status(/not found for this owner/i.test(message) ? 404 : 400).json({ error:message });
+        return;
+      }
+      console.error('Jerry task execution review note failed:',error);
+      res.status(503).json({ error:'Unable to save the owner execution review note.' });
     }
   });
 
