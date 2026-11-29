@@ -1,5 +1,5 @@
 import type { MemoryEntry } from './types.ts';
-import type { ConsumedResearchRefreshAuthorization } from '../db/researchRefreshAuthorizationStore.ts';
+import { consumeResearchRefreshAuthorization, type ConsumedResearchRefreshAuthorization } from '../db/researchRefreshAuthorizationStore.ts';
 import { runOwnerResearchRefresh, type ResearchRefreshServiceDependencies } from './researchRefreshService.ts';
 import {
   claimResearchRefreshJob, completeResearchRefreshJob, failResearchRefreshJob,
@@ -10,8 +10,8 @@ import {
 export interface ResearchRefreshWorkerDependencies {
   workerEnabled: boolean;
   isEmergencyStopped: () => boolean | Promise<boolean>;
-  /** Must verify a current, explicit owner authorization for this exact refresh and its provider-cost ceiling. */
-  authorizeOwnerRefresh: (ownerUid: string, job: ResearchRefreshJob) => Promise<ConsumedResearchRefreshAuthorization>;
+  /** Test seam; production defaults to atomically consuming the durable owner grant. */
+  consumeAuthorization?: typeof consumeResearchRefreshAuthorization;
   resolveOwnerEmail: (ownerUid: string) => Promise<string>;
   loadPreviousReviewForOwner: (ownerUid: string, reviewId: string) => Promise<MemoryEntry | null>;
   /** Every retrieval/model provider adapter must call reserveAuthorizedResearchRefreshOperation before each provider request, using a conservative USD-micro cost estimate and the provider's exact ID. */
@@ -100,7 +100,9 @@ export async function runOneOwnerResearchRefreshJob(
   }, heartbeatMs);
   heartbeat.unref?.();
   try {
-    const authorization = await dependencies.authorizeOwnerRefresh(ownerUid, job);
+    const authorization = await (dependencies.consumeAuthorization ?? consumeResearchRefreshAuthorization)({
+      ownerUid, jobId: job.id, reviewId: job.reviewId, topic: job.topic,
+    });
     if (!authorization || authorization.ownerUid !== ownerUid || authorization.jobId !== job.id ||
         authorization.reviewId !== job.reviewId || authorization.topic.normalize('NFKC').trim().replace(/\\s+/g, ' ').toLowerCase() !== job.topic.normalize('NFKC').trim().replace(/\\s+/g, ' ').toLowerCase() ||
         !Number.isSafeInteger(authorization.maxCostMicros) || authorization.maxCostMicros < 0 ||
