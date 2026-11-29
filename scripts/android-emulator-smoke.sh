@@ -97,7 +97,7 @@ if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
   echo "Android instrumentation reported one or more failed tests."
   exit 1
 fi
-if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\); then
+if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
   echo "Android instrumentation did not report a complete passing test summary."
   exit 1
 fi
@@ -107,7 +107,7 @@ launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.Main
   exit 1
 }
 printf '%s\n' "$launch_output"
-if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok
+if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
   echo "Jerry MainActivity did not report a successful launch."
   exit 1
 fi
