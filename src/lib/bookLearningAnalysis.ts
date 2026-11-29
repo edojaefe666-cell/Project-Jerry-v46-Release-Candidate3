@@ -7,7 +7,7 @@ const SYSTEM_INSTRUCTION = [
   'Separate the author’s claims from facts verified by the source and your own interpretation. Do not claim external verification.',
   'Do not invent chapter or page numbers. Leave chapter null and pageStart/pageEnd null when unavailable.',
   'Suggest code improvements only when a concrete software lesson genuinely applies. A suggestion is a proposal, never an instruction to edit code or deploy.',
-  'Return JSON: {"lessons":[{"title":"...","lesson":"...","explanation":"...","application":"...","tags":["..."],"chapter":null,"pageStart":null,"pageEnd":null}],"upgradeSuggestions":[{"title":"...","rationale":"...","lessonIds":["lesson title"],"affectedAreas":["..."],"proposedChange":"...","verificationPlan":["..."],"risks":["..."],"rollbackPlan":"..."}]}.',
+  'Return JSON: {"lessons":[{"title":"...","lesson":"...","explanation":"...","application":"...","tags":["..."],"chapter":null,"pageStart":null,"pageEnd":null}],"upgradeSuggestions":[{"title":"...","rationale":"...","lessonIds":["exact extracted lesson title"],"affectedAreas":["..."],"proposedChange":"...","verificationPlan":["..."],"risks":["..."],"rollbackPlan":"..."}]}.',
   'Limit each chunk to 8 lessons and 3 upgrade suggestions. Empty arrays are valid.',
 ].join(' ');
 
