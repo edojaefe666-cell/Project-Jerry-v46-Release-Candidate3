@@ -103,6 +103,8 @@ instrumentation_output="$(cat "$instrumentation_log")"
 rm -f "$instrumentation_log"
 if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
   echo "Android instrumentation reported one or more failed tests."
+  echo "Focused WebView and application diagnostics:"
+  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
   exit 1
 fi
 if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
