@@ -74,9 +74,9 @@ export function validateGeneratedGoalPlan(value: unknown): ValidatedGoalPlan {
           enforceTreeLimits();
           const actionSteps = stepsInput.map((stepValue, stepIndex) => {
             const step = record(stepValue, `action step ${stepIndex + 1}`);
-            const tools = list(step.tools ?? [], 'tools', 0, 20).map((item, index) => text(item, `tool ${index + 1}`, 1, 160));
-            const resources = list(step.resources ?? [], 'resources', 0, 20).map((item, index) => text(item, `resource ${index + 1}`, 1, 300));
-            const dependencies = list(step.dependencies ?? [], 'dependencies', 0, 30).map((item, index) => text(item, `dependency ${index + 1}`, 1, 240));
+            const tools = list(step.tools, 'tools', 0, 20).map((item, index) => text(item, `tool ${index + 1}`, 1, 160));
+            const resources = list(step.resources, 'resources', 0, 20).map((item, index) => text(item, `resource ${index + 1}`, 1, 300));
+            const dependencies = list(step.dependencies, 'dependencies', 0, 30).map((item, index) => text(item, `dependency ${index + 1}`, 1, 240));
             return {
               title: text(step.title, `action step ${stepIndex + 1} title`, 3, 180),
               tools, resources,
