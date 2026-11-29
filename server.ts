@@ -51,7 +51,7 @@ import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
 import { runOwnerResearchRefresh } from './src/lib/researchRefreshService.ts';
 import { planResearchRefreshSchedule } from './src/lib/researchRefreshScheduler.ts';
 import { enqueueResearchRefreshJob, listResearchRefreshJobsForOwner, cancelResearchRefreshJob } from './src/db/researchRefreshQueueStore.ts';
-import { createAuthorizationForQueuedResearchRefreshJob } from './src/db/researchRefreshAuthorizationStore.ts';
+import { createAuthorizationForQueuedResearchRefreshJob, revokeResearchRefreshAuthorization } from './src/db/researchRefreshAuthorizationStore.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
@@ -1981,6 +1981,30 @@ async function startServer() {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Research refresh authorization failed.';
       res.status(/already exists/.test(message) ? 409 : 400).json({ error: message.slice(0, 240) });
+    }
+  });
+
+
+  // Revocation remains available even during emergency stop so the owner can
+  // withdraw an unused provider grant when all other execution is blocked.
+  app.post('/api/research/refresh/jobs/:jobId/revoke-authorization', requireAuth, researchReviewRateLimit, async (req: AuthRequest, res) => {
+    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+      res.status(401).json({ error: 'Recent owner reauthentication is required to revoke a research refresh authorization.' });
+      return;
+    }
+    const jobId = req.params.jobId;
+    if (typeof jobId !== 'string' || !/^[0-9a-f-]{36}$/i.test(jobId)) {
+      res.status(400).json({ error: 'Research refresh job ID is invalid.' });
+      return;
+    }
+    try {
+      const revoked = await withSharedExecutionLease(() => revokeResearchRefreshAuthorization({
+        ownerUid: req.user!.uid, jobId,
+      }));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(revoked ? 200 : 409).json({ revoked, caveat: 'Revocation blocks any future consumption of this unused authorization. An already consumed authorization cannot be restored.' });
+    } catch {
+      res.status(503).json({ error: 'Jerry could not revoke the research refresh authorization.' });
     }
   });
 
