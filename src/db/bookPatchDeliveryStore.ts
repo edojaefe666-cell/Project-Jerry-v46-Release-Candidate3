@@ -43,14 +43,14 @@ export class BookPatchDeliveryStore {
        (owner_uid, proposal_id, proposal_sha256, decision, decided_at)
        VALUES ($1,$2,$3,$4,now())
        ON CONFLICT (owner_uid, proposal_id) DO UPDATE
-       SET proposal_sha256=EXCLUDED.proposal_sha256,
-           decision=EXCLUDED.decision,
-           decided_at=now()
+       SET decided_at=jerry_book_patch_review_decisions.decided_at
+       WHERE jerry_book_patch_review_decisions.proposal_sha256=EXCLUDED.proposal_sha256
+         AND jerry_book_patch_review_decisions.decision=EXCLUDED.decision
        RETURNING owner_uid,proposal_id,proposal_sha256,decision,decided_at`,
       [ownerUid, proposalId, proposalSha256, decision],
     );
     const mapped = mapDecision(result.rows[0]);
-    if (!mapped) throw new Error('Owner decision could not be persisted.');
+    if (!mapped) throw new Error('A conflicting or stale owner decision already exists for this proposal.');
     return mapped;
   }
 
