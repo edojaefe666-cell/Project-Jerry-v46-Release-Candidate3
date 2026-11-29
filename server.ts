@@ -32,6 +32,7 @@ import { db } from './src/db/index.ts';
 import { PostgresTaskRepository } from './src/db/taskRepository.ts';
 import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
 import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/model.ts';
+import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/orchestrator.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -3823,6 +3824,53 @@ async function startServer() {
       }
       console.error('Jerry task creation failed:', error);
       res.status(500).json({ error: 'Unable to persist Jerry task.' });
+    }
+  });
+
+  // Owner transitions are limited to planning/review states. This route never
+  // grants execution authority or admits work to the queue.
+  const taskOrchestrator = new OrchestratorService(taskRepository);
+  const ownerManagedTaskStatuses = new Set([
+    'evaluated', 'planned', 'waiting_for_approval', 'blocked', 'cancelled', 'rejected',
+  ]);
+
+  app.post('/api/jerry/tasks/:taskId/transition', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = req.params.taskId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
+      res.status(400).json({ error: 'taskId must be a canonical UUID.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    if (Object.keys(body).some((key) => !['to', 'reason'].includes(key)) ||
+        typeof body.to !== 'string' || !ownerManagedTaskStatuses.has(body.to) ||
+        (body.reason !== undefined && (typeof body.reason !== 'string' || body.reason.trim().length > 500))) {
+      res.status(400).json({
+        error: 'Provide an allowed planning/review status and an optional reason of at most 500 characters.',
+      });
+      return;
+    }
+    try {
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const result = await taskOrchestrator.transition(taskId as UUID, body.to as import('./src/lib/orchestration/model.ts').TaskStatus, {
+        tenantId,
+        actorId: tenantId,
+        actorKind: 'owner',
+        reason: typeof body.reason === 'string' ? body.reason.trim() : undefined,
+      });
+      res.json({ transition: result, executionStatus: 'not_started' });
+    } catch (error) {
+      if (error instanceof OrchestratorError) {
+        const status = error.code === 'TASK_NOT_FOUND' ? 404
+          : error.code === 'CONCURRENT_MODIFICATION' ? 409 : 400;
+        res.status(status).json({ error: error.message, code: error.code, retryable: error.retryable });
+        return;
+      }
+      console.error('Jerry task transition failed:', error);
+      res.status(500).json({ error: 'Unable to transition Jerry task.' });
     }
   });
 
