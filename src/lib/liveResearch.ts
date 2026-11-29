@@ -67,8 +67,14 @@ export async function searchLiveResearch(options: LiveResearchOptions): Promise<
       }),
       signal: controller.signal,
     });
+    if (controller.signal.aborted) {
+      throw options.signal?.reason instanceof Error ? options.signal.reason : new Error('Research request cancelled.');
+    }
     if (!response.ok) throw new Error(`Live research provider returned HTTP ${response.status}.`);
     const payload: unknown = await response.json();
+    if (controller.signal.aborted) {
+      throw options.signal?.reason instanceof Error ? options.signal.reason : new Error('Research request cancelled.');
+    }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       throw new Error('Live research provider returned an invalid response.');
     }
