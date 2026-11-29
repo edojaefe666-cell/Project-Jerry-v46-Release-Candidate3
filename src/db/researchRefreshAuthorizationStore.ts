@@ -47,9 +47,9 @@ export async function createResearchRefreshAuthorization(input:ResearchRefreshAu
 /** Atomic one-time consumption, bound to exact owner, job, review and normalized topic. */
 export async function consumeResearchRefreshAuthorization(input:{ownerUid:string;jobId:string;reviewId:string;topic:string},q:Queryable=pool):Promise<ConsumedResearchRefreshAuthorization|null>{
  const result=await q.query(`UPDATE jerry_research_refresh_authorizations
- SET status='consumed',consumed_at=now()
+ SET status='consumed',consumed_at=COALESCE(consumed_at,now())
  WHERE owner_uid=$1 AND job_id=$2 AND review_id=$3 AND topic_sha256=$4
- AND status='active' AND expires_at>now()
+ AND status IN ('active','consumed') AND expires_at>now()
  RETURNING id,owner_uid,job_id,review_id,max_cost_micros,max_operations,allowed_provider_ids,expires_at,consumed_at`,
  [owner(input.ownerUid),uuid(input.jobId),input.reviewId,topicHash(input.topic)]);
  const row=result.rows[0];if(!row)return null;
@@ -62,7 +62,7 @@ export async function consumeResearchRefreshAuthorization(input:{ownerUid:string
 }
 export async function revokeResearchRefreshAuthorization(input:{ownerUid:string;jobId:string},q:Queryable=pool):Promise<boolean>{
  const result=await q.query(`UPDATE jerry_research_refresh_authorizations SET status='revoked',revoked_at=now()
- WHERE owner_uid=$1 AND job_id=$2 AND status='active' RETURNING id`,[owner(input.ownerUid),uuid(input.jobId)]);
+ WHERE owner_uid=$1 AND job_id=$2 AND status IN ('active','consumed') RETURNING id`,[owner(input.ownerUid),uuid(input.jobId)]);
  return result.rows.length===1;
 }
 
