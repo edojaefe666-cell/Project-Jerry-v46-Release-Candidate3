@@ -91,6 +91,11 @@ test('research identity is stable across source ordering and changes when eviden
   }));
   assert.notEqual(first, createResearchMemoryId({
     topic: 'local market demand',
+    sources: [{ ...sources[0], title: 'Revised report title' }, sources[1]],
+    claims,
+  }));
+  assert.notEqual(first, createResearchMemoryId({
+    topic: 'local market demand',
     sources,
     claims: [{ ...claims[0], assessment: 'insufficient' }, claims[1]],
   }));
