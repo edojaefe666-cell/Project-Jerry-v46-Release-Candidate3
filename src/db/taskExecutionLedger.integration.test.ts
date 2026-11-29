@@ -5,7 +5,8 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
-import { claimNextTaskExecution, renewTaskExecutionLease } from './taskExecutionWorker.ts';
+import { beginTaskExecution, claimNextTaskExecution, renewTaskExecutionLease } from './taskExecutionWorker.ts';
+import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -22,7 +23,7 @@ function makeTask(tenantId: UUID): Task {
     causationId: null, archivedAt: null, metadata: {},
     goalId: null, milestoneId: null, parentTaskId: null,
     title: 'Execution ledger schema test', description: 'Validate durable owner-bound execution records',
-    kind: 'research', status: 'authorized', priority: 3, assignedEngineId: null,
+    kind: 'research', status: 'queued', priority: 3, assignedEngineId: null,
     assignedAgentId: null, dependencyTaskIds: [], idempotencyKey: `exec-task-${randomUUID()}`,
     attemptCount: 0, maxAttempts: 3, nextAttemptAt: null, startedAt: null, completedAt: null,
     checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
@@ -46,19 +47,23 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
     const owner = await pool.query('SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1', [tenantId]);
     assert.equal(owner.rowCount, 1);
     const task = makeTask(tenantId as UUID);
-    await new PostgresTaskRepository(pool).create(task);
     const control = await readSharedExecutionControl();
+    const payload = { kind: 'integration_test', target: task.id };
+    const approvalScope = buildTaskExecutionApprovalScope({
+      task, ownerUid, action: 'high_impact_change', payload,
+    });
     const pendingApproval = await createSharedApproval({
       action: 'high_impact_change',
       summary: 'Integration-only task execution scope test',
       ownerUid,
-      scope: { kind: 'jerry_task_execution_test', taskId: task.id },
+      scope: approvalScope,
     });
+    task.authorizationId = pendingApproval.id as UUID;
+    await new PostgresTaskRepository(pool).create(task);
     const approvedApproval = await decideSharedApproval(pendingApproval.id, 'approved', ownerUid);
     assert.ok(approvedApproval, 'The test approval must be explicitly owner-approved.');
     const executionId = randomUUID();
     const reservationId = randomUUID();
-    const payload = { kind: 'integration_test', target: task.id };
     const payloadSha256 = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     await pool.query(
       'UPDATE jerry_security_approvals SET reservation_id=$1,reserved_at=now() WHERE id=$2 AND owner_uid=$3 AND status=$4',
@@ -71,7 +76,7 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
        VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8::jsonb,$9,$10,$11,$12,'admitted',3,$13)
        RETURNING status,fencing_token,attempt_count`,
       [executionId, tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
-        `exec-${randomUUID()}`, payloadSha256, JSON.stringify(payload), 'b'.repeat(64),
+        `exec-${randomUUID()}`, payloadSha256, JSON.stringify(payload), String(approvalScope.taskDefinitionSha256),
         approvedApproval.id, reservationId, approvedApproval.scopeHash, control.epoch],
     );
     assert.deepEqual(insert.rows[0], { status: 'admitted', fencing_token: '0', attempt_count: 0 });
@@ -117,6 +122,31 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
       });
       assert.ok(renewedExpiry, 'The current worker must renew its live lease.');
       assert.ok(Date.parse(renewedExpiry) > Date.now());
+
+      assert.equal(await beginTaskExecution(pool, claimed, {
+        workerId: 'integration-worker', leaseToken: claimed.leaseToken,
+        fencingToken: claimed.fencingToken,
+      }), true, 'A valid, exactly approved claim must atomically enter executing.');
+      const startedState = await pool.query(
+        `SELECT execution.status,approval.consumed_at,approval.reservation_id
+         FROM jerry_task_executions execution
+         JOIN jerry_security_approvals approval ON approval.id=execution.approval_id
+         WHERE execution.execution_id=$1`,
+        [executionId],
+      );
+      assert.equal(startedState.rows[0].status, 'executing');
+      assert.ok(startedState.rows[0].consumed_at, 'Starting execution consumes the single-use owner approval.');
+      assert.equal(startedState.rows[0].reservation_id, null);
+      const startEvent = await pool.query(
+        `SELECT event_type FROM jerry_task_execution_events
+         WHERE execution_id=$1 AND event_type='execution_started'`,
+        [executionId],
+      );
+      assert.equal(startEvent.rowCount, 1);
+      await assert.rejects(
+        pool.query('UPDATE jerry_task_execution_events SET event_type=$1 WHERE execution_id=$2', ['execution_failed', executionId]),
+        /append-only/i,
+      );
 
       assert.equal(await renewTaskExecutionLease(pool, {
         executionId, workerId: 'integration-worker', leaseToken: 'incorrect-token',
