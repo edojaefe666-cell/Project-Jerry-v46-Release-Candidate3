@@ -123,6 +123,8 @@ export function BookLearningStudio() {
   };
 
   const decide = async (proposal: UpgradeProposal, decision: 'approve' | 'reject') => {
+    const action = decision === 'approve' ? 'approve this exact proposal for isolated code review' : 'reject this proposal';
+    if (!window.confirm(`Are you sure you want to ${action}? Approval does not apply code, merge a change, or deploy Jerry.`)) return;
     setBusy(true); setMessage('Recording your decision…');
     try {
       const response = await apiFetch(`/api/book-learning/proposals/${encodeURIComponent(proposal.id)}/decision`, {
