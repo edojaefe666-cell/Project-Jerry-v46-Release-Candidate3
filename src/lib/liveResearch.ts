@@ -342,3 +342,63 @@ export function createConfiguredResearchProviders(input: ConfiguredResearchProvi
   }));
   return providers;
 }
+
+
+export interface ResearchProviderConnectivityResult {
+  checkedAt: string;
+  providers: Array<{
+    providerId: string;
+    status: 'reachable' | 'failed' | 'cancelled';
+    sourceCount: number;
+    failureCode?: 'provider_request_failed' | 'provider_returned_invalid_source_list';
+  }>;
+}
+
+/**
+ * Owner-triggered, read-only connectivity probe. It never returns source text,
+ * credentials, or upstream error messages. A reachable response proves only
+ * that the adapter returned a valid list, not source quality or truth.
+ */
+export async function checkResearchProviderConnectivity(input: {
+  providers: readonly ResearchSearchProvider[];
+  signal?: AbortSignal;
+  checkedAt?: Date;
+}): Promise<ResearchProviderConnectivityResult> {
+  if (!Array.isArray(input.providers) || input.providers.length < 1 || input.providers.length > 8) {
+    throw new Error('Configure 1–8 research providers before checking connectivity.');
+  }
+  const ids = new Set<string>();
+  for (const provider of input.providers) {
+    if (!provider || typeof provider.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(provider.id) ||
+        ids.has(provider.id) || typeof provider.search !== 'function') {
+      throw new Error('Research provider configuration is invalid or duplicated.');
+    }
+    ids.add(provider.id);
+  }
+  const query = 'Jerry research provider connectivity check';
+  const providers = await Promise.all(input.providers.map(async provider => {
+    if (input.signal?.aborted) return {
+      providerId: provider.id, status: 'cancelled' as const, sourceCount: 0,
+    };
+    try {
+      const sources = await provider.search({ query, maxResults: 1, signal: input.signal });
+      if (!Array.isArray(sources) || sources.length > 1 || sources.some(source =>
+        !source || typeof source !== 'object' || typeof source.url !== 'string' ||
+        typeof source.title !== 'string' || typeof source.content !== 'string')) {
+        return {
+          providerId: provider.id, status: 'failed' as const, sourceCount: 0,
+          failureCode: 'provider_returned_invalid_source_list' as const,
+        };
+      }
+      return { providerId: provider.id, status: 'reachable' as const, sourceCount: sources.length };
+    } catch {
+      return {
+        providerId: provider.id,
+        status: input.signal?.aborted ? 'cancelled' as const : 'failed' as const,
+        sourceCount: 0,
+        ...(!input.signal?.aborted ? { failureCode: 'provider_request_failed' as const } : {}),
+      };
+    }
+  }));
+  return { checkedAt: (input.checkedAt ?? new Date()).toISOString(), providers };
+}
