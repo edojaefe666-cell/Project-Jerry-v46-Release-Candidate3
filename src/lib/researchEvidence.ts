@@ -198,8 +198,32 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
     if (!signal || typeof signal.label !== 'string' || !signal.label.trim() ||
         !['positive', 'negative', 'neutral'].includes(signal.direction) ||
         !Number.isFinite(signal.strength) || signal.strength < 0 || signal.strength > 1 ||
-        !Array.isArray(signal.sourceUrls) || signal.sourceUrls.length === 0) {
+        !Array.isArray(signal.sourceUrls) || signal.sourceUrls.length < 1 || signal.sourceUrls.length > 10) {
       limitingFactors.push('One or more signals lacked valid attribution or bounded strength.');
+      continue;
+    }
+    // Every cited URL must be a unique, credential-free HTTP(S) reference.
+    // Silently accepting a valid URL beside a forged/unsafe URL would make
+    // the signal's provenance ambiguous.
+    const canonicalUrls: string[] = [];
+    let sourceUrlsValid = true;
+    for (const value of signal.sourceUrls) {
+      if (typeof value !== 'string') { sourceUrlsValid = false; break; }
+      try {
+        const parsed = new URL(value);
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+          sourceUrlsValid = false;
+          break;
+        }
+        parsed.hash = '';
+        canonicalUrls.push(parsed.toString());
+      } catch {
+        sourceUrlsValid = false;
+        break;
+      }
+    }
+    if (!sourceUrlsValid || new Set(canonicalUrls).size !== canonicalUrls.length) {
+      limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" had invalid, duplicate, or unsafe source references.`);
       continue;
     }
     const date = new Date(signal.observedAt);
