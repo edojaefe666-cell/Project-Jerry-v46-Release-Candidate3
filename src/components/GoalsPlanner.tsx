@@ -19,7 +19,7 @@ export function GoalsPlanner({
 }: GoalsPlannerProps) {
   const [selectedGoalId, setSelectedGoalId] = useState<string>(goals[0]?.id ?? '');
   const [objective, setObjective] = useState('');
-  const [capitalUsd, setCapitalUsd] = useState('1000');
+  const [capitalUsd, setCapitalUsd] = useState('0');
   const [weeklyHours, setWeeklyHours] = useState('10');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export function GoalsPlanner({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           objective: objective.trim(),
-          availableCapitalUsd: Number(capitalUsd) || 1000,
+          availableCapitalUsd: Number(capitalUsd),
           weeklyHours: Number(weeklyHours) || 10,
         }),
       });
@@ -91,7 +91,7 @@ export function GoalsPlanner({
           </div>
           <div className="md:col-span-2">
             <label htmlFor="goal-capital-input" className="block text-xs font-medium text-slate-700 mb-1">
-              Capital (USD)
+              Capital ceiling (USD; 0 = no-cost only)
             </label>
             <input
               id="goal-capital-input"
