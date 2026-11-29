@@ -419,6 +419,10 @@ export interface SelfUpgradeProposal {
   testCode: string;
   securityAuditPassed: boolean;
   securityAuditNotes: string;
+  sourceSha256?: string;
+  testSha256?: string;
+  verificationDigest?: string;
+  verifiedAt?: string;
   testStatus: 'pending' | 'passed' | 'failed';
   testReport: string;
   approvalStatus: 'awaiting_permission' | 'approved' | 'approved_deployed' | 'rejected';
