@@ -205,8 +205,10 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
   const from = parameters.From;
   const to = parameters.To;
   const recordingCallback = process.env.JERRY_PHONE_TWILIO_VOICEMAIL_WEBHOOK_URL?.trim();
+  const actionCallback = process.env.JERRY_PHONE_TWILIO_VOICE_ACTION_WEBHOOK_URL?.trim();
   if (!callSid || !/^CA[0-9a-fA-F]{32}$/.test(callSid) || !from || !to ||
-      !recordingCallback || !/^https:\/\//i.test(recordingCallback)) {
+      !recordingCallback || !/^https:\/\//i.test(recordingCallback) ||
+      !actionCallback || !/^https:\/\//i.test(actionCallback)) {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
     return;
   }
@@ -241,9 +243,45 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
         [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
       );
     }
-    xml(res, 200, buildInboundVoicemailTwiml(recordingCallback));
+    xml(res, 200, buildInboundVoicemailTwiml(recordingCallback, actionCallback));
   } catch {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
+  }
+});
+
+/** Mark the inbound call complete after Twilio exits the Record verb, including empty recordings. */
+jerryPhoneRouter.post('/webhooks/twilio/voice/action', async (req, res) => {
+  const parameters = verifyWebhook(req, 'JERRY_PHONE_TWILIO_VOICE_ACTION_WEBHOOK_URL');
+  if (!parameters) {
+    xml(res, 403, '<Response><Hangup/></Response>');
+    return;
+  }
+  const callSid = parameters.CallSid;
+  if (!callSid || !/^CA[0-9a-fA-F]{32}$/.test(callSid)) {
+    xml(res, 400, '<Response><Hangup/></Response>');
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE jerry_phone_calls SET call_status='completed',
+         ended_at=COALESCE(ended_at,now()),updated_at=now()
+       WHERE provider_call_sid=$1 AND direction='inbound' AND ended_at IS NULL
+       RETURNING id,user_id,phone_config_id`,
+      [callSid],
+    );
+    if (result.rowCount) {
+      const call = result.rows[0] as { id: string; user_id: number; phone_config_id: string };
+      const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
+      await pool.query(
+        `INSERT INTO jerry_phone_audit_events
+         (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+         VALUES($1,$2,$3,'call_status_changed',$4,$5,'{"status":"completed"}')`,
+        [randomUUID(), call.user_id, call.phone_config_id, call.id, eventHash],
+      );
+    }
+    xml(res, 200, '<Response><Hangup/></Response>');
+  } catch {
+    xml(res, 503, '<Response><Hangup/></Response>');
   }
 });
 
