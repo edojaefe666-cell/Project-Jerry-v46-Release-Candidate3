@@ -3,8 +3,8 @@ import { buildLiveResearchReview } from './researchReviewPipeline.ts';
 import type { ResearchSource } from './liveResearch.ts';
 
 const sources: ResearchSource[] = [
-  { title: 'One', url: 'https://alpha.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Extract one' },
-  { title: 'Two', url: 'https://beta.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Extract two' },
+  { title: 'One', url: 'https://alpha.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Extract one: customer demand increased by twelve percent.' },
+  { title: 'Two', url: 'https://beta.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Extract two: independent sales data shows demand increased.' },
 ];
 
 const review = buildLiveResearchReview({
@@ -15,9 +15,9 @@ const review = buildLiveResearchReview({
   candidates: [{
     claim: 'Demand is increasing.',
     evidence: [
-      { sourceUrl: sources[0].url, supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
-      { sourceUrl: sources[1].url, supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
-      { sourceUrl: 'https://forged.example/fake', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: sources[0].url, evidenceQuote: 'customer demand increased by twelve percent.', supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+      { sourceUrl: sources[1].url, evidenceQuote: 'independent sales data shows demand increased.', supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
+      { sourceUrl: 'https://forged.example/fake', evidenceQuote: 'forged passage that does not exist in retrieved material', supportsClaim: true, contradictsClaim: false, relevance: 1 },
     ],
   }],
 });
@@ -43,7 +43,7 @@ const unsupported = buildLiveResearchReview({
   sources,
   candidates: [{
     claim: 'A fabricated claim.',
-    evidence: [{ sourceUrl: 'https://not-retrieved.example/', supportsClaim: true, contradictsClaim: false, relevance: 1 }],
+    evidence: [{ sourceUrl: 'https://not-retrieved.example/', evidenceQuote: 'fabricated passage for the claim', supportsClaim: true, contradictsClaim: false, relevance: 1 }],
   }],
 });
 assert.equal(unsupported.claims[0].assessment, 'insufficient');
@@ -53,3 +53,14 @@ assert.throws(() => buildLiveResearchReview({
   id: 'bad', topic: 'Bad', createdAt: '2026-11-22T00:00:00.000Z', sources, candidates: [],
 }), /1–50/);
 console.log('researchReviewPipeline tests passed');
+
+const quoteMissing = buildLiveResearchReview({
+  id: 'research-review-3', topic: 'Market demand',
+  createdAt: '2026-11-22T00:00:00.000Z', sources,
+  candidates: [{ claim: 'Demand is increasing.', evidence: [
+    { sourceUrl: sources[0].url, evidenceQuote: 'This quote is invented and absent from the retrieved source.', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    { sourceUrl: sources[1].url, evidenceQuote: 'This other invented quote is absent too.', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+  ] }],
+});
+assert.equal(quoteMissing.claims[0].assessment, 'insufficient');
+assert.equal(quoteMissing.claims[0].independentSourceCount, 0);
