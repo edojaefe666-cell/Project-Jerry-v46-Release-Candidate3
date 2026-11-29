@@ -38,7 +38,13 @@ A further admission-boundary module has now been added, but is not wired to an H
 - Financial approval scopes now carry exact USD amount, recipient and purpose, compare the stored approval amount during worker validation, and reject amounts exceeding or lacking an explicit task USD budget.
 - Added unit tests for admission state, owner approval binding, dependency verification, action allowlists, financial amount/recipient/purpose and budget boundaries, plus a disposable-Postgres integration test for one-time admission and idempotent replay.
 
-The admission helper does not call a provider and no public route invokes it yet. The remaining Phase 5 release gate is wiring a guarded owner endpoint and worker composition only after Phase 4 acceptance, then verifying the integration on the current branch, Android 10 emulator acceptance, and confirming the pre-existing durable worker/ledger recovery gates still pass. Live dispatch remains disabled by design until separate adapter-specific security reviews are completed.
+A guarded owner endpoint now invokes the admission helper:
+- `POST /api/jerry/tasks/:taskId/admit` is authenticated, tenant-scoped from the verified owner UID, checks the shared emergency stop, validates a strict request shape, requires an idempotency header, and accepts only the exact action/payload/approval ID.
+- It is disabled unless `JERRY_TASK_ADMISSION_ENABLED=true`; the default is disabled. A disabled response confirms no approval reservation or admission occurred.
+- When explicitly enabled, the endpoint persists an admitted ledger row and audits the admission, but returns `dispatchPerformed:false` and `externalActionsPerformed:false`. It does not invoke a provider or worker.
+- `/api/jerry/execute-task` remains fail-closed. No worker poller/dispatcher is wired into the server process, so this endpoint cannot initiate external execution.
+
+The remaining Phase 5 release gate is endpoint/integration verification on the current branch, transactional audit review, Android 10 emulator acceptance, and confirmation that the pre-existing durable worker/ledger recovery gates still pass. Live dispatch remains disabled by design until Phase 4 acceptance and separate adapter-specific security reviews are completed.
 
 1. Materialize approved Phase 4 action drafts into canonical, owner-scoped Task Engine records with stable IDs and dependency edges.
 2. Implement a deterministic dispatcher that selects only ready tasks whose dependencies are verified complete.
