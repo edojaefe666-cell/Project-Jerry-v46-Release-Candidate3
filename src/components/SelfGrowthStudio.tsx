@@ -849,6 +849,11 @@ export function SelfGrowthStudio({
                     </p>
                     <h3 className="text-base font-semibold text-slate-900 mt-0.5">{proposal.title}</h3>
                     <p className="text-xs text-slate-600 mt-1">{proposal.summary}</p>
+                    <p className="text-[10px] text-slate-500 mt-1 break-all">
+                      {proposal.verificationDigest
+                        ? `Verified source/test fingerprint: ${proposal.verificationDigest}`
+                        : 'Source/test fingerprint recorded; awaiting isolated verification.'}
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
