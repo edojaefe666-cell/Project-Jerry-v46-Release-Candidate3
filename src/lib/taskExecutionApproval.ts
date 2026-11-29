@@ -57,6 +57,11 @@ export function buildTaskExecutionApprovalScope(input: {
        financialScope.amountUsd <= 0 || !financialScope.recipient || financialScope.purpose.length < 5)) {
     throw new Error('Financial task approval must bind an exact USD amount, recipient and purpose.');
   }
+  if (financialActions.includes(input.action) &&
+      (input.task.resourceBudget.maxUsdMinor === null ||
+       financialScope.amountUsd * 100 > input.task.resourceBudget.maxUsdMinor)) {
+    throw new Error('Financial task amount exceeds or lacks an explicit owner-approved task budget.');
+  }
   const bitcoinScope = input.action === 'bitcoin_transfer' ? {
     asset: input.payload.asset,
     network: input.payload.network,
