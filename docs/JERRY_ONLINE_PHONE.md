@@ -136,6 +136,7 @@ The development branch now contains:
 - `JERRY_PHONE_TWILIO_SMS_STATUS_WEBHOOK_URL`: exact public HTTPS URL configured for Twilio SMS status callbacks.
 - `JERRY_PHONE_TWILIO_VOICE_INBOUND_WEBHOOK_URL`: exact public HTTPS URL configured for inbound voice callbacks.
 - `JERRY_PHONE_TWILIO_VOICEMAIL_WEBHOOK_URL`: exact public HTTPS URL configured for completed voicemail recording callbacks.
+- `JERRY_PHONE_TWILIO_VOICE_ACTION_WEBHOOK_URL`: exact public HTTPS URL configured as the TwiML Record action callback.
 - `JERRY_PHONE_DATA_ENCRYPTION_KEY`: base64-encoded random 32-byte AES key, held only in the cloud secret manager and backed up/recovered under Jerry's key-management policy.
 
 Do not put any of these values in Android assets, source control, client JavaScript, logs or support tickets. A missing secret causes webhook processing to fail closed.
@@ -148,6 +149,7 @@ Do not put any of these values in Android assets, source control, client JavaScr
 - `POST /api/jerry/phone/webhooks/twilio/sms/inbound`: signature-verified inbound SMS; encrypted phone endpoints and body are persisted; webhook event IDs are deduplicated.
 - `POST /api/jerry/phone/webhooks/twilio/sms/status`: signature-verified outbound-message delivery callback. No outbound sender is currently enabled.
 - `POST /api/jerry/phone/webhooks/twilio/voice/inbound`: signature-verified incoming call; currently answers with a caller notice and a maximum 120-second voicemail recording prompt. Live app answering is not yet implemented.
+- `POST /api/jerry/phone/webhooks/twilio/voice/action`: signature-verified Record action callback, which closes the call record even when the caller leaves no message.
 - `POST /api/jerry/phone/webhooks/twilio/voicemail/recording`: signature-verified recording callback; downloads media only from the expected Twilio recording URL, encrypts it with AES-256-GCM and copies it to Jerry's private object storage.
 - `GET /api/jerry/phone/calls`: owner-only call history.
 - `GET /api/jerry/phone/voicemails`: owner-only voicemail index.
