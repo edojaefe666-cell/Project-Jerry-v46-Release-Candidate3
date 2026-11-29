@@ -144,6 +144,8 @@ export async function searchAcrossResearchProviders(input: {
   providers: readonly ResearchSearchProvider[];
   maxResults?: number;
   signal?: AbortSignal;
+  /** Called immediately before each individual provider adapter is invoked. */
+  beforeProviderRequest?: (providerId: string) => Promise<void>;
 }): Promise<MultiProviderResearchResult> {
   const query = input.query.trim();
   if (!query || query.length > 500) throw new Error('Research query must contain 1–500 characters.');
@@ -164,9 +166,12 @@ export async function searchAcrossResearchProviders(input: {
     ids.add(provider.id);
   }
   if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
-  const settled = await Promise.allSettled(input.providers.map(provider =>
-    provider.search({ query, maxResults: Math.min(5, maxResults), signal: input.signal }),
-  ));
+  const settled = await Promise.allSettled(input.providers.map(async provider => {
+    if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
+    await input.beforeProviderRequest?.(provider.id);
+    if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
+    return provider.search({ query, maxResults: Math.min(5, maxResults), signal: input.signal });
+  }));
   if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
   const sources: ResearchSource[] = [];
   const sourceIndexByUrl = new Map<string, number>();
