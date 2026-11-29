@@ -72,7 +72,7 @@ function validIso(value: string): number {
 }
 
 export class TrustedProviderReceiptKeyRegistry {
-  private readonly keys = new Map<string, { metadata: TrustedProviderReceiptKey; key: KeyObject }>();
+  private readonly keys = new Map<string, { metadata: TrustedProviderReceiptKey; key: KeyObject; revokedAt?: string }>();
 
   register(input: TrustedProviderReceiptKey): void {
     if (!input || !ID.test(input.providerName) || !ID.test(input.keyId) ||
@@ -101,6 +101,20 @@ export class TrustedProviderReceiptKeyRegistry {
     });
   }
 
+  /** Revoke one trust root immediately; revocation is irreversible within this registry instance. */
+  revoke(providerName: string, keyId: string, revokedAt: string): void {
+    const entry = this.keys.get(providerName + ':' + keyId);
+    const timestamp = validIso(revokedAt);
+    if (!entry || !Number.isFinite(timestamp)) throw new Error('Trusted receipt key or revocation timestamp is invalid.');
+    if (entry.revokedAt) return;
+    entry.revokedAt = new Date(timestamp).toISOString();
+  }
+
+  /** Add a new key ID for rotation; old keys remain verifiable only for receipts issued before revocation. */
+  rotate(input: TrustedProviderReceiptKey): void {
+    this.register(input);
+  }
+
   verify(receipt: SignedProviderReceipt, signatureHex: string, expected: TrustedReceiptExpectation): TrustedReceiptVerification {
     if (!receipt || receipt.schemaVersion !== 1 ||
         !ID.test(receipt.providerName) || !ID.test(receipt.keyId) ||
@@ -121,8 +135,8 @@ export class TrustedProviderReceiptKeyRegistry {
     }
     const keyStart = validIso(entry.metadata.notBefore);
     const keyEnd = validIso(entry.metadata.notAfter);
-    const revokedAt = entry.metadata.revokedAt === undefined ? Infinity : validIso(entry.metadata.revokedAt);
-    if (Number.isFinite(revokedAt) && now >= revokedAt) return { verified: false, reason: 'revoked_key' };
+    const revokedAt = entry.revokedAt === undefined ? Infinity : validIso(entry.revokedAt);
+    if (Number.isFinite(revokedAt) && (now >= revokedAt || validIso(receipt.issuedAt) >= revokedAt)) return { verified: false, reason: 'revoked_key' };
     if (now < keyStart) return { verified: false, reason: 'key_not_yet_valid' };
     if (now > keyEnd) return { verified: false, reason: 'key_expired' };
     if (receipt.providerName !== expected.providerName) return { verified: false, reason: 'provider_mismatch' };
