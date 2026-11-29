@@ -43,12 +43,12 @@ test('maps exact plan dependencies and preserves deadline and acceptance evidenc
   assert.match(draft.tasks[0].description, /Completion check: A source-linked market summary is reviewed/);
 });
 
-test('high-impact external actions remain optional and separately approval-gated', () => {
+test('high-impact external actions remain required and separately approval-gated', () => {
   const draft = createExecutionDraftFromGoalPlan(sourcePlan(), options());
   const external = draft.tasks[1];
   assert.equal(external.kind, 'external_action');
   assert.equal(external.requiresApproval, true);
-  assert.equal(external.optional, true);
+  assert.equal(external.optional, false);
   assert.equal(external.status, 'awaiting_approval');
   assert.match(external.approvalReason ?? '', /exact recipient or account, channel, action and final content/);
 });
@@ -96,10 +96,12 @@ test('financial and deployment actions receive distinct mandatory approval gates
   const deployment = draft.tasks.find((task) => task.title.startsWith('Deploy'))!;
   assert.equal(financial.kind, 'financial');
   assert.equal(financial.requiresApproval, true);
+  assert.equal(financial.optional, false);
   assert.equal(financial.status, 'awaiting_approval');
   assert.match(financial.approvalReason ?? '', /amount and currency, recipient or destination, purpose, funding source, fees, timing and risks/);
   assert.equal(deployment.kind, 'deployment');
   assert.equal(deployment.requiresApproval, true);
+  assert.equal(deployment.optional, false);
   assert.equal(deployment.status, 'awaiting_approval');
   assert.match(deployment.approvalReason ?? '', /exact version, production destination, scope, expected impact, rollback plan/);
 });
