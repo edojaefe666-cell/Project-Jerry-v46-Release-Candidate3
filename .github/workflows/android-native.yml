@@ -151,6 +151,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          # The hosted runner has ~6.5 GB free; the emulator's default
+          # userdata partition needs ~7.4 GB and aborts before ADB starts.
+          # Keep the Android 10 test image within the available disk budget.
+          disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
