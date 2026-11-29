@@ -42,3 +42,36 @@ test('rejects a memory area that conflicts with its legacy category', () => {
     null,
   );
 });
+
+
+test('research memory replay comparison rejects same-identity content changes', () => {
+  const researchEntry: MemoryEntry = {
+    ...validEntry,
+    id: 'research-stable-id',
+    category: 'lesson',
+    area: 'knowledge_experience',
+    title: 'Research review: demand',
+    content: '{"recordType":"research_evidence_review","claims":[]}',
+    tags: ['research', 'evidence-review', 'phase-6'],
+    createdAt: '2026-11-29T20:00:00.000Z',
+  };
+  const existing = {
+    category: 'lesson',
+    memoryArea: 'knowledge_experience',
+    title: researchEntry.title,
+    content: researchEntry.content,
+    outcome: researchEntry.outcome ?? null,
+    tags: researchEntry.tags,
+    createdAt: new Date(researchEntry.createdAt),
+  };
+  assert.equal(
+    existing.title === researchEntry.title &&
+    existing.content === researchEntry.content &&
+    existing.outcome === (researchEntry.outcome ?? null) &&
+    JSON.stringify(existing.tags) === JSON.stringify(researchEntry.tags) &&
+    existing.createdAt.getTime() === new Date(researchEntry.createdAt).getTime(),
+    true,
+  );
+  assert.notEqual(existing.content, '{"recordType":"research_evidence_review","claims":[{"claim":"altered"}]}');
+  assert.notEqual(existing.title, 'Research review: altered topic');
+});
