@@ -7,7 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
-import { createSelfUpgradeIntegrity, selfUpgradeIntegrityMatches } from './src/lib/selfUpgradeIntegrity.ts';
+import { createSelfUpgradeIntegrity, isSelfUpgradeApprovalReady } from './src/lib/selfUpgradeIntegrity.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
@@ -2439,8 +2439,7 @@ async function startServer() {
         if (target.kind === 'self_upgrade' && decision === 'approved') {
           const proposal = (current.selfUpgrades ?? []).find((item) => item.id === target.subjectId);
           if (!proposal) throw new Error('Self-upgrade proposal not found.');
-          if (!proposal.securityAuditPassed || proposal.testStatus !== 'passed' || !proposal.verifiedAt ||
-              !selfUpgradeIntegrityMatches(proposal.code, proposal.testCode, proposal)) {
+          if (!isSelfUpgradeApprovalReady(proposal)) {
             throw new Error('Self-upgrade cannot be approved: security, isolated tests and exact source/test digest verification must all pass. Re-verify the unchanged proposal.');
           }
         }
