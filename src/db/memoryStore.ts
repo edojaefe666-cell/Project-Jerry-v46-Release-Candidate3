@@ -88,6 +88,7 @@ export async function searchMemoryForUser(
     )!);
   }
   if (options.area) {
+    if (!MEMORY_AREAS.has(options.area)) throw new Error('Memory area is invalid.');
     conditions.push(eq(memoryEntries.memoryArea, options.area));
   }
   if (options.category && options.category !== 'all') {
