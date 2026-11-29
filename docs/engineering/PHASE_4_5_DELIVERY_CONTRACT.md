@@ -47,6 +47,7 @@ The guarded owner endpoint invokes the admission helper:
 Owner-visible execution history and reconciliation review are also implemented:
 - Authenticated `GET /api/jerry/tasks/executions/history` returns only the verified owner's execution ledger rows, attempt records, lifecycle event names/timestamps, provider reference, failure code and owner review notes. It does not return immutable action payloads or approval secrets.
 - The Android Tasks & Recovery screen can load this history, inspect attempts and lifecycle evidence, and record a bounded owner note as either `reviewed` or `needs_follow_up`.
+- For quarantined executions, the same screen can submit and reload owner-attested reconciliation evidence, including decision, source, reference, SHA-256 digest, observation time and owner statement. It explicitly warns that Jerry does not independently verify the referenced evidence.
 - Migration `0039_task_execution_owner_review_notes.sql` adds an append-only owner review-note table. Each note and its hash-chained security audit event commit in one transaction.
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
