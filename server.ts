@@ -41,7 +41,7 @@ import { assertTaskExecutionActionMatches } from './src/db/taskExecutionAdmissio
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
-import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
+import { saveMemoryEntryForUser, saveResearchMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
