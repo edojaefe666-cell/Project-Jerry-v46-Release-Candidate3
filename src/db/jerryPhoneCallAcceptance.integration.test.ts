@@ -19,7 +19,7 @@ test('Jerry incoming-call acceptance grants are owner-bound, immutable and consu
   const ownerUid = `phone-acceptance-owner-${suffix}`;
   const userIdResult = await pool.query(
     'INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',
-    [ownerUid, `phone-acceptance-${suffix}@example.invalid'],
+    [ownerUid, `phone-acceptance-${suffix}@example.invalid`],
   );
   const userId = userIdResult.rows[0].id as number;
   const deviceId = randomUUID();
