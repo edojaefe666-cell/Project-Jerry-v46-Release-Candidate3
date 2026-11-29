@@ -460,14 +460,14 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     const signatureHex=signEd25519(null,Buffer.from(serializeTrustedProviderReceipt(signedReceipt),'utf8'),privateKey).toString('hex');
     const trustedReceipt=await verifyAndRecordTrustedProviderReceipt({
       ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
-      signatureHex,registry,database:pool,now,
+      expectedProviderName:'fake-provider',signatureHex,registry,database:pool,now,
     });
     assert.equal(trustedReceipt.verification.verified,true);
     assert.equal(trustedReceipt.record.outcome,'settled');
     await assert.rejects(
       verifyAndRecordTrustedProviderReceipt({
         ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
-        signatureHex,registry,database:pool,now,
+        expectedProviderName:'fake-provider',signatureHex,registry,database:pool,now,
       }),
       /duplicate key|unique constraint/i,
       'A previously recorded provider/key/receipt identity must not be replayed.',
