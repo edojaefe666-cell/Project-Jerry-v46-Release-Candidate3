@@ -74,26 +74,50 @@ export function BookLearningStudio() {
 
   const processBook = async () => {
     if (!selectedFileId || busy) return;
-    setBusy(true); setMessage('Reading the private file, extracting text and analysing every chunk in order…'); setReport(null);
+    setBusy(true); setMessage('Preparing the private book and resuming from the last saved chunk…'); setReport(null);
     try {
-      const response = await apiFetch('/api/book-learning/process', {
-        method: 'POST', body: JSON.stringify({ fileId: selectedFileId, title: title.trim(), author: author.trim() }),
-      });
-      const payload = await response.json() as {
-        error?: string; book?: { title: string }; totalChunks?: number; processedChunks?: number;
-        extractedCharacters?: number; newLessons?: number; matchedLessons?: Array<{ title: string; disposition: string }>;
-        proposals?: UpgradeProposal[]; sourceCoverage?: string;
-      };
-      if (!response.ok || !payload.book || payload.sourceCoverage !== 'complete') throw new Error(payload.error || 'Jerry could not confirm complete source coverage.');
+      let completedPayload: {
+        book?: { title: string }; totalChunks?: number; processedChunks?: number;
+        extractedCharacters?: number; newLessons?: number; enrichedLessons?: number;
+        matchedLessons?: Array<{ title: string; disposition: string }>;
+        proposals?: UpgradeProposal[]; sourceCoverage?: string; status?: string;
+      } | null = null;
+      for (let requestIndex = 0; requestIndex < 122; requestIndex += 1) {
+        const response = await apiFetch('/api/book-learning/process', {
+          method: 'POST', body: JSON.stringify({ fileId: selectedFileId, title: title.trim(), author: author.trim() }),
+        });
+        const payload = await response.json() as {
+          error?: string; book?: { title: string }; totalChunks?: number; processedChunks?: number;
+          extractedCharacters?: number; newLessons?: number; enrichedLessons?: number;
+          matchedLessons?: Array<{ title: string; disposition: string }>;
+          proposals?: UpgradeProposal[]; sourceCoverage?: string; status?: string;
+        };
+        if (!response.ok) throw new Error(payload.error || 'Jerry could not process the next book chunk.');
+        if (payload.status === 'processing') {
+          setMessage(`Reading ${payload.book?.title || title || 'book'}: ${payload.processedChunks ?? 0}/${payload.totalChunks ?? 0} chunks saved. Jerry is continuing sequentially.`);
+          continue;
+        }
+        if (payload.status === 'completed' && payload.book && payload.sourceCoverage === 'complete') {
+          completedPayload = payload;
+          break;
+        }
+        throw new Error('Jerry did not confirm complete source coverage. The saved progress can be resumed.');
+      }
+      if (!completedPayload) throw new Error('The book exceeded the current 120-chunk processing limit or did not finish. Its saved progress can be resumed.');
       setReport({
-        book: payload.book, totalChunks: payload.totalChunks ?? 0, processedChunks: payload.processedChunks ?? 0,
-        extractedCharacters: payload.extractedCharacters ?? 0, newLessons: payload.newLessons ?? 0,
-        matchedLessons: payload.matchedLessons ?? [], proposals: payload.proposals ?? [], sourceCoverage: payload.sourceCoverage,
+        book: completedPayload.book!, totalChunks: completedPayload.totalChunks ?? 0,
+        processedChunks: completedPayload.processedChunks ?? 0,
+        extractedCharacters: completedPayload.extractedCharacters ?? 0,
+        newLessons: completedPayload.newLessons ?? 0,
+        matchedLessons: completedPayload.matchedLessons ?? [],
+        proposals: completedPayload.proposals ?? [],
+        sourceCoverage: completedPayload.sourceCoverage!,
       });
-      setMessage('Book analysis and shared-memory persistence completed.');
+      setMessage(`Book analysis completed. ${completedPayload.newLessons ?? 0} new lessons saved and ${completedPayload.enrichedLessons ?? 0} related lessons enriched.`);
       await load();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Book learning failed. No complete coverage was recorded.');
+      setMessage((error instanceof Error ? error.message : 'Book learning failed.') + ' Select the same book and run again to resume from saved chunks.');
+      await load();
     } finally { setBusy(false); }
   };
 
