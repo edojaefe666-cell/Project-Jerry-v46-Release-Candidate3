@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withSharedExecutionLease } from './executionControl.ts';
 import type { Task, TaskStatus, UUID } from '../lib/orchestration/model.ts';
 import type { TaskRepository } from '../lib/orchestration/orchestrator.ts';
 
@@ -89,35 +90,44 @@ export class PostgresTaskRepository implements TaskRepository {
         auditRecord.taskId !== task.id || auditRecord.to !== task.status) {
       throw new Error('Jerry task transition payload is internally inconsistent.');
     }
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      const updated = await client.query(
-        `UPDATE jerry_tasks
-         SET business_id=$3,status=$4,version=$5,task_json=$6::jsonb,updated_at=$7
-         WHERE task_id=$1 AND tenant_id=$2 AND version=$8 AND status=$9
-         RETURNING task_id`,
-        [task.id, task.tenantId, task.businessId, task.status, task.version,
-          JSON.stringify(task), task.updatedAt, expectedVersion, auditRecord.from],
-      );
-      if (!updated.rowCount) {
-        await client.query('ROLLBACK');
-        return false;
+    const persist = async (): Promise<boolean> => {
+      const client = await this.pool.connect();
+      try {
+        await client.query('BEGIN');
+        const updated = await client.query(
+          `UPDATE jerry_tasks
+           SET business_id=$3,status=$4,version=$5,task_json=$6::jsonb,updated_at=$7
+           WHERE task_id=$1 AND tenant_id=$2 AND version=$8 AND status=$9
+           RETURNING task_id`,
+          [task.id, task.tenantId, task.businessId, task.status, task.version,
+            JSON.stringify(task), task.updatedAt, expectedVersion, auditRecord.from],
+        );
+        if (!updated.rowCount) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+        await client.query(
+          `INSERT INTO jerry_task_transition_audit
+           (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [task.tenantId, task.id, task.version, auditRecord.actorId, auditRecord.action,
+            auditRecord.from, auditRecord.to, auditRecord.at, auditRecord.reason ?? null],
+        );
+        await client.query('COMMIT');
+        return true;
+      } catch (error) {
+        await rollback(client);
+        throw error;
+      } finally {
+        client.release();
       }
-      await client.query(
-        `INSERT INTO jerry_task_transition_audit
-         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [task.tenantId, task.id, task.version, auditRecord.actorId, auditRecord.action,
-          auditRecord.from, auditRecord.to, auditRecord.at, auditRecord.reason ?? null],
-      );
-      await client.query('COMMIT');
-      return true;
-    } catch (error) {
-      await rollback(client);
-      throw error;
-    } finally {
-      client.release();
+    };
+
+    // Queue admission and dispatch-state changes must observe the owner stop latch.
+    // A real worker must acquire its own lease for the full external side effect too.
+    if (auditRecord.to === 'queued' || auditRecord.to === 'executing') {
+      return withSharedExecutionLease(() => persist());
     }
+    return persist();
   }
 }
