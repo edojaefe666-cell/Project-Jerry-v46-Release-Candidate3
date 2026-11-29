@@ -8,7 +8,7 @@ import { apiFetch } from '../lib/apiClient';
 interface GoalsPlannerProps {
   goals: Goal[];
   executionDrafts: ExecutionGoal[];
-  onAddGoal: (goal: Goal) => void;
+  onAddGoal: (goal: Goal, executionDraft?: ExecutionGoal) => void;
   onToggleStep: (goalId: string, actionStepId: string) => void;
   onAuthorizeGoal: (goalId: string) => void;
 }
