@@ -192,6 +192,37 @@ export function createBookLessonMemoryEntry(
   };
 }
 
+/** Enrich an existing shared lesson with a related book perspective and traceable provenance. */
+export function enrichBookLessonMemoryEntry(
+  existing: MemoryEntry,
+  book: BookSource,
+  lesson: BookLessonCandidate,
+): MemoryEntry {
+  if (existing.area !== 'knowledge_experience' && existing.category !== 'lesson') {
+    throw new Error('Only an existing knowledge lesson may be enriched by book learning.');
+  }
+  const sourceKey = `book-lesson-source:${book.id}:${createBookCodeUpgradeFingerprint({
+    title: lesson.title, rationale: lesson.lesson, lessonIds: [], affectedAreas: [],
+    proposedChange: lesson.application ?? '', verificationPlan: [], risks: [], rollbackPlan: '',
+  }).slice(0, 24)}`;
+  if (existing.tags.includes(sourceKey)) return existing;
+  const source = [
+    `Related perspective from ${book.title}${book.author ? ` by ${book.author}` : ''}: ${lesson.lesson.trim()}`,
+    lesson.explanation?.trim() ? `Explanation: ${lesson.explanation.trim()}` : '',
+    lesson.application?.trim() ? `Application: ${lesson.application.trim()}` : '',
+    lesson.chapter ? `Chapter: ${lesson.chapter}` : '',
+    lesson.pageStart ? `Pages: ${lesson.pageStart}${lesson.pageEnd && lesson.pageEnd !== lesson.pageStart ? `–${lesson.pageEnd}` : ''}` : '',
+  ].filter(Boolean).join('\\n');
+  if (existing.content.length + source.length + 2 > 20_000) {
+    throw new Error('Existing lesson is too large to safely append book provenance; no existing knowledge was overwritten.');
+  }
+  return {
+    ...existing,
+    content: `${existing.content}\\n\\n${source}`,
+    tags: [...new Set([...existing.tags, 'book-learning', `book-id:${book.id}`, sourceKey])].slice(0, 30),
+  };
+}
+
 export interface BookCodeUpgradeSuggestion {
   title: string;
   rationale: string;
