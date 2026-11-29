@@ -194,3 +194,5 @@ This is only the invite-receive foundation:
 Twilio SDK reference: `Voice.handleMessage(Context, Map<String,String>, MessageListener)`, with `onCallInvite` and `onCancelledCallInvite` callbacks. The SDK documentation requires keeping the invite object alive until accepted, rejected, or cancelled.
 
 The trusted Android WebMessage bridge also exposes the owner-triggered `requestIncomingCallNotifications` command. On Android 13 and newer it invokes the system notification permission prompt and returns the grant result to the requesting trusted main-frame UI; on Android 10–12 it reports that no runtime notification permission is required. Jerry does not request this permission silently at app startup.
+
+The Online Phone panel now shows an Android-only **Allow alerts** control when the native bridge is present. It calls `requestNativeIncomingCallNotifications` only after the owner taps it and displays the resulting permission state. This permission only enables the operating system to display the generic incoming-invite notification; it does not register the device with Twilio or enable call answering.
