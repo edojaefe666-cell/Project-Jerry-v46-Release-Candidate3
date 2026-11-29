@@ -44,7 +44,7 @@ import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, saveResearchMemoryEntryForUser, searchMemoryForUser, getMemoryEntryForUserById } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
-import { searchLiveResearch } from './src/lib/liveResearch.ts';
+import { searchLiveResearch, searchAcrossResearchProviders, createConfiguredResearchProviders } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
@@ -1695,9 +1695,17 @@ async function startServer() {
       res.status(400).json({ error: 'Research topic must contain 1–500 characters.' });
       return;
     }
-    const apiKey = process.env.TAVILY_API_KEY?.trim();
-    if (!apiKey) {
-      res.status(503).json({ error: 'Live research is not configured. No review was generated or saved.' });
+    const researchProviders = createConfiguredResearchProviders({
+      tavilyApiKey: process.env.TAVILY_API_KEY,
+      braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+      serperApiKey: process.env.SERPER_API_KEY,
+    });
+    if (researchProviders.length < 2) {
+      res.status(503).json({
+        error: 'Jerry requires at least two configured live search providers. Configure TAVILY_API_KEY, BRAVE_SEARCH_API_KEY and/or SERPER_API_KEY on the server. No review was generated or saved.',
+        configuredProviders: researchProviders.map(provider => provider.id),
+        requiredProviders: 2,
+      });
       return;
     }
     const execution = await registerSharedExecution();
@@ -1714,12 +1722,11 @@ async function startServer() {
         createdAt: new Date().toISOString(),
         signal: execution.signal,
       }, {
-        assertProviderSpend: () => assertHostedProviderSpendEnabled('Tavily live research review'),
+        assertProviderSpend: () => assertHostedProviderSpendEnabled('multi-provider live research review'),
         reserveProviderOperation: uid => reserveConfiguredProviderOperation(uid),
         retrieveSources: async (topic, signal) => withSharedExecutionLease(async () => {
           if (signal?.aborted) throw new Error('Research review was cancelled before retrieval.');
-          const result = await searchLiveResearch({ query: topic, apiKey, maxResults: 5, signal });
-          return result.sources;
+          return searchAcrossResearchProviders({ query: topic, providers: researchProviders, maxResults: 5, signal });
         }),
         generateClaimAnnotations: async ({ ownerUid, sources, signal }) => {
           const sourceContext = JSON.stringify(sources.map(source => ({
