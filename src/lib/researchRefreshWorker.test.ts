@@ -26,7 +26,7 @@ function harness(overrides: Partial<ResearchRefreshWorkerDependencies> = {}) {
  const calls:string[]=[];
  const deps:ResearchRefreshWorkerDependencies={
   workerEnabled:true,isEmergencyStopped:()=>false,
-  authorizeOwnerRefresh:async(uid,j)=>{calls.push('authorize:'+uid+':'+j.id);return {id:'auth-1',ownerUid:uid,jobId:j.id,reviewId:j.reviewId,topic:j.topic,maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()};},
+  consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>{calls.push('authorize:'+ownerUid+':'+jobId);return {id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic,maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()};},
   resolveOwnerEmail:async()=> 'owner@example.invalid',
   loadPreviousReviewForOwner:async(uid,id)=>{calls.push('load:'+uid+':'+id);return previous;},
   createReviewDependencies:()=>({
@@ -47,7 +47,7 @@ function harness(overrides: Partial<ResearchRefreshWorkerDependencies> = {}) {
 }
 test('disabled worker never claims or invokes dependencies',async()=>{const h=harness({workerEnabled:false});assert.deepEqual(await runOneOwnerResearchRefreshJob('owner-a',h.deps),{status:'disabled'});assert.deepEqual(h.calls,[]);});
 test('emergency stop before claim prevents any queue or provider work',async()=>{const h=harness({isEmergencyStopped:()=>true});assert.deepEqual(await runOneOwnerResearchRefreshJob('owner-a',h.deps),{status:'stopped'});assert.deepEqual(h.calls,[]);});
-test('owner authorization is required before loading review or calling provider',async()=>{const h=harness({authorizeOwnerRefresh:async()=>{throw new Error('Owner authorization denied.');}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'failed');assert.equal(h.calls.some(x=>x==='load:owner-a:review-a'),false);assert.equal(h.calls.some(x=>x==='fail:false'),true);});
+test('owner authorization is required before loading review or calling provider',async()=>{const h=harness({consumeAuthorization:async()=>{throw new Error('Owner authorization denied.');}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'failed');assert.equal(h.calls.some(x=>x==='load:owner-a:review-a'),false);assert.equal(h.calls.some(x=>x==='fail:false'),true);});
 test('job runs through the normal owner research pipeline and completes with lease fence',async()=>{const h=harness();const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'succeeded');assert.ok(h.calls.indexOf('authorize:owner-a:'+job.id)<h.calls.indexOf('load:owner-a:review-a'));assert.ok(h.calls.includes('reserve'));assert.ok(h.calls.includes('complete'));assert.ok(h.calls.includes('persist:true'));});
 test('owner mismatch or missing prior review fails before provider calls',async()=>{const h=harness({loadPreviousReviewForOwner:async()=>null});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'failed');assert.equal(h.calls.includes('retrieve'),false);});
 test('a claim returned for another owner is rejected before authorization',async()=>{const h=harness({queue:{claim:async()=>({...job,ownerUid:'owner-b'}),complete:async()=>true,fail:async()=> 'failed',get:async()=>job,renew:async()=>true}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'lease_lost');assert.equal(h.calls.some(x=>x.startsWith('authorize:')),false);});
@@ -71,7 +71,7 @@ test('owner cancellation during retrieval aborts the pipeline before generation 
  assert.equal(h.calls.includes('persist'),false);
 });
 test('authorization bound to another topic is terminally rejected before provider calls',async()=>{
- const h=harness({authorizeOwnerRefresh:async(uid,j)=>({id:'auth-1',ownerUid:uid,jobId:j.id,reviewId:j.reviewId,topic:'Different topic',maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()})});
+ const h=harness({consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>({id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic:'Different topic',maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()})});
  const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
  assert.equal(result.status,'failed');
  assert.equal(h.calls.includes('retrieve'),false);
