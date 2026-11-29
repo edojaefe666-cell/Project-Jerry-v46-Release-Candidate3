@@ -7,7 +7,7 @@ import {
   type TrustedProviderReceiptKeyRegistry,
 } from './taskExecutionTrustedReceipt.ts';
 
-export interface PersistedTrustedProviderKey extends TrustedProviderReceiptKey {
+export interface PersistedTrustedProviderKey extends Omit<TrustedProviderReceiptKey,'revokedAt'> {
   registeredBy:string;
   registeredAt:string;
   publicKeySha256:string;
@@ -28,7 +28,7 @@ function requiredActor(value:string):string {
 }
 
 export async function registerTrustedProviderKey(input:{
-  key:TrustedProviderReceiptKey;
+  key:Omit<TrustedProviderReceiptKey,'revokedAt'>;
   registeredBy:string;
   database?:Pool;
 }):Promise<PersistedTrustedProviderKey> {
