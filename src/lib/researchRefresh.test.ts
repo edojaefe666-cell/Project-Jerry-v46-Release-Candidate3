@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildResearchMemoryEntry } from './researchMemory.ts';
+import { buildResearchRefreshComparison } from './researchRefresh.ts';
+import type { FactVerificationResult } from './researchEvidence.ts';
+
+const claim = (text: string, assessment: FactVerificationResult['assessment']): FactVerificationResult => ({
+  claim: text, assessment, confidence: assessment === 'corroborated' ? 'moderate' : 'low',
+  supportingSources: [], contradictingSources: [], supportingSourceUrls: [], contradictingSourceUrls: [],
+  independentSourceCount: 0, staleSourceCount: 0, reasons: [],
+});
+const makeReview = (id: string, sources: Array<{ title: string; url: string; publishedDate: string | null; content: string }>,
+  claims: FactVerificationResult[], createdAt: string) => buildResearchMemoryEntry({
+  id, topic: 'Regional demand', createdAt, claims, sources,
+});
+const oldSources = [
+  { title: 'Market report', url: 'https://alpha.example/report', publishedDate: '2026-11-01', content: 'Original market size' },
+  { title: 'Industry data', url: 'https://beta.example/data', publishedDate: '2026-11-02', content: 'Original industry data' },
+];
+const newSources = [
+  { ...oldSources[0], content: 'Updated market size' },
+  { title: 'New survey', url: 'https://gamma.example/survey', publishedDate: '2026-11-20', content: 'New survey extract' },
+];
+const oldClaims = [claim('Demand is increasing.', 'corroborated'), claim('Revenue will double.', 'insufficient')];
+const newClaims = [claim('Demand is increasing.', 'conflicted'), claim('New customers prefer mobile.', 'insufficient')];
+
+test('compares source versions and claims while preserving both original snapshots', () => {
+  const previous = makeReview('review-old', oldSources, oldClaims, '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-new', newSources, newClaims, '2026-11-25T00:00:00.000Z');
+  const previousContent = previous.content;
+  const refreshedContent = refreshed.content;
+  const comparison = buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  });
+  const report = JSON.parse(comparison.content);
+  assert.equal(report.recordType, 'research_refresh_comparison');
+  assert.equal(report.previousReviewId, 'review-old');
+  assert.equal(report.refreshedReviewId, 'review-new');
+  assert.deepEqual(report.sourceChanges.map((item: { status: string }) => item.status).sort(),
+    ['changed', 'missing', 'new']);
+  assert.deepEqual(report.claimChanges.map((item: { status: string }) => item.status).sort(),
+    ['assessment_changed', 'new_claim', 'no_longer_observed']);
+  assert.equal(comparison.area, 'knowledge_experience');
+  assert.ok(comparison.tags.includes('research-refresh'));
+  assert.equal(previous.content, previousContent);
+  assert.equal(refreshed.content, refreshedContent);
+});
+
+test('reports unchanged source content independently of metadata changes', () => {
+  const previous = makeReview('review-a', [oldSources[0]], [oldClaims[0]], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-b', [{
+    ...oldSources[0], title: 'Revised title', publishedDate: '2026-11-05',
+  }], [claim('Demand is increasing.', 'corroborated')], '2026-11-25T00:00:00.000Z');
+  const report = JSON.parse(buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }).content);
+  assert.equal(report.sourceChanges[0].status, 'unchanged');
+  assert.equal(report.sourceChanges[0].titleChanged, true);
+  assert.equal(report.sourceChanges[0].publicationDateChanged, true);
+  assert.equal(report.claimChanges[0].status, 'unchanged');
+});
+
+test('produces deterministic append-only identity and rejects invalid comparisons', () => {
+  const previous = makeReview('review-a', oldSources, oldClaims, '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-b', newSources, newClaims, '2026-11-25T00:00:00.000Z');
+  const input = { previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z' };
+  assert.equal(buildResearchRefreshComparison(input).id, buildResearchRefreshComparison(input).id);
+  assert.throws(() => buildResearchRefreshComparison({ ...input, refreshed: previous }), /distinct/);
+  assert.throws(() => buildResearchRefreshComparison({ ...input, refreshedAt: 'invalid' }), /timestamp/);
+  const wrongTopic = makeReview('review-c', newSources, newClaims, '2026-11-25T00:00:00.000Z');
+  const changedTopic = { ...wrongTopic, content: wrongTopic.content.replace('Regional demand', 'Different topic') };
+  assert.throws(() => buildResearchRefreshComparison({ ...input, refreshed: changedTopic }), /topic/);
+  assert.throws(() => buildResearchRefreshComparison({ ...input, previous: { ...previous, content: '{bad json' } }), /JSON/);
+});
+
+test('rejects duplicate normalized claim keys rather than making ambiguous matches', () => {
+  const previous = makeReview('review-a', oldSources, [
+    claim('Demand is increasing.', 'corroborated'),
+    claim('DEMAND is increasing!', 'insufficient'),
+  ], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-b', newSources, newClaims, '2026-11-25T00:00:00.000Z');
+  assert.throws(() => buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }), /duplicate normalized claims/);
+});
