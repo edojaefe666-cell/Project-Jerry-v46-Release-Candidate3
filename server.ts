@@ -50,8 +50,8 @@ import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
 import { runOwnerResearchRefresh } from './src/lib/researchRefreshService.ts';
 import { planResearchRefreshSchedule } from './src/lib/researchRefreshScheduler.ts';
-import { enqueueResearchRefreshJob, listResearchRefreshJobsForOwner, cancelResearchRefreshJob, getResearchRefreshJobForOwner } from './src/db/researchRefreshQueueStore.ts';
-import { createResearchRefreshAuthorization } from './src/db/researchRefreshAuthorizationStore.ts';
+import { enqueueResearchRefreshJob, listResearchRefreshJobsForOwner, cancelResearchRefreshJob } from './src/db/researchRefreshQueueStore.ts';
+import { createAuthorizationForQueuedResearchRefreshJob } from './src/db/researchRefreshAuthorizationStore.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
@@ -1943,18 +1943,9 @@ async function startServer() {
     }
     const ownerUid = req.user!.uid;
     try {
-      const job = await getResearchRefreshJobForOwner({ ownerUid, jobId });
-      if (!job) {
-        res.status(404).json({ error: 'The selected research refresh job was not found in this owner workspace.' });
-        return;
-      }
-      if (job.status !== 'queued') {
-        res.status(409).json({ error: 'Only a queued research refresh job can receive a new authorization.' });
-        return;
-      }
       if ((body.maxCostMicros as number) > 0) assertHostedProviderSpendEnabled('owner-authorized research refresh');
-      const authorization = await withSharedExecutionLease(() => createResearchRefreshAuthorization({
-        ownerUid, jobId: job.id, reviewId: job.reviewId, topic: job.topic,
+      const authorization = await withSharedExecutionLease(() => createAuthorizationForQueuedResearchRefreshJob({
+        ownerUid, jobId, reviewId: '__resolved_in_transaction__', topic: '__resolved_in_transaction__',
         maxCostMicros: body.maxCostMicros as number,
         maxOperations: body.maxOperations as number,
         allowedProviderIds: body.allowedProviderIds as string[],
@@ -1962,7 +1953,7 @@ async function startServer() {
       }));
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json({
-        authorizationId: authorization.id, jobId: job.id,
+        authorizationId: authorization.id, jobId: authorization.job.id,
         maxCostUsd: (body.maxCostMicros as number) / 1_000_000,
         maxOperations: body.maxOperations,
         allowedProviderIds: body.allowedProviderIds,
