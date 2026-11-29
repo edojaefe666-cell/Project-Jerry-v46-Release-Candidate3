@@ -58,7 +58,6 @@ class MainActivity : AppCompatActivity() {
     private var pendingAudioPermission: PermissionRequest? = null
     private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
     private var pendingNotificationPermissionRequestId: String? = null
-    private var pendingVoiceAccept: PendingVoiceAccept? = null
     private var activeVoiceCall: Call? = null
     private var incomingCallReceiverRegistered = false
     private val incomingCallReceiver = object : BroadcastReceiver() {
@@ -81,22 +80,6 @@ class MainActivity : AppCompatActivity() {
                 .put("permission", "POST_NOTIFICATIONS").put("granted", granted).put("required", true).toString()
         )
     }
-
-    private val voiceAcceptPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val pending = pendingVoiceAccept
-        pendingVoiceAccept = null
-        if (pending == null) return@registerForActivityResult
-        if (granted) acceptPendingInvite(pending.callSid, pending.replyProxy, pending.requestId)
-        else replyToNative(pending.replyProxy, pending.requestId, false, "Microphone permission was denied; the call was not answered.")
-    }
-
-    private data class PendingVoiceAccept(
-        val callSid: String,
-        val replyProxy: JavaScriptReplyProxy,
-        val requestId: String
-    )
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
     private val audioPermissionLauncher = registerForActivityResult(
@@ -253,13 +236,10 @@ class MainActivity : AppCompatActivity() {
                     val callSid = message.optString("callSid")
                     require(callSid.matches(Regex("CA[0-9a-fA-F]{32}"))) { "Incoming call ID is invalid." }
                     require(PendingJerryCallInvites.find(callSid) != null) { "This incoming call is no longer available." }
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        acceptPendingInvite(callSid, replyProxy, requestId)
-                    } else {
-                        check(pendingVoiceAccept == null) { "A microphone permission request is already in progress." }
-                        pendingVoiceAccept = PendingVoiceAccept(callSid, replyProxy, requestId)
-                        voiceAcceptPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    require(ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        "Microphone permission must be granted before call authorization is consumed."
                     }
+                    acceptPendingInvite(callSid, replyProxy, requestId)
                     true
                 }
                 "rejectIncomingVoice" -> {
@@ -1037,7 +1017,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        pendingVoiceAccept = null
         try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
         activeVoiceCall = null
         pendingAudioPermission?.deny()
