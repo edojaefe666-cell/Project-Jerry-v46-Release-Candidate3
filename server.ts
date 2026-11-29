@@ -38,6 +38,7 @@ import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExe
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
+import { BookPatchDeliveryStore } from './src/db/bookPatchDeliveryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
@@ -1266,6 +1267,7 @@ async function startServer() {
   const opportunityRateLimit = createSharedOwnerRateLimiter('opportunity', 10, 60_000);
   const voiceRateLimit = createSharedOwnerRateLimiter('voice', 20, 60_000);
   const bookLearningRateLimit = createSharedOwnerRateLimiter('book-learning', 150, 60 * 60_000);
+  const bookPatchDeliveryStore = new BookPatchDeliveryStore();
   const bookTextCache = new Map<string, { text: string; book: BookSource }>();
 
   const encryptSecurityBackup = (payload: unknown, passphrase: string): string => {
@@ -2057,6 +2059,28 @@ async function startServer() {
     }
   });
 
+  app.get('/api/book-learning/review-decisions', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const decisions = await bookPatchDeliveryStore.listDecisions(req.user!.uid, rawLimit);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ decisions, count: decisions.length });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Book review decisions are unavailable.' });
+    }
+  });
+
+  app.get('/api/book-learning/patch-deliveries', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
+      const deliveries = await bookPatchDeliveryStore.listDeliveries(req.user!.uid, rawLimit);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ deliveries, count: deliveries.length });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Book patch review packages are unavailable.' });
+    }
+  });
+
   app.post('/api/book-learning/proposals/:id/decision', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     const decisionBody = req.body as { decision?: unknown; digest?: unknown };
     if (!decisionBody || typeof decisionBody !== 'object' || Array.isArray(decisionBody)) {
@@ -2097,6 +2121,12 @@ async function startServer() {
           return { status: 409, body: { error: 'This proposal has already received an owner decision.' } };
         }
         const status = decision === 'approve' ? 'owner_approved_for_code_review' : 'owner_rejected';
+        // Mirror the exact, owner-scoped decision into the durable review control plane.
+        // The store makes decisions immutable and idempotent across client retries.
+        await bookPatchDeliveryStore.decide(
+          req.user!.uid, entry.id, digest,
+          decision === 'approve' ? 'approved_for_code_review' : 'rejected',
+        );
         const updated = { ...entry, content: JSON.stringify({ ...saved, status, decidedAt: new Date().toISOString() }),
           tags: [...new Set([...entry.tags, status])].slice(0, 30) };
         const persisted = await saveMemoryEntryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', updated);
