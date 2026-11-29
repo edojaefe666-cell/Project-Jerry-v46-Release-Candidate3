@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { runOneOwnerResearchRefreshJob, type ResearchRefreshWorkerDependencies } from './researchRefreshWorker.ts';
 import type { ResearchRefreshJob } from '../db/researchRefreshQueueStore.ts';
 import type { MemoryEntry } from './types.ts';
+import { buildLiveResearchReview } from './researchReviewPipeline.ts';
 
 const job: ResearchRefreshJob = {
   id:'11111111-1111-4111-8111-111111111111',ownerUid:'owner-a',reviewId:'review-a',
@@ -11,7 +12,16 @@ const job: ResearchRefreshJob = {
   leaseToken:'22222222-2222-4222-8222-222222222222',leaseUntil:'2026-11-29T00:01:00.000Z',
   lastError:null,createdAt:'2026-11-29T00:00:00.000Z',updatedAt:'2026-11-29T00:00:00.000Z',
 } as ResearchRefreshJob;
-const previous = {id:'review-a',category:'lesson',area:'knowledge_experience',tags:['research','evidence-review'],content:JSON.stringify({topic:'Market demand'}),title:'prior',outcome:'insight',createdAt:'2026-11-28T00:00:00.000Z'} as MemoryEntry;
+const priorSources = [
+ {title:'A',url:'https://a.example/x',publishedDate:'2026-11-20',content:'Demand evidence alpha'},
+ {title:'B',url:'https://b.example/x',publishedDate:'2026-11-21',content:'Demand evidence beta'},
+];
+const previous = buildLiveResearchReview({
+ id:'review-a',topic:'Market demand',createdAt:'2026-11-28T00:00:00.000Z',sources:priorSources,
+ candidates:[{claim:'Demand is rising.',evidence:priorSources.map(source=>({
+  sourceUrl:source.url,quote:source.content,supportsClaim:true,contradictsClaim:false,relevance:0.9,
+ }))}],
+}).memoryEntry as MemoryEntry;
 function harness(overrides: Partial<ResearchRefreshWorkerDependencies> = {}) {
  const calls:string[]=[];
  const deps:ResearchRefreshWorkerDependencies={
