@@ -42,10 +42,18 @@ test('requires dependency satisfaction before queue and final dispatch', () => {
   assertTransitionGuards(task({ status: 'queued' }), 'executing', { actorId: id(4), authorizationValid: true, dependenciesSatisfied: true });
 });
 
-test('requires explicit owner approval when policy demands it', () => {
+test('requires explicit owner approval at authorization and every later execution boundary', () => {
   expectCode(() => assertTransitionGuards(task(), 'authorized', { actorId: id(4), authorizationValid: true, ownerApprovalRequired: true, approvalValid: false }), 'APPROVAL_REQUIRED');
   expectCode(() => assertTransitionGuards(task(), 'authorized', { actorId: id(4), authorizationValid: true, ownerApprovalRequired: true }), 'APPROVAL_REQUIRED');
   assertTransitionGuards(task(), 'authorized', { actorId: id(4), authorizationValid: true, ownerApprovalRequired: true, approvalValid: true });
+
+  const authorized = task({ status: 'authorized' });
+  expectCode(() => assertTransitionGuards(authorized, 'queued', { actorId: id(4), authorizationValid: true, dependenciesSatisfied: true, ownerApprovalRequired: true, approvalValid: false }), 'APPROVAL_REQUIRED');
+  assertTransitionGuards(authorized, 'queued', { actorId: id(4), authorizationValid: true, dependenciesSatisfied: true, ownerApprovalRequired: true, approvalValid: true });
+
+  const queued = task({ status: 'queued' });
+  expectCode(() => assertTransitionGuards(queued, 'executing', { actorId: id(4), authorizationValid: true, dependenciesSatisfied: true, ownerApprovalRequired: true, approvalValid: false }), 'APPROVAL_REQUIRED');
+  assertTransitionGuards(queued, 'executing', { actorId: id(4), authorizationValid: true, dependenciesSatisfied: true, ownerApprovalRequired: true, approvalValid: true });
 });
 
 test('requires evidence before verification handoff', () => {
