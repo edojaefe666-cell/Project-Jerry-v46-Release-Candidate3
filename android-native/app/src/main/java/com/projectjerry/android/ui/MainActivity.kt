@@ -848,8 +848,10 @@ class MainActivity : AppCompatActivity() {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
         val detail = JSONObject().put("callSid", callSid).put("state", state)
         webView.post {
+            val clearPending = state == "rejected" || state == "disconnected" || state == "failed" || state == "cancelled"
+            val clearScript = if (clearPending) "window.__jerryPendingIncomingCall=null;" else ""
             webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('jerry-native-call-state',{detail:$detail}))",
+                clearScript + "window.dispatchEvent(new CustomEvent('jerry-native-call-state',{detail:$detail}))",
                 null
             )
         }
@@ -860,7 +862,7 @@ class MainActivity : AppCompatActivity() {
         val detail = JSONObject().put("callSid", callSid).put("cancelled", cancelled)
         webView.post {
             webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('jerry-native-incoming-call',{detail:$detail}))",
+                "window.__jerryPendingIncomingCall=$detail;window.dispatchEvent(new CustomEvent('jerry-native-incoming-call',{detail:$detail}))",
                 null
             )
         }
