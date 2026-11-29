@@ -44,8 +44,30 @@ export function buildTaskExecutionApprovalScope(input: {
     throw new Error('The exact external action payload is required for task approval.');
   }
   const payloadJson = canonicalJson(input.payload);
+  const financialActions: SharedHighImpactAction[] = [
+    'outgoing_payment', 'purchase', 'subscription', 'contract', 'financial_commitment',
+  ];
+  const financialScope = financialActions.includes(input.action) ? {
+    amountUsd: input.payload.amountUsd,
+    recipient: String(input.payload.recipient ?? input.payload.destination ?? '').trim(),
+    purpose: String(input.payload.purpose ?? '').trim(),
+  } : {};
+  if (financialActions.includes(input.action) &&
+      (typeof financialScope.amountUsd !== 'number' || !Number.isFinite(financialScope.amountUsd) ||
+       financialScope.amountUsd <= 0 || !financialScope.recipient || financialScope.purpose.length < 5)) {
+    throw new Error('Financial task approval must bind an exact USD amount, recipient and purpose.');
+  }
+  const bitcoinScope = input.action === 'bitcoin_transfer' ? {
+    asset: input.payload.asset,
+    network: input.payload.network,
+    destination: input.payload.destination,
+    amount: input.payload.amount,
+    fee: input.payload.fee,
+  } : {};
   return {
     kind: 'jerry_task_execution',
+    ...financialScope,
+    ...bitcoinScope,
     ownerUid,
     taskId: input.task.id,
     tenantId: input.task.tenantId,
@@ -83,7 +105,9 @@ export function assertTaskExecutionApprovalMatches(
     throw new Error('Owner task approval is not active, unconsumed and correctly bound.');
   }
   const expectedHash = sha256(canonicalJson(expected));
-  if (!approval.scope || approval.scopeHash !== expectedHash ||
+  const expectedAmountUsd = typeof expected.amountUsd === 'number' ? expected.amountUsd : undefined;
+  if (approval.amountUsd !== expectedAmountUsd ||
+      !approval.scope || approval.scopeHash !== expectedHash ||
       canonicalJson(approval.scope) !== canonicalJson(expected)) {
     throw new Error('Owner approval does not exactly match this task definition, tenant, action and payload.');
   }
