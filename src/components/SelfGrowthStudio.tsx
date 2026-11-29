@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import {
   ALL_PROGRAMMING_LANGUAGES,
-  canDeploySelfUpgrade,
   evaluateDailyGrowthProgression,
   evaluateDailyLearningVelocity,
   evaluateHumanUnderstandingProgress,
@@ -832,7 +831,6 @@ export function SelfGrowthStudio({
         {/* Self-Upgrade Proposals Queue */}
         <div className="space-y-4 pt-2">
           {selfUpgrades.map((proposal) => {
-            const deployCheck = canDeploySelfUpgrade(proposal);
             const isVerifying = verifyingId === proposal.id;
             return (
               <article
@@ -868,21 +866,13 @@ export function SelfGrowthStudio({
                           )}
                           Run Verification Tests
                         </button>
-                        <button
-                          type="button"
-                          disabled={!deployCheck.allowed}
-                          onClick={() =>
-                            onUpdateUpgradeProposal(proposal.id, {
-                              approvalStatus: 'approved_deployed',
-                              deployedAt: new Date().toISOString(),
-                            })
-                          }
+                        <span
                           title={deployCheck.reason}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Grant Permission &amp; Deploy
-                        </button>
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                          Deployment locked — isolated review pipeline required
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
@@ -900,7 +890,7 @@ export function SelfGrowthStudio({
                     {proposal.approvalStatus === 'approved_deployed' && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                         <Sparkles className="w-3.5 h-3.5" />
-                        Deployed with Owner Permission
+                        Deployment status requires independent verification
                       </span>
                     )}
                   </div>
@@ -909,7 +899,7 @@ export function SelfGrowthStudio({
                 {/* Code & Tests Inspection */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-slate-700">Generated {proposal.language} Implementation</p>
+                    <p className="text-xs font-medium text-slate-700">Proposed {proposal.language} Implementation</p>
                     <pre className="p-3.5 rounded-lg bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
                       <code>{proposal.code}</code>
                     </pre>
