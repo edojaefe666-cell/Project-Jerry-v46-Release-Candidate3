@@ -272,26 +272,33 @@ export function SelfGrowthStudio({
   const handleVerifyProposal = async (proposal: SelfUpgradeProposal) => {
     setVerifyingId(proposal.id);
     try {
-      const response = await apiFetch('/api/jerry/verify-upgrade', {
+      const response = await apiFetch(`/api/jerry/self-upgrades/${encodeURIComponent(proposal.id)}/verify`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: proposal.code,
-          testCode: proposal.testCode,
-          language: proposal.language,
-        }),
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `self-upgrade-verify-${proposal.id}-${Date.now()}`,
+        },
+        body: JSON.stringify({}),
       });
       const data = (await response.json()) as {
         securityAuditPassed: boolean;
         securityAuditNotes: string;
         testStatus: 'passed' | 'failed';
         testReport: string;
+        sourceSha256?: string;
+        testSha256?: string;
+        verificationDigest?: string;
+        verifiedAt?: string;
       };
       onUpdateUpgradeProposal(proposal.id, {
         securityAuditPassed: data.securityAuditPassed,
         securityAuditNotes: data.securityAuditNotes,
         testStatus: data.testStatus,
         testReport: data.testReport,
+        sourceSha256: data.sourceSha256,
+        testSha256: data.testSha256,
+        verificationDigest: data.verificationDigest,
+        verifiedAt: data.verifiedAt,
       });
     } finally {
       setVerifyingId(null);
