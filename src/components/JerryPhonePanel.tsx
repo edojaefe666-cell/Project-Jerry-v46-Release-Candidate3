@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Phone, MessageSquare, Voicemail, RefreshCw, Wifi, WifiOff, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
+import { requestNativeIncomingCallNotifications } from '../lib/nativeDeviceSigning';
 
 type PhoneStatus = {
   provider: 'twilio';
@@ -57,6 +58,8 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
+  const [notificationPermission, setNotificationPermission] = useState<'unknown' | 'granted' | 'denied' | 'unavailable'>('unknown');
+  const [requestingNotifications, setRequestingNotifications] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!idToken) {
@@ -156,6 +159,18 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     if (voicemailUrl) URL.revokeObjectURL(voicemailUrl);
   }, [voicemailUrl]);
 
+  const requestCallNotifications = async () => {
+    setRequestingNotifications(true);
+    try {
+      const result = await requestNativeIncomingCallNotifications();
+      setNotificationPermission(result.granted ? 'granted' : 'denied');
+    } catch {
+      setNotificationPermission('unavailable');
+    } finally {
+      setRequestingNotifications(false);
+    }
+  };
+
   const playVoicemail = async (callId: string) => {
     if (!idToken) return;
     try {
@@ -227,6 +242,30 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
           <p className="mt-4 text-xs leading-5 text-slate-500">The app shows offline when no approved device heartbeat is received for 90 seconds. The cloud number may remain reachable independently.</p>
         </article>
       </div>
+
+      {typeof window !== 'undefined' && window.JerryNativeAuth && (
+        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-slate-950">Incoming-call notifications</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-600">
+                Allow Jerry to show an alert when a Twilio incoming-call invite is received. This does not enable live answering.
+              </p>
+              {notificationPermission !== 'unknown' && (
+                <p className="mt-2 text-xs text-slate-500">
+                  {notificationPermission === 'granted' ? 'Android notification permission granted.' :
+                    notificationPermission === 'denied' ? 'Permission not granted. You can change it in Android settings.' :
+                      'Native notification permission request is unavailable.'}
+                </p>
+              )}
+            </div>
+            <button type="button" onClick={() => void requestCallNotifications()} disabled={requestingNotifications || notificationPermission === 'granted'}
+              className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+              {requestingNotifications ? 'Requesting…' : notificationPermission === 'granted' ? 'Enabled' : 'Allow alerts'}
+            </button>
+          </div>
+        </article>
+      )}
 
       {!serviceActive && (
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
