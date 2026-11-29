@@ -65,7 +65,8 @@ test('produces deterministic append-only identity and rejects invalid comparison
   const refreshed = makeReview('review-b', newSources, newClaims, '2026-11-25T00:00:00.000Z');
   const input = { previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z' };
   assert.equal(buildResearchRefreshComparison(input).id, buildResearchRefreshComparison(input).id);
-  assert.throws(() => buildResearchRefreshComparison({ ...input, refreshed: previous }), /distinct/);
+  assert.equal(JSON.parse(buildResearchRefreshComparison({ ...input, refreshed: previous }).content).refreshedReviewId, previous.id);
+  assert.throws(() => buildResearchRefreshComparison({ ...input, refreshed: { ...previous, content: previous.content + ' ' } }), /identity collision/);
   assert.throws(() => buildResearchRefreshComparison({ ...input, refreshedAt: 'invalid' }), /timestamp/);
   const wrongTopic = makeReview('review-c', newSources, newClaims, '2026-11-25T00:00:00.000Z');
   const changedTopic = { ...wrongTopic, content: wrongTopic.content.replace('Regional demand', 'Different topic') };
