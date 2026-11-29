@@ -197,7 +197,8 @@ export function TasksRecovery({
     } finally { setSavingReviewId(null); }
   };
 
-  const defaultReconciliationDraft = (): ReconciliationDraft => ({decision:'unresolved',evidenceSource:'other',evidenceReference:'',evidenceSha256:'',observedAt:new Date().toISOString().slice(0,16),ownerStatement:''});
+  const localDateTimeInputValue = () => { const now=new Date(); return new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16); };
+  const defaultReconciliationDraft = (): ReconciliationDraft => ({decision:'unresolved',evidenceSource:'other',evidenceReference:'',evidenceSha256:'',observedAt:localDateTimeInputValue(),ownerStatement:''});
   const handleLoadReconciliation = async (executionId:string) => {
     try {
       const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/reconciliation');
@@ -208,7 +209,7 @@ export function TasksRecovery({
   };
   const handleSaveReconciliation = async (executionId:string) => {
     const draft=reconciliationDrafts[executionId] ?? defaultReconciliationDraft();
-    if(savingReconciliationId || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !draft.ownerStatement.trim()) return;
+    if(savingReconciliationId || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !Number.isFinite(new Date(draft.observedAt).getTime()) || !draft.ownerStatement.trim()) return;
     setSavingReconciliationId(executionId);
     try {
       const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/reconciliation',{
@@ -831,7 +832,7 @@ export function TasksRecovery({
                   <input value={draft.evidenceSha256} onChange={e=>updateDraft({evidenceSha256:e.target.value.toLowerCase()})} maxLength={64} placeholder="64-character SHA-256 digest of evidence" className="w-full rounded border p-2 font-mono text-xs"/>
                   <input type="datetime-local" value={draft.observedAt} onChange={e=>updateDraft({observedAt:e.target.value})} className="w-full rounded border p-2 text-xs"/>
                   <textarea rows={2} maxLength={2000} value={draft.ownerStatement} onChange={e=>updateDraft({ownerStatement:e.target.value})} placeholder="Describe exactly what was checked and what the evidence shows" className="w-full rounded border p-2 text-xs"/>
-                  <button type="button" disabled={savingReconciliationId!==null || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !draft.ownerStatement.trim()} onClick={()=>void handleSaveReconciliation(item.executionId)} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{savingReconciliationId===item.executionId?'Saving…':'Record owner attestation'}</button>
+                  <button type="button" disabled={savingReconciliationId!==null || !draft.evidenceReference.trim() || !/^[a-f0-9]{64}$/.test(draft.evidenceSha256) || !Number.isFinite(new Date(draft.observedAt).getTime()) || !draft.ownerStatement.trim()} onClick={()=>void handleSaveReconciliation(item.executionId)} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{savingReconciliationId===item.executionId?'Saving…':'Record owner attestation'}</button>
                 </div>;
               })()}
               {item.reviewNotes.map(note=><p key={note.noteId} className="text-xs text-slate-700"><strong>{note.disposition.replaceAll('_',' ')}:</strong> {note.note}</p>)}
