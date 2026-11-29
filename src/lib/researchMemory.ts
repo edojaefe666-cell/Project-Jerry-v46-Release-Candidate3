@@ -7,7 +7,7 @@ export function createResearchMemoryId(input: {
   sources: readonly { url: string; publishedDate?: string; content: string }[];
   claims: readonly FactVerificationResult[];
 }): string {
-  const topic = input.topic.trim().toLocaleLowerCase().replace(/\\s+/g, ' ');
+  const topic = input.topic.trim().toLowerCase().replace(/\\s+/g, ' ');
   if (!topic || input.sources.length < 1 || input.sources.length > 5) {
     throw new Error('Research identity requires a topic and 1–5 sources.');
   }
