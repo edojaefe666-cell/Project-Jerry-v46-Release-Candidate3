@@ -56,6 +56,7 @@ import { buildCanonicalTasksFromExecutionDraft } from './src/lib/goalPlanTaskRec
 import { buildTaskExecutionDryRun } from './src/lib/taskExecutionDryRun.ts';
 import { admitTaskExecution } from './src/db/taskExecutionAdmission.ts';
 import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './src/db/taskExecutionHistory.ts';
+import { addOwnerTaskExecutionReconciliation, listOwnerTaskExecutionReconciliations } from './src/db/taskExecutionReconciliation.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4614,6 +4615,62 @@ async function startServer() {
       }
       console.error('Jerry task execution review note failed:',error);
       res.status(503).json({ error:'Unable to save the owner execution review note.' });
+    }
+  });
+
+  // Reconciliation records are owner attestations only; they never clear quarantine or permit retry.
+  app.get('/api/jerry/tasks/executions/:executionId/reconciliation', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const items = await listOwnerTaskExecutionReconciliations(req.user!.uid,req.params.executionId);
+      res.json({ items, ledgerStatusChanged:false, retryAuthorized:false, dispatchPerformed:false, externalActionsPerformed:false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/valid owner and execution/i.test(message)) { res.status(400).json({error:message}); return; }
+      console.error('Jerry execution reconciliation lookup failed:',error);
+      res.status(503).json({error:'Unable to load owner reconciliation evidence.'});
+    }
+  });
+
+  app.post('/api/jerry/tasks/executions/:executionId/reconciliation', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string,unknown> : {};
+    const allowed = ['decision','evidenceSource','evidenceReference','evidenceSha256','observedAt','ownerStatement'];
+    if (Object.keys(body).some(key => !allowed.includes(key)) ||
+        !['confirmed_effect','confirmed_no_effect','unresolved'].includes(String(body.decision)) ||
+        !['provider_dashboard','bank_statement','blockchain_explorer','recipient_confirmation','service_record','other'].includes(String(body.evidenceSource)) ||
+        typeof body.evidenceReference !== 'string' || typeof body.evidenceSha256 !== 'string' ||
+        typeof body.observedAt !== 'string' || typeof body.ownerStatement !== 'string') {
+      res.status(400).json({error:'Provide an allowed decision, evidence source, reference, SHA-256 digest, observedAt and owner statement.'});
+      return;
+    }
+    try {
+      const reconciliation = await addOwnerTaskExecutionReconciliation({
+        ownerUid:req.user!.uid,
+        executionId:req.params.executionId,
+        decision:body.decision as 'confirmed_effect'|'confirmed_no_effect'|'unresolved',
+        evidenceSource:body.evidenceSource as 'provider_dashboard'|'bank_statement'|'blockchain_explorer'|'recipient_confirmation'|'service_record'|'other',
+        evidenceReference:body.evidenceReference,
+        evidenceSha256:body.evidenceSha256,
+        observedAt:body.observedAt,
+        ownerStatement:body.ownerStatement,
+      });
+      res.status(201).json({
+        reconciliation,
+        evidenceIndependentlyVerifiedByJerry:false,
+        ledgerStatusChanged:false,
+        retryAuthorized:false,
+        dispatchPerformed:false,
+        externalActionsPerformed:false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/valid owner|valid owner, execution|not found for this authenticated owner|only quarantined/i.test(message)) {
+        res.status(/not found for this authenticated owner/i.test(message) ? 404 : 400).json({error:message});
+        return;
+      }
+      if (/duplicate key|unique constraint/i.test(message)) { res.status(409).json({error:'This evidence digest and decision have already been recorded.'}); return; }
+      console.error('Jerry execution reconciliation submission failed:',error);
+      res.status(503).json({error:'Unable to save owner reconciliation evidence.'});
     }
   });
 
