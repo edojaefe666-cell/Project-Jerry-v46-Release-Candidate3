@@ -26,7 +26,7 @@ function harness(overrides: Partial<ResearchRefreshWorkerDependencies> = {}) {
  const calls:string[]=[];
  const deps:ResearchRefreshWorkerDependencies={
   workerEnabled:true,isEmergencyStopped:()=>false,
-  consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>{calls.push('authorize:'+ownerUid+':'+jobId);return {id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic,maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()};},
+  consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>{calls.push('authorize:'+ownerUid+':'+jobId);return {id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic,maxCostMicros:250000,maxOperations:3,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()};},
   resolveOwnerEmail:async()=> 'owner@example.invalid',
   loadPreviousReviewForOwner:async(uid,id)=>{calls.push('load:'+uid+':'+id);return previous;},
   createReviewDependencies:()=>({
@@ -75,7 +75,7 @@ test('owner cancellation during retrieval aborts the pipeline before generation 
  assert.equal(h.calls.includes('persist'),false);
 });
 test('authorization bound to another topic is terminally rejected before provider calls',async()=>{
- const h=harness({consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>({id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic:'Different topic',maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()})});
+ const h=harness({consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>({id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic:'Different topic',maxCostMicros:250000,maxOperations:3,allowedProviderIds:['tavily','model-x'],expiresAt:new Date(Date.now()+60000).toISOString(),consumedAt:new Date().toISOString()})});
  const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
  assert.equal(result.status,'failed');
  assert.equal(h.calls.includes('retrieve'),false);
@@ -84,7 +84,7 @@ test('authorization bound to another topic is terminally rejected before provide
 });
 
 test('expired or over-limit consumed authorization is rejected before provider work',async()=>{
- const h=harness({consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>({id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic,maxCostMicros:250000,maxOperations:2,allowedProviderIds:['tavily','model-x'],expiresAt:'2020-01-01T00:00:00.000Z',consumedAt:new Date().toISOString()})});
+ const h=harness({consumeAuthorization:async({ownerUid,jobId,reviewId,topic})=>({id:'33333333-3333-4333-8333-333333333333',ownerUid,jobId,reviewId,topic,maxCostMicros:250000,maxOperations:3,allowedProviderIds:['tavily','model-x'],expiresAt:'2020-01-01T00:00:00.000Z',consumedAt:new Date().toISOString()})});
  const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
  assert.equal(result.status,'failed');
  assert.equal(h.calls.includes('retrieve'),false);
