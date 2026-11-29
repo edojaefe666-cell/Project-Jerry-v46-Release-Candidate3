@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
 import { verifyResearchClaim, type FactVerificationResult } from './researchEvidence.ts';
@@ -123,6 +124,7 @@ export function buildLiveResearchReview(input: {
         supportsClaim: annotation.supportsClaim,
         contradictsClaim: annotation.contradictsClaim,
         relevance: annotation.relevance as number,
+        contentFingerprint: createHash('sha256').update(source.content.normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim()).digest('hex'),
       }];
     });
     return verifyResearchClaim({ claim: record.claim, evidence });
