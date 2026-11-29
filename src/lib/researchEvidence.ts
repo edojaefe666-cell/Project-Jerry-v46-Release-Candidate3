@@ -277,7 +277,12 @@ export interface ResearchCoverage {
   warning: string;
 }
 
+const MAX_RESEARCH_COVERAGE_ITEMS = 500;
+const MAX_RESEARCH_COVERAGE_URL_LENGTH = 2_048;
+const MAX_RESEARCH_PUBLICATION_DATE_LENGTH = 100;
+
 function canonicalCoverageUrl(value: string): string | null {
+  if (value.length > MAX_RESEARCH_COVERAGE_URL_LENGTH) return null;
   try {
     const url = new URL(value);
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
@@ -297,14 +302,20 @@ export function summarizeResearchCoverage(
   if (!(asOf instanceof Date) || Number.isNaN(asOf.getTime())) {
     throw new Error('Research coverage reference time must be a valid date.');
   }
+  if (!Array.isArray(sourceUrls) || !Array.isArray(sources) ||
+      sourceUrls.length > MAX_RESEARCH_COVERAGE_ITEMS || sources.length > MAX_RESEARCH_COVERAGE_ITEMS) {
+    throw new Error(`Research coverage inputs must each contain at most ${MAX_RESEARCH_COVERAGE_ITEMS} records.`);
+  }
   const allowed = new Map<string, { url: string; publishedDate: string | null }>();
   for (const source of sources) {
-    if (!source || typeof source.url !== 'string') continue;
+    if (!source || typeof source.url !== 'string' ||
+        (source.publishedDate !== null && (typeof source.publishedDate !== 'string' ||
+          source.publishedDate.length > MAX_RESEARCH_PUBLICATION_DATE_LENGTH))) continue;
     const canonical = canonicalCoverageUrl(source.url);
     if (canonical && !allowed.has(canonical)) allowed.set(canonical, source);
   }
   const selected = [...new Set(sourceUrls
-    .filter((url): url is string => typeof url === 'string')
+    .filter((url): url is string => typeof url === 'string' && url.length <= MAX_RESEARCH_COVERAGE_URL_LENGTH)
     .map(canonicalCoverageUrl)
     .filter((url): url is string => url !== null))]
     .filter(url => allowed.has(url));
