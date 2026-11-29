@@ -63,8 +63,8 @@ const SPECIALISTS: Record<BrainSpecialistId, BrainSpecialist> = {
 
 export function selectBrainSpecialist(message: string, task: ModelTask): BrainSpecialist {
   const value = message.trim().toLowerCase();
-  if (/\\b(security|privacy|vulnerability|threat|breach|incident|authentication|authorization|emergency stop)\\b/.test(value)) return SPECIALISTS.security_analyst;
-  if (/\\b(profit|revenue|expense|cash flow|wallet|bitcoin|btc|investment|investing|trading|forex|budget|financial)\\b/.test(value)) return SPECIALISTS.financial_analyst;
+  if (/\b(security|privacy|vulnerability|threat|breach|incident|authentication|authorization|emergency stop)\b/.test(value)) return SPECIALISTS.security_analyst;
+  if (/\b(profit|revenue|expense|cash flow|wallet|bitcoin|btc|investment|investing|trading|forex|budget|financial)\b/.test(value)) return SPECIALISTS.financial_analyst;
   if (task === 'coding') return SPECIALISTS.software_engineer;
   if (task === 'research') return SPECIALISTS.researcher;
   if (task === 'planning') return SPECIALISTS.strategist;
@@ -80,5 +80,5 @@ export function buildBrainSpecialistInstruction(specialist: BrainSpecialist): st
     ...specialist.method.map((item) => '- ' + item),
     'Non-negotiable boundaries:',
     ...specialist.boundaries.map((item) => '- ' + item),
-  ].join('\\n');
+  ].join('\n');
 }
