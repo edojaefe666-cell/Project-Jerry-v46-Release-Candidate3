@@ -9,7 +9,8 @@ type UpgradeProposal = {
   title: string;
   status: string;
   digest: string;
-  proposal: {
+  sourceBookTitle?: string;
+  proposal: { lessonIds: string[];
     title: string; rationale: string; affectedAreas: string[];
     proposedChange: string; verificationPlan: string[]; risks: string[]; rollbackPlan: string;
   };
@@ -183,6 +184,7 @@ export function BookLearningStudio() {
         {proposals.length === 0 ? <p className="text-xs text-slate-500">No book-derived code proposals are awaiting review.</p> : proposals.map(proposal => (
           <article key={proposal.id} className="rounded-lg border border-slate-200 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2"><h4 className="text-xs font-semibold text-slate-900">{proposal.proposal.title}</h4><span className="text-[10px] text-slate-500">{proposal.status.replaceAll('_', ' ')}</span></div>
+            <p className="text-xs text-slate-500">Source book: {proposal.sourceBookTitle || 'Owner-recommended book'} · linked lesson records: {proposal.proposal.lessonIds.join(', ')}</p>
             <p className="text-xs text-slate-600">{proposal.proposal.rationale}</p>
             <p className="text-xs text-slate-700"><strong>Proposed:</strong> {proposal.proposal.proposedChange}</p>
             <p className="text-xs text-slate-600"><strong>Areas:</strong> {proposal.proposal.affectedAreas.join(', ')}</p>
