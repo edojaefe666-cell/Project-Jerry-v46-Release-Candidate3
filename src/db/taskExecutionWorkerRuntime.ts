@@ -10,13 +10,14 @@ export interface TaskExecutionWorkerRuntimeConfig {
 }
 
 export type TaskExecutionWorkerCycleResult =
-  | { status: 'disabled'; dispatchPerformed: false; externalActionsPerformed: false }
+  | { status: 'disabled'; dispatchPerformed: false; externalActionsPerformed: false; externalActionsMayHaveOccurred: false }
   | {
       status: 'completed';
       recovery: RecoverExpiredTaskExecutionsResult;
       dispatch: TaskExecutionDispatchResult;
       dispatchPerformed: boolean;
       externalActionsPerformed: boolean;
+      externalActionsMayHaveOccurred: boolean;
     };
 
 /** Parse the opt-in worker switch. Missing or malformed values always disable it. */
@@ -59,6 +60,7 @@ export async function runTaskExecutionWorkerCycle(input: {
       status: 'disabled',
       dispatchPerformed: false,
       externalActionsPerformed: false,
+      externalActionsMayHaveOccurred: false,
     };
   }
 
@@ -79,10 +81,13 @@ export async function runTaskExecutionWorkerCycle(input: {
     status: 'completed',
     recovery,
     dispatch,
-    dispatchPerformed: dispatch.status === 'dispatched',
-    // A dispatched result means a registered provider was invoked; it is not
-    // reported as an external success unless the provider outcome confirms it.
+    dispatchPerformed: dispatch.status === 'dispatched' &&
+      dispatch.outcome.status !== 'cancelled',
     externalActionsPerformed: dispatch.status === 'dispatched' &&
       dispatch.outcome.status === 'succeeded',
+    // An uncertain provider outcome may have produced an external side effect;
+    // never collapse that state into a false no-action claim.
+    externalActionsMayHaveOccurred: dispatch.status === 'dispatched' &&
+      dispatch.outcome.status === 'reconciliation_required',
   };
 }
