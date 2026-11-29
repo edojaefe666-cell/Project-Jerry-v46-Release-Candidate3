@@ -1799,9 +1799,17 @@ async function startServer() {
       res.status(404).json({ error: 'The previous research review was not found in this owner workspace.' });
       return;
     }
-    const apiKey = process.env.TAVILY_API_KEY?.trim();
-    if (!apiKey) {
-      res.status(503).json({ error: 'Live research is not configured. No refresh was generated.' });
+    const researchProviders = createConfiguredResearchProviders({
+      tavilyApiKey: process.env.TAVILY_API_KEY,
+      braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+      serperApiKey: process.env.SERPER_API_KEY,
+    });
+    if (researchProviders.length < 2) {
+      res.status(503).json({
+        error: 'Jerry requires at least two configured live search providers. Configure at least two server-side search API keys. No refresh was generated.',
+        configuredProviders: researchProviders.map(provider => provider.id),
+        requiredProviders: 2,
+      });
       return;
     }
     const execution = await registerSharedExecution();
@@ -1814,12 +1822,11 @@ async function startServer() {
         ownerUid: uid, ownerEmail: email, previousReview, topic: body.topic.trim(),
         refreshedReviewId: randomUUID(), refreshedAt: new Date().toISOString(), signal: execution.signal,
       }, {
-        assertProviderSpend: () => assertHostedProviderSpendEnabled('Tavily live research refresh'),
+        assertProviderSpend: () => assertHostedProviderSpendEnabled('multi-provider live research refresh'),
         reserveProviderOperation: ownerUid => reserveConfiguredProviderOperation(ownerUid),
         retrieveSources: async (topic, signal) => withSharedExecutionLease(async () => {
           if (signal?.aborted) throw new Error('Research refresh was cancelled before retrieval.');
-          const retrieved = await searchLiveResearch({ query: topic, apiKey, maxResults: 5, signal });
-          return retrieved.sources;
+          return (await searchAcrossResearchProviders({ query: topic, providers: researchProviders, maxResults: 5, signal })).sources;
         }),
         generateClaimAnnotations: async ({ ownerUid, sources, signal }) => {
           const sourceContext = JSON.stringify(sources.map(source => ({
