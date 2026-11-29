@@ -1,4 +1,4 @@
-import { buildBrainSpecialistInstruction, selectBrainSpecialist, type BrainSpecialist } from './brainSpecialists';
+import { buildBrainSpecialistInstruction, selectBrainSpecialistTeam, type BrainSpecialist } from './brainSpecialists';
 import type { ModelTask } from './modelRouter';
 
 /**
@@ -19,6 +19,7 @@ export const JERRY_BRAIN_BASE_INSTRUCTION = [
 export interface JerryBrainInstruction {
   task: ModelTask;
   specialist: BrainSpecialist;
+  specialistTeam: BrainSpecialist[];
   systemInstruction: string;
 }
 
