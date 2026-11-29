@@ -1,0 +1,149 @@
+import type { MemoryEntry } from './types.ts';
+import { runOwnerResearchRefresh, type ResearchRefreshServiceDependencies } from './researchRefreshService.ts';
+import {
+  claimResearchRefreshJob, completeResearchRefreshJob, failResearchRefreshJob,
+  listResearchRefreshJobsForOwner, renewResearchRefreshLease,
+  type ResearchRefreshJob,
+} from '../db/researchRefreshQueueStore.ts';
+
+export interface ResearchRefreshWorkerDependencies {
+  workerEnabled: boolean;
+  isEmergencyStopped: () => boolean | Promise<boolean>;
+  /** Must verify a current, explicit owner authorization for this exact refresh and its provider-cost ceiling. */
+  authorizeOwnerRefresh: (ownerUid: string, job: ResearchRefreshJob) => Promise<void>;
+  resolveOwnerEmail: (ownerUid: string) => Promise<string>;
+  loadPreviousReviewForOwner: (ownerUid: string, reviewId: string) => Promise<MemoryEntry | null>;
+  createReviewDependencies: (ownerUid: string, ownerEmail: string) => ResearchRefreshServiceDependencies;
+  leaseMs?: number;
+  heartbeatMs?: number;
+  queue?: {
+    claim: typeof claimResearchRefreshJob;
+    complete: typeof completeResearchRefreshJob;
+    fail: typeof failResearchRefreshJob;
+    list: typeof listResearchRefreshJobsForOwner;
+    renew: typeof renewResearchRefreshLease;
+  };
+}
+export type ResearchRefreshWorkerResult =
+  | { status: 'disabled' | 'stopped' | 'empty' }
+  | { status: 'succeeded'; jobId: string; refreshedReviewId: string; comparisonId: string }
+  | { status: 'cancelled' | 'lease_lost' | 'failed'; jobId: string; detail: string };
+
+/**
+ * Executes at most one owner-scoped refresh job. This function is deliberately
+ * not wired to server startup: an operator must separately authorize and enable
+ * a worker. It never broadens an owner's authority or financial budget.
+ */
+export async function runOneOwnerResearchRefreshJob(
+  ownerUid: string,
+  dependencies: ResearchRefreshWorkerDependencies,
+): Promise<ResearchRefreshWorkerResult> {
+  if (dependencies.workerEnabled !== true) return { status: 'disabled' };
+  if (await dependencies.isEmergencyStopped()) return { status: 'stopped' };
+  const queue = dependencies.queue ?? {
+    claim: claimResearchRefreshJob, complete: completeResearchRefreshJob,
+    fail: failResearchRefreshJob, list: listResearchRefreshJobsForOwner,
+    renew: renewResearchRefreshLease,
+  };
+  const leaseMs = dependencies.leaseMs ?? 60000;
+  const heartbeatMs = dependencies.heartbeatMs ?? Math.max(2000, Math.floor(leaseMs / 3));
+  if (!Number.isSafeInteger(leaseMs) || leaseMs < 5000 || leaseMs > 300000 ||
+      !Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1000 || heartbeatMs >= leaseMs) {
+    throw new Error('Research refresh worker lease timing is invalid.');
+  }
+  // Authorization is checked before claiming so unauthorized work is not leased.
+  // The job itself is only known after claim; the owner-scoped authorization
+  // callback is therefore checked immediately after claim and before any provider call.
+  const job = await queue.claim({
+    ownerUid, workerEnabled: true, emergencyStopActive: false, leaseMs,
+  });
+  if (!job) return { status: 'empty' };
+  const controller = new AbortController();
+  let leaseLost = false;
+  let cancelled = false;
+  let heartbeatRunning = false;
+  const heartbeat = setInterval(async () => {
+    if (heartbeatRunning || controller.signal.aborted) return;
+    heartbeatRunning = true;
+    try {
+      if (await dependencies.isEmergencyStopped()) {
+        controller.abort(new Error('Emergency stop activated.'));
+        return;
+      }
+      const current = await queue.list({ ownerUid, limit: 100 });
+      const currentJob = current.find(item => item.id === job.id);
+      if (!currentJob || currentJob.status === 'cancelled') {
+        cancelled = true;
+        controller.abort(new Error('Job cancelled by owner.'));
+        return;
+      }
+      if (currentJob.status !== 'leased' || currentJob.leaseToken !== job.leaseToken) {
+        leaseLost = true;
+        controller.abort(new Error('Research refresh lease was lost.'));
+        return;
+      }
+      if (!await queue.renew({ ownerUid, jobId: job.id, leaseToken: job.leaseToken!, leaseMs })) {
+        leaseLost = true;
+        controller.abort(new Error('Research refresh lease renewal failed.'));
+      }
+    } catch {
+      leaseLost = true;
+      controller.abort(new Error('Research refresh lease heartbeat failed closed.'));
+    } finally {
+      heartbeatRunning = false;
+    }
+  }, heartbeatMs);
+  heartbeat.unref?.();
+  try {
+    await dependencies.authorizeOwnerRefresh(ownerUid, job);
+    if (controller.signal.aborted || await dependencies.isEmergencyStopped()) {
+      throw new Error('Emergency stop blocked research refresh before provider work.');
+    }
+    const ownerEmail = await dependencies.resolveOwnerEmail(ownerUid);
+    if (!ownerEmail.trim()) throw new Error('Owner identity could not be resolved.');
+    const previousReview = await dependencies.loadPreviousReviewForOwner(ownerUid, job.reviewId);
+    if (!previousReview || previousReview.id !== job.reviewId) {
+      throw new Error('The queued research review was not found in this owner workspace.');
+    }
+    if (controller.signal.aborted || await dependencies.isEmergencyStopped()) {
+      throw new Error('Emergency stop blocked research refresh before provider work.');
+    }
+    const refreshedAt = new Date().toISOString();
+    const refreshedReviewId = `refresh-${job.id}-${job.attemptCount}`;
+    const result = await runOwnerResearchRefresh({
+      ownerUid, ownerEmail, previousReview, topic: job.topic,
+      refreshedReviewId, refreshedAt, signal: controller.signal,
+    }, dependencies.createReviewDependencies(ownerUid, ownerEmail));
+    if (controller.signal.aborted || leaseLost || cancelled || await dependencies.isEmergencyStopped()) {
+      throw new Error('Research refresh stopped before job completion.');
+    }
+    const completed = await queue.complete({ ownerUid, jobId: job.id, leaseToken: job.leaseToken! });
+    if (!completed) {
+      leaseLost = true;
+      throw new Error('Research refresh lease expired before completion.');
+    }
+    return {
+      status: 'succeeded', jobId: job.id,
+      refreshedReviewId: result.refreshedReview.id, comparisonId: result.comparison.id,
+    };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Research refresh failed.';
+    if (cancelled) return { status: 'cancelled', jobId: job.id, detail };
+    if (leaseLost) return { status: 'lease_lost', jobId: job.id, detail };
+    // Emergency-stop and transient infrastructure failures are retried with a
+    // delay; authorization/identity failures are terminal and never retried.
+    const terminal = /authorization|owner workspace|owner identity|invalid|malformed|not found/i.test(detail);
+    try {
+      await queue.fail({
+        ownerUid, jobId: job.id, leaseToken: job.leaseToken!,
+        error: detail.slice(0, 1000), retryable: !terminal,
+        retryDelayMs: /emergency stop/i.test(detail) ? 300000 : 30000,
+      });
+    } catch {
+      return { status: 'lease_lost', jobId: job.id, detail: 'Failure could not be recorded under the current lease.' };
+    }
+    return { status: 'failed', jobId: job.id, detail };
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
