@@ -284,8 +284,8 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
       [expiredBeforeDispatch.executionId],
     );
-    const beforeDispatchRecovery=await recoverExpiredTaskExecutions(pool);
-    assert.equal(beforeDispatchRecovery.cancelledBeforeDispatch,1);
+    assert.equal(await claimNextTaskExecution(pool,{workerId:'lease-recovery-trigger-before-dispatch'}),null,
+      'The next worker poll must recover an expired pre-dispatch execution instead of replaying it.');
     const beforeDispatchRow=await pool.query(
       'SELECT status,finished_at FROM jerry_task_executions WHERE execution_id=$1',
       [expiredBeforeDispatch.executionId],
@@ -314,8 +314,8 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
       [expiredAfterDispatch.executionId],
     );
-    const afterDispatchRecovery=await recoverExpiredTaskExecutions(pool);
-    assert.equal(afterDispatchRecovery.reconciliationRequired,1);
+    assert.equal(await claimNextTaskExecution(pool,{workerId:'lease-recovery-trigger-after-dispatch'}),null,
+      'The next worker poll must quarantine an expired dispatched execution, never reclaim it.');
     const afterDispatchRow=await pool.query(
       'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
       [expiredAfterDispatch.executionId],
