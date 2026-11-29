@@ -36,6 +36,21 @@ test('receipt lookup does not call any adapter when registry is empty',async()=>
   assert.equal(db.calls.length,1);
 });
 
+test('emergency stop lease failure blocks all provider lookup attempts',async()=>{
+  const db=database();let adapterCalls=0;
+  const registry=new TaskExecutionReceiptLookupProviderRegistry();
+  registry.register({name:'trusted-provider',actions:[action],provider:{
+    lookupReceipt:async()=>{adapterCalls++;return null;},
+  }});
+  await assert.rejects(lookupAndRecordTrustedProviderReceipt({
+    ownerUid,executionId,signal:signal(),database:db.pool,providerRegistry:registry,
+    resolveProvider:async()=> 'trusted-provider',
+    withLease:async()=>{throw new Error('Jerry shared emergency stop is engaged.');},
+  }),/emergency stop is engaged/);
+  assert.equal(adapterCalls,0);
+  assert.equal(db.calls.length,0);
+});
+
 test('receipt lookup is restricted to quarantined executions',async()=>{
   const db=database('succeeded');
   await assert.rejects(lookupAndRecordTrustedProviderReceipt({
