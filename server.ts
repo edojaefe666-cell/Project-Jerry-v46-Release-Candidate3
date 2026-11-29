@@ -33,6 +33,7 @@ import { PostgresTaskRepository } from './src/db/taskRepository.ts';
 import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
 import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/model.ts';
 import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/orchestrator.ts';
+import { isOwnerManagedTaskStatus } from './src/lib/taskOwnerTransition.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -3830,10 +3831,6 @@ async function startServer() {
   // Owner transitions are limited to planning/review states. This route never
   // grants execution authority or admits work to the queue.
   const taskOrchestrator = new OrchestratorService(taskRepository);
-  const ownerManagedTaskStatuses = new Set([
-    'evaluated', 'planned', 'waiting_for_approval', 'blocked', 'cancelled', 'rejected',
-  ]);
-
   app.post('/api/jerry/tasks/:taskId/transition', requireAuth, async (req: AuthRequest, res) => {
     const taskId = req.params.taskId;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
@@ -3844,7 +3841,7 @@ async function startServer() {
       ? req.body as Record<string, unknown>
       : {};
     if (Object.keys(body).some((key) => !['to', 'reason'].includes(key)) ||
-        typeof body.to !== 'string' || !ownerManagedTaskStatuses.has(body.to) ||
+        typeof body.to !== 'string' || !isOwnerManagedTaskStatus(body.to) ||
         (body.reason !== undefined && (typeof body.reason !== 'string' || body.reason.trim().length > 500))) {
       res.status(400).json({
         error: 'Provide an allowed planning/review status and an optional reason of at most 500 characters.',
