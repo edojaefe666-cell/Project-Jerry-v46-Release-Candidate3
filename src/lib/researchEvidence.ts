@@ -271,34 +271,79 @@ export interface ResearchCoverage {
   independentPublisherDomains: string[];
   newestPublishedAt: string | null;
   oldestPublishedAt: string | null;
+  undatedSourceCount: number;
+  futureDatedSourceCount: number;
   status: 'no_sources' | 'single_publisher' | 'multi_publisher_unverified';
   warning: string;
 }
 
-/** Measures attribution coverage only; it never claims that a source proves a proposition. */
+function canonicalCoverageUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Measures retrieved-source attribution and date coverage only; it never claims factual support. */
 export function summarizeResearchCoverage(
   sourceUrls: readonly string[],
   sources: readonly { url: string; publishedDate: string | null }[],
+  asOf = new Date(),
 ): ResearchCoverage {
-  const allowed = new Map(sources.map(source => [source.url, source]));
-  const selected = [...new Set(sourceUrls)].filter(url => allowed.has(url));
+  if (!(asOf instanceof Date) || Number.isNaN(asOf.getTime())) {
+    throw new Error('Research coverage reference time must be a valid date.');
+  }
+  const allowed = new Map<string, { url: string; publishedDate: string | null }>();
+  for (const source of sources) {
+    if (!source || typeof source.url !== 'string') continue;
+    const canonical = canonicalCoverageUrl(source.url);
+    if (canonical && !allowed.has(canonical)) allowed.set(canonical, source);
+  }
+  const selected = [...new Set(sourceUrls
+    .filter((url): url is string => typeof url === 'string')
+    .map(canonicalCoverageUrl)
+    .filter((url): url is string => url !== null))]
+    .filter(url => allowed.has(url));
   const hosts = [...new Set(selected.map(normalizedHost).filter((host): host is string => Boolean(host)))].sort();
   // A publisher's parent host and subdomains are one source family. Do not
   // guess registrable domains across public-suffix boundaries.
   const domains = hosts.filter((host, index) =>
     !hosts.slice(0, index).some(existing => samePublisherFamily(existing, host)));
-  const dates = selected.map(url => allowed.get(url)?.publishedDate)
-    .filter((date): date is string => typeof date === 'string' && !Number.isNaN(new Date(date).getTime()))
-    .map(date => new Date(date).toISOString())
-    .sort();
+  const dates: number[] = [];
+  let undatedSourceCount = 0;
+  let futureDatedSourceCount = 0;
+  for (const url of selected) {
+    const publishedDate = allowed.get(url)?.publishedDate;
+    if (typeof publishedDate !== 'string' || !publishedDate.trim()) {
+      undatedSourceCount++;
+      continue;
+    }
+    const timestamp = Date.parse(publishedDate);
+    if (!Number.isFinite(timestamp)) {
+      undatedSourceCount++;
+      continue;
+    }
+    if (timestamp > asOf.getTime()) {
+      futureDatedSourceCount++;
+      continue;
+    }
+    dates.push(timestamp);
+  }
+  dates.sort((a, b) => a - b);
   const status: ResearchCoverage['status'] = selected.length === 0 ? 'no_sources'
     : domains.length < 2 ? 'single_publisher' : 'multi_publisher_unverified';
   return {
     sourceCount: selected.length,
     independentPublisherDomains: domains,
-    newestPublishedAt: dates.at(-1) ?? null,
-    oldestPublishedAt: dates[0] ?? null,
+    newestPublishedAt: dates.length ? new Date(dates[dates.length - 1]).toISOString() : null,
+    oldestPublishedAt: dates.length ? new Date(dates[0]).toISOString() : null,
+    undatedSourceCount,
+    futureDatedSourceCount,
     status,
-    warning: 'Source coverage is not fact verification. Read and independently assess the cited evidence before relying on this opportunity.',
+    warning: 'Source coverage is not fact verification. Undated and future-dated items are excluded from the date range; read and independently assess cited evidence before relying on this opportunity.',
   };
 }
