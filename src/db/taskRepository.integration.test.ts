@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
+import { getTaskTenantForOwner } from './taskTenant.ts';
 import { OrchestratorService } from '../lib/orchestration/orchestrator.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -43,6 +44,12 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
   const previousControl = await readSharedExecutionControl();
   const controlActor = 'task-repository-integration';
   const tenantId = randomUUID() as UUID;
+  const ownerUid = `task-tenant-integration-${randomUUID()}`;
+  const ownerEmail = `${ownerUid}@example.invalid`;
+  const resolvedTenant = await getTaskTenantForOwner(ownerUid, ownerEmail);
+  assert.match(resolvedTenant, /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.equal(await getTaskTenantForOwner(ownerUid, ownerEmail), resolvedTenant,
+    'The same authenticated owner must resolve to the same persistent tenant.');
   const otherTenantId = randomUUID() as UUID;
   const task = makeTask(tenantId, `task-${randomUUID()}`);
   try {
