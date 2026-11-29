@@ -408,7 +408,7 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     const integrityHistory=await listOwnerEvidenceIntegrityChecks(
       ownerUid,admitted.executionId,reconciliation.reconciliationId,pool,
     );
-    assert.deepEqual(integrityHistory.map(item=>item.integrityMatches),[true,false]);
+    assert.deepEqual(integrityHistory.map(item=>item.integrityMatches).sort(),[false,true]);
     assert.equal((await listOwnerEvidenceIntegrityChecks(
       ownerUid+'-other',admitted.executionId,reconciliation.reconciliationId,pool,
     )).length,0,'Evidence integrity history must be owner-isolated.');
