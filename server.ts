@@ -1746,7 +1746,7 @@ async function startServer() {
 
       const progressId = `book-progress-${createHash('sha256').update(`${uid}:${metadata.id}`).digest('hex').slice(0, 48)}`;
       const progressEntries = await searchMemoryForUser(uid, email, {
-        area: 'mission_projects', category: 'workflow', query: 'book-learning-progress', limit: 100,
+        area: 'mission_projects', category: 'workflow', query: `book-id:${metadata.id}`, limit: 100,
       });
       progressRecord = progressEntries.find(entry => entry.id === progressId) ?? null;
       let savedProgress: Record<string, unknown> = {};
@@ -1788,8 +1788,17 @@ async function startServer() {
         await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
       }
 
+      const currentProgress = JSON.parse(progressRecord!.content) as Record<string, unknown>;
+      if (currentProgress.status !== 'processing') {
+        progressRecord = {
+          ...progressRecord!,
+          content: JSON.stringify({ ...currentProgress, status: 'processing', updatedAt: new Date().toISOString() }),
+        };
+        await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+      }
+
       const chunkEntries = await searchMemoryForUser(uid, email, {
-        area: 'mission_projects', category: 'workflow', query: 'book-chunk-analysis', limit: 200,
+        area: 'mission_projects', category: 'workflow', query: `book-id:${book.id}`, limit: 200,
       });
       const analysisByIndex = new Map<number, BookChunkAnalysis>();
       for (const entry of chunkEntries) {
