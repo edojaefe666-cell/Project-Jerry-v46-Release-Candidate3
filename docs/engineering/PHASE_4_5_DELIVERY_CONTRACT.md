@@ -296,7 +296,7 @@ Stage 6.10 — owner-triggered provider connectivity verification:
 - Added tests for mixed provider outcomes, source/error redaction, duplicate adapter rejection and cancellation before adapter invocation. CI and Android release verification remain outstanding.
 
 
-Stage 6.11 — bounded and cancellation-safe provider health checks:
+Stage 6.12 — bounded and cancellation-safe provider health checks:
 - Connectivity probes now impose a per-provider deadline and race adapter completion against both timeout and cancellation. A non-cooperative adapter cannot hold the owner request open indefinitely; its underlying read-only operation may continue if the adapter ignores AbortSignal, so real adapters must still enforce transport-level cancellation.
 - Probe output is accepted only when every returned source record has a safe HTTP(S) URL, bounded non-empty title/content, and a valid or absent publication date. Malformed records fail closed and are not counted as reachable.
 - Check timestamps are validated before serialization. Timeout, malformed-response and cancellation outcomes expose only allowlisted status codes; no snippets, credentials or raw upstream errors are returned.
@@ -318,3 +318,10 @@ Stage 6.12 — publisher-family coverage accuracy:
 - Research coverage summaries now group a publisher parent host and its subdomains into one source family, matching the deterministic claim-verification rule. This prevents a parent page and its newsroom subdomain from being displayed as independent publisher coverage.
 - The implementation deliberately avoids guessing registrable domains across public-suffix boundaries; unrelated hosts such as separate .co.uk publishers remain distinct unless server-owned publisher metadata groups them.
 - Added tests for parent/subdomain grouping and unrelated public-suffix peers. Coverage remains explicitly labelled unverified publisher diversity, not proof of factual support.
+
+
+Stage 6.13 — independent publisher families for predictive signals:
+- Predictive scenario aggregation now counts at most one signal per publisher host family. A publisher's parent domain and subdomains cannot be counted as separate corroborating signals.
+- Signals that repeat an already-counted publisher family are excluded and surfaced as limiting factors. A directional scenario still requires at least two current, independently attributed signals.
+- Added regression coverage where four signals across two parent/subdomain families yield only two usable signals and retain low confidence.
+- This is conservative publisher-family deduplication, not proof that a source supports its signal or that publishers have independent ownership. No probabilities, guarantees or financial recommendations are introduced.
