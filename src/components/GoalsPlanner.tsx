@@ -8,7 +8,6 @@ import { apiFetch } from '../lib/apiClient';
 interface GoalsPlannerProps {
   goals: Goal[];
   executionDrafts: ExecutionGoal[];
-  onAddExecutionDraft: (draft: ExecutionGoal) => void;
   onAddGoal: (goal: Goal) => void;
   onToggleStep: (goalId: string, actionStepId: string) => void;
   onAuthorizeGoal: (goalId: string) => void;
@@ -17,7 +16,6 @@ interface GoalsPlannerProps {
 export function GoalsPlanner({
   goals,
   executionDrafts,
-  onAddExecutionDraft,
   onAddGoal,
   onToggleStep,
   onAuthorizeGoal,
@@ -52,8 +50,7 @@ export function GoalsPlanner({
       if (!response.ok || !data.goal) {
         throw new Error(data.error || 'Failed to build eight-level plan.');
       }
-      onAddGoal(data.goal);
-      if (data.executionDraft) onAddExecutionDraft(data.executionDraft);
+      onAddGoal(data.goal, data.executionDraft);
       setSelectedGoalId(data.goal.id);
       setObjective('');
     } catch (err) {
