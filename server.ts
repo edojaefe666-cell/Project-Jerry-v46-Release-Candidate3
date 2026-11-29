@@ -45,7 +45,7 @@ import { saveMemoryEntryForUser, saveResearchMemoryEntryForUser, searchMemoryFor
 import { listDueResearchRefreshOwnerUids } from './src/db/researchRefreshQueueStore.ts';
 import { createAuthorizedResearchRefreshDependencies } from './src/lib/authorizedResearchRefreshDependencies.ts';
 import { runDueResearchRefreshWorkerBatch } from './src/lib/researchRefreshWorkerRuntime.ts';
-import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
+import { generateWithModelFallback, providerConfigurationFromEnvironment, parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchAcrossResearchProviders, createConfiguredResearchProviders, checkResearchProviderConnectivity } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
@@ -6122,7 +6122,35 @@ async function startServer() {
             console.error('Research refresh worker paused: provider cost configuration is invalid.');
             return;
           }
-          const configuration = providerConfigurationFromEnvironment(process.env);
+          const searchProviders = providers.filter(provider => {
+            const estimate = searchCostMicros[provider.id];
+            return Number.isSafeInteger(estimate) && estimate > 0 && estimate <= 1_000_000_000_000;
+          });
+          if (searchProviders.length < 2) {
+            console.error('Research refresh worker paused: two search providers need explicit positive cost estimates.');
+            return;
+          }
+          const configuredModels = providerConfigurationFromEnvironment(process.env);
+          let modelPricing: ReturnType<typeof parseProviderPricingFromEnvironment>;
+          try {
+            modelPricing = parseProviderPricingFromEnvironment(process.env.JERRY_PROVIDER_MODEL_PRICING_JSON);
+          } catch {
+            console.error('Research refresh worker paused: hosted model pricing configuration is invalid.');
+            return;
+          }
+          const pricedRoutes = resolveModelRoute('research', configuredModels)
+            .filter(route => Boolean(modelPricing[`${route.provider}/${route.model}`]));
+          const pricedProviders = new Set(pricedRoutes.map(route => route.provider));
+          const configuration = {
+            google: pricedProviders.has('google') ? configuredModels.google : undefined,
+            openai: pricedProviders.has('openai') ? configuredModels.openai : undefined,
+            anthropic: pricedProviders.has('anthropic') ? configuredModels.anthropic : undefined,
+            local: undefined,
+          };
+          if (pricedRoutes.length === 0) {
+            console.error('Research refresh worker paused: no configured hosted model has an exact price entry.');
+            return;
+          }
           const batch = await runDueResearchRefreshWorkerBatch({
             workerEnabled: true,
             isEmergencyStopped: workerEmergencyStop,
@@ -6142,7 +6170,7 @@ async function startServer() {
                 createAuthorizedResearchRefreshDependencies({
                   ownerUid: uid,
                   authorization,
-                  providers,
+                  providers: searchProviders,
                   configuration,
                   estimateSearchCostMicros: (providerId) => searchCostMicros[providerId],
                   isEmergencyStopped: workerEmergencyStop,
