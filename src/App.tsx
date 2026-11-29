@@ -1458,7 +1458,6 @@ export default function App() {
                   }
                   onUpdateUpgradeProposal={(id, updates) =>
                     commitState((prev) => {
-                      const target = prev.selfUpgrades.find((u) => u.id === id);
                       // Client-side workspace state must never record a deployment.
                       // Only a separately verified release pipeline may do that.
                       if (updates.approvalStatus === 'approved_deployed') return prev;
