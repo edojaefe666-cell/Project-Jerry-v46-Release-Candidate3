@@ -80,7 +80,7 @@ export async function reserveAuthorizedResearchRefreshOperation(input:{
  throw new Error('Provider operation reservation is invalid.');
  const result=await q.query(`UPDATE jerry_research_refresh_authorizations
  SET reserved_cost_micros=reserved_cost_micros+$5,reserved_operations=reserved_operations+1
- WHERE id=$1 AND owner_uid=$2 AND job_id=$3 AND status='consumed'
+ WHERE id=$1 AND owner_uid=$2 AND job_id=$3 AND status='consumed' AND expires_at>now()
  AND allowed_provider_ids ? $4
  AND reserved_operations<max_operations
  AND reserved_cost_micros <= max_cost_micros-$5
