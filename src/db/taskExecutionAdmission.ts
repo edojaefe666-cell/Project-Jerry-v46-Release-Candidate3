@@ -53,6 +53,12 @@ function stableReservationId(ownerUid: string, tenantId: string, idempotencyKey:
   return 'jerry-task-' + sha256([ownerUid, tenantId, idempotencyKey].join('|')).slice(0, 48);
 }
 
+export function assertTaskExecutionActionMatches(task: Task, action: string): void {
+  if (!ACTIONS.has(action) || TASK_ACTION[task.kind] !== action) {
+    throw new Error('Requested action does not match the task kind approval policy.');
+  }
+}
+
 export function assertTaskExecutionAdmissionReady(input: {
   task: Task;
   dependencies: readonly Task[];
@@ -67,8 +73,7 @@ export function assertTaskExecutionAdmissionReady(input: {
   if (!task.authorizationId || task.authorizationId !== input.approvalId) {
     throw new Error('Task authorization reference must match the exact owner approval.');
   }
-  const requiredAction = TASK_ACTION[task.kind];
-  if (!requiredAction || !ACTIONS.has(requiredAction)) {
+  if (!TASK_ACTION[task.kind]) {
     throw new Error('Task kind is not in the explicitly supported high-impact execution registry.');
   }
   const byId = new Map(input.dependencies.map(dependency => [dependency.id, dependency]));
@@ -154,9 +159,7 @@ export async function admitTaskExecution(input: {
     ownerUid,
     approvalId: input.approvalId,
   });
-  if (TASK_ACTION[initialTask.kind] !== input.action) {
-    throw new Error('Requested action does not match the task kind approval policy.');
-  }
+  assertTaskExecutionActionMatches(initialTask, input.action);
   const reservationId = stableReservationId(ownerUid, input.tenantId, idempotencyKey);
   const approval = await reserveTaskExecutionApproval({
     approvalId: input.approvalId,
