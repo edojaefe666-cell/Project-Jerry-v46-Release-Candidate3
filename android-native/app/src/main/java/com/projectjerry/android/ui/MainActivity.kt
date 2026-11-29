@@ -781,6 +781,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
+        pendingNotificationPermissionReply = null
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
