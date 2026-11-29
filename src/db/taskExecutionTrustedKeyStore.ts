@@ -103,13 +103,13 @@ export async function loadTrustedProviderReceiptKeyRegistry(
   database:Pool=createPool(),
 ):Promise<TrustedProviderReceiptKeyRegistry> {
   const result=await database.query(
-    `SELECT key.provider_name AS "providerName",key.key_id AS "keyId",
-      key.public_key_pem AS "publicKeyPem",key.allowed_actions AS actions,
-      key.not_before AS "notBefore",key.not_after AS "notAfter",
+    `SELECT k.provider_name AS "providerName",k.key_id AS "keyId",
+      k.public_key_pem AS "publicKeyPem",k.allowed_actions AS actions,
+      k.not_before AS "notBefore",k.not_after AS "notAfter",
       revocation.revoked_at AS "revokedAt"
-     FROM jerry_trusted_provider_keys key
+     FROM jerry_trusted_provider_keys k
      LEFT JOIN jerry_trusted_provider_key_revocations revocation
-       ON revocation.provider_name=key.provider_name AND revocation.key_id=key.key_id
+       ON revocation.provider_name=k.provider_name AND revocation.key_id=k.key_id
      ORDER BY key.provider_name,key.key_id`,
   );
   const registry=createTrustedProviderReceiptKeyRegistry();
