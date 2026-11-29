@@ -57,6 +57,7 @@ import { buildTaskExecutionDryRun } from './src/lib/taskExecutionDryRun.ts';
 import { admitTaskExecution } from './src/db/taskExecutionAdmission.ts';
 import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './src/db/taskExecutionHistory.ts';
 import { addOwnerTaskExecutionReconciliation, listOwnerTaskExecutionReconciliations } from './src/db/taskExecutionReconciliation.ts';
+import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './src/db/taskExecutionEvidenceIntegrity.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4659,6 +4660,57 @@ async function startServer() {
       if (/duplicate key|unique constraint/i.test(message)) { res.status(409).json({error:'This evidence digest and decision have already been recorded.'}); return; }
       console.error('Jerry execution reconciliation submission failed:',error);
       res.status(503).json({error:'Unable to save owner reconciliation evidence.'});
+    }
+  });
+
+  app.get('/api/jerry/tasks/executions/:executionId/reconciliation/:reconciliationId/integrity-checks', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const checks=await listOwnerEvidenceIntegrityChecks(req.user!.uid,req.params.executionId,req.params.reconciliationId);
+      res.json({items:checks,sourceAuthenticityVerified:false,executionOutcomeVerified:false,ledgerStatusChanged:false,retryAuthorized:false,dispatchPerformed:false,externalActionsPerformed:false});
+    } catch(error) {
+      const message=error instanceof Error ? error.message : '';
+      if(/valid owner, execution and reconciliation/i.test(message)) { res.status(400).json({error:message}); return; }
+      console.error('Jerry evidence integrity history lookup failed:',error);
+      res.status(503).json({error:'Unable to load evidence integrity checks.'});
+    }
+  });
+
+  app.post('/api/jerry/tasks/executions/:executionId/reconciliation/:reconciliationId/integrity-checks', requireAuth, async (req: AuthRequest, res) => {
+    const body=req.body && typeof req.body==='object' && !Array.isArray(req.body) ? req.body as Record<string,unknown> : {};
+    if(Object.keys(body).some(key=>key!=='evidenceContent') || typeof body.evidenceContent!=='string') {
+      res.status(400).json({error:'Submit only evidenceContent as UTF-8 text.'});
+      return;
+    }
+    if(Buffer.byteLength(body.evidenceContent,'utf8')>65_536) {
+      res.status(413).json({error:'Evidence content exceeds the 65536-byte verification limit.'});
+      return;
+    }
+    try {
+      const check=await verifyOwnerEvidenceContent({
+        ownerUid:req.user!.uid,
+        executionId:req.params.executionId,
+        reconciliationId:req.params.reconciliationId,
+        evidenceContent:body.evidenceContent,
+      });
+      res.status(201).json({
+        check,
+        evidenceIntegrityVerified:check.integrityMatches,
+        sourceAuthenticityVerified:false,
+        executionOutcomeVerified:false,
+        evidenceContentPersisted:false,
+        ledgerStatusChanged:false,
+        retryAuthorized:false,
+        dispatchPerformed:false,
+        externalActionsPerformed:false,
+      });
+    } catch(error) {
+      const message=error instanceof Error ? error.message : '';
+      if(/valid owner, execution, reconciliation|between 1 byte|not found for this authenticated owner|only while the execution|stored evidence digest/i.test(message)) {
+        res.status(/not found for this authenticated owner/i.test(message) ? 404 : 400).json({error:message});
+        return;
+      }
+      console.error('Jerry evidence integrity verification failed:',error);
+      res.status(503).json({error:'Unable to verify evidence content integrity.'});
     }
   });
 
