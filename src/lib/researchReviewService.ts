@@ -14,9 +14,10 @@ export interface ResearchReviewServiceInput {
 export interface ResearchReviewServiceDependencies {
   assertProviderSpend: () => void;
   reserveProviderOperation: (ownerUid: string) => Promise<void>;
-  retrieveSources: (topic: string, signal?: AbortSignal) => Promise<readonly ResearchSource[] | MultiProviderResearchResult>;
-  generateClaimAnnotations: (input: { ownerUid: string; topic: string; sources: readonly ResearchSource[]; signal?: AbortSignal }) => Promise<{ text: string; provider: string; model: string }>;
+  retrieveSources: (topic: string, signal?: AbortSignal, beforeProviderRequest?: (providerId: string) => Promise<void>) => Promise<readonly ResearchSource[] | MultiProviderResearchResult>;
+  generateClaimAnnotations: (input: { ownerUid: string; topic: string; sources: readonly ResearchSource[]; signal?: AbortSignal; reserveAuthorizedOperation?: (provider: string, model: string, estimatedCostMicroUsd: number) => Promise<void> }) => Promise<{ text: string; provider: string; model: string }>;
   isEmergencyStopped: () => boolean | Promise<boolean>;
+  reserveAuthorizedModelOperation?: (input: { ownerUid: string; provider: string; model: string; estimatedCostMicroUsd: number }) => Promise<void>;
   persistForOwner: (ownerUid: string, ownerEmail: string, entry: MemoryEntry) => Promise<MemoryEntry>;
 }
 export interface ResearchReviewServiceResult {
@@ -41,7 +42,7 @@ export async function runOwnerResearchReview(
   dependencies.assertProviderSpend();
   await dependencies.reserveProviderOperation(input.ownerUid);
   await assertActive();
-  const retrieval = await dependencies.retrieveSources(input.topic.trim(), input.signal);
+  const retrieval = await dependencies.retrieveSources(input.topic.trim(), input.signal, dependencies.beforeResearchProviderRequest);
   const isMultiProviderResult = !Array.isArray(retrieval);
   const sources = isMultiProviderResult
     ? (retrieval as MultiProviderResearchResult).sources
@@ -55,6 +56,7 @@ export async function runOwnerResearchReview(
   await assertActive();
   const generated = await dependencies.generateClaimAnnotations({
     ownerUid: input.ownerUid, topic: input.topic.trim(), sources, signal: input.signal,
+    ...(dependencies.reserveAuthorizedModelOperation ? { reserveAuthorizedOperation: (provider: string, model: string, estimatedCostMicroUsd: number) => dependencies.reserveAuthorizedModelOperation!({ ownerUid: input.ownerUid, provider, model, estimatedCostMicroUsd }) } : {}),
   });
   await assertActive();
   const raw = generated.text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, '');
