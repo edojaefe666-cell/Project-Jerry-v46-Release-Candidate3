@@ -7,6 +7,8 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
+import { BookPatchDeliveryStore } from './src/db/bookPatchDeliveryStore.ts';
+import { prepareBookPatchDelivery } from './src/lib/bookCodeUpgradeDelivery.ts';
 import { createSelfUpgradeIntegrity, isSelfUpgradeApprovalReady } from './src/lib/selfUpgradeIntegrity.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
@@ -4120,6 +4122,108 @@ async function startServer() {
         proposals: [],
         financialExecutionAuthorized: false,
       });
+    }
+  });
+
+  // Book-derived code proposals use a separate review ledger. A review decision
+  // authorizes verification for review only; it never applies or deploys code.
+  const bookPatchDeliveryStore = new BookPatchDeliveryStore();
+
+  app.get('/api/jerry/book-patch-reviews', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const deliveries = await bookPatchDeliveryStore.listDeliveries(req.user!.uid, 50);
+      res.json({ deliveries, count: deliveries.length, applied: false, deployed: false });
+    } catch {
+      res.status(503).json({ error: 'Book patch reviews are temporarily unavailable.' });
+    }
+  });
+
+  app.get('/api/jerry/book-patch-reviews/:deliveryId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const delivery = await bookPatchDeliveryStore.getDelivery(req.user!.uid, String(req.params.deliveryId));
+      if (!delivery) { res.status(404).json({ error: 'Book patch review not found.' }); return; }
+      res.json({ delivery, applied: false, deployed: false });
+    } catch {
+      res.status(503).json({ error: 'Book patch review is temporarily unavailable.' });
+    }
+  });
+
+  app.post('/api/jerry/book-patch-reviews/:proposalId/decision', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown> : {};
+    if (Object.keys(body).some(key => key !== 'decision') ||
+        (body.decision !== 'approved_for_code_review' && body.decision !== 'rejected')) {
+      res.status(400).json({ error: 'Provide only decision: approved_for_code_review or rejected.' });
+      return;
+    }
+    try {
+      const uid = req.user!.uid;
+      const workspace = await getWorkspaceForUser(uid, req.user!.email ?? 'owner@jerry.workspace');
+      const proposal = workspace.selfUpgrades?.find(item => item.id === String(req.params.proposalId));
+      if (!proposal) { res.status(404).json({ error: 'Code proposal not found.' }); return; }
+      const proposalSha256 = createHash('sha256').update(JSON.stringify({
+        id: proposal.id, language: proposal.language, targetModule: proposal.targetModule,
+        title: proposal.title, code: proposal.code, testCode: proposal.testCode,
+      }), 'utf8').digest('hex');
+      const decision = await bookPatchDeliveryStore.decide(
+        uid, proposal.id, proposalSha256, body.decision as 'approved_for_code_review' | 'rejected',
+      );
+      res.json({ decision, applied: false, deployed: false });
+    } catch {
+      res.status(503).json({ error: 'Owner review decision could not be saved.' });
+    }
+  });
+
+  app.post('/api/jerry/book-patch-reviews/:proposalId/prepare', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const key = String(req.header('Idempotency-Key') ?? '').trim();
+    if (!key || key.length > 256 || /[\\r\\n]/.test(key)) {
+      res.status(400).json({ error: 'A valid Idempotency-Key header is required.' });
+      return;
+    }
+    try {
+      const uid = req.user!.uid;
+      const workspace = await getWorkspaceForUser(uid, req.user!.email ?? 'owner@jerry.workspace');
+      const proposal = workspace.selfUpgrades?.find(item => item.id === String(req.params.proposalId));
+      if (!proposal) { res.status(404).json({ error: 'Code proposal not found.' }); return; }
+      const proposalSha256 = createHash('sha256').update(JSON.stringify({
+        id: proposal.id, language: proposal.language, targetModule: proposal.targetModule,
+        title: proposal.title, code: proposal.code, testCode: proposal.testCode,
+      }), 'utf8').digest('hex');
+      const ownerDecision = await bookPatchDeliveryStore.getDecision(uid, proposal.id);
+      if (!ownerDecision || ownerDecision.decision !== 'approved_for_code_review' ||
+          ownerDecision.proposalSha256 !== proposalSha256) {
+        res.status(403).json({ error: 'Explicit owner approval for this exact proposal is required before code review.' });
+        return;
+      }
+      const audit = auditSelfProgrammedCode(proposal.code);
+      const isolatedTest = audit.passed
+        ? await runIsolatedTestsWithStop({ language: proposal.language, source: proposal.code, testCode: proposal.testCode })
+        : { status: 'failed' as const, report: 'Blocked by independent code security audit.' };
+      const delivery = prepareBookPatchDelivery({
+        deliveryId: createHash('sha256').update(uid + ':' + proposal.id + ':' + key).digest('hex'),
+        proposalId: proposal.id,
+        proposalDigest: proposalSha256,
+        approvedProposalDigest: ownerDecision.proposalSha256,
+        ownerDecision: 'owner_approved_for_code_review',
+        source: proposal.code,
+        testCode: proposal.testCode,
+        patch: proposal.code,
+        language: proposal.language,
+        isolatedTest,
+        independentSecurityAudit: audit.passed ? 'passed' : 'failed',
+        createdAt: new Date().toISOString(),
+      });
+      const saved = await bookPatchDeliveryStore.saveDelivery(uid, delivery);
+      res.status(saved.status === 'prepared_for_owner_review' ? 201 : 422).json({
+        delivery: saved, applied: false, deployed: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Book patch review preparation failed.';
+      if (/emergency stop is engaged/i.test(message)) {
+        res.status(423).json({ error: 'Jerry emergency stop is engaged. Verification was not started.' });
+        return;
+      }
+      res.status(503).json({ error: 'Book patch review preparation is temporarily unavailable.' });
     }
   });
 
