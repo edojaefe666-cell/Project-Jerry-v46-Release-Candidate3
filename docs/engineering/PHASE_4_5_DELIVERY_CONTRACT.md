@@ -302,3 +302,11 @@ Stage 6.11 — bounded and cancellation-safe provider health checks:
 - Check timestamps are validated before serialization. Timeout, malformed-response and cancellation outcomes expose only allowlisted status codes; no snippets, credentials or raw upstream errors are returned.
 - Added regression tests for a never-resolving adapter, owner cancellation against an adapter that ignores abort, malformed source records and invalid timestamps.
 - These checks establish bounded adapter responsiveness and response shape only. They do not establish source truth, publisher independence or semantic support. Live connectivity, CI, Android release checks and production activation remain unverified.
+
+
+
+
+Stage 6.11 — predictive-signal provenance hardening:
+- Predictive scenario signals now require 1–10 unique, credential-free HTTP(S) source URLs. Every URL in a signal must be valid; mixed valid/invalid attribution, duplicate canonical URLs (including fragment-only duplicates), and oversized source lists exclude that signal.
+- Invalid attribution is surfaced as a limiting factor and cannot contribute to a directional assessment. Existing freshness checks, minimum two-signal requirement, low/moderate confidence labels and no-probability disclaimer remain in force.
+- Added regression tests for unsafe mixed URL lists, duplicate references and source-list overflow. These deterministic checks improve provenance hygiene but do not prove that a source supports a signal or that a scenario will occur.
