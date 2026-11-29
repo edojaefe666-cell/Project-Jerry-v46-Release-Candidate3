@@ -38,6 +38,8 @@ export async function runOneOwnerResearchRefreshJob(
   ownerUid: string,
   dependencies: ResearchRefreshWorkerDependencies,
 ): Promise<ResearchRefreshWorkerResult> {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 256) throw new Error('Research refresh worker owner is invalid.');
+  ownerUid = ownerUid.trim();
   if (dependencies.workerEnabled !== true) return { status: 'disabled' };
   if (await dependencies.isEmergencyStopped()) return { status: 'stopped' };
   const queue = dependencies.queue ?? {
@@ -57,6 +59,9 @@ export async function runOneOwnerResearchRefreshJob(
     ownerUid, workerEnabled: true, emergencyStopActive: false, leaseMs,
   });
   if (!job) return { status: 'empty' };
+  if (job.ownerUid !== ownerUid || job.status !== 'leased' || !job.leaseToken) {
+    return { status: 'lease_lost', jobId: job.id, detail: 'Claimed job owner or lease identity did not match.' };
+  }
   const controller = new AbortController();
   let leaseLost = false;
   let cancelled = false;
