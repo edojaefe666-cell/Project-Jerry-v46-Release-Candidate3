@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { registerTrustedProviderKey, revokeTrustedProviderKey } from './taskExecutionTrustedKeyStore.ts';
+import { listTrustedProviderKeyAudit, registerTrustedProviderKey, revokeTrustedProviderKey } from './taskExecutionTrustedKeyStore.ts';
 
 function fakeDatabase(failAudit=false,revoking=false,alreadyRevoked=false) {
   const calls:string[]=[];
@@ -68,3 +68,25 @@ test('trusted provider key revocation rejects future-dated effective times',asyn
   assert.equal(fake.calls.length,0);
 });
 
+
+test('trusted provider key audit history is bounded and newest-first',async()=>{
+  let captured:{sql:string;values:unknown[]}|undefined;
+  const database={
+    query:async(sql:string,values:unknown[])=>{
+      captured={sql,values};
+      return {rows:[],rowCount:0};
+    },
+  } as unknown as Pool;
+  await listTrustedProviderKeyAudit(database,250);
+  assert.deepEqual(captured?.values,[250]);
+  assert.match(captured?.sql??'',/ORDER BY event_at DESC,audit_id DESC LIMIT \$1/);
+});
+
+test('trusted provider key audit history rejects invalid limits before querying',async()=>{
+  let queried=false;
+  const database={query:async()=>{queried=true;return {rows:[],rowCount:0};}} as unknown as Pool;
+  for(const limit of [0,-1,1.5,501,Number.NaN,Number.POSITIVE_INFINITY]) {
+    await assert.rejects(listTrustedProviderKeyAudit(database,limit),/between 1 and 500/);
+  }
+  assert.equal(queried,false);
+});
