@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCanonicalTasksFromExecutionDraft } from './goalPlanTaskRecords';
+import type { UUID } from './orchestration/model';
 
-const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}` as UUID;
 const draft = () => ({
   id: uuid(1), title: 'Test goal', description: 'A proposed goal', projectType: 'general' as const,
   targetOutcome: 'Validated result', status: 'proposed' as const, createdAt: '2026-11-29T12:00:00.000Z',
@@ -39,7 +40,7 @@ test('rejects missing dependencies, cycles, invalid IDs and downgraded approval 
 });
 
 test('rejects drafts that are not proposed', () => {
-  const value = draft(); value.status = 'approved';
+  const value = draft(); (value as { status: string }).status = 'approved';
   assert.throws(() => buildCanonicalTasksFromExecutionDraft(value, context), /proposed execution draft/);
 });
 
