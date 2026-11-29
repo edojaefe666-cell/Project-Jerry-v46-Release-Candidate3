@@ -14,6 +14,15 @@ type PhoneStatus = {
   activatedAt: string | null;
   paidActivationAllowed: false;
 };
+type JerryCall = {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  call_status: string;
+  duration_seconds: number | null;
+  voicemail_duration_seconds: number | null;
+  created_at: string;
+  has_voicemail: boolean;
+};
 type JerryVoicemail = {
   id: string;
   created_at: string;
@@ -41,6 +50,7 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
   const [status, setStatus] = useState<PhoneStatus | null>(null);
   const [messages, setMessages] = useState<PhoneMessage[]>([]);
   const [voicemails, setVoicemails] = useState<JerryVoicemail[]>([]);
+  const [calls, setCalls] = useState<JerryCall[]>([]);
   const [voicemailUrl, setVoicemailUrl] = useState<string | null>(null);
   const [playingVoicemailId, setPlayingVoicemailId] = useState<string | null>(null);
   const [voicemailNotice, setVoicemailNotice] = useState<string | null>(null);
@@ -101,6 +111,13 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       } else {
         setMessages([]);
         setInboxNotice('The inbox will be available after separate owner-approved activation.');
+      }
+      if (payload.serviceStatus === 'active' && payload.capabilities?.voice) {
+        const callResponse = await apiFetch('/api/jerry/phone/calls', { headers });
+        const callPayload = await callResponse.json().catch(() => ({}));
+        setCalls(callResponse.ok && Array.isArray(callPayload.calls) ? callPayload.calls as JerryCall[] : []);
+      } else {
+        setCalls([]);
       }
       if (payload.serviceStatus === 'active' && payload.capabilities?.voicemail) {
         const voicemailResponse = await apiFetch('/api/jerry/phone/voicemails', { headers });
@@ -265,6 +282,27 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
                 <span>{readableDate(message.receivedAt)}</span>
               </div>
               <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">{message.body}</p>
+            </div>
+          ))}
+        </div>
+      </article>
+
+      <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-950">Recent calls</h3>
+          <span className="text-xs text-slate-500">{calls.length} calls</span>
+        </div>
+        {calls.length === 0 && <p className="mt-3 text-sm text-slate-500">No incoming calls recorded yet.</p>}
+        <div className="mt-3 divide-y divide-slate-100">
+          {calls.map((call) => (
+            <div key={call.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="text-sm font-semibold capitalize text-slate-900">{call.direction} call · {call.call_status.replaceAll('_', ' ')}</p>
+                <p className="text-xs text-slate-500">{readableDate(call.created_at)}</p>
+              </div>
+              <span className="text-xs text-slate-500">
+                {call.has_voicemail ? `Voicemail ${call.voicemail_duration_seconds ?? 0}s` : 'No voicemail'}
+              </span>
             </div>
           ))}
         </div>
