@@ -44,7 +44,7 @@ import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, saveResearchMemoryEntryForUser, searchMemoryForUser, getMemoryEntryForUserById } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
-import { searchLiveResearch, searchAcrossResearchProviders, createConfiguredResearchProviders } from './src/lib/liveResearch.ts';
+import { searchAcrossResearchProviders, createConfiguredResearchProviders } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
