@@ -106,6 +106,8 @@ test('integrity check binds proposal, source, tests, patch and runner request', 
 test('integrity check refuses a delivery that is not review-ready or has been applied', () => {
   const delivery = prepareBookPatchDelivery(base);
   assert.equal(bookPatchDeliveryIntegrityMatches({ ...delivery, status: 'blocked' }, base), false);
-  assert.equal(bookPatchDeliveryIntegrityMatches({ ...delivery, applied: true }, base), false);
-  assert.equal(bookPatchDeliveryIntegrityMatches({ ...delivery, deployed: true }, base), false);
+  // Deliberately malformed runtime payloads must be rejected; cast through unknown
+  // because the public type correctly fixes these safety flags to literal false.
+  assert.equal(bookPatchDeliveryIntegrityMatches({ ...delivery, applied: true } as unknown as typeof delivery, base), false);
+  assert.equal(bookPatchDeliveryIntegrityMatches({ ...delivery, deployed: true } as unknown as typeof delivery, base), false);
 });
