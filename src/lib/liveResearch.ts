@@ -151,7 +151,10 @@ export async function searchAcrossResearchProviders(input: {
     throw new Error('Configure 1–8 research search providers.');
   }
   // Downstream review and memory contracts currently accept at most five source records.
-  const maxResults = Math.min(5, Math.max(1, Math.floor(input.maxResults ?? 5)));
+  if (input.maxResults !== undefined && (!Number.isInteger(input.maxResults) || input.maxResults < 1)) {
+    throw new Error('Research result limit must be a positive integer.');
+  }
+  const maxResults = Math.min(5, input.maxResults ?? 5);
   const ids = new Set<string>();
   for (const provider of input.providers) {
     if (!provider || typeof provider.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(provider.id) ||
@@ -176,6 +179,10 @@ export async function searchAcrossResearchProviders(input: {
         providerId: provider.id,
         reason: result.reason instanceof Error && result.reason.name === 'AbortError' ? 'provider_request_aborted' : 'provider_request_failed',
       });
+      return;
+    }
+    if (!Array.isArray(result.value)) {
+      failures.push({ providerId: provider.id, reason: 'provider_returned_invalid_source_list' });
       return;
     }
     succeeded.push(provider.id);
