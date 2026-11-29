@@ -106,19 +106,22 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
       contentFingerprints.add(item.contentFingerprint);
     }
     const identity = item.publisherIdentity;
+    let identityKey: string | null = null;
     if (identity !== undefined) {
       if (identity.registryVerified !== true || typeof identity.publisherId !== 'string' ||
           !/^[a-z0-9][a-z0-9._-]{1,99}$/i.test(identity.publisherId) ||
           (identity.syndicationGroupId !== null && (typeof identity.syndicationGroupId !== 'string' ||
             !/^[a-z0-9][a-z0-9._-]{1,99}$/i.test(identity.syndicationGroupId)))) continue;
-      const identityKey = identity.syndicationGroupId
+      identityKey = identity.syndicationGroupId
         ? `syndication:${identity.syndicationGroupId}`
         : `publisher:${identity.publisherId}`;
       if (publisherIdentityKeys.has(identityKey)) continue;
+    }
+    if ([...publisherHosts].some(existing => samePublisherFamily(existing, host))) continue;
+    if (identityKey) {
       publisherIdentityKeys.add(identityKey);
       registryIdentifiedSourceCount++;
     }
-    if ([...publisherHosts].some(existing => samePublisherFamily(existing, host))) continue;
     publisherHosts.add(host);
     if (item.supportsClaim) { support.add(host); supportUrls.add(item.sourceUrl); }
     if (item.contradictsClaim) { contradiction.add(host); contradictionUrls.add(item.sourceUrl); }
