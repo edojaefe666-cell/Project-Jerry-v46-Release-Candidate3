@@ -60,7 +60,7 @@ test('refresh uses owner-scoped review pipeline and appends a separate compariso
 
 test('emergency stop after refreshed snapshot blocks comparison persistence', async () => {
   let checks = 0;
-  const h = harness({ isEmergencyStopped: () => ++checks >= 5 });
+  const h = harness({ isEmergencyStopped: () => ++checks >= 6 });
   await assert.rejects(runOwnerResearchRefresh(input, h.dependencies), /emergency stop/i);
   assert.equal(h.persisted.length, 1);
   assert.equal(h.persisted[0].tags.includes('research-refresh'), false);
