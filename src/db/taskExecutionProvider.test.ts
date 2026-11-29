@@ -39,7 +39,7 @@ test('provider result metadata rejects non-object and non-JSON values', () => {
 
 test('provider result metadata enforces nesting, array, string, and byte limits', () => {
   assert.throws(() => validateProviderResultMetadata({
-    a: { b: { c: { d: { e: { f: { g: 'too deep' } } } } },
+    a: { b: { c: { d: { e: { f: { g: 'too deep' } } } } } },
   }), /nesting depth/);
   assert.throws(() => validateProviderResultMetadata({ items: Array(101).fill('x') }), /oversized array/);
   assert.throws(() => validateProviderResultMetadata({ note: 'x'.repeat(2_001) }), /oversized string/);
