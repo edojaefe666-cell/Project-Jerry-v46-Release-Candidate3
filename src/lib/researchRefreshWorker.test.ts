@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runOneOwnerResearchRefreshJob, type ResearchRefreshWorkerDependencies } from './researchRefreshWorker.ts';
-import type { ResearchRefreshJob } from '../db/researchRefreshQueueStore.ts';
+import type { ClaimedResearchRefreshJob } from '../db/researchRefreshQueueStore.ts';
 import type { MemoryEntry } from './types.ts';
 import { buildLiveResearchReview } from './researchReviewPipeline.ts';
 
@@ -11,7 +11,7 @@ const job: ResearchRefreshJob = {
   attemptCount:1,maxAttempts:4,availableAt:'2026-11-29T00:00:00.000Z',
   leaseToken:'22222222-2222-4222-8222-222222222222',leaseUntil:'2026-11-29T00:01:00.000Z',
   lastError:null,createdAt:'2026-11-29T00:00:00.000Z',updatedAt:'2026-11-29T00:00:00.000Z',
-} as ResearchRefreshJob;
+} as ClaimedResearchRefreshJob;
 const priorSources = [
  {title:'A',url:'https://a.example/x',publishedDate:'2026-11-20',content:'Demand evidence alpha'},
  {title:'B',url:'https://b.example/x',publishedDate:'2026-11-21',content:'Demand evidence beta'},
