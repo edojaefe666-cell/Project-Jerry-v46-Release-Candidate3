@@ -67,7 +67,10 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
 
   const search = options.search ?? searchLiveResearch;
   const generate = options.generate ?? generateWithModelFallback;
-  if (options.ownerUid) await reserveConfiguredProviderOperation(options.ownerUid);
+  if (options.ownerUid) {
+    const operationsToReserve = providers.length >= 2 ? providers.length : 1;
+    for (let index = 0; index < operationsToReserve; index++) await reserveConfiguredProviderOperation(options.ownerUid);
+  }
   else if (process.env.NODE_ENV === 'production') throw new OpportunityRadarError('Authenticated owner identity is required for research provider budgeting.',503,'OWNER_BUDGET_IDENTITY_REQUIRED');
   const query = `Current market demand, customer problems, competitors, pricing and legitimate business opportunities related to: ${interests.join('; ')}. Prioritize evidence relevant to Nigeria and the available capital of USD ${availableCapitalUsd}.`;
   const researchRequest = async () => {
