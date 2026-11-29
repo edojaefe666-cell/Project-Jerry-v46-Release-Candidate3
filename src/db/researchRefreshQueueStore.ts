@@ -44,7 +44,7 @@ export async function listDueResearchRefreshOwnerUids(limit = 20, q: Queryable =
     "SELECT DISTINCT owner_uid FROM jerry_research_refresh_jobs WHERE status='queued' AND available_at<=now() AND attempt_count<max_attempts ORDER BY owner_uid LIMIT $1",
     [limit],
   );
-  return result.rows.map(row => row.owner_uid).filter((uid): uid is string =>
+  return [...new Set(result.rows.map(row => row.owner_uid).filter((uid): uid is string =>
     typeof uid === 'string' && uid.trim().length > 0 && uid.length <= 256,
-  );
+  ))].slice(0, limit);
 }
