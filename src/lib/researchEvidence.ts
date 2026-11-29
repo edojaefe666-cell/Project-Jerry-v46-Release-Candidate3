@@ -21,6 +21,8 @@ export interface FactVerificationResult {
   confidence: 'low' | 'moderate' | 'high';
   supportingSources: string[];
   contradictingSources: string[];
+  supportingSourceUrls: string[];
+  contradictingSourceUrls: string[];
   independentSourceCount: number;
   staleSourceCount: number;
   reasons: string[];
@@ -53,6 +55,8 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
   const seen = new Set<string>();
   const support = new Set<string>();
   const contradiction = new Set<string>();
+  const supportUrls = new Set<string>();
+  const contradictionUrls = new Set<string>();
   let staleSourceCount = 0;
   const reasons: string[] = [];
 
@@ -74,8 +78,8 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
       continue;
     }
     if (item.relevance < 0.5) continue;
-    if (item.supportsClaim) support.add(host);
-    if (item.contradictsClaim) contradiction.add(host);
+    if (item.supportsClaim) { support.add(host); supportUrls.add(item.sourceUrl); }
+    if (item.contradictsClaim) { contradiction.add(host); contradictionUrls.add(item.sourceUrl); }
   }
 
   const overlap = [...support].some(host => contradiction.has(host));
@@ -97,6 +101,8 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     claim, assessment, confidence,
     supportingSources: [...support].sort(),
     contradictingSources: [...contradiction].sort(),
+    supportingSourceUrls: [...supportUrls].sort(),
+    contradictingSourceUrls: [...contradictionUrls].sort(),
     independentSourceCount: new Set([...support, ...contradiction]).size,
     staleSourceCount, reasons,
   };
