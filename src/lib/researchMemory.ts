@@ -28,6 +28,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         !['corroborated', 'conflicted', 'insufficient'].includes(claim.assessment) ||
         !['low', 'moderate', 'high'].includes(claim.confidence) ||
         !Array.isArray(claim.supportingSources) || !Array.isArray(claim.contradictingSources) ||
+        !Array.isArray(claim.supportingSourceUrls) || !Array.isArray(claim.contradictingSourceUrls) ||
         !Array.isArray(claim.reasons)) {
       throw new Error(`Research claim ${index + 1} is malformed.`);
     }
@@ -37,6 +38,8 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       confidence: claim.confidence,
       supportingSources: [...new Set(claim.supportingSources)].slice(0, 20),
       contradictingSources: [...new Set(claim.contradictingSources)].slice(0, 20),
+      supportingSourceUrls: [...new Set(claim.supportingSourceUrls)].filter(url => typeof url === 'string' && /^https?:\\/\\//i.test(url)).slice(0, 20),
+      contradictingSourceUrls: [...new Set(claim.contradictingSourceUrls)].filter(url => typeof url === 'string' && /^https?:\\/\\//i.test(url)).slice(0, 20),
       independentSourceCount: Math.max(0, Math.min(100, Math.floor(claim.independentSourceCount))),
       staleSourceCount: Math.max(0, Math.min(100, Math.floor(claim.staleSourceCount))),
       reasons: claim.reasons.slice(0, 10).map(reason => String(reason).slice(0, 500)),
