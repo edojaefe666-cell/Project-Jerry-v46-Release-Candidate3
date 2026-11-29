@@ -93,9 +93,9 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
       continue;
     }
     let stale = false;
-    const date = new Date(item.publishedAt);
-    if (Number.isNaN(date.getTime()) || date.getTime() > asOf.getTime()) stale = true;
-    else stale = asOf.getTime() - date.getTime() > maxAgeDays * 86_400_000;
+    const publishedAt = parseStrictPublicationDate(item.publishedAt);
+    if (publishedAt === null || publishedAt > asOf.getTime()) stale = true;
+    else stale = asOf.getTime() - publishedAt > maxAgeDays * 86_400_000;
     if (stale) {
       staleSourceCount++;
       continue;
@@ -227,9 +227,9 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" had invalid, duplicate, or unsafe source references.`);
       continue;
     }
-    const date = new Date(signal.observedAt);
-    if (Number.isNaN(date.getTime()) || date.getTime() > asOf.getTime() ||
-        asOf.getTime() - date.getTime() > 180 * 86_400_000) {
+    const observedAt = parseStrictPublicationDate(signal.observedAt);
+    if (observedAt === null || observedAt > asOf.getTime() ||
+        asOf.getTime() - observedAt > 180 * 86_400_000) {
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" was stale or invalidly dated.`);
       continue;
     }
@@ -365,8 +365,8 @@ export function summarizeResearchCoverage(
       undatedSourceCount++;
       continue;
     }
-    const timestamp = Date.parse(publishedDate);
-    if (!Number.isFinite(timestamp)) {
+    const timestamp = parseStrictPublicationDate(publishedDate);
+    if (timestamp === null) {
       undatedSourceCount++;
       continue;
     }
