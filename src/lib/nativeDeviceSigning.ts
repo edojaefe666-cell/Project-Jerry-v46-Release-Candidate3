@@ -121,17 +121,6 @@ function requestNative<T>(
   });
 }
 
-/** Registers this Android installation for incoming-only Twilio Voice pushes using a fresh backend token. */
-export async function registerNativeIncomingVoice(accessToken: string): Promise<void> {
-  if (typeof accessToken !== 'string' || accessToken.length < 100 || accessToken.length > 16_384) {
-    throw new Error('A valid short-lived incoming voice token is required.');
-  }
-  const reply = await requestNative<NativeBridgeReply>('registerIncomingVoice', { accessToken });
-  if (reply.registered !== true) {
-    throw new Error('Android did not confirm incoming-call registration.');
-  }
-}
-
 /** Requests notification permission only after an explicit owner action in Jerry's trusted UI. */
 export async function requestNativeIncomingCallNotifications(): Promise<{ granted: boolean; required: boolean }> {
   const reply = await requestNative<NativeBridgeReply>('requestIncomingCallNotifications');
