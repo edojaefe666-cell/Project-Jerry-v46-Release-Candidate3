@@ -119,6 +119,7 @@ export function buildLiveResearchReview(input: {
           ) ||
           !Number.isFinite(annotation.relevance) ||
           (annotation.relevance as number) < 0 || (annotation.relevance as number) > 1) return [];
+      const publisherIdentity = resolveResearchPublisherIdentity(source.url);
       return [{
         sourceUrl: source.url,
         publishedAt: source.publishedDate,
@@ -126,7 +127,7 @@ export function buildLiveResearchReview(input: {
         contradictsClaim: annotation.contradictsClaim,
         relevance: annotation.relevance as number,
         contentFingerprint: createHash('sha256').update(source.content.normalize('NFKC').toLowerCase().replace(/\\s+/g, ' ').trim()).digest('hex'),
-        ...(resolveResearchPublisherIdentity(source.url) ? { publisherIdentity: resolveResearchPublisherIdentity(source.url)! } : {}),
+        ...(publisherIdentity ? { publisherIdentity } : {}),
       }];
     });
     return verifyResearchClaim({ claim: record.claim, evidence });
