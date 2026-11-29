@@ -64,9 +64,10 @@ export function assertTaskExecutionApprovalMatches(
   expected: Record<string, unknown>,
   ownerUid: string,
   action: SharedHighImpactAction,
+  reservationId?: string,
 ): void {
   if (approval.ownerUid !== ownerUid || approval.action !== action || approval.status !== 'approved' ||
-      approval.consumedAt || approval.reservationId) {
+      approval.consumedAt || (approval.reservationId && approval.reservationId !== reservationId)) {
     throw new Error('Owner task approval is not active, unconsumed and correctly bound.');
   }
   const expectedHash = sha256(canonicalJson(expected));
@@ -96,7 +97,7 @@ export async function reserveTaskExecutionApproval(input: {
   );
   if (!approval) return null;
   try {
-    assertTaskExecutionApprovalMatches(approval, input.expectedScope, input.ownerUid, input.action);
+    assertTaskExecutionApprovalMatches(approval, input.expectedScope, input.ownerUid, input.action, input.reservationId);
     return approval;
   } catch (error) {
     await releaseSharedApprovalReservation(input.approvalId, input.ownerUid, input.reservationId);
