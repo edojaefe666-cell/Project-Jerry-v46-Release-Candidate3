@@ -155,7 +155,8 @@ jerryPhoneRouter.post('/webhooks/twilio/sms/status', async (req, res) => {
     await pool.query(
       `UPDATE jerry_phone_messages
        SET delivery_status=$2,provider_error_code=NULLIF($3,''),updated_at=now()
-       WHERE provider_message_sid=$1 AND direction='outbound'`,
+       WHERE provider_message_sid=$1 AND direction='outbound'
+         AND delivery_status NOT IN ('delivered','undelivered','failed')`,
       [sid, status, parameters.ErrorCode ?? ''],
     );
     xml(res, 200, '<Response></Response>');
