@@ -72,6 +72,15 @@ test('rejects malformed claims and evidence overflow', () => {
   assert.throws(() => verifyResearchClaim({ claim: 'x', evidence: Array(101).fill({}) }), /100/);
 });
 
+test('rejects non-finite evidence age limits instead of disabling stale-source checks', () => {
+  assert.throws(() => verifyResearchClaim({
+    claim: 'A claim',
+    maxAgeDays: Number.NaN,
+    asOf,
+    evidence: [],
+  }), /maxAgeDays must be a finite number/);
+});
+
 test('predictive assessment exposes direction and limits without invented probabilities', () => {
   const result = assessPredictiveScenario({
     horizonDays: 30,
