@@ -340,6 +340,41 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(recoveryEvents.rows.at(-1).event_type,'reconciliation_required');
     assert.equal(recoveryEvents.rows.at(-1).details_json.automaticRetry,false,
       'A worker crash after the provider boundary must never trigger an automatic retry.');
+
+    const heartbeatLoss=await admitAndClaim('heartbeat-lease-loss');
+    let heartbeatProviderCalls=0;
+    const heartbeatOutcome=await runClaimedTaskExecution({
+      pool,claim:heartbeatLoss.claim,
+      workerId:'fake-provider-worker-heartbeat-lease-loss',
+      providerName:'deterministic-test-provider',
+      leaseDurationMs:1_000,
+      provider:{
+        execute:async request=>{
+          heartbeatProviderCalls += 1;
+          await pool.query(
+            "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
+            [heartbeatLoss.executionId],
+          );
+          return new Promise<never>((_resolve,reject)=>{
+            const abort=()=>reject(request.signal.reason instanceof Error
+              ? request.signal.reason : new Error('Lease-loss cancellation reached provider adapter.'));
+            if(request.signal.aborted) abort();
+            else request.signal.addEventListener('abort',abort,{once:true});
+          });
+        },
+      },
+    });
+    assert.equal(heartbeatProviderCalls,1);
+    assert.equal(heartbeatOutcome.status,'reconciliation_required');
+    const heartbeatRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(heartbeatRecovery.reconciliationRequired,1);
+    const heartbeatRow=await pool.query(
+      'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [heartbeatLoss.executionId],
+    );
+    assert.equal(heartbeatRow.rows[0].status,'reconciliation_required');
+    assert.equal(heartbeatRow.rows[0].finished_at,null);
+    assert.equal(heartbeatRow.rows[0].lease_token_sha256,null);
   } finally {
     await updateSharedExecutionControl({
       stopped:initialControl.stopped,actorUid:controlActorUid,
