@@ -44,6 +44,7 @@ import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
+import { createExecutionDraftFromGoalPlan } from './src/lib/goalPlanExecutionBridge.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -2609,6 +2610,7 @@ async function startServer() {
       }
       const raw = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
       const parsed = validateGeneratedGoalPlan(JSON.parse(raw));
+      const executionDraft = createExecutionDraftFromGoalPlan(parsed);
       const id = `goal-${Date.now()}`;
       const allowed = new Set(['Revenue', 'Product', 'Automation', 'Investment']);
       const category = allowed.has(parsed.category ?? '') ? parsed.category as Goal['category'] : 'Revenue';
@@ -2663,7 +2665,7 @@ async function startServer() {
         },
         phases,
       };
-      await deliverWithSharedExecutionLease(execution, res, () => res.json({ goal, modelUsed: `${result.provider}:${result.model}`, evidenceStatus: 'model_generated_not_independently_verified' }));
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({ goal, executionDraft, modelUsed: `${result.provider}:${result.model}`, evidenceStatus: 'model_generated_not_independently_verified' }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
         if (!res.headersSent && !res.writableEnded && !res.destroyed) {
