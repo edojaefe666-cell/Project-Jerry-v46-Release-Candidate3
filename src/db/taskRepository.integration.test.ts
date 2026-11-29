@@ -58,6 +58,9 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
     assert.equal(created.id, task.id);
     assert.deepEqual(await repository.create(task), created,
       'An exact idempotent retry must return the original persisted task.');
+    const regeneratedRetry = makeTask(tenantId, task.idempotencyKey);
+    assert.deepEqual(await repository.create(regeneratedRetry), created,
+      'A retry rebuilt after a lost response must return the original task despite new generated IDs and timestamps.');
 
     const conflict = { ...task, title: 'Different payload with same key' };
     await assert.rejects(repository.create(conflict), /idempotency key was reused/i);
