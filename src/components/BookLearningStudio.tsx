@@ -4,6 +4,8 @@ import { apiFetch } from '../lib/apiClient';
 
 type VaultBook = { id: string; fileName: string; contentType: string; byteSize: number };
 type ReadingProgress = { id: string; bookId: string; bookTitle?: string; status: string; totalChunks: number; processedChunks: number; sourceCoverage: string };
+type PatchDelivery = { id: string; proposalId: string; status: 'blocked' | 'prepared_for_owner_review'; createdAt: string; blockers: string[]; verificationDigest: string; sourceSha256: string; testSha256: string; patchSha256: string; runnerRequestId: string; applied: false; deployed: false };
+type PatchDeliveryResponse = { deliveries?: PatchDelivery[]; error?: string };
 type UpgradeProposal = {
   id: string;
   title: string;
@@ -22,6 +24,7 @@ export function BookLearningStudio() {
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [proposals, setProposals] = useState<UpgradeProposal[]>([]);
+  const [patchDeliveries, setPatchDeliveries] = useState<PatchDelivery[]>([]);
   const [progress, setProgress] = useState<ReadingProgress[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -35,20 +38,24 @@ export function BookLearningStudio() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [fileResponse, proposalResponse, progressResponse] = await Promise.all([
+      const [fileResponse, proposalResponse, progressResponse, deliveryResponse] = await Promise.all([
         apiFetch('/api/storage/files'),
         apiFetch('/api/book-learning/proposals'),
         apiFetch('/api/book-learning/progress'),
+        apiFetch('/api/jerry/book-patch-reviews'),
       ]);
       const fileData = await fileResponse.json() as { files?: VaultBook[]; error?: string };
       const proposalData = await proposalResponse.json() as { proposals?: UpgradeProposal[]; error?: string };
       const progressData = await progressResponse.json() as { progress?: ReadingProgress[]; error?: string };
+      const deliveryData = await deliveryResponse.json() as PatchDeliveryResponse;
       if (!fileResponse.ok || !Array.isArray(fileData.files)) throw new Error(fileData.error || 'Private vault files could not be loaded.');
       if (!proposalResponse.ok || !Array.isArray(proposalData.proposals)) throw new Error(proposalData.error || 'Book proposals could not be loaded.');
       if (!progressResponse.ok || !Array.isArray(progressData.progress)) throw new Error(progressData.error || 'Book reading progress could not be loaded.');
+      if (!deliveryResponse.ok || !Array.isArray(deliveryData.deliveries)) throw new Error(deliveryData.error || 'Book patch review records could not be loaded.');
       setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.contentType) || /\.(pdf|txt|md|epub|docx)$/i.test(file.fileName)));
       setProposals(proposalData.proposals);
       setProgress(progressData.progress);
+      setPatchDeliveries(deliveryData.deliveries);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Book learning data is unavailable.');
     } finally { setLoading(false); }
@@ -122,13 +129,39 @@ export function BookLearningStudio() {
     } finally { setBusy(false); }
   };
 
+  const preparePatchReview = async (proposal: UpgradeProposal) => {
+    if (busy) return;
+    if (!window.confirm('Prepare a hash-bound code-review package and run the configured isolated verification? This does not apply, commit, merge or deploy code.')) return;
+    setBusy(true); setMessage('Preparing isolated code review…');
+    try {
+      const idempotencyKey = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `book-review-${proposal.id}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const response = await apiFetch(`/api/jerry/book-patch-reviews/${encodeURIComponent(proposal.id)}/prepare`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({}),
+      });
+      const payload = await response.json() as { error?: string; delivery?: PatchDelivery };
+      if (!response.ok || !payload.delivery) throw new Error(payload.error || 'Patch review could not be prepared.');
+      setMessage(payload.delivery.status === 'prepared_for_owner_review'
+        ? 'Isolated verification passed. A hash-bound review package is ready; no code was applied.'
+        : 'Review preparation was blocked. See the recorded verification blockers below.');
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Patch review preparation failed.');
+      await load();
+    } finally { setBusy(false); }
+  };
+
   const decide = async (proposal: UpgradeProposal, decision: 'approve' | 'reject') => {
     const action = decision === 'approve' ? 'approve this exact proposal for isolated code review' : 'reject this proposal';
     if (!window.confirm(`Are you sure you want to ${action}? Approval does not apply code, merge a change, or deploy Jerry.`)) return;
     setBusy(true); setMessage('Recording your decision…');
     try {
-      const response = await apiFetch(`/api/book-learning/proposals/${encodeURIComponent(proposal.id)}/decision`, {
-        method: 'POST', body: JSON.stringify({ decision, digest: proposal.digest }),
+      const response = await apiFetch(`/api/jerry/book-patch-reviews/${encodeURIComponent(proposal.id)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ decision: decision === 'approve' ? 'approved_for_code_review' : 'rejected' }),
       });
       const payload = await response.json() as { error?: string; nextStep?: string };
       if (!response.ok) throw new Error(payload.error || 'Owner decision could not be saved.');
@@ -199,6 +232,23 @@ export function BookLearningStudio() {
             </div> : <p className="text-[11px] text-slate-500">Decision recorded. No production code was changed.</p>}
           </article>
         ))}
+      </div>
+      <div className="border-t border-slate-100 pt-4 space-y-3">
+        <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-indigo-600" /><h3 className="text-xs font-semibold text-slate-900">Verified patch-review packages</h3></div>
+        <p className="text-xs text-slate-500">Packages are owner-scoped and hash-bound to the approved proposal, source, tests and isolated runner request. They are review artifacts only.</p>
+        {proposals.filter(proposal => proposal.status !== 'pending_owner_approval').map(proposal => {
+          const delivery = patchDeliveries.find(item => item.proposalId === proposal.id);
+          return <div key={proposal.id} className="rounded-lg border border-slate-200 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-slate-800">{proposal.proposal.title}</span><span className="text-[10px] text-slate-500">{delivery?.status?.replaceAll('_', ' ') || 'No package yet'}</span></div>
+            {!delivery ? <button type="button" disabled={busy} onClick={() => void preparePatchReview(proposal)} className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 disabled:opacity-40">Prepare isolated review package</button> : <>
+              <p className="break-all text-[10px] text-slate-500">Verification SHA-256: {delivery.verificationDigest}</p>
+              <p className="text-[10px] text-slate-500">Source {delivery.sourceSha256.slice(0, 16)}… · Tests {delivery.testSha256.slice(0, 16)}… · Patch {delivery.patchSha256.slice(0, 16)}…</p>
+              {delivery.blockers.length > 0 && <ul className="list-disc pl-4 text-xs text-rose-700">{delivery.blockers.map((blocker, index) => <li key={index}>{blocker}</li>)}</ul>}
+              <p className="text-[10px] text-slate-500">Applied: no · Deployed: no · Runner: {delivery.runnerRequestId || 'not available'}</p>
+            </>}
+          </div>;
+        })}
+        {patchDeliveries.length === 0 && proposals.length === 0 && <p className="text-xs text-slate-500">No owner-approved proposals or patch-review packages yet.</p>}
       </div>
     </section>
   );
