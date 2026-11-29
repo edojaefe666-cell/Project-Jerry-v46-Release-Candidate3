@@ -1,0 +1,117 @@
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { createPool } from './index.ts';
+import type { Task, TaskStatus, UUID } from '../lib/orchestration/model.ts';
+import type { TaskRepository } from '../lib/orchestration/orchestrator.ts';
+
+function digestTask(task: Task): string {
+  return createHash('sha256').update(JSON.stringify(task), 'utf8').digest('hex');
+}
+
+function decodeTask(value: unknown): Task {
+  const task = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!task || typeof task !== 'object' || (task as Task).entityType !== 'task') {
+    throw new Error('Persisted Jerry task record is invalid.');
+  }
+  return task as Task;
+}
+
+async function rollback(client: PoolClient): Promise<void> {
+  try { await client.query('ROLLBACK'); } catch { /* preserve the original failure */ }
+}
+
+/** PostgreSQL implementation of the canonical task repository. Every read/write is tenant-scoped. */
+export class PostgresTaskRepository implements TaskRepository {
+  constructor(private readonly pool: Pool = createPool()) {}
+
+  async create(task: Task): Promise<Task> {
+    if (task.entityType !== 'task' || task.version !== 1 || !task.idempotencyKey.trim()) {
+      throw new Error('A new Jerry task must be a version-one task with an idempotency key.');
+    }
+    const client = await this.pool.connect();
+    const requestSha256 = digestTask(task);
+    try {
+      await client.query('BEGIN');
+      const inserted = await client.query(
+        `INSERT INTO jerry_tasks
+         (task_id,tenant_id,business_id,status,version,idempotency_key,request_sha256,task_json,created_at,updated_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10)
+         ON CONFLICT (tenant_id,idempotency_key) DO NOTHING
+         RETURNING task_json`,
+        [task.id, task.tenantId, task.businessId, task.status, task.version,
+          task.idempotencyKey, requestSha256, JSON.stringify(task), task.createdAt, task.updatedAt],
+      );
+      if (inserted.rowCount) {
+        await client.query('COMMIT');
+        return decodeTask(inserted.rows[0].task_json);
+      }
+      const existing = await client.query(
+        'SELECT request_sha256,task_json FROM jerry_tasks WHERE tenant_id=$1 AND idempotency_key=$2',
+        [task.tenantId, task.idempotencyKey],
+      );
+      if (!existing.rowCount || existing.rows[0].request_sha256 !== requestSha256) {
+        throw new Error('Jerry task idempotency key was reused with a different payload.');
+      }
+      await client.query('COMMIT');
+      return decodeTask(existing.rows[0].task_json);
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async get(taskId: UUID, tenantId: UUID): Promise<Task | null> {
+    const result = await this.pool.query(
+      'SELECT task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [taskId, tenantId],
+    );
+    return result.rows[0] ? decodeTask(result.rows[0].task_json) : null;
+  }
+
+  /** Atomically update the task version and append its immutable transition record. */
+  async commitTransition(
+    task: Task,
+    expectedVersion: number,
+    auditRecord: {
+      taskId: UUID; actorId: string; action: string; from: TaskStatus; to: TaskStatus;
+      at: string; reason?: string;
+    },
+  ): Promise<boolean> {
+    if (task.entityType !== 'task' || task.version !== expectedVersion + 1 ||
+        auditRecord.taskId !== task.id || auditRecord.to !== task.status) {
+      throw new Error('Jerry task transition payload is internally inconsistent.');
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query(
+        `UPDATE jerry_tasks
+         SET business_id=$3,status=$4,version=$5,task_json=$6::jsonb,updated_at=$7
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$8
+         RETURNING task_id`,
+        [task.id, task.tenantId, task.businessId, task.status, task.version,
+          JSON.stringify(task), task.updatedAt, expectedVersion],
+      );
+      if (!updated.rowCount) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      await client.query(
+        `INSERT INTO jerry_task_transition_audit
+         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [task.tenantId, task.id, task.version, auditRecord.actorId, auditRecord.action,
+          auditRecord.from, auditRecord.to, auditRecord.at, auditRecord.reason ?? null],
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}
