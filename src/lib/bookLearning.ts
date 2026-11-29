@@ -117,7 +117,7 @@ function lessonText(candidate: BookLessonCandidate): string {
 export function deduplicateBookLessons(
   candidates: readonly BookLessonCandidate[],
   existing: readonly Pick<MemoryEntry, 'id' | 'title' | 'content'>[],
-  duplicateThreshold = 0.82,
+  duplicateThreshold = 0.78,
   mergeThreshold = 0.62,
 ): BookLessonDeduplication {
   if (!(duplicateThreshold > mergeThreshold && duplicateThreshold <= 1 && mergeThreshold >= 0)) {
@@ -141,9 +141,8 @@ export function deduplicateBookLessons(
     }
     for (const prior of newLessons) {
       const score = similarity(text, lessonText(prior));
-      if (score >= duplicateThreshold) {
+      if (score >= mergeThreshold && (!best || score > best.score)) {
         best = { id: `new:${newLessons.indexOf(prior)}`, score };
-        break;
       }
     }
     if (best && best.score >= mergeThreshold) {
@@ -213,6 +212,12 @@ export interface BookCodeUpgradeProposal extends BookCodeUpgradeSuggestion {
 }
 
 /** Turn book-derived improvement ideas into reviewable proposals, never live code changes. */
+export function createBookCodeUpgradeFingerprint(suggestion: BookCodeUpgradeSuggestion): string {
+  return [...lessonTokens([
+    suggestion.title, suggestion.rationale, suggestion.proposedChange, ...suggestion.affectedAreas,
+  ].join(' '))].sort().join('|');
+}
+
 export function createBookCodeUpgradeProposals(
   book: BookSource,
   suggestions: readonly BookCodeUpgradeSuggestion[],
@@ -224,10 +229,7 @@ export function createBookCodeUpgradeProposals(
     if (!suggestion.title.trim() || !suggestion.rationale.trim() || !suggestion.proposedChange.trim() ||
         !suggestion.rollbackPlan.trim() || suggestion.lessonIds.length === 0 ||
         suggestion.verificationPlan.length === 0 || suggestion.affectedAreas.length === 0) continue;
-    const fingerprint = lessonTokens([
-      suggestion.title, suggestion.rationale, suggestion.proposedChange, ...suggestion.affectedAreas,
-    ].join(' '));
-    const key = [...fingerprint].sort().join('|');
+    const key = createBookCodeUpgradeFingerprint(suggestion);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     proposals.push({
