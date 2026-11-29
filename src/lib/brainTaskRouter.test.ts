@@ -24,6 +24,18 @@ test('routes evidence and market investigation to research models', () => {
   assert.equal(inferBrainTask('Compare the latest providers and find evidence'), 'research');
 });
 
+test('routes security and financial analysis to evidence-focused models', () => {
+  assert.equal(inferBrainTask('Perform a security audit and threat model'), 'research');
+  assert.equal(inferBrainTask('Review authentication and authorization vulnerabilities'), 'research');
+  assert.equal(inferBrainTask('Analyze cash flow and profitability'), 'research');
+  assert.equal(inferBrainTask('Prepare an investment risk analysis'), 'research');
+});
+
+test('preserves implementation routing when a sensitive domain is involved', () => {
+  assert.equal(inferBrainTask('Implement a financial risk dashboard'), 'coding');
+  assert.equal(inferBrainTask('Fix the authentication security bug'), 'coding');
+});
+
 test('keeps ordinary conversation on the general chat route', () => {
   assert.equal(inferBrainTask('Good morning Jerry, how are you?'), 'chat');
   assert.equal(inferBrainTask('   '), 'chat');
