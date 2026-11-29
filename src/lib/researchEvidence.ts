@@ -1,3 +1,4 @@
+import type { ResearchPublisherIdentity } from './researchPublisherRegistry.ts';
 export type EvidenceAssessment = 'corroborated' | 'conflicted' | 'insufficient';
 
 export interface ClaimEvidence {
@@ -8,6 +9,8 @@ export interface ClaimEvidence {
   relevance: number;
   /** SHA-256 of normalized retrieved content; identical copies are not independent publishers. */
   contentFingerprint?: string;
+  /** Must be resolved from the server-owned publisher registry, never model-supplied. */
+  publisherIdentity?: ResearchPublisherIdentity;
 }
 
 export interface FactVerificationInput {
@@ -66,6 +69,8 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
   const seen = new Set<string>();
   const contentFingerprints = new Set<string>();
   const publisherHosts = new Set<string>();
+  const publisherIdentityKeys = new Set<string>();
+  let registryIdentifiedSourceCount = 0;
   const support = new Set<string>();
   const contradiction = new Set<string>();
   const supportUrls = new Set<string>();
@@ -100,6 +105,19 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
       if (!/^[a-f0-9]{64}$/.test(item.contentFingerprint) || contentFingerprints.has(item.contentFingerprint)) continue;
       contentFingerprints.add(item.contentFingerprint);
     }
+    const identity = item.publisherIdentity;
+    if (identity !== undefined) {
+      if (identity.registryVerified !== true || typeof identity.publisherId !== 'string' ||
+          !/^[a-z0-9][a-z0-9._-]{1,99}$/i.test(identity.publisherId) ||
+          (identity.syndicationGroupId !== null && (typeof identity.syndicationGroupId !== 'string' ||
+            !/^[a-z0-9][a-z0-9._-]{1,99}$/i.test(identity.syndicationGroupId)))) continue;
+      const identityKey = identity.syndicationGroupId
+        ? `syndication:${identity.syndicationGroupId}`
+        : `publisher:${identity.publisherId}`;
+      if (publisherIdentityKeys.has(identityKey)) continue;
+      publisherIdentityKeys.add(identityKey);
+      registryIdentifiedSourceCount++;
+    }
     if ([...publisherHosts].some(existing => samePublisherFamily(existing, host))) continue;
     publisherHosts.add(host);
     if (item.supportsClaim) { support.add(host); supportUrls.add(item.sourceUrl); }
@@ -121,6 +139,7 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     reasons.push('Independent, current evidence is insufficient; do not present the claim as verified.');
   }
   if (staleSourceCount) reasons.push(`${staleSourceCount} stale or future-dated source record(s) were excluded.`);
+  if (registryIdentifiedSourceCount) reasons.push(`${registryIdentifiedSourceCount} source record(s) used server-owned publisher identity metadata.`);
   if (undatedSourceCount) reasons.push(`${undatedSourceCount} source record(s) lacked a publication date and were excluded from current-evidence assessment.`);
   return {
     claim, assessment, confidence,
