@@ -5,7 +5,6 @@ import {
   FlaskConical,
   ShieldCheck,
   ShieldAlert,
-  CheckCircle2,
   XCircle,
   Loader2,
   Sparkles,
