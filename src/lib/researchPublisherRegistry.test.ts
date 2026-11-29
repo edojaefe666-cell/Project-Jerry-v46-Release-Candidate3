@@ -55,3 +55,12 @@ test('rejects malformed registry records and invalid source URLs', () => {
   ]), /malformed/);
   assert.equal(resolveResearchPublisherIdentity('javascript:alert(1)', registry), null);
 });
+
+test('requires HTTPS provenance and rejects future-dated registry verification', () => {
+  assert.throws(() => resolveResearchPublisherIdentity('https://daily.example', [
+    { publisherId: 'daily-journal', primaryHost: 'daily.example', aliases: [], verificationReference: 'http://daily.example/about', verifiedAt: '2026-11-20' },
+  ]), /malformed/);
+  assert.throws(() => resolveResearchPublisherIdentity('https://daily.example', [
+    { publisherId: 'daily-journal', primaryHost: 'daily.example', aliases: [], verificationReference: 'https://daily.example/about', verifiedAt: '2999-01-01' },
+  ]), /malformed/);
+});
