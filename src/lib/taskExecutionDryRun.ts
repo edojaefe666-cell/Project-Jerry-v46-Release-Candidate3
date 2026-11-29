@@ -121,6 +121,9 @@ export function buildTaskExecutionDryRun(input: {
       taskId: item.taskId, version: item.version, status: item.status,
       decision: item.decision, blockers: item.blockers,
       dependencyTaskIds: item.dependencyTaskIds,
+      kind: byId.get(item.taskId)!.kind,
+      authorizationId: byId.get(item.taskId)!.authorizationId,
+      resourceBudget: byId.get(item.taskId)!.resourceBudget,
     })),
   });
   const counts = {
