@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createPool } from './index.ts';
+import { PostgresTaskRepository } from './taskRepository.ts';
+import { OrchestratorService } from '../lib/orchestration/orchestrator.ts';
+import type { Task, UUID } from '../lib/orchestration/model.ts';
+
+const enabled = process.env.JERRY_TASK_TEST_DATABASE === '1';
+const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
+
+function makeTask(tenantId: UUID, idempotencyKey: string): Task {
+  const id = randomUUID() as UUID;
+  const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
+  const now = new Date().toISOString();
+  return {
+    id, entityType: 'task', schemaVersion: 1,
+    createdAt: now, createdBy: actor, updatedAt: now, updatedBy: actor,
+    version: 1, tenantId, businessId: null, correlationId: randomUUID() as UUID,
+    causationId: null, archivedAt: null, metadata: {},
+    goalId: null, milestoneId: null, parentTaskId: null,
+    title: 'Durable task repository integration', description: 'Verify persistence and tenant isolation',
+    kind: 'research', status: 'authorized', priority: 3, assignedEngineId: null,
+    assignedAgentId: null, dependencyTaskIds: [], idempotencyKey, attemptCount: 0,
+    maxAttempts: 3, nextAttemptAt: null, startedAt: null, completedAt: null,
+    checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
+    authorizationId: randomUUID() as UUID, verificationId: null,
+    resourceBudget: { maxUsdMinor: null, maxDurationSeconds: 60, maxAttempts: 3, allowedScopes: [] },
+    failure: null,
+  };
+}
+
+test('PostgreSQL task repository persists tenant-bound tasks and atomically audits optimistic transitions', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Task repository integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && process.env.SQL_DB_NAME);
+  const pool = createPool();
+  const repository = new PostgresTaskRepository(pool);
+  const tenantId = randomUUID() as UUID;
+  const otherTenantId = randomUUID() as UUID;
+  const task = makeTask(tenantId, `task-${randomUUID()}`);
+  try {
+    const created = await repository.create(task);
+    assert.equal(created.id, task.id);
+    assert.deepEqual(await repository.create(task), created,
+      'An exact idempotent retry must return the original persisted task.');
+
+    const conflict = { ...task, title: 'Different payload with same key' };
+    await assert.rejects(repository.create(conflict), /idempotency key was reused/i);
+
+    assert.deepEqual(await repository.get(task.id, tenantId), created);
+    assert.equal(await repository.get(task.id, otherTenantId), null,
+      'A different tenant must not be able to read the task by guessing its UUID.');
+
+    const service = new OrchestratorService(repository);
+    const transitioned = await service.transition(task.id, 'queued', {
+      tenantId, actorId: randomUUID(), actorKind: 'owner',
+      authorizationValid: true, dependenciesSatisfied: true,
+    });
+    assert.equal(transitioned.from, 'authorized');
+    assert.equal(transitioned.to, 'queued');
+    assert.equal(transitioned.taskVersion, 2);
+    const persisted = await repository.get(task.id, tenantId);
+    assert.equal(persisted?.status, 'queued');
+    assert.equal(persisted?.version, 2);
+
+    const stale = { ...persisted!, status: 'blocked' as const, version: 2 };
+    assert.equal(await repository.commitTransition(stale, 1, {
+      taskId: task.id, actorId: 'stale-worker', action: 'task.transition',
+      from: 'authorized', to: 'blocked', at: new Date().toISOString(),
+    }), false, 'A stale worker must not overwrite a newer task version.');
+
+    const audit = await pool.query(
+      'SELECT task_version,from_status,to_status FROM jerry_task_transition_audit WHERE tenant_id=$1 AND task_id=$2',
+      [tenantId, task.id],
+    );
+    assert.deepEqual(audit.rows, [{ task_version: 2, from_status: 'authorized', to_status: 'queued' }]);
+    await assert.rejects(
+      pool.query('UPDATE jerry_task_transition_audit SET reason=$1 WHERE tenant_id=$2 AND task_id=$3', ['tamper', tenantId, task.id]),
+      /append-only/i,
+    );
+  } finally {
+    await pool.query('DELETE FROM jerry_task_transition_audit WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM jerry_tasks WHERE tenant_id=$1', [tenantId]);
+    await pool.end();
+  }
+});
