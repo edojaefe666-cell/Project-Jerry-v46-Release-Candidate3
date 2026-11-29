@@ -50,6 +50,7 @@ import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
 import { createExecutionDraftFromGoalPlan } from './src/lib/goalPlanExecutionBridge.ts';
 import { buildCanonicalTasksFromExecutionDraft } from './src/lib/goalPlanTaskRecords.ts';
 import { buildTaskExecutionDryRun } from './src/lib/taskExecutionDryRun.ts';
+import { admitTaskExecution } from './src/db/taskExecutionAdmission.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4680,6 +4681,98 @@ async function startServer() {
       }
       console.error('Jerry task transition failed:', error);
       res.status(500).json({ error: 'Unable to transition Jerry task.' });
+    }
+  });
+
+  // Owner-only task admission is a separately gated control-plane operation.
+  // It persists an approved execution request but never calls a provider.
+  // Keep JERRY_TASK_ADMISSION_ENABLED unset/false until Phase 4 and release
+  // verification are accepted; worker dispatch remains independently disabled.
+  app.post('/api/jerry/tasks/:taskId/admit', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (process.env.JERRY_TASK_ADMISSION_ENABLED !== 'true') {
+      res.status(503).json({
+        error: 'Task admission is not enabled for this Jerry release. No approval was reserved and no task was admitted.',
+        status: 'admission_disabled',
+        dispatchPerformed: false,
+      });
+      return;
+    }
+    const taskId = req.params.taskId;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(taskId)) {
+      res.status(400).json({ error: 'taskId must be a canonical UUID.' });
+      return;
+    }
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    const allowedFields = new Set(['action', 'payload', 'approvalId']);
+    const actions = new Set([
+      'outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription',
+      'contract', 'financial_commitment', 'confidential_external_share', 'high_impact_change',
+    ]);
+    const idempotencyHeader = req.headers['idempotency-key'];
+    const idempotencyKey = typeof idempotencyHeader === 'string' ? idempotencyHeader.trim() : '';
+    const payload = body.payload;
+    if (Object.keys(body).some(key => !allowedFields.has(key)) ||
+        typeof body.action !== 'string' || !actions.has(body.action) ||
+        typeof body.approvalId !== 'string' || !body.approvalId.trim() || body.approvalId.length > 256 ||
+        !payload || typeof payload !== 'object' || Array.isArray(payload) ||
+        Object.keys(payload as Record<string, unknown>).length === 0 ||
+        JSON.stringify(payload).length > 64_000 ||
+        !idempotencyKey || idempotencyKey.length > 256 || /[\r\n]/.test(idempotencyKey)) {
+      res.status(400).json({
+        error: 'Provide only action, exact payload and approvalId, plus an Idempotency-Key header (1–256 characters).',
+      });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const tenantId = await getTaskTenantForOwner(
+        ownerUid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const admitted = await admitTaskExecution({
+        taskId: taskId as UUID,
+        tenantId,
+        ownerUid,
+        action: body.action as Parameters<typeof admitTaskExecution>[0]['action'],
+        payload: payload as Record<string, unknown>,
+        approvalId: body.approvalId.trim(),
+        idempotencyKey,
+      });
+      await auditSharedSecurityEvent(ownerUid, 'task.execution_admitted', {
+        executionId: admitted.executionId,
+        tenantId,
+        taskId,
+        approvalId: admitted.approvalId,
+        action: body.action,
+        idempotencyKey,
+        stopEpoch: admitted.stopEpoch,
+        reused: admitted.reused,
+        dispatchPerformed: false,
+        externalActionsPerformed: false,
+      });
+      res.status(admitted.reused ? 200 : 202).json({
+        execution: admitted,
+        status: admitted.status,
+        dispatchPerformed: false,
+        externalActionsPerformed: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to admit owner-approved task.';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Task not found in this owner workspace.' });
+        return;
+      }
+      if (/emergency stop|execution-control/i.test(message)) {
+        res.status(423).json({ error: 'Jerry emergency stop is active or unavailable. No task was dispatched.' });
+        return;
+      }
+      if (/approval|authorization|dependency|queued|task definition|action|budget|attempt limits|idempotency/i.test(message)) {
+        res.status(409).json({ error: message, status: 'admission_rejected' });
+        return;
+      }
+      console.error('Jerry task admission failed:', error);
+      res.status(503).json({ error: 'Jerry could not safely admit this task. No provider dispatch was performed.' });
     }
   });
 
