@@ -106,6 +106,15 @@ test('task execution admission requires exact approval, persists once and suppor
     assert.equal(persisted.rows[0].approval_id, pending.id);
     assert.equal(typeof persisted.rows[0].approval_reservation_id, 'string');
     assert.ok(Number(persisted.rows[0].stop_epoch) >= 1);
+    const audit = await pool.query(
+      `SELECT event,details FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='task.execution_admitted'
+         AND details->>'executionId'=$2`,
+      [ownerUid,first.executionId],
+    );
+    assert.equal(audit.rowCount, 1, 'Ledger admission and its audit evidence must commit together.');
+    assert.equal(audit.rows[0].details.dispatchPerformed, false);
+    assert.equal(audit.rows[0].details.externalActionsPerformed, false);
   } finally {
     await pool.end();
   }
