@@ -10,6 +10,8 @@ const claims: FactVerificationResult[] = [
     confidence: 'moderate',
     supportingSources: ['alpha.example', 'beta.example'],
     contradictingSources: [],
+    supportingSourceUrls: ['https://alpha.example/report', 'https://beta.example/data'],
+    contradictingSourceUrls: [],
     independentSourceCount: 2,
     staleSourceCount: 0,
     reasons: ['Two independent domains support this claim.'],
@@ -20,6 +22,8 @@ const claims: FactVerificationResult[] = [
     confidence: 'low',
     supportingSources: [],
     contradictingSources: [],
+    supportingSourceUrls: [],
+    contradictingSourceUrls: [],
     independentSourceCount: 0,
     staleSourceCount: 1,
     reasons: ['Evidence is insufficient.'],
@@ -39,6 +43,8 @@ test('stores research review as searchable knowledge memory and preserves uncert
   const stored = JSON.parse(entry.content);
   assert.equal(stored.recordType, 'research_evidence_review');
   assert.equal(stored.claims[0].assessment, 'corroborated');
+  assert.deepEqual(stored.claims[0].supportingSourceUrls, ['https://alpha.example/report', 'https://beta.example/data']);
+  assert.deepEqual(stored.claims[0].contradictingSourceUrls, []);
   assert.equal(stored.claims[1].assessment, 'insufficient');
   assert.match(stored.interpretation, /not guarantees/);
   assert.ok(entry.tags.includes('phase-6'));
