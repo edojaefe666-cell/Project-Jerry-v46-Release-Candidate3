@@ -5,6 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
+import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
 const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
@@ -46,17 +47,29 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
     const task = makeTask(tenantId as UUID);
     await new PostgresTaskRepository(pool).create(task);
     const control = await readSharedExecutionControl();
+    const pendingApproval = await createSharedApproval({
+      action: 'high_impact_change',
+      summary: 'Integration-only task execution scope test',
+      ownerUid,
+      scope: { kind: 'jerry_task_execution_test', taskId: task.id },
+    });
+    const approvedApproval = await decideSharedApproval(pendingApproval.id, 'approved', ownerUid);
+    assert.ok(approvedApproval, 'The test approval must be explicitly owner-approved.');
     const executionId = randomUUID();
     const reservationId = randomUUID();
+    await pool.query(
+      'UPDATE jerry_security_approvals SET reservation_id=$1,reserved_at=now() WHERE id=$2 AND owner_uid=$3 AND status=$4',
+      [reservationId, approvedApproval.id, ownerUid, 'approved'],
+    );
     const insert = await pool.query(
       `INSERT INTO jerry_task_executions
-       (execution_id,tenant_id,task_id,owner_user_id,idempotency_key,action,payload_sha256,
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,
         task_definition_sha256,approval_id,approval_reservation_id,status,max_attempts,stop_epoch)
-       VALUES($1,$2,$3,$4,$5,'research.execute',$6,$7,$8,$9,'admitted',3,$10)
+       VALUES($1,$2,$3,$4,$5,$6,'research.execute',$7,$8,$9,$10,'admitted',3,$11)
        RETURNING status,fencing_token,attempt_count`,
-      [executionId, tenantId, task.id, owner.rows[0].owner_user_id,
+      [executionId, tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
         `exec-${randomUUID()}`, 'a'.repeat(64), 'b'.repeat(64),
-        `approval-${randomUUID()}`, reservationId, control.epoch],
+        approvedApproval.id, reservationId, control.epoch],
     );
     assert.deepEqual(insert.rows[0], { status: 'admitted', fencing_token: '0', attempt_count: 0 });
 
@@ -85,15 +98,28 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
       /append-only/i,
     );
 
+    const secondPending = await createSharedApproval({
+      action: 'high_impact_change',
+      summary: 'Second integration-only task execution scope test',
+      ownerUid,
+      scope: { kind: 'jerry_task_execution_test', taskId: task.id, duplicate: true },
+    });
+    const secondApproval = await decideSharedApproval(secondPending.id, 'approved', ownerUid);
+    assert.ok(secondApproval);
+    const secondReservationId = randomUUID();
+    await pool.query(
+      'UPDATE jerry_security_approvals SET reservation_id=$1,reserved_at=now() WHERE id=$2 AND owner_uid=$3 AND status=$4',
+      [secondReservationId, secondApproval.id, ownerUid, 'approved'],
+    );
     const duplicate = await pool.query(
       `INSERT INTO jerry_task_executions
-       (execution_id,tenant_id,task_id,owner_user_id,idempotency_key,action,payload_sha256,
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,
         task_definition_sha256,approval_id,approval_reservation_id,status,max_attempts,stop_epoch)
-       VALUES($1,$2,$3,$4,$5,'research.execute',$6,$7,$8,$9,'admitted',3,$10)
+       VALUES($1,$2,$3,$4,$5,$6,'research.execute',$7,$8,$9,$10,'admitted',3,$11)
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING execution_id`,
-      [randomUUID(), tenantId, task.id, owner.rows[0].owner_user_id,
+      [randomUUID(), tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
         (await pool.query('SELECT idempotency_key FROM jerry_task_executions WHERE execution_id=$1', [executionId])).rows[0].idempotency_key,
-        'a'.repeat(64), 'b'.repeat(64), `approval-${randomUUID()}`, randomUUID(), control.epoch],
+        'a'.repeat(64), 'b'.repeat(64), secondApproval.id, secondReservationId, control.epoch],
     );
     assert.equal(duplicate.rowCount, 0, 'Execution idempotency key must be unique within a tenant.');
   } finally {
