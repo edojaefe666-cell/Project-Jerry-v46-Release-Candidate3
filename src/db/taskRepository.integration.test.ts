@@ -74,7 +74,7 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
     }), false, 'A stale worker must not overwrite a newer task version.');
 
     const audit = await pool.query(
-      'SELECT task_version,from_status,to_status FROM jerry_task_transition_audit WHERE tenant_id=$1 AND task_id=$2',
+      'SELECT task_version,from_status,to_status FROM jerry_task_transition_audit WHERE tenant_id=$1 AND task_id=$2 ORDER BY task_version',
       [tenantId, task.id],
     );
     assert.deepEqual(audit.rows, [
