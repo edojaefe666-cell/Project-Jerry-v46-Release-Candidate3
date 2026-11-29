@@ -4,9 +4,8 @@ import type { FactVerificationResult } from './researchEvidence.ts';
 
 export function createResearchMemoryId(input: {
   topic: string;
-  sources: readonly { title?: string; url: string; publishedDate?: string; content: string }[];
+  sources: readonly { title?: string; url: string; publishedDate?: string | null; content: string }[];
   claims: readonly FactVerificationResult[];
-  sources?: readonly { title: string; url: string; publishedDate: string | null; content: string }[];
 }): string {
   const topic = input.topic.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!topic || input.sources.length < 1 || input.sources.length > 5) {
@@ -37,6 +36,7 @@ export interface ResearchMemoryInput {
   topic: string;
   createdAt: string;
   claims: readonly FactVerificationResult[];
+  sources?: readonly { title: string; url: string; publishedDate: string | null; content: string }[];
 }
 
 /**
