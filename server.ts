@@ -1945,7 +1945,7 @@ async function startServer() {
     try {
       if ((body.maxCostMicros as number) > 0) assertHostedProviderSpendEnabled('owner-authorized research refresh');
       const authorization = await withSharedExecutionLease(() => createAuthorizationForQueuedResearchRefreshJob({
-        ownerUid, jobId, reviewId: '__resolved_in_transaction__', topic: '__resolved_in_transaction__',
+        ownerUid, jobId,
         maxCostMicros: body.maxCostMicros as number,
         maxOperations: body.maxOperations as number,
         allowedProviderIds: body.allowedProviderIds as string[],
