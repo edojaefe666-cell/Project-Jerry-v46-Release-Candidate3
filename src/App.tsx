@@ -361,20 +361,13 @@ export default function App() {
     });
   };
 
-  const handleAddExecutionDraft = (draft: ExecutionGoal) => {
-    commitState((prev) => ({
-      ...prev,
-      executionGoals: [
-        draft,
-        ...(prev.executionGoals ?? []).filter((item) => item.id !== draft.id),
-      ],
-    }));
-  };
-
-  const handleAddGoal = (goal: Goal) => {
+  const handleAddGoal = (goal: Goal, executionDraft?: ExecutionGoal) => {
     commitState((prev) => ({
       ...prev,
       goals: [goal, ...prev.goals],
+      executionGoals: executionDraft
+        ? [executionDraft, ...(prev.executionGoals ?? []).filter((item) => item.id !== executionDraft.id)]
+        : prev.executionGoals,
       memories: [
         {
           id: `mem-${Date.now()}`,
@@ -1286,7 +1279,6 @@ export default function App() {
                 <GoalsPlanner
                   goals={state.goals}
                   executionDrafts={state.executionGoals ?? []}
-                  onAddExecutionDraft={handleAddExecutionDraft}
                   onAddGoal={handleAddGoal}
                   onToggleStep={handleToggleGoalStep}
                   onAuthorizeGoal={handleAuthorizeGoal}
