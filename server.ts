@@ -58,6 +58,9 @@ import { admitTaskExecution } from './src/db/taskExecutionAdmission.ts';
 import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './src/db/taskExecutionHistory.ts';
 import { addOwnerTaskExecutionReconciliation, listOwnerTaskExecutionReconciliations } from './src/db/taskExecutionReconciliation.ts';
 import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './src/db/taskExecutionEvidenceIntegrity.ts';
+import { verifyAndRecordTrustedProviderReceipt, listOwnerTrustedProviderReceipts } from './src/db/taskExecutionTrustedReceiptStore.ts';
+import { loadTrustedProviderReceiptKeyRegistry, resolveTrustedProviderForAction } from './src/db/taskExecutionTrustedKeyStore.ts';
+import type { SignedProviderReceipt } from './src/db/taskExecutionTrustedReceipt.ts';
 import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -4711,6 +4714,77 @@ async function startServer() {
       }
       console.error('Jerry evidence integrity verification failed:',error);
       res.status(503).json({error:'Unable to verify evidence content integrity.'});
+    }
+  });
+
+  // Owner-submitted signed provider receipts are verified against server-pinned trust roots.
+  // The client cannot choose the expected provider; it is resolved from the execution action.
+  app.get('/api/jerry/tasks/executions/:executionId/trusted-receipts', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const items=await listOwnerTrustedProviderReceipts(req.user!.uid,req.params.executionId);
+      res.json({
+        items,
+        cryptographicSignatureVerified:true,
+        providerSourceAuthenticityVerified:false,
+        realWorldOutcomeIndependentlyConfirmed:false,
+        ledgerStatusChanged:false,retryAuthorized:false,
+        dispatchPerformed:false,externalActionsPerformed:false,
+      });
+    } catch(error) {
+      const message=error instanceof Error ? error.message : '';
+      if(/valid owner and execution identity/i.test(message)) { res.status(400).json({error:message}); return; }
+      console.error('Jerry trusted provider receipt history failed:',error);
+      res.status(503).json({error:'Unable to load trusted provider receipt history.'});
+    }
+  });
+
+  app.post('/api/jerry/tasks/executions/:executionId/trusted-receipts', requireAuth, async (req: AuthRequest, res) => {
+    const body=req.body && typeof req.body==='object' && !Array.isArray(req.body)
+      ? req.body as Record<string,unknown> : {};
+    if(Object.keys(body).some(key=>!['receipt','signatureHex'].includes(key)) ||
+       typeof body.signatureHex!=='string' || !/^[a-f0-9]{128}$/i.test(body.signatureHex) ||
+       !body.receipt || typeof body.receipt!=='object' || Array.isArray(body.receipt)) {
+      res.status(400).json({error:'Provide only a signed receipt object and a 128-character Ed25519 signatureHex.'});
+      return;
+    }
+    const receipt=body.receipt as Record<string,unknown>;
+    const receiptFields=['schemaVersion','providerName','keyId','receiptId','executionId','idempotencyKey','action','outcome','externalReference','issuedAt','expiresAt'];
+    if(Object.keys(receipt).length!==receiptFields.length ||
+       receiptFields.some(field=>!Object.prototype.hasOwnProperty.call(receipt,field)) ||
+       receipt.schemaVersion!==1 ||
+       ['providerName','keyId','receiptId','executionId','idempotencyKey','action','outcome','issuedAt','expiresAt'].some(field=>typeof receipt[field]!=='string') ||
+       !(receipt.externalReference===null || typeof receipt.externalReference==='string')) {
+      res.status(400).json({error:'Receipt fields or schema version are invalid.'});
+      return;
+    }
+    try {
+      const registry=await loadTrustedProviderReceiptKeyRegistry();
+      const expectedProviderName=await resolveTrustedProviderForAction(String(receipt.action));
+      const result=await verifyAndRecordTrustedProviderReceipt({
+        ownerUid:req.user!.uid,
+        executionId:req.params.executionId,
+        receipt:receipt as unknown as SignedProviderReceipt,
+        expectedProviderName,
+        signatureHex:body.signatureHex,
+        registry,
+      });
+      res.status(201).json({
+        receipt:result.record,
+        signatureVerified:true,
+        trustedProviderIdentityMatched:true,
+        providerSourceAuthenticityVerified:false,
+        realWorldOutcomeIndependentlyConfirmed:false,
+        ledgerStatusChanged:false,retryAuthorized:false,
+        dispatchPerformed:false,externalActionsPerformed:false,
+      });
+    } catch(error) {
+      const message=error instanceof Error ? error.message : '';
+      if(/not found for this authenticated owner/i.test(message)) { res.status(404).json({error:'Execution not found for this owner.'}); return; }
+      if(/only be recorded for quarantined|receipt rejected|No currently trusted provider|Multiple trusted providers/i.test(message)) { res.status(409).json({error:message}); return; }
+      if(/Authenticated owner|valid execution identity/i.test(message)) { res.status(400).json({error:message}); return; }
+      if(/duplicate key|unique constraint/i.test(message)) { res.status(409).json({error:'This provider receipt has already been recorded.'}); return; }
+      console.error('Jerry trusted provider receipt verification failed:',error);
+      res.status(503).json({error:'Unable to verify and record the trusted provider receipt.'});
     }
   });
 
