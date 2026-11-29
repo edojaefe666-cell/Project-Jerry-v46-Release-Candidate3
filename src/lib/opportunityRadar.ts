@@ -1,5 +1,5 @@
 import type { ProviderConfiguration } from './modelRouter';
-import { searchLiveResearch, type LiveResearchResult } from './liveResearch';
+import { searchLiveResearch, searchAcrossResearchProviders, type LiveResearchResult, type ResearchSearchProvider, type MultiProviderResearchResult } from './liveResearch';
 import { generateWithModelFallback, type ModelGenerationResult } from './providerAdapters';
 import { parseOpportunityScan } from './opportunityScan';
 import { reserveConfiguredProviderOperation } from '../db/providerOperationStore.ts';
@@ -22,6 +22,7 @@ export interface OpportunityRadarOptions {
   interests: string[];
   availableCapitalUsd: number;
   researchApiKey?: string;
+  researchProviders?: readonly ResearchSearchProvider[];
   ownerUid?: string;
   configuration: ProviderConfiguration;
   search?: (options: { query: string; apiKey: string; maxResults: number; signal?: AbortSignal }) => Promise<LiveResearchResult>;
@@ -39,6 +40,9 @@ export interface OpportunityRadarResult {
   alerts: OpportunityAlert[];
   modelUsed: string;
   sources: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  researchProviders: string[];
+  successfulResearchProviders: string[];
+  failedResearchProviders: MultiProviderResearchResult['providerFailures'];
 }
 
 /** Runs the source-grounded research pipeline; dependencies are injectable for deterministic tests. */
@@ -46,16 +50,17 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
   const { interests, availableCapitalUsd } = options;
   const throwIfAborted = () => { if (options.signal?.aborted) throw options.signal.reason instanceof Error ? options.signal.reason : new Error('Opportunity research cancelled.'); };
   throwIfAborted();
+  const providers = options.researchProviders ?? [];
   const apiKey = options.researchApiKey?.trim();
-  if (!apiKey) {
+  if (providers.length < 2 && !apiKey) {
     throw new OpportunityRadarError(
-      'Live research is not configured. Jerry has not produced opportunity findings.',
+      'At least two live search providers must be configured. Jerry has not produced opportunity findings.',
       503,
-      'LIVE_RESEARCH_NOT_CONFIGURED',
+      'MULTIPLE_LIVE_RESEARCH_PROVIDERS_REQUIRED',
     );
   }
   try {
-    assertHostedProviderSpendEnabled('Tavily live research');
+    assertHostedProviderSpendEnabled(providers.length >= 2 ? 'multi-provider live research' : 'Tavily live research');
   } catch (error) {
     throw new OpportunityRadarError(error instanceof Error ? error.message : 'Paid research is disabled.', 503, 'PAID_SERVICES_DISABLED');
   }
@@ -64,15 +69,19 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
   const generate = options.generate ?? generateWithModelFallback;
   if (options.ownerUid) await reserveConfiguredProviderOperation(options.ownerUid);
   else if (process.env.NODE_ENV === 'production') throw new OpportunityRadarError('Authenticated owner identity is required for research provider budgeting.',503,'OWNER_BUDGET_IDENTITY_REQUIRED');
-  const researchRequest = () => search({
-    query: `Current market demand, customer problems, competitors, pricing and legitimate business opportunities related to: ${interests.join('; ')}. Prioritize evidence relevant to Nigeria and the available capital of USD ${availableCapitalUsd}.`,
-    apiKey,
-    maxResults: 5,
-    signal: options.signal,
-  });
+  const query = `Current market demand, customer problems, competitors, pricing and legitimate business opportunities related to: ${interests.join('; ')}. Prioritize evidence relevant to Nigeria and the available capital of USD ${availableCapitalUsd}.`;
+  const researchRequest = async () => {
+    if (providers.length >= 2) {
+      return searchAcrossResearchProviders({ query, providers, maxResults: 5, signal: options.signal });
+    }
+    return search({ query, apiKey: apiKey!, maxResults: 5, signal: options.signal });
+  };
   const research = options.ownerUid
     ? await withSharedExecutionLease(researchRequest)
     : await researchRequest();
+  const providerSummary = 'providersAttempted' in research
+    ? research as MultiProviderResearchResult
+    : { providersAttempted: ['tavily'], providersSucceeded: ['tavily'], providerFailures: [] as MultiProviderResearchResult['providerFailures'] };
   throwIfAborted();
   if (research.sources.length === 0) {
     throw new OpportunityRadarError(
@@ -113,5 +122,8 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
     alerts,
     modelUsed: generated.model,
     sources: research.sources.map(({ title, url, publishedDate }) => ({ title, uri: url, publishedDate })),
+    researchProviders: providerSummary.providersAttempted,
+    successfulResearchProviders: providerSummary.providersSucceeded,
+    failedResearchProviders: providerSummary.providerFailures,
   };
 }
