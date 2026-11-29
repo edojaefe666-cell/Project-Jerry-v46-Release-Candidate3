@@ -27,7 +27,8 @@ const list = (value: unknown, label: string, min: number, max: number): unknown[
 };
 const dateOnly = (value: unknown, label: string): string => {
   const result = text(value, label, 10, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) || new Date(`${result}T00:00:00.000Z`).toISOString().slice(0, 10) !== result) {
+  const parsed = Date.parse(`${result}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) || !Number.isFinite(parsed) || new Date(parsed).toISOString().slice(0, 10) !== result) {
     throw new Error(`Goal plan ${label} must be a real YYYY-MM-DD date.`);
   }
   return result;
