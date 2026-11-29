@@ -55,6 +55,11 @@ export async function claimNextTaskExecution(
   const now = options.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error('A valid claim timestamp is required.');
 
+  // Worker polling is also the lease-recovery trigger after process restarts.
+  // Recovery only cancels pre-dispatch work or quarantines uncertain dispatches;
+  // it never replays a provider request.
+  await recoverExpiredTaskExecutions(pool,{limit:50});
+
   const client: PoolClient = await pool.connect();
   try {
     await client.query('BEGIN');
