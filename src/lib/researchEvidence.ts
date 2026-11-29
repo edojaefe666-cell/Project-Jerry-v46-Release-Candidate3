@@ -194,6 +194,7 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
   const labels: string[] = [];
   const limitingFactors: string[] = [];
   let valid = 0;
+  const acceptedSignalPublisherHosts = new Set<string>();
   for (const signal of input.signals) {
     if (!signal || typeof signal.label !== 'string' || !signal.label.trim() ||
         !['positive', 'negative', 'neutral'].includes(signal.direction) ||
@@ -237,6 +238,15 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" had no valid source URL.`);
       continue;
     }
+    // A second signal from the same publisher family is not independent
+    // confirmation. Parent domains and subdomains share one evidence origin.
+    const novelDomains = [...domains].filter(host =>
+      ![...acceptedSignalPublisherHosts].some(existing => samePublisherFamily(existing, host)));
+    if (novelDomains.length === 0) {
+      limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" repeated an already-counted publisher family and was excluded.`);
+      continue;
+    }
+    for (const host of domains) acceptedSignalPublisherHosts.add(host);
     const direction = signal.direction === 'positive' ? 1 : signal.direction === 'negative' ? -1 : 0;
     balance += direction * signal.strength;
     valid++;
