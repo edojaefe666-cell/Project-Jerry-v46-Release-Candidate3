@@ -1995,7 +1995,7 @@ async function startServer() {
         Object.keys(body).sort().join('|') !== expectedKeys.join('|') ||
         body.confirmExactScope !== true ||
         !Number.isSafeInteger(body.maxCostMicros) || (body.maxCostMicros as number) < 0 ||
-        !Number.isSafeInteger(body.maxOperations) || (body.maxOperations as number) < 2 ||
+        !Number.isSafeInteger(body.maxOperations) || (body.maxOperations as number) < 3 ||
         !Array.isArray(body.allowedProviderIds) || body.allowedProviderIds.length < 1 ||
         body.allowedProviderIds.length > 10 || body.allowedProviderIds.some(id => typeof id !== 'string') ||
         typeof body.expiresAt !== 'string') {
