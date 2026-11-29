@@ -50,7 +50,7 @@ import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
 import { runOwnerResearchRefresh } from './src/lib/researchRefreshService.ts';
 import { planResearchRefreshSchedule } from './src/lib/researchRefreshScheduler.ts';
-import { enqueueResearchRefreshJob, listResearchRefreshJobsForOwner } from './src/db/researchRefreshQueueStore.ts';
+import { enqueueResearchRefreshJob, listResearchRefreshJobsForOwner, cancelResearchRefreshJob } from './src/db/researchRefreshQueueStore.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
@@ -1900,6 +1900,20 @@ async function startServer() {
       });
     } catch {
       res.status(503).json({ error: 'Jerry could not persist the selected research refresh jobs.' });
+    }
+  });
+
+  app.post('/api/research/refresh/jobs/:jobId/cancel', requireAuth, researchReviewRateLimit, async (req: AuthRequest, res) => {
+    const jobId = req.params.jobId;
+    if (typeof jobId !== 'string' || !/^[0-9a-f-]{36}$/i.test(jobId)) {
+      res.status(400).json({ error: 'Research refresh job ID is invalid.' });
+      return;
+    }
+    try {
+      const cancelled = await cancelResearchRefreshJob({ ownerUid: req.user!.uid, jobId });
+      res.status(cancelled ? 200 : 409).json({ cancelled, caveat: 'Cancellation prevents future valid lease completion; an active worker must observe cancellation before making any provider call.' });
+    } catch {
+      res.status(503).json({ error: 'Jerry could not update the research refresh job.' });
     }
   });
 
