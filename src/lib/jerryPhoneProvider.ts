@@ -80,3 +80,34 @@ export function decryptPhoneField(envelopeBase64: string, base64Key: string): st
     decipher.final(),
   ]).toString('utf8');
 }
+
+const VOICEMAIL_MAGIC = Buffer.from('JERRYVM1', 'ascii');
+
+/** Encrypt voicemail bytes with an authenticated envelope before private object storage. */
+export function encryptVoicemailAudio(plaintext: Buffer, base64Key: string): Buffer {
+  const key = Buffer.from(base64Key, 'base64');
+  if (key.length !== 32) throw new Error('Jerry phone encryption key must decode to exactly 32 bytes.');
+  if (!Buffer.isBuffer(plaintext) || plaintext.length < 1 || plaintext.length > 7_800_000) {
+    throw new Error('Voicemail audio size is invalid.');
+  }
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  return Buffer.concat([VOICEMAIL_MAGIC, iv, cipher.getAuthTag(), ciphertext]);
+}
+
+/** Decrypt only after the authenticated owner has passed the call-level ownership check. */
+export function decryptVoicemailAudio(envelope: Buffer, base64Key: string): Buffer {
+  const key = Buffer.from(base64Key, 'base64');
+  if (key.length !== 32) throw new Error('Jerry phone encryption key must decode to exactly 32 bytes.');
+  if (!Buffer.isBuffer(envelope) || envelope.length < 36 ||
+      !envelope.subarray(0, VOICEMAIL_MAGIC.length).equals(VOICEMAIL_MAGIC)) {
+    throw new Error('Jerry voicemail envelope is invalid.');
+  }
+  const iv = envelope.subarray(8, 20);
+  const tag = envelope.subarray(20, 36);
+  const ciphertext = envelope.subarray(36);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
