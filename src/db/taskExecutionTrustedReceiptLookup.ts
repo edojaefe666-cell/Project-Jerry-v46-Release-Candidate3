@@ -1,0 +1,64 @@
+import type { Pool } from 'pg';
+import { createPool } from './index.ts';
+import { loadTrustedProviderReceiptKeyRegistry, resolveTrustedProviderForAction } from './taskExecutionTrustedKeyStore.ts';
+import { verifyAndRecordTrustedProviderReceipt } from './taskExecutionTrustedReceiptStore.ts';
+import type { SignedProviderReceipt, TrustedProviderReceiptKeyRegistry } from './taskExecutionTrustedReceipt.ts';
+import { TaskExecutionReceiptLookupProviderRegistry } from './taskExecutionReceiptLookupProviderRegistry.ts';
+
+export type TrustedReceiptLookupResult =
+  | { status:'provider_not_configured' }
+  | { status:'receipt_not_found';providerName:string }
+  | { status:'verified_and_recorded';providerName:string;record:Awaited<ReturnType<typeof verifyAndRecordTrustedProviderReceipt>>['record'] };
+
+/** Read-only provider query followed by the existing immutable signed-receipt intake transaction. */
+export async function lookupAndRecordTrustedProviderReceipt(input:{
+  ownerUid:string;
+  executionId:string;
+  signal:AbortSignal;
+  database?:Pool;
+  providerRegistry:TaskExecutionReceiptLookupProviderRegistry;
+  now?:Date;
+  loadKeys?:()=>Promise<TrustedProviderReceiptKeyRegistry>;
+  resolveProvider?:(action:string)=>Promise<string>;
+  record?:typeof verifyAndRecordTrustedProviderReceipt;
+}):Promise<TrustedReceiptLookupResult> {
+  const ownerUid=input.ownerUid.trim();
+  if(!ownerUid || ownerUid.length>256 ||
+     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(input.executionId) ||
+     !input.providerRegistry || !(input.signal instanceof AbortSignal)) {
+    throw new Error('Authenticated owner, execution identity, provider registry and abort signal are required.');
+  }
+  const database=input.database ?? createPool();
+  const execution=await database.query(
+    `SELECT execution_id AS "executionId",idempotency_key AS "idempotencyKey",
+       action,status,external_reference AS "externalReference"
+     FROM jerry_task_executions
+     WHERE owner_uid=$1 AND execution_id=$2`,
+    [ownerUid,input.executionId],
+  );
+  if(execution.rowCount!==1) throw new Error('Execution was not found for this authenticated owner.');
+  const row=execution.rows[0];
+  if(row.status!=='reconciliation_required') throw new Error('Provider receipt lookup is allowed only for quarantined executions.');
+  const action=String(row.action);
+  const expectedProviderName=await (input.resolveProvider ?? (value=>resolveTrustedProviderForAction(value,database,input.now)))(action);
+  const adapter=input.providerRegistry.resolve(expectedProviderName,action);
+  if(!adapter) return {status:'provider_not_configured'};
+  const response=await adapter.lookupReceipt({
+    executionId:input.executionId,idempotencyKey:String(row.idempotencyKey),action,
+    ...(row.externalReference ? {externalReference:String(row.externalReference)} : {}),
+    signal:input.signal,
+  });
+  if(!response) return {status:'receipt_not_found',providerName:expectedProviderName};
+  const receipt=response.receipt as SignedProviderReceipt;
+  if(!receipt || receipt.providerName!==expectedProviderName ||
+     receipt.executionId!==input.executionId ||
+     receipt.idempotencyKey!==String(row.idempotencyKey) || receipt.action!==action) {
+    throw new Error('Provider lookup returned a receipt that does not match the trusted provider and execution.');
+  }
+  const registry=await (input.loadKeys ?? loadTrustedProviderReceiptKeyRegistry)();
+  const record=await (input.record ?? verifyAndRecordTrustedProviderReceipt)({
+    ownerUid,executionId:input.executionId,receipt,expectedProviderName,
+    signatureHex:response.signatureHex,registry,database,now:input.now,
+  });
+  return {status:'verified_and_recorded',providerName:expectedProviderName,record:record.record};
+}
