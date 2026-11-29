@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { getSharedApproval, type SharedHighImpactAction } from './approvalStore.ts';
+import { consumeReservedApprovalInTransaction, getSharedApproval, type SharedHighImpactAction } from './approvalStore.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { assertTaskExecutionSnapshotMatches } from '../lib/taskExecutionApproval.ts';
 import type { Task } from '../lib/orchestration/model.ts';
@@ -334,17 +334,14 @@ export async function beginTaskExecution(
       return false;
     }
 
-    const approval = await client.query(
-      `UPDATE jerry_security_approvals
-       SET consumed_at=clock_timestamp(),reservation_id=NULL,reserved_at=NULL
-       WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved'
-         AND consumed_at IS NULL AND reservation_id=$4
-         AND scope_hash=$5
-         AND created_at >= clock_timestamp()-interval '15 minutes'
-       RETURNING id`,
-      [claim.approvalId,claim.ownerUid,claim.action,claim.approvalReservationId,claim.approvalScopeSha256],
-    );
-    if (approval.rowCount !== 1) {
+    const approvalConsumed = await consumeReservedApprovalInTransaction(client, {
+      id: claim.approvalId,
+      ownerUid: claim.ownerUid,
+      action: claim.action as SharedHighImpactAction,
+      reservationId: claim.approvalReservationId,
+      scopeHash: claim.approvalScopeSha256,
+    });
+    if (!approvalConsumed) {
       await client.query('ROLLBACK');
       return false;
     }
