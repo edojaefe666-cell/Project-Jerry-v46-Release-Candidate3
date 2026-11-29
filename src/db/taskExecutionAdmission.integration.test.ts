@@ -522,6 +522,15 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     const trustAudit=await listTrustedProviderKeyAudit(pool);
     assert.ok(trustAudit.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId&&item.eventType==='key_registered'&&item.actor==='disposable-integration-test'));
     assert.ok(trustAudit.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId&&item.eventType==='key_revoked'&&item.reason==='Exercise durable key revocation'));
+    await assert.rejects(
+      pool.query(`UPDATE jerry_trusted_provider_key_audit SET reason='tampered' WHERE provider_name=$1 AND key_id=$2`,[persistedKey.providerName,persistedKey.keyId]),
+      /append-only/,
+    );
+    await assert.rejects(
+      pool.query(`DELETE FROM jerry_trusted_provider_key_audit WHERE provider_name=$1 AND key_id=$2`,[persistedKey.providerName,persistedKey.keyId]),
+      /append-only/,
+    );
+
 
     await assert.rejects(
       verifyAndRecordTrustedProviderReceipt({
