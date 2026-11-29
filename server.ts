@@ -1777,7 +1777,13 @@ async function startServer() {
     }
     const uid = req.user!.uid;
     const email = req.user!.email ?? 'owner@jerry.workspace';
-    const previousReview = await getMemoryEntryForUserById(uid, email, body.previousReviewId);
+    let previousReview: MemoryEntry | null;
+    try {
+      previousReview = await getMemoryEntryForUserById(uid, email, body.previousReviewId);
+    } catch {
+      res.status(503).json({ error: 'Jerry could not load the previous owner research review.' });
+      return;
+    }
     if (!previousReview || !previousReview.tags.includes('research') ||
         !previousReview.tags.includes('evidence-review') ||
         previousReview.area !== 'knowledge_experience') {
