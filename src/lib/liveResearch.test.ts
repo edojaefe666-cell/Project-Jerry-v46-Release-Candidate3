@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { searchLiveResearch, searchAcrossResearchProviders, createTavilyResearchProvider, createBraveResearchProvider, createSerperResearchProvider, createConfiguredResearchProviders } from './liveResearch';
+import { searchLiveResearch, searchAcrossResearchProviders, createTavilyResearchProvider, createBraveResearchProvider, createSerperResearchProvider, createConfiguredResearchProviders, checkResearchProviderConnectivity } from './liveResearch';
 
 test('returns bounded source references and strips unsafe URL components', async () => {
   let request: any;
@@ -249,4 +249,40 @@ test('provider authorization denial prevents that adapter request', async () => 
     beforeProviderRequest:async()=>{throw new Error('cost ceiling exceeded');},
   }),/All configured research providers failed/);
   assert.equal(requested,false);
+});
+
+
+test('connectivity probe checks configured providers without exposing source content or raw errors', async () => {
+  const checkedAt = new Date('2026-11-29T21:00:00.000Z');
+  const result = await checkResearchProviderConnectivity({
+    checkedAt,
+    providers: [
+      { id: 'provider-alpha', search: async () => [{ title: 'Secret title', url: 'https://alpha.example', publishedDate: null, content: 'Private extract' }] },
+      { id: 'provider-beta', search: async () => { throw new Error('secret upstream response'); } },
+      { id: 'provider-gamma', search: async () => [] },
+    ],
+  });
+  assert.equal(result.checkedAt, checkedAt.toISOString());
+  assert.deepEqual(result.providers, [
+    { providerId: 'provider-alpha', status: 'reachable', sourceCount: 1 },
+    { providerId: 'provider-beta', status: 'failed', sourceCount: 0, failureCode: 'provider_request_failed' },
+    { providerId: 'provider-gamma', status: 'reachable', sourceCount: 0 },
+  ]);
+  assert.equal(JSON.stringify(result).includes('Private extract'), false);
+  assert.equal(JSON.stringify(result).includes('secret upstream response'), false);
+});
+
+test('connectivity probe rejects duplicate adapters and reports cancellation without invoking them', async () => {
+  await assert.rejects(() => checkResearchProviderConnectivity({
+    providers: [{ id: 'duplicate', search: async () => [] }, { id: 'duplicate', search: async () => [] }],
+  }), /invalid or duplicated/);
+  const controller = new AbortController();
+  controller.abort();
+  let called = false;
+  const result = await checkResearchProviderConnectivity({
+    signal: controller.signal,
+    providers: [{ id: 'provider-alpha', search: async () => { called = true; return []; } }],
+  });
+  assert.equal(called, false);
+  assert.equal(result.providers[0].status, 'cancelled');
 });
