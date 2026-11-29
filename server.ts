@@ -42,6 +42,7 @@ import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
+import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -2600,19 +2601,7 @@ async function startServer() {
         return;
       }
       const raw = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-      const parsed = JSON.parse(raw) as {
-        title?: string; strategy?: string; category?: string; requiredSkills?: string;
-        technologyStack?: string; marketDemandSummary?: string; profitabilityPotential?: string;
-        phases?: Array<{ title?: string; milestones?: Array<{ title?: string; targetDate?: string;
-          tasks?: Array<{ title?: string; subtasks?: Array<{ title?: string; actionSteps?: Array<{
-            title?: string; tools?: string[]; resources?: string[]; instructions?: string;
-            dependencies?: string[]; deadline?: string; completionCheck?: string;
-          }> }> }> }> }>;
-      };
-      if (!Array.isArray(parsed.phases) || parsed.phases.length < 2) {
-        res.status(502).json({ error: 'The selected model did not return a complete eight-level plan. Please retry.' });
-        return;
-      }
+      const parsed = validateGeneratedGoalPlan(JSON.parse(raw));
       const id = `goal-${Date.now()}`;
       const allowed = new Set(['Revenue', 'Product', 'Automation', 'Investment']);
       const category = allowed.has(parsed.category ?? '') ? parsed.category as Goal['category'] : 'Revenue';
