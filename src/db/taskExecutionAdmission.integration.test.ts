@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID, sign as signEd25519 } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -12,6 +12,8 @@ import { readSharedExecutionControl } from './executionControl.ts';
 import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './taskExecutionHistory.ts';
 import { addOwnerTaskExecutionReconciliation } from './taskExecutionReconciliation.ts';
 import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './taskExecutionEvidenceIntegrity.ts';
+import { verifyAndRecordTrustedProviderReceipt, listOwnerTrustedProviderReceipts } from './taskExecutionTrustedReceiptStore.ts';
+import { createTrustedProviderReceiptKeyRegistry, serializeTrustedProviderReceipt, type SignedProviderReceipt } from './taskExecutionTrustedReceipt.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -429,6 +431,59 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     assert.equal(integrityAudit.rows[0].details.executionOutcomeVerified,false);
     assert.equal(integrityAudit.rows[0].details.retryAuthorized,false);
     assert.equal(integrityAudit.rows[1].details.integrityMatches,false);
+
+    // Verify and persist a provider receipt signed by a test-only Ed25519 key.
+    // No live provider is contacted; the trust root exists only in this test.
+    const executionBinding=await pool.query(
+      'SELECT action,idempotency_key FROM jerry_task_executions WHERE execution_id=$1 AND owner_uid=$2',
+      [admitted.executionId,ownerUid],
+    );
+    const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+    const now=new Date();
+    const issuedAt=new Date(now.getTime()-30_000).toISOString();
+    const expiresAt=new Date(now.getTime()+5*60_000).toISOString();
+    const registry=createTrustedProviderReceiptKeyRegistry();
+    registry.register({
+      providerName:'fake-provider',keyId:'fake-ed25519-1',
+      publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+      actions:[String(executionBinding.rows[0].action)],
+      notBefore:new Date(now.getTime()-24*60*60_000).toISOString(),
+      notAfter:new Date(now.getTime()+24*60*60_000).toISOString(),
+    });
+    const signedReceipt:SignedProviderReceipt={
+      schemaVersion:1,providerName:'fake-provider',keyId:'fake-ed25519-1',
+      receiptId:'fake-receipt-'+randomUUID(),executionId:admitted.executionId,
+      idempotencyKey:String(executionBinding.rows[0].idempotency_key),
+      action:String(executionBinding.rows[0].action),outcome:'settled',
+      externalReference:'fake-provider-settlement-'+randomUUID(),issuedAt,expiresAt,
+    };
+    const signatureHex=signEd25519(null,Buffer.from(serializeTrustedProviderReceipt(signedReceipt),'utf8'),privateKey).toString('hex');
+    const trustedReceipt=await verifyAndRecordTrustedProviderReceipt({
+      ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
+      signatureHex,registry,database:pool,now,
+    });
+    assert.equal(trustedReceipt.verification.verified,true);
+    assert.equal(trustedReceipt.record.outcome,'settled');
+    const trustedHistory=await listOwnerTrustedProviderReceipts(ownerUid,admitted.executionId,pool);
+    assert.equal(trustedHistory.length,1);
+    assert.equal((await listOwnerTrustedProviderReceipts(ownerUid+'-other',admitted.executionId,pool)).length,0);
+    const trustedAudit=await pool.query(
+      `SELECT details FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='task.execution_trusted_provider_receipt_verified'
+         AND details->>'executionId'=$2`,
+      [ownerUid,admitted.executionId],
+    );
+    assert.equal(trustedAudit.rowCount,1);
+    assert.equal(trustedAudit.rows[0].details.trustedKeySignatureVerified,true);
+    assert.equal(trustedAudit.rows[0].details.providerSourceAuthenticityVerified,false);
+    assert.equal(trustedAudit.rows[0].details.realWorldOutcomeIndependentlyConfirmed,false);
+    assert.equal(trustedAudit.rows[0].details.retryAuthorized,false);
+    const stillQuarantined=await pool.query(
+      'SELECT status FROM jerry_task_executions WHERE execution_id=$1 AND owner_uid=$2',
+      [admitted.executionId,ownerUid],
+    );
+    assert.equal(stillQuarantined.rows[0].status,'reconciliation_required',
+      'A valid signed receipt must not transition or unquarantine the execution.');
   } finally {
     await pool.end();
   }
