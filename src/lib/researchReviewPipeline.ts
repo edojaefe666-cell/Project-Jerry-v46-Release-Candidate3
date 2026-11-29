@@ -73,6 +73,7 @@ export function buildLiveResearchReview(input: {
     topic: input.topic,
     createdAt: input.createdAt,
     claims,
+    sources: input.sources,
   });
   return { topic: input.topic.trim(), claims, memoryEntry, sourceCount: sourceByUrl.size };
 }
