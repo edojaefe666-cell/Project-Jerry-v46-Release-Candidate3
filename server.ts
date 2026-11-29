@@ -5636,7 +5636,10 @@ async function startServer() {
       }
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         discoveries,
-        modelUsed: `${response.provider}:${response.model} + Tavily research`,
+        modelUsed: `${response.provider}:${response.model} + multi-provider research`,
+        researchProviders: research.providersAttempted,
+        successfulResearchProviders: research.providersSucceeded,
+        failedResearchProviders: research.providerFailures,
         sources: research.sources.map(({ title, url, publishedDate }) => ({ title, uri: url, publishedDate })),
         financialValuesAre: 'unverified_hypothetical_scenarios',
         executionStatus: 'ideas_only_no_external_actions',
