@@ -123,6 +123,20 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
         fencingToken: claimed.fencingToken, stopEpoch: claimed.stopEpoch,
       }), null, 'A wrong lease token must not renew the claim.');
 
+      assert.equal(await renewTaskExecutionLease(pool, {
+        executionId, workerId: 'different-worker', leaseToken: claimed.leaseToken,
+        fencingToken: claimed.fencingToken, stopEpoch: claimed.stopEpoch,
+      }), null, 'A different worker identity must not renew the claim.');
+      assert.equal(await renewTaskExecutionLease(pool, {
+        executionId, workerId: 'integration-worker', leaseToken: claimed.leaseToken,
+        fencingToken: String(BigInt(claimed.fencingToken) + 1n), stopEpoch: claimed.stopEpoch,
+      }), null, 'A stale fencing token must not renew the claim.');
+      assert.equal(await renewTaskExecutionLease(pool, {
+        executionId, workerId: 'integration-worker', leaseToken: claimed.leaseToken,
+        fencingToken: claimed.fencingToken, stopEpoch: claimed.stopEpoch + 1,
+      }), null, 'A changed emergency-stop epoch must not renew the claim.');
+
+
       await pool.query(
         'UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval \'1 second\' WHERE execution_id=$1',
         [executionId],
