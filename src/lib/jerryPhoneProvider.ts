@@ -137,6 +137,7 @@ export type TwilioVoiceTokenInput = {
   apiKeySid: string;
   apiKeySecret: string;
   identity: string;
+  pushCredentialSid?: string;
   ttlSeconds?: number;
   now?: Date;
 };
@@ -148,7 +149,8 @@ export function createTwilioIncomingVoiceToken(input: TwilioVoiceTokenInput): {
   if (!/^AC[0-9a-fA-F]{32}$/.test(input.accountSid) ||
       !/^SK[0-9a-fA-F]{32}$/.test(input.apiKeySid) ||
       !input.apiKeySecret || input.apiKeySecret.length < 20 ||
-      !/^[A-Za-z0-9_]{3,64}$/.test(input.identity)) {
+      !/^[A-Za-z0-9_]{3,64}$/.test(input.identity) ||
+      (input.pushCredentialSid !== undefined && !/^CR[0-9a-fA-F]{32}$/.test(input.pushCredentialSid))) {
     throw new Error('Twilio incoming voice token configuration is invalid.');
   }
   const ttl = input.ttlSeconds ?? 600;
@@ -169,7 +171,10 @@ export function createTwilioIncomingVoiceToken(input: TwilioVoiceTokenInput): {
     exp: expiresAtEpoch,
     grants: {
       identity: input.identity,
-      voice: { incoming: { allow: true } },
+      voice: {
+        incoming: { allow: true },
+        ...(input.pushCredentialSid ? { push_credential_sid: input.pushCredentialSid } : {}),
+      },
     },
   });
   const unsigned = `${header}.${payload}`;
