@@ -67,7 +67,7 @@ function parseReview(entry: MemoryEntry, label: string): {
 }
 
 function normalizeClaim(value: string): string {
-  return value.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+  return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 }
 
 /**
