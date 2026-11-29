@@ -53,3 +53,20 @@ test('owner mismatch or missing prior review fails before provider calls',async(
 test('a claim returned for another owner is rejected before authorization',async()=>{const h=harness({queue:{claim:async()=>({...job,ownerUid:'owner-b'}),complete:async()=>true,fail:async()=> 'failed',get:async()=>job,renew:async()=>true}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'lease_lost');assert.equal(h.calls.some(x=>x.startsWith('authorize:')),false);});
 test('provider budget assertion failure never retrieves or generates sources',async()=>{const h=harness({createReviewDependencies:()=>({assertProviderSpend:()=>{throw new Error('Budget authorization denied.');},reserveProviderOperation:async()=>{},retrieveSources:async()=>{throw new Error('must not retrieve');},generateClaimAnnotations:async()=>{throw new Error('must not generate');},isEmergencyStopped:()=>false,persistForOwner:async(_u,_e,e)=>e})});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'failed');assert.equal(h.calls.includes('retrieve'),false);});
 test('lease loss prevents successful completion',async()=>{const h=harness({queue:{claim:async()=>job,complete:async()=>false,fail:async()=> 'lease_lost',get:async()=>job,renew:async()=>true}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'lease_lost');});
+
+test('owner cancellation during retrieval aborts the pipeline before generation or persistence',async()=>{
+ const h=harness({
+  leaseMs:5000,heartbeatMs:1000,
+  queue:{claim:async()=>job,complete:async()=>{h.calls.push('complete');return true;},fail:async()=> 'failed',get:async()=>({status:'cancelled',leaseToken:null}),renew:async()=>true},
+  createReviewDependencies:(uid,email)=>({
+   assertProviderSpend:()=>{h.calls.push('spend');},reserveProviderOperation:async()=>{h.calls.push('reserve');},
+   retrieveSources:async(_topic,signal)=>new Promise(resolve=>{signal?.addEventListener('abort',()=>resolve(priorSources),{once:true});}),
+   generateClaimAnnotations:async()=>{h.calls.push('generate');return {provider:'test',model:'test',text:'{}'};},
+   isEmergencyStopped:()=>false,persistForOwner:async(_u,_e,entry)=>{h.calls.push('persist');return entry;},
+  }),
+ });
+ const result=await runOneOwnerResearchRefreshJob('owner-a',h.deps);
+ assert.equal(result.status,'cancelled');
+ assert.equal(h.calls.includes('generate'),false);
+ assert.equal(h.calls.includes('persist'),false);
+});
