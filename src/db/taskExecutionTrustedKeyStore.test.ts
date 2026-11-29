@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { registerTrustedProviderKey, revokeTrustedProviderKey } from './taskExecutionTrustedKeyStore.ts';
+
+function fakeDatabase(failAudit=false,revoking=false) {
+  const calls:string[]=[];
+  const client={
+    query:async(sql:string)=>{
+      calls.push(sql.trim().split(/\s+/).slice(0,3).join(' '));
+      if(sql.includes('INSERT INTO jerry_trusted_provider_key_audit')&&failAudit) throw new Error('audit write unavailable');
+      if(sql.includes('INSERT INTO jerry_trusted_provider_keys')) return {rows:[{registeredAt:'2026-11-29T12:00:00.000Z'}],rowCount:1};
+      if(sql.includes('SELECT public_key_sha256')) return {rows:[{publicKeySha256:'a'.repeat(64),actions:['outgoing_payment']}],rowCount:1};
+      if(sql.includes('INSERT INTO jerry_trusted_provider_key_revocations')) return {rows:[{recordedAt:'2026-11-29T12:00:00.000Z'}],rowCount:1};
+      return {rows:[],rowCount:1};
+    },
+    release:()=>{calls.push('RELEASE');},
+  };
+  const db={connect:async()=>client};
+  return {db:db as unknown as Pool,calls};
+}
+function key() {
+  const pair=generateKeyPairSync('ed25519');
+  return {providerName:'provider-a',keyId:'key-a',publicKeyPem:pair.publicKey.export({type:'spki',format:'pem'}).toString(),actions:['outgoing_payment'],notBefore:'2026-11-29T00:00:00.000Z',notAfter:'2027-11-29T00:00:00.000Z'};
+}
+
+test('key registration rolls back when immutable audit insertion fails',async()=>{
+  const fake=fakeDatabase(true);
+  await assert.rejects(registerTrustedProviderKey({key:key(),registeredBy:'release-admin',database:fake.db}),/audit write unavailable/);
+  assert.ok(fake.calls.includes('BEGIN'));
+  assert.ok(fake.calls.includes('ROLLBACK'));
+  assert.ok(!fake.calls.includes('COMMIT'));
+  assert.ok(fake.calls.includes('RELEASE'));
+});
+
+test('key revocation rolls back when immutable audit insertion fails',async()=>{
+  const fake=fakeDatabase(true,true);
+  await assert.rejects(revokeTrustedProviderKey({
+    providerName:'provider-a',keyId:'key-a',revokedAt:'2026-11-29T12:00:00.000Z',
+    revokedBy:'release-admin',reason:'suspected compromise',database:fake.db,
+  }),/audit write unavailable/);
+  assert.ok(fake.calls.includes('BEGIN'));
+  assert.ok(fake.calls.includes('ROLLBACK'));
+  assert.ok(!fake.calls.includes('COMMIT'));
+  assert.ok(fake.calls.includes('RELEASE'));
+});
