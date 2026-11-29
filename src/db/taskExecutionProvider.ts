@@ -412,7 +412,7 @@ export async function runClaimedTaskExecution(
       }).catch(() => false);
       return saved
         ? {status:'cancelled',reason:error instanceof Error ? error.message : 'Execution cancelled before provider invocation.'}
-        : {status:'reconciliation_required',reason:'Provider was not invoked, but the worker could not durably record cancellation with its current lease.'};
+        : {status:'reconciliation_required',reason:`Provider was not invoked, but durable cancellation failed with the current lease: ${error instanceof Error ? error.message : 'unknown worker error'}`};
     }
     if (confirmedNotAccepted) {
       const saved = await persistOutcome(pool,claim,workerId,{
