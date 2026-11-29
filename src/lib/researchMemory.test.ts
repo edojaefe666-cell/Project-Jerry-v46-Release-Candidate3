@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResearchMemoryEntry } from './researchMemory.ts';
+import { buildResearchMemoryEntry, createResearchMemoryId } from './researchMemory.ts';
 import type { FactVerificationResult } from './researchEvidence.ts';
 
 const claims: FactVerificationResult[] = [
@@ -64,4 +64,24 @@ test('rejects malformed assessment records instead of persisting them', () => {
     createdAt: '2026-11-29',
     claims: [{ ...claims[0], assessment: 'certain' } as unknown as FactVerificationResult],
   }), /malformed/);
+});
+
+test('research identity is stable across source ordering and changes when evidence changes', () => {
+  const sources = [
+    { url: 'https://alpha.example/report', publishedDate: '2026-11-20', content: 'Alpha evidence' },
+    { url: 'https://beta.example/report', publishedDate: '2026-11-21', content: 'Beta evidence' },
+  ];
+  const first = createResearchMemoryId({ topic: '  Local Market Demand ', sources, claims });
+  const reordered = createResearchMemoryId({ topic: 'local market demand', sources: [...sources].reverse(), claims });
+  assert.equal(first, reordered);
+  assert.notEqual(first, createResearchMemoryId({
+    topic: 'local market demand',
+    sources: [{ ...sources[0], content: 'Changed alpha evidence' }, sources[1]],
+    claims,
+  }));
+  assert.notEqual(first, createResearchMemoryId({
+    topic: 'local market demand',
+    sources,
+    claims: [{ ...claims[0], assessment: 'insufficient' }, claims[1]],
+  }));
 });
