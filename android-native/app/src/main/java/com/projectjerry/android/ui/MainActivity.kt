@@ -141,55 +141,6 @@ class MainActivity : AppCompatActivity() {
             when (message.optString("type")) {
                 "registerIncomingVoice" -> {
                     val accessToken = message.optString("accessToken")
-                    require(accessToken.length in 100..8192 &&
-                        accessToken.matches(Regex("[A-Za-z0-9_.-]+"))) {
-                        "A valid short-lived incoming-only voice token is required."
-                    }
-                    FirebaseMessaging.getInstance().token.addOnCompleteListener { tokenTask ->
-                        if (!tokenTask.isSuccessful || tokenTask.result.isNullOrBlank()) {
-                            replyProxy.postMessage(
-                                JSONObject().put("ok", false).put("requestId", requestId)
-                                    .put("error", "Firebase push messaging is not configured or its device token is unavailable.").toString()
-                            )
-                        } else {
-                            try {
-                                Voice.register(
-                                    accessToken,
-                                    Voice.RegistrationChannel.FCM,
-                                    tokenTask.result,
-                                    object : RegistrationListener {
-                                        override fun onRegistered(accessToken: String, fcmToken: String) {
-                                            replyProxy.postMessage(
-                                                JSONObject().put("ok", true).put("requestId", requestId)
-                                                    .put("registered", true).toString()
-                                            )
-                                        }
-
-                                        override fun onError(
-                                            registrationException: RegistrationException,
-                                            accessToken: String,
-                                            fcmToken: String
-                                        ) {
-                                            replyProxy.postMessage(
-                                                JSONObject().put("ok", false).put("requestId", requestId)
-                                                    .put("error", "Twilio rejected incoming-call registration: " +
-                                                        (registrationException.message ?: "registration failed")).toString()
-                                            )
-                                        }
-                                    }
-                                )
-                            } catch (_: Exception) {
-                                replyProxy.postMessage(
-                                    JSONObject().put("ok", false).put("requestId", requestId)
-                                        .put("error", "Incoming-call registration could not be started.").toString()
-                                )
-                            }
-                        }
-                    }
-                    true
-                }
-                "registerIncomingVoice" -> {
-                    val accessToken = message.optString("accessToken")
                     require(accessToken.length in 100..16_384) { "A short-lived incoming-only voice token is required." }
                     val tokenParts = accessToken.split('.')
                     require(tokenParts.size == 3) { "Voice token format is invalid." }
