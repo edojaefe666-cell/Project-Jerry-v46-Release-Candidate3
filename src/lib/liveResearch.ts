@@ -100,3 +100,80 @@ export async function searchLiveResearch(options: LiveResearchOptions): Promise<
     options.signal?.removeEventListener('abort', abortFromParent);
   }
 }
+
+
+export interface ResearchSearchProvider {
+  id: string;
+  search: (input: { query: string; maxResults: number; signal?: AbortSignal }) => Promise<readonly ResearchSource[]>;
+}
+
+export interface MultiProviderResearchResult {
+  query: string;
+  sources: ResearchSource[];
+  providersAttempted: string[];
+  providersSucceeded: string[];
+  providerFailures: Array<{ providerId: string; reason: string }>;
+}
+
+/**
+ * Queries independent configured adapters concurrently, then merges results in
+ * declared provider order for deterministic output. Partial outages are visible;
+ * no provider is silently treated as successful. If every adapter fails, reject.
+ */
+export async function searchAcrossResearchProviders(input: {
+  query: string;
+  providers: readonly ResearchSearchProvider[];
+  maxResults?: number;
+  signal?: AbortSignal;
+}): Promise<MultiProviderResearchResult> {
+  const query = input.query.trim();
+  if (!query || query.length > 500) throw new Error('Research query must contain 1–500 characters.');
+  if (!Array.isArray(input.providers) || input.providers.length < 1 || input.providers.length > 8) {
+    throw new Error('Configure 1–8 research search providers.');
+  }
+  const maxResults = Math.min(20, Math.max(1, Math.floor(input.maxResults ?? 10)));
+  const ids = new Set<string>();
+  for (const provider of input.providers) {
+    if (!provider || typeof provider.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(provider.id) ||
+        typeof provider.search !== 'function' || ids.has(provider.id)) {
+      throw new Error('Research provider registry contains an invalid or duplicate adapter.');
+    }
+    ids.add(provider.id);
+  }
+  if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
+  const settled = await Promise.allSettled(input.providers.map(provider =>
+    provider.search({ query, maxResults: Math.min(5, maxResults), signal: input.signal }),
+  ));
+  if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
+  const sources: ResearchSource[] = [];
+  const seenUrls = new Set<string>();
+  const succeeded: string[] = [];
+  const failures: Array<{ providerId: string; reason: string }> = [];
+  settled.forEach((result, index) => {
+    const provider = input.providers[index];
+    if (result.status === 'rejected') {
+      failures.push({
+        providerId: provider.id,
+        reason: result.reason instanceof Error ? result.reason.message.slice(0, 240) : 'Provider failed with an unknown error.',
+      });
+      return;
+    }
+    succeeded.push(provider.id);
+    for (const source of result.value) {
+      if (!source || typeof source.url !== 'string' || typeof source.title !== 'string' ||
+          typeof source.content !== 'string' || !source.title.trim() || !source.content.trim()) continue;
+      const normalized = normalizeSourceUrl(source.url);
+      if (!normalized || seenUrls.has(normalized)) continue;
+      seenUrls.add(normalized);
+      sources.push({ ...source, url: normalized, title: source.title.trim().slice(0, 240), content: source.content.trim().slice(0, 6000) });
+      if (sources.length >= maxResults) break;
+    }
+  });
+  if (!succeeded.length) throw new Error('All configured research providers failed; no source set was produced.');
+  return {
+    query, sources: sources.slice(0, maxResults),
+    providersAttempted: input.providers.map(provider => provider.id),
+    providersSucceeded: succeeded,
+    providerFailures: failures,
+  };
+}
