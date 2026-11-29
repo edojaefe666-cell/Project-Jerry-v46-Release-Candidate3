@@ -300,8 +300,7 @@ function parseStrictPublicationDate(value: string): number | null {
   if (!match) return null;
   const [, yearText, monthText, dayText, hourText, minuteText, secondText, , zone] = match;
   const year = Number(yearText), month = Number(monthText), day = Number(dayText);
-  const calendar = new Date(Date.UTC(year, month - 1, day));
-  // Date.UTC treats years 0–99 specially; compare through an ISO date string instead.
+  // Compare the parsed calendar date back to its canonical components.
   const calendarCheck = new Date(`${yearText}-${monthText}-${dayText}T00:00:00.000Z`);
   if (!Number.isFinite(calendarCheck.getTime()) ||
       calendarCheck.toISOString().slice(0, 10) !== `${yearText}-${monthText}-${dayText}`) return null;
