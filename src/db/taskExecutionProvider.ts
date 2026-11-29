@@ -361,8 +361,14 @@ export async function runClaimedTaskExecution(
       return {status:'cancelled',reason:'Emergency stop, epoch, or lease guard rejected provider dispatch.'};
     }
     await guard.assertCurrent();
+    // Close the final cooperative-cancellation race before marking the
+    // provider as invoked. If authority was lost, the catch path records a
+    // cancellation (or reports reconciliation if the lease can no longer be
+    // fenced); it must never call the adapter with an already-aborted signal.
     if (guard.signal.aborted || heartbeatLost) {
-      return {status:'reconciliation_required',reason:'Execution authority was lost at the provider dispatch boundary.'};
+      throw guard.signal.reason instanceof Error
+        ? guard.signal.reason
+        : new Error('Execution authority was lost before provider invocation.');
     }
 
     providerInvoked = true;
@@ -396,12 +402,14 @@ export async function runClaimedTaskExecution(
     const confirmedNotAccepted = error instanceof ProviderConfirmedNotAcceptedError;
     await stopHeartbeat();
     if (!providerInvoked) {
-      await persistOutcome(pool,claim,workerId,{
+      const saved = await persistOutcome(pool,claim,workerId,{
         status:'cancelled',eventType:'execution_cancelled',
         failureCode:safeFailureCode(error),
         details:{phase:dispatchRecorded ? 'dispatch_boundary_not_invoked' : 'before_dispatch'},
       }).catch(() => false);
-      return {status:'cancelled',reason:error instanceof Error ? error.message : 'Execution cancelled before provider invocation.'};
+      return saved
+        ? {status:'cancelled',reason:error instanceof Error ? error.message : 'Execution cancelled before provider invocation.'}
+        : {status:'reconciliation_required',reason:'Provider was not invoked, but the worker could not durably record cancellation with its current lease.'};
     }
     if (confirmedNotAccepted) {
       const saved = await persistOutcome(pool,claim,workerId,{
