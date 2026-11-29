@@ -363,6 +363,7 @@ export async function checkResearchProviderConnectivity(input: {
   providers: readonly ResearchSearchProvider[];
   signal?: AbortSignal;
   checkedAt?: Date;
+  timeoutMs?: number;
 }): Promise<ResearchProviderConnectivityResult> {
   if (!Array.isArray(input.providers) || input.providers.length < 1 || input.providers.length > 8) {
     throw new Error('Configure 1–8 research providers before checking connectivity.');
@@ -375,16 +376,40 @@ export async function checkResearchProviderConnectivity(input: {
     }
     ids.add(provider.id);
   }
+  const checkedAt = input.checkedAt ?? new Date();
+  if (!(checkedAt instanceof Date) || Number.isNaN(checkedAt.getTime())) {
+    throw new Error('Connectivity check timestamp must be a valid date.');
+  }
+  const timeoutMs = Math.min(15_000, Math.max(100, input.timeoutMs ?? 10_000));
   const query = 'Jerry research provider connectivity check';
   const providers = await Promise.all(input.providers.map(async provider => {
     if (input.signal?.aborted) return {
       providerId: provider.id, status: 'cancelled' as const, sourceCount: 0,
     };
+    const controller = new AbortController();
+    const abortFromParent = () => controller.abort(input.signal?.reason ?? new Error('Connectivity check cancelled.'));
+    input.signal?.addEventListener('abort', abortFromParent, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const sources = await provider.search({ query, maxResults: 1, signal: input.signal });
+      if (input.signal?.aborted) abortFromParent();
+      const request = provider.search({ query, maxResults: 1, signal: controller.signal });
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort(new Error('Connectivity check timed out.'));
+          reject(new Error('Connectivity check timed out.'));
+        }, timeoutMs);
+      });
+      const sources = await Promise.race([request, timeout]);
+      if (input.signal?.aborted) {
+        return { providerId: provider.id, status: 'cancelled' as const, sourceCount: 0 };
+      }
       if (!Array.isArray(sources) || sources.length > 1 || sources.some(source =>
-        !source || typeof source !== 'object' || typeof source.url !== 'string' ||
-        typeof source.title !== 'string' || typeof source.content !== 'string')) {
+        !source || typeof source !== 'object' ||
+        typeof source.url !== 'string' || normalizeSourceUrl(source.url) === null ||
+        typeof source.title !== 'string' || !source.title.trim() || source.title.length > 240 ||
+        typeof source.content !== 'string' || !source.content.trim() || source.content.length > 6_000 ||
+        !(source.publishedDate === null || (typeof source.publishedDate === 'string' &&
+          !Number.isNaN(new Date(source.publishedDate).getTime()))))) {
         return {
           providerId: provider.id, status: 'failed' as const, sourceCount: 0,
           failureCode: 'provider_returned_invalid_source_list' as const,
@@ -398,7 +423,10 @@ export async function checkResearchProviderConnectivity(input: {
         sourceCount: 0,
         ...(!input.signal?.aborted ? { failureCode: 'provider_request_failed' as const } : {}),
       };
+    } finally {
+      if (timer) clearTimeout(timer);
+      input.signal?.removeEventListener('abort', abortFromParent);
     }
   }));
-  return { checkedAt: (input.checkedAt ?? new Date()).toISOString(), providers };
+  return { checkedAt: checkedAt.toISOString(), providers };
 }
