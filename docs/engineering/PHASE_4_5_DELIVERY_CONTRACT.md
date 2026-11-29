@@ -59,6 +59,14 @@ Read-only provider receipt lookup contract:
 - Added unit tests for empty defaults, action scoping, duplicate/malformed registrations and ambiguity; included them in the standard test command.
 - No lookup provider implementation is registered, no provider is polled, and this interface does not grant execution authority. Retrieved receipts still require the persisted trust-root verification and owner-bound receipt ledger.
 
+Read-only provider receipt lookup:
+- Added a narrow adapter contract that exposes only `lookupReceipt`; it has no task-execution method and is held in an empty-by-default server registry.
+- Added an orchestration service that reads the owner-scoped quarantined execution, derives the provider identity from durable trusted keys, and sends only the existing execution ID, idempotency key, action, and optional provider reference to the read-only adapter.
+- Adapter output must include the original signed receipt. The orchestration layer rejects provider, execution, idempotency, or action mismatches before invoking the existing cryptographic verifier and immutable receipt store.
+- Added an authenticated owner-triggered lookup endpoint with a ten-second timeout and owner UI control. It never calls the task dispatcher, submits a payment, replays an action, changes ledger status, or authorizes retry.
+- No provider adapter is registered by default. Until a reviewed read-only adapter and matching trusted public key are deliberately configured, lookup fails closed. No live provider credentials or integration are configured.
+- Unit coverage checks empty registry behavior, quarantine gating, no-adapter behavior, exact execution binding, mismatched receipt rejection, and verifier/store handoff. Full suite remains pending CI.
+
 Owner-facing signed receipt intake and reconciliation:
 - Added authenticated GET/POST `/api/jerry/tasks/executions/:executionId/trusted-receipts` endpoints. Receipt submissions accept only the exact signed receipt schema plus an Ed25519 signature; execution ownership is derived from the authenticated session.
 - The client cannot nominate the expected provider. The server resolves it from persisted, currently valid, unrevoked trust roots matching the execution action. Zero configured providers or multiple distinct providers for an action fail closed; multiple active key IDs for one provider support key rotation.
