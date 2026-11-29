@@ -36,7 +36,7 @@ export async function createResearchRefreshAuthorization(input:ResearchRefreshAu
  allowed_provider_ids=EXCLUDED.allowed_provider_ids,expires_at=EXCLUDED.expires_at,
  status='active',reserved_cost_micros=0,reserved_operations=0,
  consumed_at=NULL,revoked_at=NULL,created_at=now()
- WHERE jerry_research_refresh_authorizations.status='revoked'
+ WHERE jerry_research_refresh_authorizations.status IN ('revoked','consumed')
  OR (jerry_research_refresh_authorizations.status='active' AND jerry_research_refresh_authorizations.expires_at<=now())
  RETURNING id,created_at`,
  [id,o,input.jobId,input.reviewId,topicHash(input.topic),input.maxCostMicros,input.maxOperations,
