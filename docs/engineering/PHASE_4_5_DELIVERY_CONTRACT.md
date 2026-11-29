@@ -66,6 +66,7 @@ Read-only provider receipt lookup:
 - Added an authenticated owner-triggered lookup endpoint with a ten-second timeout and owner UI control. It never calls the task dispatcher, submits a payment, replays an action, changes ledger status, or authorizes retry. The lookup holds Jerry's shared emergency-stop lease for the complete provider request; if the stop is engaged or the control row is unavailable, no provider request is made.
 - No provider adapter is registered by default. Until a reviewed read-only adapter and matching trusted public key are deliberately configured, lookup fails closed. No live provider credentials or integration are configured.
 - Unit coverage checks empty registry behavior, quarantine gating, no-adapter behavior, exact execution binding, mismatched receipt rejection, and verifier/store handoff. Full suite remains pending CI.
+- Provider requests and durable trust-root loading now share an abort-aware race with listener cleanup. An adapter that ignores `AbortSignal` cannot hold the owner request or emergency-stop lease indefinitely; cancellation during trust-root loading prevents receipt persistence. The lookup path remains read-only and does not change the task ledger.
 
 Owner-facing signed receipt intake and reconciliation:
 - Added authenticated GET/POST `/api/jerry/tasks/executions/:executionId/trusted-receipts` endpoints. Receipt submissions accept only the exact signed receipt schema plus an Ed25519 signature; execution ownership is derived from the authenticated session.
