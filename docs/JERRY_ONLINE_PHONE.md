@@ -179,13 +179,13 @@ Required voice callbacks must be configured as exact HTTPS URLs in the cloud sec
 **Important distinction:** this delivers inbound calls to voicemail, not a live Jerry conversation. The Android app cannot yet answer a live Twilio call or place an outbound call. The server token endpoint is a foundation only; the browser/Android Voice SDK client and incoming call UI are not yet connected. Those require the Voice SDK/WebRTC client, short-lived owner-bound access tokens, call routing/presence handling, scoped per-call owner approval and Android 10 incoming-call UI. Outbound calling remains disabled.
 
 
-### Native FCM invite-receive foundation (not yet connected)
+### Native FCM invite-receive foundation (partially connected)
 
 The Android branch now contains `JerryTwilioMessagingService`, registered for Firebase Messaging. It passes FCM data payloads to Twilio Voice SDK `Voice.handleMessage`, retains a received `CallInvite` in process memory, clears it when Twilio reports cancellation, and posts a generic notification that opens Jerry for review. It deliberately exposes no notification-level answer/reject action and performs no automatic call control.
 
 This is only the invite-receive foundation:
 - No Firebase project configuration or valid `google-services.json` is present; real FCM delivery is not configured or verified.
-- No secure authenticated owner-approved device registration flow currently invokes `Voice.register`.
+- An owner-triggered registration flow now requests the backend's short-lived incoming-only token and invokes `Voice.register` through the trusted Android bridge, but end-to-end registration is not verified because Firebase and Twilio push credentials are not configured.
 - No native accept/reject screen or call audio lifecycle is wired yet.
 - Android 13+ notification permission must be requested by an owner-facing UI before notifications can appear; this service does not silently request it.
 - Pending invites are held only in process memory and are lost if Android kills the app process. They are not persisted to disk.
