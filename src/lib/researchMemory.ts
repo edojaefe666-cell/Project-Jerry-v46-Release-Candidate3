@@ -2,11 +2,38 @@ import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
 import type { FactVerificationResult } from './researchEvidence.ts';
 
+export interface ResearchRetrievalSummary {
+  providersAttempted: readonly string[];
+  providersSucceeded: readonly string[];
+  providerFailures: readonly { providerId: string; reason: 'provider_request_aborted' | 'provider_request_failed' | 'provider_returned_invalid_source_list' }[];
+}
+
+function normalizeRetrievalSummary(value: ResearchRetrievalSummary | undefined): ResearchRetrievalSummary | null {
+  if (value === undefined) return null;
+  const validId = (id: unknown) => typeof id === 'string' && /^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id);
+  if (!Array.isArray(value.providersAttempted) || value.providersAttempted.length < 1 || value.providersAttempted.length > 8 ||
+      value.providersAttempted.some(id => !validId(id)) || new Set(value.providersAttempted).size !== value.providersAttempted.length ||
+      !Array.isArray(value.providersSucceeded) || value.providersSucceeded.length > 8 ||
+      value.providersSucceeded.some(id => !validId(id) || !value.providersAttempted.includes(id)) ||
+      new Set(value.providersSucceeded).size !== value.providersSucceeded.length ||
+      !Array.isArray(value.providerFailures) || value.providerFailures.length > 8 ||
+      value.providerFailures.some(item => !item || !validId(item.providerId) || !value.providersAttempted.includes(item.providerId) ||
+        !['provider_request_aborted','provider_request_failed','provider_returned_invalid_source_list'].includes(item.reason))) {
+    throw new Error('Research provider outcome summary is malformed.');
+  }
+  return {
+    providersAttempted: [...value.providersAttempted],
+    providersSucceeded: [...value.providersSucceeded],
+    providerFailures: value.providerFailures.map(item => ({ providerId: item.providerId, reason: item.reason })),
+  };
+}
+
 export function createResearchMemoryId(input: {
   topic: string;
   createdAt: string;
   sources: readonly { title?: string; url: string; publishedDate?: string | null; content: string; retrievedByProviders?: readonly string[] }[];
   claims: readonly FactVerificationResult[];
+  retrievalSummary?: ResearchRetrievalSummary;
 }): string {
   const topic = input.topic.trim().toLowerCase().replace(/\s+/g, ' ');
   const createdAt = new Date(input.createdAt);
@@ -30,7 +57,7 @@ export function createResearchMemoryId(input: {
     reasons: [...claim.reasons].sort(),
   })).sort((a, b) => a.claim.localeCompare(b.claim));
   const digest = createHash('sha256')
-    .update(JSON.stringify({ topic, reviewedAt: createdAt.toISOString(), sources, claims }))
+    .update(JSON.stringify({ topic, reviewedAt: createdAt.toISOString(), sources, claims, retrievalSummary: normalizeRetrievalSummary(input.retrievalSummary) }))
     .digest('hex');
   return `research-${digest}`;
 }
@@ -41,6 +68,7 @@ export interface ResearchMemoryInput {
   createdAt: string;
   claims: readonly FactVerificationResult[];
   sources?: readonly { title: string; url: string; publishedDate: string | null; content: string; retrievedByProviders?: readonly string[] }[];
+  retrievalSummary?: ResearchRetrievalSummary;
 }
 
 /**
@@ -111,6 +139,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
   });
   const summary = {
     recordType: 'research_evidence_review',
+    retrievalSummary: normalizeRetrievalSummary(input.retrievalSummary),
     topic,
     reviewedAt: createdAt.toISOString(),
     sourceManifest,
