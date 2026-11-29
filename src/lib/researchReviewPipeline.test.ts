@@ -111,3 +111,18 @@ const matchingNegativeClaim = buildLiveResearchReview({
   })) }],
 });
 assert.equal(matchingNegativeClaim.claims[0].assessment, 'corroborated');
+
+const syndicatedSources: ResearchSource[] = [
+  { title: 'Syndicated original', url: 'https://publisher-one.example/market', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Demand increased by twelve percent across the market.' },
+  { title: 'Syndicated copy', url: 'https://publisher-two.example/market', publishedDate: '2026-11-21T00:00:00.000Z', content: '  DEMAND increased by twelve percent across the market.  ' },
+];
+const syndicatedReview = buildLiveResearchReview({
+  id: 'research-review-8', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: syndicatedSources,
+  candidates: [{ claim: 'Demand increased across the market.', evidence: syndicatedSources.map(source => ({
+    sourceUrl: source.url, evidenceQuote: 'increased by twelve percent across the market.',
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  })) }],
+});
+assert.equal(syndicatedReview.claims[0].assessment, 'insufficient');
+assert.equal(syndicatedReview.claims[0].independentSourceCount, 1);
