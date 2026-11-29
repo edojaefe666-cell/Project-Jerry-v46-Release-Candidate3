@@ -64,6 +64,19 @@ export class BookPatchDeliveryStore {
     return mapDecision(result.rows[0]);
   }
 
+  async listDecisions(ownerUid: string, limit = 50): Promise<StoredBookPatchReviewDecision[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error('limit must be between 1 and 100.');
+    }
+    const result = await this.database.query(
+      `SELECT owner_uid,proposal_id,proposal_sha256,decision,decided_at
+       FROM jerry_book_patch_review_decisions
+       WHERE owner_uid=$1 ORDER BY decided_at DESC LIMIT $2`,
+      [ownerUid, limit],
+    );
+    return result.rows.map(row => mapDecision(row)!).filter(Boolean);
+  }
+
   async saveDelivery(ownerUid: string, delivery: BookPatchDelivery): Promise<BookPatchDelivery> {
     if (!ownerUid.trim() || !delivery.id.trim() || !delivery.proposalId.trim()) {
       throw new Error('Owner, delivery and proposal identifiers are required.');
