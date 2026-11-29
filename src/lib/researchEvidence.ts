@@ -306,13 +306,22 @@ export function summarizeResearchCoverage(
       sourceUrls.length > MAX_RESEARCH_COVERAGE_ITEMS || sources.length > MAX_RESEARCH_COVERAGE_ITEMS) {
     throw new Error(`Research coverage inputs must each contain at most ${MAX_RESEARCH_COVERAGE_ITEMS} records.`);
   }
-  const allowed = new Map<string, { url: string; publishedDate: string | null }>();
+  const allowed = new Map<string, { url: string; publishedDate: string | null; ambiguousDate: boolean }>();
   for (const source of sources) {
     if (!source || typeof source.url !== 'string' ||
         (source.publishedDate !== null && (typeof source.publishedDate !== 'string' ||
           source.publishedDate.length > MAX_RESEARCH_PUBLICATION_DATE_LENGTH))) continue;
     const canonical = canonicalCoverageUrl(source.url);
-    if (canonical && !allowed.has(canonical)) allowed.set(canonical, source);
+    if (!canonical) continue;
+    const existing = allowed.get(canonical);
+    if (!existing) {
+      allowed.set(canonical, { ...source, ambiguousDate: false });
+    } else if (existing.publishedDate !== source.publishedDate) {
+      // Conflicting metadata for one canonical URL must not be resolved by
+      // whichever provider happened to appear first in the manifest.
+      existing.publishedDate = null;
+      existing.ambiguousDate = true;
+    }
   }
   const selected = [...new Set(sourceUrls
     .filter((url): url is string => typeof url === 'string' && url.length <= MAX_RESEARCH_COVERAGE_URL_LENGTH)
@@ -328,8 +337,9 @@ export function summarizeResearchCoverage(
   let undatedSourceCount = 0;
   let futureDatedSourceCount = 0;
   for (const url of selected) {
-    const publishedDate = allowed.get(url)?.publishedDate;
-    if (typeof publishedDate !== 'string' || !publishedDate.trim()) {
+    const manifestRecord = allowed.get(url);
+    const publishedDate = manifestRecord?.publishedDate;
+    if (!manifestRecord || manifestRecord.ambiguousDate || typeof publishedDate !== 'string' || !publishedDate.trim()) {
       undatedSourceCount++;
       continue;
     }
