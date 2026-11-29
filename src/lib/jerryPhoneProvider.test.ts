@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   buildInboundVoicemailTwiml,
   buildTwilioSignature,
+  createTwilioIncomingVoiceToken,
   decryptPhoneField,
   decryptVoicemailAudio,
   encryptPhoneField,
@@ -92,4 +93,39 @@ test('voicemail TwiML includes a caller notice, bounded recording and validated 
   assert.match(xml, /recordingStatusCallback="https:\/\/jerry\.example\.com\/api\/jerry\/phone\/webhooks\/twilio\/voicemail\/recording\?source=twilio&amp;v=1"/);
   assert.throws(() => buildInboundVoicemailTwiml('http://jerry.example.com/callback'));
   assert.throws(() => buildInboundVoicemailTwiml('https://user:pass@jerry.example.com/callback'));
+});
+
+test('incoming Twilio voice token is short-lived and has no outbound grant', () => {
+  const now = new Date('2026-11-29T00:00:00.000Z');
+  const result = createTwilioIncomingVoiceToken({
+    accountSid: `AC${'a'.repeat(32)}`,
+    apiKeySid: `SK${'b'.repeat(32)}`,
+    apiKeySecret: 'a-secure-test-api-key-secret-value',
+    identity: 'jerry_owner_1234567890',
+    ttlSeconds: 600,
+    now,
+  });
+  const [headerPart, payloadPart, signature] = result.token.split('.');
+  const header = JSON.parse(Buffer.from(headerPart, 'base64url').toString('utf8'));
+  const payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
+  assert.equal(header.alg, 'HS256');
+  assert.equal(header.cty, 'twilio-fpa;v=1');
+  assert.equal(payload.grants.voice.incoming.allow, true);
+  assert.equal(payload.grants.voice.outgoing, undefined);
+  assert.equal(payload.exp - payload.iat, 600);
+  assert.ok(signature.length > 20);
+  assert.equal(result.expiresAt, '2026-11-29T00:10:00.000Z');
+});
+
+test('incoming Twilio voice token rejects invalid account keys and excessive lifetime', () => {
+  const base = {
+    accountSid: `AC${'a'.repeat(32)}`,
+    apiKeySid: `SK${'b'.repeat(32)}`,
+    apiKeySecret: 'a-secure-test-api-key-secret-value',
+    identity: 'jerry_owner_1234567890',
+    now: new Date('2026-11-29T00:00:00.000Z'),
+  };
+  assert.throws(() => createTwilioIncomingVoiceToken({ ...base, ttlSeconds: 10 }));
+  assert.throws(() => createTwilioIncomingVoiceToken({ ...base, apiKeySid: 'bad' }));
+  assert.throws(() => createTwilioIncomingVoiceToken({ ...base, identity: 'owner with spaces' }));
 });
