@@ -19,7 +19,19 @@ Phase 4 is not complete while the PR is conflicted, required CI is failing/cance
 
 ## Phase 5 — Evidence-Gated Task Execution and Monitoring
 
-Proposed next phase, dependent on Phase 4 acceptance. It closes the gap between a proposed task and a verified task outcome.
+Current implementation: the Phase 5 read-only dry-run foundation is now present on the stacked book-learning branch. It closes the visibility gap between persisted goal tasks and a deterministic, evidence-gated readiness decision. This is not a declaration that live dispatch is enabled or that Phase 4 is accepted.
+
+Implemented in this branch:
+
+- Deterministic dry-run scheduler reads canonical tasks for the authenticated owner's tenant only.
+- A task is preview-ready only if it is already authorized/queued, every dependency is completed and independently verified, the emergency stop is inactive, and the task is not high-impact.
+- Financial, purchase, investment, contract, external communication, deployment and device-action tasks remain blocked for separate task-scoped approval and a capability-limited adapter.
+- The preview returns a stable SHA-256 dry-run identity, task decisions, blockers and summary counts. It explicitly reports `dispatchPerformed: false` and `externalActionsPerformed: false`.
+- Every preview is appended to the owner's security audit history with its decisions, stop epoch and explicit no-dispatch markers.
+- The Android Tasks & Recovery screen can load the preview and offers owner-only pause, return-to-planning and cancel transitions for eligible planning-state tasks. These controls do not authorize execution.
+- Regression tests cover dependency verification, high-impact blocks, emergency stop, tenant isolation, duplicate identities and deterministic output.
+
+The remaining Phase 5 release gate is verification of this integration on the current branch, Android 10 emulator acceptance, and confirmation that the pre-existing durable worker/ledger recovery gates still pass. Live dispatch remains disabled by design until Phase 4 is accepted and separate adapter-specific security reviews are completed.
 
 1. Materialize approved Phase 4 action drafts into canonical, owner-scoped Task Engine records with stable IDs and dependency edges.
 2. Implement a deterministic dispatcher that selects only ready tasks whose dependencies are verified complete.
