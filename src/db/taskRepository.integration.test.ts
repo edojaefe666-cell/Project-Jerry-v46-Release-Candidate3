@@ -39,10 +39,14 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
   assert.ok(process.env.SQL_HOST && process.env.SQL_USER && process.env.SQL_DB_NAME);
   const pool = createPool();
   const repository = new PostgresTaskRepository(pool);
+  const { readSharedExecutionControl, updateSharedExecutionControl } = await import('./executionControl.ts');
+  const previousControl = await readSharedExecutionControl();
+  const controlActor = 'task-repository-integration';
   const tenantId = randomUUID() as UUID;
   const otherTenantId = randomUUID() as UUID;
   const task = makeTask(tenantId, `task-${randomUUID()}`);
   try {
+    await updateSharedExecutionControl({ stopped: true, actorUid: controlActor, reason: 'task repository emergency stop gate' });
     const created = await repository.create(task);
     assert.equal(created.id, task.id);
     assert.deepEqual(await repository.create(task), created,
@@ -56,6 +60,16 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
       'A different tenant must not be able to read the task by guessing its UUID.');
 
     const service = new OrchestratorService(repository);
+    await assert.rejects(
+      service.transition(task.id, 'queued', {
+        tenantId, actorId: randomUUID(), actorKind: 'owner',
+        authorizationValid: true, dependenciesSatisfied: true,
+      }),
+      /emergency stop is engaged/i,
+      'Queue admission must fail while the shared owner emergency stop is engaged.',
+    );
+    assert.equal((await repository.get(task.id, tenantId))?.status, 'authorized');
+    await updateSharedExecutionControl({ stopped: false, actorUid: controlActor, reason: 'task repository integration enabled' });
     const transitioned = await service.transition(task.id, 'queued', {
       tenantId, actorId: randomUUID(), actorKind: 'owner',
       authorizationValid: true, dependenciesSatisfied: true,
@@ -86,6 +100,11 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
       /append-only/i,
     );
   } finally {
+    await updateSharedExecutionControl({
+      stopped: previousControl.stopped,
+      actorUid: previousControl.updatedBy,
+      reason: previousControl.reason,
+    });
     // The audit table is intentionally append-only; this disposable CI database is discarded after the run.
     await pool.end();
   }
