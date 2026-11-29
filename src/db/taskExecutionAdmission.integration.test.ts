@@ -156,3 +156,64 @@ test('task execution admission requires exact approval, persists once and suppor
     await pool.end();
   }
 });
+
+
+test('task approval rejection and expiry never queue the linked task', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Execution admission integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  const pool = createPool();
+  const ownerUid = 'task-approval-negative-' + randomUUID();
+  const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid') as UUID;
+  const repository = new PostgresTaskRepository(pool);
+  const rejectedTask = makePurchaseTask(tenantId);
+  const expiredTask = makePurchaseTask(tenantId);
+  const payload = {
+    amountUsd: 25,
+    recipient: 'approved-vendor@example.invalid',
+    purpose: 'Purchase test materials for Jerry development',
+    item: 'test materials',
+  };
+  const createdApprovalIds: string[] = [];
+  try {
+    await repository.create(rejectedTask);
+    const rejectedScope = buildTaskExecutionApprovalScope({
+      task: rejectedTask, ownerUid, action: 'purchase', payload,
+    });
+    const rejectedApproval = await createTaskExecutionApproval({
+      action: 'purchase', summary: 'Integration-only rejection test',
+      amountUsd: 25, scope: rejectedScope, ownerUid, taskId: rejectedTask.id, tenantId,
+    });
+    createdApprovalIds.push(rejectedApproval.id);
+    assert.equal((await decideSharedApproval(rejectedApproval.id, 'rejected', ownerUid))?.status, 'rejected');
+    assert.equal((await repository.get(rejectedTask.id, tenantId))?.status, 'rejected',
+      'A rejected owner decision must atomically leave the task non-queued.');
+
+    await repository.create(expiredTask);
+    const expiredScope = buildTaskExecutionApprovalScope({
+      task: expiredTask, ownerUid, action: 'purchase', payload,
+    });
+    const expiredApproval = await createTaskExecutionApproval({
+      action: 'purchase', summary: 'Integration-only expiry test',
+      amountUsd: 25, scope: expiredScope, ownerUid, taskId: expiredTask.id, tenantId,
+    });
+    createdApprovalIds.push(expiredApproval.id);
+    await pool.query(
+      "UPDATE jerry_security_approvals SET created_at=now()-interval '16 minutes' WHERE id=$1 AND owner_uid=$2",
+      [expiredApproval.id, ownerUid],
+    );
+    assert.equal(await decideSharedApproval(expiredApproval.id, 'approved', ownerUid), null,
+      'An expired approval request must not accept an owner decision.');
+    assert.equal((await repository.get(expiredTask.id, tenantId))?.status, 'waiting_for_approval',
+      'An expired approval must not queue its task.');
+  } finally {
+    await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
+    await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [ownerUid]);
+    await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
+    await pool.query('DELETE FROM jerry_task_transition_audit WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM jerry_tasks WHERE tenant_id=$1', [tenantId]);
+    await pool.end();
+  }
+});
