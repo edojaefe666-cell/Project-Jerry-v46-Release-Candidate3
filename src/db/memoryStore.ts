@@ -63,6 +63,16 @@ export async function saveResearchMemoryEntryForUser(uid: string, email: string,
       !row.tags.includes('research') || !row.tags.includes('evidence-review')) {
     throw new Error('Research memory identity collides with a non-research memory record.');
   }
+  const expectedCreatedAt = new Date(values.createdAt).getTime();
+  if (
+    row.title !== values.title ||
+    row.content !== values.content ||
+    row.outcome !== values.outcome ||
+    JSON.stringify(row.tags) !== JSON.stringify(values.tags) ||
+    row.createdAt.getTime() !== expectedCreatedAt
+  ) {
+    throw new Error('Research memory identity replay does not match the original immutable review.');
+  }
   return {
     ...row,
     category: row.category as MemoryEntry['category'],
