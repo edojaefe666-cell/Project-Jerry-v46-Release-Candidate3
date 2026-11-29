@@ -294,3 +294,11 @@ Stage 6.10 — owner-triggered provider connectivity verification:
 - Added authenticated POST /api/jerry/research/providers/check. It requires at least two configured providers, an empty request body, the hosted provider-spend gate and an owner daily provider-operation reservation for each configured adapter. Requests are rate-limited and use the shared emergency-stop execution lease; client disconnect cancels the probe.
 - No provider is automatically activated, no credentials are provisioned, and no spending gate is enabled by this change. Actual connectivity remains unverified until the owner configures server-side secrets and explicitly requests a check with the required gates enabled.
 - Added tests for mixed provider outcomes, source/error redaction, duplicate adapter rejection and cancellation before adapter invocation. CI and Android release verification remain outstanding.
+
+
+Stage 6.11 — bounded and cancellation-safe provider health checks:
+- Connectivity probes now impose a per-provider deadline and race adapter completion against both timeout and cancellation. A non-cooperative adapter cannot hold the owner request open indefinitely; its underlying read-only operation may continue if the adapter ignores AbortSignal, so real adapters must still enforce transport-level cancellation.
+- Probe output is accepted only when every returned source record has a safe HTTP(S) URL, bounded non-empty title/content, and a valid or absent publication date. Malformed records fail closed and are not counted as reachable.
+- Check timestamps are validated before serialization. Timeout, malformed-response and cancellation outcomes expose only allowlisted status codes; no snippets, credentials or raw upstream errors are returned.
+- Added regression tests for a never-resolving adapter, owner cancellation against an adapter that ignores abort, malformed source records and invalid timestamps.
+- These checks establish bounded adapter responsiveness and response shape only. They do not establish source truth, publisher independence or semantic support. Live connectivity, CI, Android release checks and production activation remain unverified.
