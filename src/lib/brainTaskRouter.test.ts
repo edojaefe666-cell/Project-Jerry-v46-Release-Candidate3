@@ -19,6 +19,18 @@ test('routes goal and execution roadmaps to planning models', () => {
   assert.equal(inferBrainTask('Plan the next steps for this goal'), 'planning');
 });
 
+test('routes business opportunity discovery to research-capable models', () => {
+  assert.equal(inferBrainTask('Find a business opportunity'), 'research');
+  assert.equal(inferBrainTask('Compare customer segments for a new revenue stream'), 'research');
+  assert.equal(inferBrainTask('Evaluate a startup idea and market demand'), 'research');
+});
+
+test('routes business formation and project delivery to planning models', () => {
+  assert.equal(inferBrainTask('Help me start a business'), 'planning');
+  assert.equal(inferBrainTask('Review project progress and blocked tasks'), 'planning');
+  assert.equal(inferBrainTask('Track the project backlog'), 'planning');
+});
+
 test('routes evidence and market investigation to research models', () => {
   assert.equal(inferBrainTask('Research market demand and competitors'), 'research');
   assert.equal(inferBrainTask('Compare the latest providers and find evidence'), 'research');
