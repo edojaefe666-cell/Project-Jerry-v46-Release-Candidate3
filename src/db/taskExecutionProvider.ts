@@ -297,6 +297,9 @@ export async function runClaimedTaskExecution(
     throw new Error('A worker identity, provider name, and provider adapter are required.');
   }
   const leaseDurationMs = input.leaseDurationMs ?? 30_000;
+  if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000) {
+    throw new Error('Task execution lease must be between 1 and 300 seconds.');
+  }
   const parent = new AbortController();
   let guard: ExecutionCancellationGuard | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
