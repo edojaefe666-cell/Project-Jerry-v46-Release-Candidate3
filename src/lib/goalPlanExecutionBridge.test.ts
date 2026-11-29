@@ -50,7 +50,7 @@ test('high-impact external actions remain optional and separately approval-gated
   assert.equal(external.requiresApproval, true);
   assert.equal(external.optional, true);
   assert.equal(external.status, 'awaiting_approval');
-  assert.match(external.approvalReason ?? '', /separate explicit owner approval/);
+  assert.match(external.approvalReason ?? '', /exact recipient or account, channel, action and final content/);
 });
 
 test('rejects ambiguous duplicate step titles and unresolved dependency references', () => {
@@ -97,9 +97,11 @@ test('financial and deployment actions receive distinct mandatory approval gates
   assert.equal(financial.kind, 'financial');
   assert.equal(financial.requiresApproval, true);
   assert.equal(financial.status, 'awaiting_approval');
+  assert.match(financial.approvalReason ?? '', /amount and currency, recipient or destination, purpose, funding source, fees, timing and risks/);
   assert.equal(deployment.kind, 'deployment');
   assert.equal(deployment.requiresApproval, true);
   assert.equal(deployment.status, 'awaiting_approval');
+  assert.match(deployment.approvalReason ?? '', /exact version, production destination, scope, expected impact, rollback plan/);
 });
 
 test('rejects cyclic dependencies and identifier collisions', () => {
