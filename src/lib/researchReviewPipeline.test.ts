@@ -23,6 +23,9 @@ const review = buildLiveResearchReview({
 });
 assert.equal(review.claims[0].assessment, 'corroborated');
 assert.equal(review.claims[0].independentSourceCount, 2);
+assert.deepEqual(review.claims[0].supportingSourceUrls, [sources[0].url, sources[1].url].sort());
+const storedReview = JSON.parse(review.memoryEntry.content);
+assert.deepEqual(storedReview.claims[0].supportingSourceUrls, [sources[0].url, sources[1].url].sort());
 assert.equal(review.memoryEntry.area, 'knowledge_experience');
 assert.match(review.memoryEntry.content, /evidence assessments, not guarantees/);
 assert.equal(review.sourceCount, 2);
