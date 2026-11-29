@@ -2,7 +2,7 @@ import { buildBrainSpecialistInstruction, selectBrainSpecialistTeam, type BrainS
 import type { ModelTask } from './modelRouter';
 
 /**
- * Builds the immutable Jerry policy plus one task-specific specialist profile.
+ * Builds immutable Jerry policy plus a bounded complementary specialist team.
  * Specialist text is additive guidance and can never replace owner/system policy.
  */
 export const JERRY_BRAIN_BASE_INSTRUCTION = [
