@@ -212,7 +212,7 @@ export async function renewTaskExecutionLease(
 
     const renewed = await client.query<{ lease_expires_at: Date | string }>(
       `UPDATE jerry_task_executions
-       SET lease_expires_at = clock_timestamp() + ($7::integer * interval '1 millisecond'),
+       SET lease_expires_at = clock_timestamp() + ($6::integer * interval '1 millisecond'),
            updated_at = clock_timestamp()
        WHERE execution_id=$1
          AND status IN ('claimed','executing')
@@ -235,7 +235,6 @@ export async function renewTaskExecutionLease(
         input.fencingToken,
         input.stopEpoch,
         workerId,
-        input.leaseToken,
         leaseDurationMs,
       ],
     );
