@@ -14,6 +14,32 @@ export interface ResearchReviewCandidate {
   }>;
 }
 
+
+const RESEARCH_STOP_WORDS = new Set([
+  'a','an','and','are','as','at','be','by','for','from','in','into','is','it','of','on','or','that','the','their','this','to','was','were','with',
+]);
+function evidenceToken(token: string): string {
+  const lower = token.toLowerCase();
+  if (lower.length > 5 && lower.endsWith('ies')) return lower.slice(0, -3) + 'y';
+  if (lower.length > 5 && lower.endsWith('ing')) return lower.slice(0, -3);
+  if (lower.length > 4 && lower.endsWith('ed')) return lower.slice(0, -2);
+  if (lower.length > 4 && lower.endsWith('es')) return lower.slice(0, -2);
+  if (lower.length > 3 && lower.endsWith('s')) return lower.slice(0, -1);
+  return lower;
+}
+/**
+ * Conservative lexical relevance gate only. Token overlap cannot establish
+ * entailment, polarity, causality, or whether omitted context reverses meaning.
+ */
+function quoteHasClaimTerms(claim: string, quote: string): boolean {
+  const terms = [...new Set(claim.toLowerCase().match(/[a-z0-9]+/g)
+    ?.map(evidenceToken).filter(token => token.length > 1 && !RESEARCH_STOP_WORDS.has(token)) ?? [])];
+  if (terms.length === 0) return false;
+  const quoteTerms = new Set((quote.toLowerCase().match(/[a-z0-9]+/g) ?? []).map(evidenceToken));
+  const matched = terms.filter(term => quoteTerms.has(term)).length;
+  return matched >= Math.max(1, Math.ceil(terms.length * 0.5));
+}
+
 export interface ResearchReviewResult {
   topic: string;
   claims: FactVerificationResult[];
@@ -25,7 +51,8 @@ export interface ResearchReviewResult {
  * Validates model-extracted claim/evidence annotations against the exact
  * retrieved source set, then performs deterministic evidence triage.
  * The annotations are untrusted assessments, not proof that a page supports
- * a claim; stored reviews retain that limitation and all unresolved outcomes.
+ * a claim. Verbatim quote and lexical-overlap gates reject obvious mismatches,
+ * but cannot establish semantic entailment, polarity, or omitted context.
  */
 export function buildLiveResearchReview(input: {
   id: string;
@@ -59,6 +86,7 @@ export function buildLiveResearchReview(input: {
       // A model annotation is eligible only when its quoted passage is present
       // verbatim in the retrieved extract; URL attribution alone is insufficient.
       if (!source || quote.length < 12 || quote.length > 1_000 || !source.content.includes(quote) ||
+          !quoteHasClaimTerms(record.claim as string, quote) ||
           typeof annotation.supportsClaim !== 'boolean' ||
           typeof annotation.contradictsClaim !== 'boolean' ||
           !Number.isFinite(annotation.relevance) ||
