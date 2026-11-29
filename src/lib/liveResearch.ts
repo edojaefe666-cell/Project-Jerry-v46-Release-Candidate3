@@ -166,7 +166,7 @@ export async function searchAcrossResearchProviders(input: {
   ));
   if (input.signal?.aborted) throw input.signal.reason instanceof Error ? input.signal.reason : new Error('Research cancelled.');
   const sources: ResearchSource[] = [];
-  const seenUrls = new Set<string>();
+  const sourceIndexByUrl = new Map<string, number>();
   const succeeded: string[] = [];
   const failures: Array<{ providerId: string; reason: string }> = [];
   settled.forEach((result, index) => {
@@ -183,8 +183,14 @@ export async function searchAcrossResearchProviders(input: {
       if (!source || typeof source.url !== 'string' || typeof source.title !== 'string' ||
           typeof source.content !== 'string' || !source.title.trim() || !source.content.trim()) continue;
       const normalized = normalizeSourceUrl(source.url);
-      if (!normalized || seenUrls.has(normalized)) continue;
-      seenUrls.add(normalized);
+      if (!normalized) continue;
+      const existingIndex = sourceIndexByUrl.get(normalized);
+      if (existingIndex !== undefined) {
+        const existing = sources[existingIndex];
+        existing.retrievedByProviders = [...new Set([...(existing.retrievedByProviders ?? []), provider.id])].sort();
+        continue;
+      }
+      sourceIndexByUrl.set(normalized, sources.length);
       sources.push({
         ...source, url: normalized, title: source.title.trim().slice(0, 240),
         content: source.content.trim().slice(0, 6000), retrievedByProviders: [provider.id],
