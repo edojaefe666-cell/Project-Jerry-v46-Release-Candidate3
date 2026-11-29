@@ -6,6 +6,19 @@ import { verifyAndRecordTrustedProviderReceipt } from './taskExecutionTrustedRec
 import type { SignedProviderReceipt, TrustedProviderReceiptKeyRegistry } from './taskExecutionTrustedReceipt.ts';
 import { TaskExecutionReceiptLookupProviderRegistry } from './taskExecutionReceiptLookupProviderRegistry.ts';
 
+async function awaitWithAbort<T>(work:Promise<T>,signal:AbortSignal):Promise<T> {
+  if(signal.aborted) throw new Error('Provider receipt lookup was cancelled or timed out.');
+  let remove=()=>{};
+  const aborted=new Promise<never>((_resolve,reject)=>{
+    const onAbort=()=>reject(new Error('Provider receipt lookup was cancelled or timed out.'));
+    signal.addEventListener('abort',onAbort,{once:true});
+    remove=()=>signal.removeEventListener('abort',onAbort);
+    if(signal.aborted) onAbort();
+  });
+  try { return await Promise.race([work,aborted]); }
+  finally { remove(); }
+}
+
 export type TrustedReceiptLookupResult =
   | { status:'provider_not_configured' }
   | { status:'receipt_not_found';providerName:string }
@@ -50,30 +63,11 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
   if (input.signal.aborted) {
     throw new Error('Provider receipt lookup was cancelled before the provider request started.');
   }
-  const abortError = () => new Error('Provider receipt lookup was cancelled or timed out.');
-  let removeAbortListener = () => {};
-  const aborted = new Promise<never>((_resolve, reject) => {
-    const onAbort = () => reject(abortError());
-    input.signal.addEventListener('abort', onAbort, { once: true });
-    removeAbortListener = () => input.signal.removeEventListener('abort', onAbort);
-    if (input.signal.aborted) onAbort();
-  });
-  let response: Awaited<ReturnType<typeof adapter.lookupReceipt>> | null;
-  try {
-    // Do not trust adapters to cooperate with AbortSignal. Race the provider
-    // promise against cancellation so an unresponsive adapter cannot pin the
-    // authenticated request or the shared emergency-stop lease indefinitely.
-    response = await Promise.race([
-      adapter.lookupReceipt({
-        executionId:input.executionId,idempotencyKey:String(row.idempotencyKey),action,
-        ...(row.externalReference ? {externalReference:String(row.externalReference)} : {}),
-        signal:input.signal,
-      }),
-      aborted,
-    ]);
-  } finally {
-    removeAbortListener();
-  }
+  const response=await awaitWithAbort(Promise.resolve().then(()=>adapter.lookupReceipt({
+    executionId:input.executionId,idempotencyKey:String(row.idempotencyKey),action,
+    ...(row.externalReference ? {externalReference:String(row.externalReference)} : {}),
+    signal:input.signal,
+  })),input.signal);
   if(!response) return {status:'receipt_not_found',providerName:expectedProviderName};
   const receipt=response.receipt as SignedProviderReceipt;
   if(!receipt || receipt.providerName!==expectedProviderName ||
@@ -82,14 +76,10 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
     throw new Error('Provider lookup returned a receipt that does not match the trusted provider and execution.');
   }
   if(input.signal.aborted) throw new Error('Provider receipt lookup was cancelled or timed out.');
-  const registry=await Promise.race([
-    (input.loadKeys ?? (()=>loadTrustedProviderReceiptKeyRegistry(database)))(),
-    new Promise<never>((_resolve,reject)=>{
-      const onAbort=()=>reject(new Error('Provider receipt lookup was cancelled or timed out.'));
-      input.signal.addEventListener('abort',onAbort,{once:true});
-      if(input.signal.aborted) onAbort();
-    }),
-  ]);
+  const registry=await awaitWithAbort(
+    Promise.resolve().then(()=>(input.loadKeys ?? (()=>loadTrustedProviderReceiptKeyRegistry(database)))()),
+    input.signal,
+  );
   if(input.signal.aborted) throw new Error('Provider receipt lookup was cancelled or timed out.');
   const record=await (input.record ?? verifyAndRecordTrustedProviderReceipt)({
     ownerUid,executionId:input.executionId,receipt,expectedProviderName,
