@@ -211,14 +211,14 @@ export function enrichBookLessonMemoryEntry(
     lesson.explanation?.trim() ? `Explanation: ${lesson.explanation.trim()}` : '',
     lesson.application?.trim() ? `Application: ${lesson.application.trim()}` : '',
     lesson.chapter ? `Chapter: ${lesson.chapter}` : '',
+    lesson.pageStart ? `Pages: ${lesson.pageStart}${lesson.pageEnd && lesson.pageEnd !== lesson.pageStart ? `–${lesson.pageEnd}` : ''}` : '',
   ].filter(Boolean).join('\n');
-  ].filter(Boolean).join('\\n');
   if (existing.content.length + source.length + 2 > 20_000) {
     throw new Error('Existing lesson is too large to safely append book provenance; no existing knowledge was overwritten.');
   }
   return {
+    ...existing,
     content: `${existing.content}\n\n${source}`,
-    content: `${existing.content}\\n\\n${source}`,
     tags: [...new Set([...existing.tags, 'book-learning', `book-id:${book.id}`, sourceKey])].slice(0, 30),
   };
 }
