@@ -4,7 +4,7 @@ import type { FactVerificationResult } from './researchEvidence.ts';
 
 export function createResearchMemoryId(input: {
   topic: string;
-  sources: readonly { url: string; publishedDate?: string; content: string }[];
+  sources: readonly { title?: string; url: string; publishedDate?: string; content: string }[];
   claims: readonly FactVerificationResult[];
   sources?: readonly { title: string; url: string; publishedDate: string | null; content: string }[];
 }): string {
@@ -13,6 +13,7 @@ export function createResearchMemoryId(input: {
     throw new Error('Research identity requires a topic and 1–5 sources.');
   }
   const sources = input.sources.map(source => ({
+    title: source.title?.trim() ?? null,
     url: source.url,
     publishedDate: source.publishedDate ?? null,
     contentSha256: createHash('sha256').update(source.content).digest('hex'),
