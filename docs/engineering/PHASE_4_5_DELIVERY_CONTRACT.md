@@ -31,20 +31,27 @@ Implemented in this branch:
 - The Android Tasks & Recovery screen can load the preview and offers owner-only pause, return-to-planning and cancel transitions for eligible planning-state tasks. These controls do not authorize execution.
 - Regression tests cover dependency verification, high-impact blocks, emergency stop, tenant isolation, duplicate identities and deterministic output.
 
-A further admission-boundary module has now been added, but is not wired to an HTTP route or worker loop:
+The admission boundary and an owner-facing admission endpoint are implemented; the worker runtime remains separately gated and is not wired into server startup:
 - `admitTaskExecution` re-reads the tenant task, requires queued state and exact task authorization ID, checks every dependency is completed and verified, and maps task kinds to an explicit action allowlist.
 - It reserves the exact owner approval, revalidates the task definition under the shared emergency-stop lease, and inserts one immutable admitted ledger row with payload/task/scope hashes and the current stop epoch.
 - Stable owner/tenant/idempotency-derived reservation IDs make safe retries possible; an existing idempotency key is returned only when owner, task, action, approval and payload hashes all match.
 - Financial approval scopes now carry exact USD amount, recipient and purpose, compare the stored approval amount during worker validation, and reject amounts exceeding or lacking an explicit task USD budget.
 - Added unit tests for admission state, owner approval binding, dependency verification, action allowlists, financial amount/recipient/purpose and budget boundaries, plus a disposable-Postgres integration test for one-time admission and idempotent replay.
 
-A guarded owner endpoint now invokes the admission helper:
+The guarded owner endpoint invokes the admission helper:
 - `POST /api/jerry/tasks/:taskId/admit` is authenticated, tenant-scoped from the verified owner UID, checks the shared emergency stop, validates a strict request shape, requires an idempotency header, and accepts only the exact action/payload/approval ID.
 - It is disabled unless `JERRY_TASK_ADMISSION_ENABLED=true`; the default is disabled. A disabled response confirms no approval reservation or admission occurred.
 - When explicitly enabled, the endpoint persists an admitted ledger row and its append-only hash-chained security audit event in the same PostgreSQL transaction, but returns `dispatchPerformed:false` and `externalActionsPerformed:false`. It does not invoke a provider or worker.
 - `/api/jerry/execute-task` remains fail-closed. No worker poller/dispatcher is wired into the server process, so this endpoint cannot initiate external execution.
 
-The remaining Phase 5 release gate is endpoint/integration verification on the current branch, verification of the transactional audit path, Android 10 emulator acceptance, and confirmation that the pre-existing durable worker/ledger recovery gates still pass. Live dispatch remains disabled by design until Phase 4 acceptance and separate adapter-specific security reviews are completed.
+Owner-visible execution history and reconciliation review are also implemented:
+- Authenticated `GET /api/jerry/tasks/executions/history` returns only the verified owner's execution ledger rows, attempt records, lifecycle event names/timestamps, provider reference, failure code and owner review notes. It does not return immutable action payloads or approval secrets.
+- The Android Tasks & Recovery screen can load this history, inspect attempts and lifecycle evidence, and record a bounded owner note as either `reviewed` or `needs_follow_up`.
+- Migration `0039_task_execution_owner_review_notes.sql` adds an append-only owner review-note table. Each note and its hash-chained security audit event commit in one transaction.
+- Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
+- A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
+
+The remaining Phase 5 release gate is current-branch lint/build/test verification, a successful disposable-Postgres integration run, Android 10 emulator acceptance, and confirmation that the worker/ledger recovery gates still pass. GitHub Actions currently fails before job steps are reported, so no current-branch CI pass is established. Live dispatch remains disabled by design until Phase 4 acceptance and separate adapter-specific security reviews are completed.
 
 1. Materialize approved Phase 4 action drafts into canonical, owner-scoped Task Engine records with stable IDs and dependency edges.
 2. Implement a deterministic dispatcher that selects only ready tasks whose dependencies are verified complete.
