@@ -40,10 +40,13 @@ function validateRegistry(registry: readonly ResearchPublisherRegistryEntry[]): 
   const hosts = new Map<string, ResearchPublisherIdentity>();
   const publisherIds = new Set<string>();
   for (const [index, entry] of registry.entries()) {
+    let verificationUrl: URL | null = null;
+    try { verificationUrl = new URL(entry?.verificationReference ?? ''); } catch { verificationUrl = null; }
+    const verifiedAt = typeof entry?.verifiedAt === 'string' ? new Date(entry.verifiedAt) : null;
     if (!entry || typeof entry.publisherId !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,99}$/i.test(entry.publisherId) ||
         typeof entry.primaryHost !== 'string' || !Array.isArray(entry.aliases) || entry.aliases.length > 50 ||
-        typeof entry.verificationReference !== 'string' || !entry.verificationReference.trim() || entry.verificationReference.length > 500 ||
-        typeof entry.verifiedAt !== 'string' || Number.isNaN(new Date(entry.verifiedAt).getTime()) ||
+        !verificationUrl || verificationUrl.protocol !== 'https:' || verificationUrl.username || verificationUrl.password ||
+        !verifiedAt || Number.isNaN(verifiedAt.getTime()) || verifiedAt.getTime() > Date.now() ||
         (entry.syndicationGroupId !== undefined && (typeof entry.syndicationGroupId !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,99}$/i.test(entry.syndicationGroupId)))) {
       throw new Error(`Publisher registry entry ${index + 1} is malformed.`);
     }
