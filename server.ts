@@ -4442,6 +4442,16 @@ async function startServer() {
         emergencyStopActive: control.stopped,
         stopEpoch: Number(control.epoch),
       });
+      await auditSharedSecurityEvent(req.user!.uid, 'task.execution_dry_run.created', {
+        dryRunId: dryRun.dryRunId,
+        tenantId,
+        stopEpoch: dryRun.stopEpoch,
+        emergencyStopActive: dryRun.emergencyStopActive,
+        summary: dryRun.summary,
+        items: dryRun.items,
+        dispatchPerformed: false,
+        externalActionsPerformed: false,
+      });
       res.json(dryRun);
     } catch (error) {
       console.error('Jerry task execution dry-run failed:', error);
