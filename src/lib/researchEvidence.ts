@@ -296,7 +296,7 @@ function canonicalCoverageUrl(value: string): string | null {
 function parseStrictPublicationDate(value: string): number | null {
   // Accept calendar dates or ISO-8601 timestamps with an explicit timezone.
   // Date.parse alone is permissive for some impossible calendar dates.
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})(?:T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(Z|[+-]\\d{2}:\\d{2}))?$/.exec(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2}))?$/.exec(value);
   if (!match) return null;
   const [, yearText, monthText, dayText, hourText, minuteText, secondText, , zone] = match;
   // Compare the parsed calendar date back to its canonical components.
