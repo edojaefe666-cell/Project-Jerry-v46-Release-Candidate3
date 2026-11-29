@@ -224,7 +224,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
             stopped:true,actorUid:duringStop.ownerUid,
             reason:'Integration test owner stop during provider request',
           });
-          await new Promise<never>((_resolve,reject)=>{
+          return new Promise<never>((_resolve,reject)=>{
             const abort=()=>reject(request.signal.reason instanceof Error
               ? request.signal.reason : new Error('Provider signal aborted by owner stop.'));
             if(request.signal.aborted) abort();
