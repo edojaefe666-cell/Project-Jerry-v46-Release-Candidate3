@@ -102,6 +102,23 @@ export async function searchLiveResearch(options: LiveResearchOptions): Promise<
 }
 
 
+
+/** Adapts the existing bounded Tavily client to the common provider interface. */
+export function createTavilyResearchProvider(input: {
+  apiKey: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  id?: string;
+}): ResearchSearchProvider {
+  return {
+    id: input.id ?? 'tavily',
+    search: async ({ query, maxResults, signal }) => (await searchLiveResearch({
+      query, apiKey: input.apiKey, fetchImpl: input.fetchImpl,
+      timeoutMs: input.timeoutMs, maxResults: Math.min(5, maxResults), signal,
+    })).sources,
+  };
+}
+
 export interface ResearchSearchProvider {
   id: string;
   search: (input: { query: string; maxResults: number; signal?: AbortSignal }) => Promise<readonly ResearchSource[]>;
@@ -154,7 +171,7 @@ export async function searchAcrossResearchProviders(input: {
     if (result.status === 'rejected') {
       failures.push({
         providerId: provider.id,
-        reason: result.reason instanceof Error ? result.reason.message.slice(0, 240) : 'Provider failed with an unknown error.',
+        reason: result.reason instanceof Error && result.reason.name === 'AbortError' ? 'provider_request_aborted' : 'provider_request_failed',
       });
       return;
     }
