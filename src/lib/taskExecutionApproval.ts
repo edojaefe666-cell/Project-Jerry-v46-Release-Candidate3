@@ -49,8 +49,20 @@ export function buildTaskExecutionApprovalScope(input: {
     ownerUid,
     taskId: input.task.id,
     tenantId: input.task.tenantId,
-    taskVersion: input.task.version,
     taskKind: input.task.kind,
+    taskDefinitionSha256: sha256(canonicalJson({
+      businessId: input.task.businessId,
+      goalId: input.task.goalId,
+      milestoneId: input.task.milestoneId,
+      parentTaskId: input.task.parentTaskId,
+      title: input.task.title,
+      description: input.task.description,
+      kind: input.task.kind,
+      priority: input.task.priority,
+      dependencyTaskIds: input.task.dependencyTaskIds,
+      acceptanceCriteria: input.task.acceptanceCriteria,
+      resourceBudget: input.task.resourceBudget,
+    })),
     action: input.action,
     payloadSha256: sha256(payloadJson),
     allowedScopes: [...input.task.resourceBudget.allowedScopes].sort(),
@@ -73,7 +85,7 @@ export function assertTaskExecutionApprovalMatches(
   const expectedHash = sha256(canonicalJson(expected));
   if (!approval.scope || approval.scopeHash !== expectedHash ||
       canonicalJson(approval.scope) !== canonicalJson(expected)) {
-    throw new Error('Owner approval does not exactly match this task, tenant, version, action and payload.');
+    throw new Error('Owner approval does not exactly match this task definition, tenant, action and payload.');
   }
 }
 
