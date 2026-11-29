@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { getSharedApproval, type SharedHighImpactAction } from './approvalStore.ts';
+import { PostgresTaskRepository } from './taskRepository.ts';
+import { assertTaskExecutionSnapshotMatches } from '../lib/taskExecutionApproval.ts';
+import type { Task } from '../lib/orchestration/model.ts';
 
 export interface ClaimedTaskExecution {
   executionId: string;
@@ -251,4 +255,42 @@ export async function renewTaskExecutionLease(
   } finally {
     client.release();
   }
+}
+
+const EXECUTABLE_APPROVAL_ACTIONS = new Set<SharedHighImpactAction>([
+  'outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription',
+  'contract', 'financial_commitment', 'confidential_external_share', 'high_impact_change',
+]);
+
+/**
+ * Re-load and cryptographically re-check the tenant task and owner approval
+ * from durable stores immediately before dispatch. A claim alone never grants
+ * permission to call an external provider.
+ */
+export async function validateClaimedTaskExecutionSnapshot(
+  pool: Pool,
+  claim: ClaimedTaskExecution,
+): Promise<Task> {
+  if (!EXECUTABLE_APPROVAL_ACTIONS.has(claim.action as SharedHighImpactAction)) {
+    throw new Error('Claimed task action is not in the explicitly approved action registry.');
+  }
+  const task = await new PostgresTaskRepository(pool).get(claim.taskId as Task['id'], claim.tenantId as Task['tenantId']);
+  if (!task || task.id !== claim.taskId || task.tenantId !== claim.tenantId ||
+      task.status !== 'queued' || task.authorizationId !== claim.approvalId) {
+    throw new Error('Persisted task is missing, outside its tenant, not queued, or no longer bound to this approval.');
+  }
+  const approval = await getSharedApproval(claim.approvalId, claim.ownerUid);
+  if (!approval) throw new Error('The owner-scoped task approval no longer exists.');
+  assertTaskExecutionSnapshotMatches({
+    task,
+    ownerUid: claim.ownerUid,
+    action: claim.action as SharedHighImpactAction,
+    payload: claim.payload,
+    payloadSha256: claim.payloadSha256,
+    taskDefinitionSha256: claim.taskDefinitionSha256,
+    approvalScopeSha256: claim.approvalScopeSha256,
+    approval,
+    reservationId: claim.approvalReservationId,
+  });
+  return task;
 }
