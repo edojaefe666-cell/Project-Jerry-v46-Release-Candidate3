@@ -46,7 +46,7 @@ function approved(scope: Record<string, unknown>, ownerUid: string): SharedAppro
   };
 }
 
-test('task execution approval binds owner, tenant, task version, action and exact payload', () => {
+test('task execution approval binds owner, tenant, immutable task definition, action and exact payload', () => {
   const t = task();
   const ownerUid = 'firebase-owner-uid';
   const payload = { recipient: 'approved@example.invalid', subject: 'Proposal', body: 'Exact approved content' };
@@ -54,7 +54,7 @@ test('task execution approval binds owner, tenant, task version, action and exac
   assert.equal(scope.kind, 'jerry_task_execution');
   assert.equal(scope.taskId, t.id);
   assert.equal(scope.tenantId, t.tenantId);
-  assert.equal(scope.taskVersion, t.version);
+  assert.equal(typeof scope.taskDefinitionSha256, 'string');
   assert.equal(scope.ownerUid, ownerUid);
   assert.equal(scope.action, action);
   assertTaskExecutionApprovalMatches(approved(scope, ownerUid), scope, ownerUid, action);
@@ -70,10 +70,14 @@ test('task execution approval rejects another payload, task version, tenant, own
     task: t, ownerUid, action, payload: { ...payload, body: 'Changed content' },
   });
   assert.throws(() => assertTaskExecutionApprovalMatches(approval, changedPayload, ownerUid, action), /does not exactly match/i);
-  const changedVersion = buildTaskExecutionApprovalScope({
-    task: { ...t, version: t.version + 1 }, ownerUid, action, payload,
+  const nextLifecycleVersion = buildTaskExecutionApprovalScope({
+    task: { ...t, version: t.version + 1, status: 'queued' }, ownerUid, action, payload,
   });
-  assert.throws(() => assertTaskExecutionApprovalMatches(approval, changedVersion, ownerUid, action), /does not exactly match/i);
+  assertTaskExecutionApprovalMatches(approval, nextLifecycleVersion, ownerUid, action);
+  const changedDefinition = buildTaskExecutionApprovalScope({
+    task: { ...t, title: 'Altered proposal' }, ownerUid, action, payload,
+  });
+  assert.throws(() => assertTaskExecutionApprovalMatches(approval, changedDefinition, ownerUid, action), /does not exactly match/i);
   const changedTenant = buildTaskExecutionApprovalScope({
     task: { ...t, tenantId: randomUUID() as UUID }, ownerUid, action, payload,
   });
