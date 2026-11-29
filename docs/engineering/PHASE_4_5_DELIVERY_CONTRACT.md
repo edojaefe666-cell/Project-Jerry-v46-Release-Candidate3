@@ -52,6 +52,13 @@ Owner-visible execution history and reconciliation review are also implemented:
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
 
+Durable provider trust-root storage:
+- Migration `0043_trusted_provider_key_registry.sql` adds append-only platform trust-root records and a separate append-only revocation ledger. Public keys, key fingerprints, allowed action scopes, validity windows and provisioning actor are recorded; private keys are never stored.
+- `taskExecutionTrustedKeyStore.ts` provides privileged backend operations to register validated Ed25519 public keys, append revocations, reload the current registry after process restart, and inspect the key/revocation history.
+- Registry loading applies revocations before any receipt can be verified. Missing tables/configuration or invalid key material fail closed; the registry remains empty when no keys have been provisioned.
+- The integration test now covers database-backed key registration, process-style registry reload, revocation propagation and immutable history. It uses only generated test keys and a disposable database; this integration test has not yet run successfully.
+- No public HTTP endpoint exposes trust-root provisioning. These functions are internal backend controls and require deliberate privileged composition; no provider roots are configured.
+
 Recovery assessment and key lifecycle hardening:
 - Trust roots now support deliberate key rotation by registering a new key ID and explicit revocation of an existing key. Revocation blocks verification at and after the revocation time and rejects receipts issued at or after that time.
 - Receipt verification now requires a caller-pinned expected provider name; the verifier no longer treats the provider name inside an untrusted receipt as the expected identity.
