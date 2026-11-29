@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { searchLiveResearch, searchAcrossResearchProviders, createTavilyResearchProvider } from './liveResearch';
+import { searchLiveResearch, searchAcrossResearchProviders, createTavilyResearchProvider, createBraveResearchProvider, createSerperResearchProvider, createConfiguredResearchProviders } from './liveResearch';
 
 test('returns bounded source references and strips unsafe URL components', async () => {
   let request: any;
@@ -167,4 +167,63 @@ test('multi-provider search rejects invalid limits and malformed adapter respons
     query: 'market',
     providers: [{ id: 'malformed-provider', search: async () => null as unknown as readonly any[] }],
   }), /All configured research providers failed/);
+});
+
+
+test('Brave adapter calls its independent live search endpoint with server-side authentication', async () => {
+  const adapter = createBraveResearchProvider({
+    apiKey: 'brave-secret',
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, 'https://api.search.brave.com');
+      assert.equal(url.pathname, '/res/v1/web/search');
+      assert.equal(url.searchParams.get('q'), 'Nigeria startup demand');
+      assert.equal(url.searchParams.get('country'), 'NG');
+      assert.equal(url.searchParams.get('count'), '2');
+      assert.equal(new Headers(init?.headers).get('X-Subscription-Token'), 'brave-secret');
+      return new Response(JSON.stringify({ web: { results: [
+        { title: 'Brave result', url: 'https://brave.example/report', description: 'Brave search extract with useful detail.', page_age: '2026-11-20' },
+        { title: 'Unsafe URL', url: 'javascript:alert(1)', description: 'Unsafe' },
+      ] } }), { status: 200 });
+    },
+  });
+  const result = await adapter.search({ query: 'Nigeria startup demand', maxResults: 2 });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].url, 'https://brave.example/report');
+  assert.equal(result[0].content, 'Brave search extract with useful detail.');
+});
+
+test('Serper adapter calls Google SERP endpoint with scoped result count and authentication', async () => {
+  const adapter = createSerperResearchProvider({
+    apiKey: 'serper-secret',
+    fetchImpl: async (input, init) => {
+      assert.equal(String(input), 'https://google.serper.dev/search');
+      assert.equal(new Headers(init?.headers).get('X-API-KEY'), 'serper-secret');
+      const body = JSON.parse(String(init?.body));
+      assert.deepEqual(body, { q: 'Nigeria startup demand', gl: 'ng', hl: 'en', num: 3 });
+      return new Response(JSON.stringify({ organic: [
+        { title: 'Serper result', link: 'https://serper.example/report', snippet: 'Serper search extract with useful detail.', date: 'Nov 20, 2026' },
+      ] }), { status: 200 });
+    },
+  });
+  const result = await adapter.search({ query: 'Nigeria startup demand', maxResults: 3 });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].url, 'https://serper.example/report');
+  assert.equal(result[0].content, 'Serper search extract with useful detail.');
+});
+
+test('configured provider registry includes only adapters with supplied server secrets', () => {
+  const none = createConfiguredResearchProviders({});
+  assert.deepEqual(none, []);
+  const configured = createConfiguredResearchProviders({
+    tavilyApiKey: 'tavily', braveApiKey: 'brave', serperApiKey: 'serper',
+  });
+  assert.deepEqual(configured.map(provider => provider.id), ['tavily', 'brave', 'serper']);
+  assert.deepEqual(createConfiguredResearchProviders({ braveApiKey: 'brave' }).map(provider => provider.id), ['brave']);
+});
+
+test('Brave and Serper adapters fail closed on upstream HTTP errors', async () => {
+  const fetchImpl = async () => new Response('unavailable', { status: 503 });
+  await assert.rejects(() => createBraveResearchProvider({ apiKey: 'key', fetchImpl }).search({ query: 'market', maxResults: 2 }), /unsuccessful HTTP/);
+  await assert.rejects(() => createSerperResearchProvider({ apiKey: 'key', fetchImpl }).search({ query: 'market', maxResults: 2 }), /unsuccessful HTTP/);
 });
