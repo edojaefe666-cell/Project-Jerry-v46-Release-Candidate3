@@ -85,7 +85,7 @@ import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySn
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { extractBookDocument } from './src/lib/bookDocumentExtraction.ts';
 import { buildBookChunkAnalysisPrompt, bookChunkAnalysisSystemInstruction, parseBookChunkAnalysis } from './src/lib/bookLearningAnalysis.ts';
-import { createBookCodeUpgradeFingerprint, learnFromBookText, type BookSource } from './src/lib/bookLearning.ts';
+import { createBookCodeUpgradeFingerprint, learnFromBookText, splitBookTextIntoChunks, type BookSource } from './src/lib/bookLearning.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
@@ -1675,6 +1675,8 @@ async function startServer() {
     const uid = req.user!.uid;
     const email = req.user!.email ?? 'owner@jerry.workspace';
     const execution = await registerSharedExecution();
+    let progressRecord: MemoryEntry | null = null;
+    let processedChunkIds: string[] = [];
     const cancelOnDisconnect = () => {
       if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Book learning client disconnected');
     };
@@ -1721,6 +1723,22 @@ async function startServer() {
         fileName: metadata.fileName,
         language: 'auto-detect',
       };
+      const sourceChunks = splitBookTextIntoChunks(book.id, extracted.text);
+      if (sourceChunks.length > 120) {
+        res.status(413).json({ error: 'This book requires more than 120 model-analysis chunks. Use a shorter or chapter-sized file.' });
+        return;
+      }
+      progressRecord = {
+        id: `book-progress-${createHash('sha256').update(`${uid}:${metadata.id}`).digest('hex').slice(0, 48)}`,
+        category: 'workflow', area: 'mission_projects',
+        title: `Book learning progress: ${book.title.slice(0, 180)}`,
+        content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, status: 'processing',
+          totalChunks: sourceChunks.length, processedChunks: 0, processedChunkIds: [], sourceCoverage: 'incomplete',
+          startedAt: new Date().toISOString() }),
+        outcome: 'insight', tags: ['book-learning-progress', `book-id:${book.id}`],
+        createdAt: new Date().toISOString(),
+      };
+      await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
       const existingLessons = await searchMemoryForUser(uid, email, {
         area: 'knowledge_experience', category: 'lesson', limit: 1000,
       });
@@ -1752,7 +1770,16 @@ async function startServer() {
             signal: execution.signal,
             timeoutMs: 45_000,
           });
-          return parseBookChunkAnalysis(generated.text);
+          const analysis = parseBookChunkAnalysis(generated.text);
+          processedChunkIds = [...processedChunkIds, chunk.id];
+          progressRecord = {
+            ...progressRecord!,
+            content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, status: 'processing',
+              totalChunks: sourceChunks.length, processedChunks: processedChunkIds.length,
+              processedChunkIds, sourceCoverage: 'incomplete', updatedAt: new Date().toISOString() }),
+          };
+          await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+          return analysis;
         },
         createId: (kind, index) => `book-${kind}-${createHash('sha256').update(`${uid}:${metadata.id}:${kind}:${index}`).digest('hex').slice(0, 48)}`,
         createdAt: new Date().toISOString(),
@@ -1782,6 +1809,13 @@ async function startServer() {
         for (const entry of result.newLessonEntries) lessons.push(await saveMemoryEntryForUser(uid, email, entry));
         const proposals = [];
         for (const record of proposalRecords) proposals.push(await saveMemoryEntryForUser(uid, email, record.entry));
+        progressRecord = {
+          ...progressRecord!,
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, status: 'completed',
+            totalChunks: result.totalChunks, processedChunks: result.processedChunkIds.length,
+            processedChunkIds: result.processedChunkIds, sourceCoverage: 'complete', completedAt: new Date().toISOString() }),
+        };
+        await saveMemoryEntryForUser(uid, email, progressRecord);
         return { lessons, proposals };
       });
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
@@ -1813,6 +1847,25 @@ async function startServer() {
       res.off('close', cancelOnDisconnect);
       execution.release();
     }
+  });
+
+  app.get('/api/book-learning/progress', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const entries = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+        area: 'mission_projects', category: 'workflow', query: 'book-learning-progress', limit: 20,
+      });
+      const progress = entries.flatMap(entry => {
+        try {
+          const record = JSON.parse(entry.content) as Record<string, unknown>;
+          if (record.schemaVersion !== 1 || typeof record.bookId !== 'string') return [];
+          return [{ id: entry.id, bookId: record.bookId, bookTitle: record.bookTitle,
+            status: record.status, totalChunks: record.totalChunks, processedChunks: record.processedChunks,
+            sourceCoverage: record.sourceCoverage, updatedAt: record.updatedAt ?? record.completedAt ?? record.startedAt }];
+        } catch { return []; }
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ progress });
+    } catch { res.status(503).json({ error: 'Book reading progress is unavailable.' }); }
   });
 
   app.get('/api/book-learning/proposals', requireAuth, async (req: AuthRequest, res) => {
