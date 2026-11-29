@@ -304,3 +304,48 @@ test('predictive assessments do not count repeated parent and subdomain publishe
   assert.equal(result.supportingSignals.length, 2);
   assert.ok(result.limitingFactors.filter(reason => /repeated an already-counted publisher family/.test(reason)).length === 2);
 });
+
+
+test('research coverage canonicalizes retrieved URLs and excludes future dates from its date range', () => {
+  const report = summarizeResearchCoverage(
+    [
+      'https://a.example/report#section',
+      'https://b.example/report',
+      'https://a.example/report',
+      'javascript:alert(1)',
+      'https://not-retrieved.example/report',
+    ],
+    [
+      { url: 'https://a.example/report', publishedDate: '2026-11-20T00:00:00.000Z' },
+      { url: 'https://b.example/report#other-fragment', publishedDate: '2099-01-01T00:00:00.000Z' },
+      { url: 'https://c.example/undated', publishedDate: null },
+    ],
+    new Date('2026-11-29T00:00:00.000Z'),
+  );
+  assert.equal(report.sourceCount, 2);
+  assert.deepEqual(report.independentPublisherDomains, ['a.example', 'b.example']);
+  assert.equal(report.newestPublishedAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(report.oldestPublishedAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(report.futureDatedSourceCount, 1);
+  assert.equal(report.undatedSourceCount, 0);
+});
+
+test('research coverage counts undated and malformed publication dates without inventing dates', () => {
+  const report = summarizeResearchCoverage(
+    ['https://a.example/one', 'https://b.example/two'],
+    [
+      { url: 'https://a.example/one', publishedDate: null },
+      { url: 'https://b.example/two', publishedDate: 'not-a-date' },
+    ],
+    new Date('2026-11-29T00:00:00.000Z'),
+  );
+  assert.equal(report.sourceCount, 2);
+  assert.equal(report.undatedSourceCount, 2);
+  assert.equal(report.futureDatedSourceCount, 0);
+  assert.equal(report.newestPublishedAt, null);
+  assert.equal(report.oldestPublishedAt, null);
+});
+
+test('research coverage rejects an invalid reference timestamp', () => {
+  assert.throws(() => summarizeResearchCoverage([], [], new Date(Number.NaN)), /valid date/);
+});
