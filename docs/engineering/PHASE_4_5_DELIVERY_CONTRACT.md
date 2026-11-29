@@ -354,3 +354,10 @@ Stage 6.17 — strict publication-date parsing:
 - Valid timezone-qualified timestamps are normalized to UTC for the reported oldest/newest range.
 - Added regression coverage for valid date-only and offset timestamps, impossible dates, invalid time components, missing timezone and ambiguous locale strings.
 - This validates date syntax and calendar plausibility only; it does not authenticate the publisher's stated publication date.
+
+Stage 6.18 — consistent strict date validation across research:
+- Applied the strict ISO publication-date parser to claim verification, predictive-signal observation dates and research coverage summaries. These paths no longer use permissive date parsing independently.
+- Invalid, impossible, locale-dependent or timezone-less timestamp values cannot contribute to corroboration, conflict assessment or predictive direction; invalid claim-evidence dates are counted among excluded stale/invalid records, and invalid predictive dates are reported as limiting factors.
+- Added regression tests showing ambiguous and impossible dates cannot turn a one-source claim into corroboration, and invalid predictive observation dates cannot produce a directional assessment.
+- Valid dates and timezone-qualified timestamps retain UTC-normalized range handling.
+- This is consistent syntax and calendar validation only; it does not authenticate source dates, establish publisher independence or prove semantic support.
