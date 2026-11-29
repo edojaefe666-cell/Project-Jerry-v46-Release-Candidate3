@@ -74,7 +74,7 @@ Migration `0030_jerry_online_phone.sql` adds owner-scoped tables for:
 - call lifecycle metadata and voicemail object references;
 - append-only phone audit events.
 
-Migration `0031_jerry_phone_message_delivery_state.sql` permits delivery-state transitions while preventing changes to message identity and encrypted content.
+Migration `0031_jerry_phone_message_delivery_state.sql` permits delivery-state transitions while preventing changes to message identity and encrypted content.\n\nMigration `0032_jerry_phone_call_acceptance_grants.sql` stores hashed, short-lived, single-use incoming-call acceptance permits bound to the owner, approved device, active phone service and specific ringing call.
 
 These migrations do not create a Twilio account, buy a number, receive live messages, route calls, store actual voicemail recordings, or create a Birmingham egress IP. They must pass CI and migration review before any deployment.
 
@@ -154,7 +154,7 @@ Do not put any of these values in Android assets, source control, client JavaScr
 - `POST /api/jerry/phone/webhooks/twilio/voicemail/recording`: signature-verified recording callback; downloads media only from the expected Twilio recording URL, encrypts it with AES-256-GCM and copies it to Jerry's private object storage.
 - `GET /api/jerry/phone/calls`: owner-only call history.
 - `GET /api/jerry/phone/voicemails`: owner-only voicemail index.
-- `POST /api/jerry/phone/voice/token`: issues a 60-second incoming-only Twilio Voice token only to an active, owner-approved device whose heartbeat is fresh and online, and only when `TWILIO_PUSH_CREDENTIAL_SID` is configured; the token includes that FCM push credential and has no outgoing grant.
+- `POST /api/jerry/phone/voice/token`: issues a 60-second incoming-only Twilio Voice token only to an active, owner-approved device whose heartbeat is fresh and online, and only when `TWILIO_PUSH_CREDENTIAL_SID` is configured; the token includes that FCM push credential and has no outgoing grant.\n- `POST /api/jerry/phone/voice/accept/authorize`: issues a 30-second random permit for one specific inbound call in `ringing` state, after checking owner identity, approved/online device, active voice service and emergency stop. Only the permit hash is stored.\n- `POST /api/jerry/phone/voice/accept/consume`: atomically consumes that permit once, rechecking device approval, fresh presence, active voice service, call state and emergency stop immediately before the native client attempts acceptance.
 - `GET /api/jerry/phone/voicemails/:callId/audio`: owner-scoped private retrieval; audio is decrypted server-side and returned with no-store headers.
 
 ### Explicitly not complete
@@ -164,7 +164,7 @@ The current code does **not** yet:
 - provision Twilio resources or perform paid API requests;
 - send outbound SMS or place outbound calls;
 - answer or route incoming voice calls;
-- provide a connected Android/WebRTC incoming-call client, invite acceptance/rejection controls, or a verified live-call UI;
+- provide a connected Android/WebRTC incoming-call client, invite acceptance/rejection controls, or a verified live-call UI. The new server-side permit endpoints are a security prerequisite only; they are not yet wired into the Android SDK and do not themselves answer a call;
 - configure Birmingham egress or verify an IP geolocation;
 - render a Jerry Online Phone screen in the Android app.
 
