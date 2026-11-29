@@ -17,7 +17,7 @@ function topicHash(topic:string):string{return createHash('sha256').update(topic
 function validate(input:ResearchRefreshAuthorizationScope):void{
  if(!input.reviewId.trim()||input.reviewId.length>160||!input.topic.trim()||input.topic.length>240||
  !Number.isSafeInteger(input.maxCostMicros)||input.maxCostMicros<0||input.maxCostMicros>1_000_000_000_000||
- !Number.isSafeInteger(input.maxOperations)||input.maxOperations<1||input.maxOperations>20||
+ !Number.isSafeInteger(input.maxOperations)||input.maxOperations<2||input.maxOperations>20||
  !Array.isArray(input.allowedProviderIds)||input.allowedProviderIds.length<1||input.allowedProviderIds.length>10||
  input.allowedProviderIds.some(x=>typeof x!=='string'||! /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(x))||
  new Set(input.allowedProviderIds).size!==input.allowedProviderIds.length)throw new Error('Research refresh authorization scope is invalid.');
@@ -56,4 +56,27 @@ export async function revokeResearchRefreshAuthorization(input:{ownerUid:string;
  const result=await q.query(`UPDATE jerry_research_refresh_authorizations SET status='revoked',revoked_at=now()
  WHERE owner_uid=$1 AND job_id=$2 AND status='active' RETURNING id`,[owner(input.ownerUid),uuid(input.jobId)]);
  return result.rows.length===1;
+}
+
+/**
+ * Reserve one provider operation before making its external call. The caller
+ * must supply a conservative cost estimate in USD micros; zero is valid only
+ * for a genuinely no-charge provider operation. Reservation is atomic and
+ * rejects providers or costs outside the consumed owner grant.
+ */
+export async function reserveAuthorizedResearchRefreshOperation(input:{
+ authorizationId:string;ownerUid:string;jobId:string;providerId:string;estimatedCostMicros:number;
+},q:Queryable=pool):Promise<{reservedCostMicros:number;reservedOperations:number}|null>{
+ if(!/^[0-9a-f-]{36}$/i.test(input.authorizationId)||! /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(input.providerId)||
+ !Number.isSafeInteger(input.estimatedCostMicros)||input.estimatedCostMicros<0||input.estimatedCostMicros>1_000_000_000_000)
+ throw new Error('Provider operation reservation is invalid.');
+ const result=await q.query(`UPDATE jerry_research_refresh_authorizations
+ SET reserved_cost_micros=reserved_cost_micros+$5,reserved_operations=reserved_operations+1
+ WHERE id=$1 AND owner_uid=$2 AND job_id=$3 AND status='consumed'
+ AND allowed_provider_ids ? $4
+ AND reserved_operations<max_operations
+ AND reserved_cost_micros <= max_cost_micros-$5
+ RETURNING reserved_cost_micros,reserved_operations`,
+ [input.authorizationId,owner(input.ownerUid),uuid(input.jobId),input.providerId,input.estimatedCostMicros]);
+ const row=result.rows[0];return row?{reservedCostMicros:Number(row.reserved_cost_micros),reservedOperations:Number(row.reserved_operations)}:null;
 }
