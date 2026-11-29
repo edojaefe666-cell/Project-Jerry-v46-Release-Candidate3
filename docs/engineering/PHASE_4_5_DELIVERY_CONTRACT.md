@@ -252,3 +252,24 @@ Stage 6.8 provider availability and retrieval-run audit:
 - Service responses expose the retrieval summary so the owner can distinguish complete provider coverage from partial outages. Existing single-provider callers remain compatible and report no multi-provider summary.
 - Tests cover service integration, durable summary persistence, invalid/inconsistent provider identities, failure-code allowlisting, and identity changes when provider availability changes.
 - This is per-run provenance, not a historical reliability score. No provider is labeled trustworthy or ranked based on a small number of requests.
+
+
+## Multi-provider live research configuration
+Jerry's server supports three distinct search-provider integrations:
+- Tavily (TAVILY_API_KEY) — existing bounded content-search integration.
+- Brave Search (BRAVE_SEARCH_API_KEY) — Brave's independent web index via the Web Search API.
+- Serper (SERPER_API_KEY) — Google organic results through Serper's Search API.
+
+Configure credentials only as server-side secrets in the hosting environment (for example Render environment variables). Never place these values in Android assets, browser/Vite variables, source files, committed .env files, logs, API responses or client requests. The server creates adapters only for non-empty secret values and exposes provider IDs, never credentials.
+
+The owner research review, research refresh, daily opportunity discovery and Opportunity Radar routes require at least two configured providers. The server returns an unavailable response and makes no search calls if fewer than two are configured. Results are queried concurrently, merged deterministically, and duplicate normalized URLs retain all provider retrieval attributions. Provider attribution is retrieval lineage only; it does not prove that the publishers are independent.
+
+**Spending safeguards:** these APIs may incur charges. JERRY_PAID_SERVICES_ENABLED must remain disabled unless the owner has separately approved hosted provider spending under Jerry's financial authorization rules. Each configured provider consumes one owner daily provider-operation reservation (JERRY_DAILY_PROVIDER_OPERATION_LIMIT) before any provider requests begin. Failed or ambiguous requests retain their reservations. Do not buy credits, activate subscriptions, or enable paid services without explicit scoped owner approval. API keys alone do not override the paid-services gate.
+
+Set only the keys for providers the owner has independently configured:
+- TAVILY_API_KEY
+- BRAVE_SEARCH_API_KEY
+- SERPER_API_KEY
+- JERRY_DAILY_PROVIDER_OPERATION_LIMIT (positive integer, owner-approved operational ceiling)
+
+At least two of the three API keys are required for live multi-provider research. A provider is not considered live merely because its adapter exists in source code; it must have a valid server-side key and a successful request. The code does not provision accounts or keys and does not claim a live provider is working until an actual health/request check succeeds.
