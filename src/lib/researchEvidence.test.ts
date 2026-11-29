@@ -229,3 +229,35 @@ test('unregistered publisher hosts are not falsely labeled registry verified', (
   assert.equal(result.assessment, 'corroborated');
   assert.ok(!result.reasons.some(reason => /server-owned publisher identity metadata/.test(reason)));
 });
+
+
+test('predictive signals reject mixed valid and unsafe URLs, duplicates and oversized attribution lists', () => {
+  const base = { label: 'Demand rising', direction: 'positive' as const, strength: 0.8, observedAt: '2026-11-20' };
+  const mixedUnsafe = assessPredictiveScenario({
+    horizonDays: 30,
+    signals: [
+      { ...base, sourceUrls: ['https://valid.example/report', 'javascript:alert(1)'] },
+      { ...base, label: 'Another signal', sourceUrls: ['https://other.example/report'] },
+    ],
+  }, asOf);
+  assert.equal(mixedUnsafe.direction, 'insufficient');
+  assert.ok(mixedUnsafe.limitingFactors.some(reason => /invalid, duplicate, or unsafe/.test(reason)));
+
+  const duplicate = assessPredictiveScenario({
+    horizonDays: 30,
+    signals: [
+      { ...base, sourceUrls: ['https://valid.example/report', 'https://valid.example/report#copy'] },
+      { ...base, label: 'Another signal', sourceUrls: ['https://other.example/report'] },
+    ],
+  }, asOf);
+  assert.equal(duplicate.direction, 'insufficient');
+
+  const tooMany = assessPredictiveScenario({
+    horizonDays: 30,
+    signals: [
+      { ...base, sourceUrls: Array.from({ length: 11 }, (_, i) => `https://source-${i}.example/report`) },
+      { ...base, label: 'Another signal', sourceUrls: ['https://other.example/report'] },
+    ],
+  }, asOf);
+  assert.equal(tooMany.direction, 'insufficient');
+});
