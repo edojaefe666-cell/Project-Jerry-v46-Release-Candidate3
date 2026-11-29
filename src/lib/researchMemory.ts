@@ -76,7 +76,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       return {
         title: source.title.trim(),
         url: source.url,
-        publisherDomain: parsed.hostname.toLowerCase().replace(/^www\\./, ''),
+        publisherDomain: parsed.hostname.toLowerCase().replace(/^www\./, ''),
         publishedAt: source.publishedDate === null ? null : new Date(source.publishedDate).toISOString(),
         contentSha256: createHash('sha256').update(source.content).digest('hex'),
       };
