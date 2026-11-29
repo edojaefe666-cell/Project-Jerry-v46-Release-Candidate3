@@ -87,7 +87,7 @@ These migrations do not create a Twilio account, buy a number, receive live mess
 5. **Outbound calls/SMS:** require an explicit owner-authorized operation, rate limits, destination policy, spend ceiling and idempotency key. No autonomous bulk messaging, marketing or premium destinations.
 6. **Voicemail:** encrypted private object storage, owner-only playback, retention controls, deletion audit, and no public object URLs.
 7. **Presence:** Android heartbeat with signed device identity; derive online/connecting/offline from server-observed heartbeat expiry. A missed heartbeat must show offline, not silently assume availability.
-8. **Android 10 client:** add a phone screen, incoming-call notification, in-app WebRTC audio, message inbox and voicemail playback. Request microphone/notification permissions only when needed. Native cellular call-control services are not substitutes for cloud VoIP.
+8. **Android 10 client:** integrate the Twilio Voice SDK and Firebase Messaging, register owner-approved devices with short-lived tokens, build incoming-call notifications and accept/reject/audio controls, then connect the message inbox and voicemail playback. Request microphone/notification permissions only when needed. Native cellular call-control services are not substitutes for cloud VoIP.
 9. **Verification:** unit/integration tests for signature spoofing, replay, tenant isolation, encryption, retention, call routing, offline fallback, emergency stop, provider outages and spend caps.
 
 ## 7. Financial and security approval gate
@@ -154,7 +154,7 @@ Do not put any of these values in Android assets, source control, client JavaScr
 - `POST /api/jerry/phone/webhooks/twilio/voicemail/recording`: signature-verified recording callback; downloads media only from the expected Twilio recording URL, encrypts it with AES-256-GCM and copies it to Jerry's private object storage.
 - `GET /api/jerry/phone/calls`: owner-only call history.
 - `GET /api/jerry/phone/voicemails`: owner-only voicemail index.
-- `POST /api/jerry/phone/voice/token`: issues a 60-second incoming-only Twilio Voice token only to an active, owner-approved device whose heartbeat is fresh and online; no outgoing grant is included.
+- `POST /api/jerry/phone/voice/token`: issues a 60-second incoming-only Twilio Voice token only to an active, owner-approved device whose heartbeat is fresh and online, and only when `TWILIO_PUSH_CREDENTIAL_SID` is configured; the token includes that FCM push credential and has no outgoing grant.
 - `GET /api/jerry/phone/voicemails/:callId/audio`: owner-scoped private retrieval; audio is decrypted server-side and returned with no-store headers.
 
 ### Explicitly not complete
