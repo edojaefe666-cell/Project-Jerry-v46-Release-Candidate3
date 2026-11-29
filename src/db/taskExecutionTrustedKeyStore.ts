@@ -40,7 +40,7 @@ export async function registerTrustedProviderKey(input:{
   // Validate the canonical representation and fingerprint key material, not caller PEM formatting.
   const validator=createTrustedProviderReceiptKeyRegistry();
   validator.register(canonicalKey);
-  const digest=createHash('sha256').update(parsedPublicKey.export({type:'spki',format:'der'})).digest('hex');
+  const digest=createHash('sha256').update(canonicalPublicKeyPem,'utf8').digest('hex');
   const client:PoolClient=await (input.database??createPool()).connect();
   try {
     await client.query('BEGIN');
