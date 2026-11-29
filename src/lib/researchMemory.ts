@@ -1,5 +1,34 @@
+import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
 import type { FactVerificationResult } from './researchEvidence.ts';
+
+export function createResearchMemoryId(input: {
+  topic: string;
+  sources: readonly { url: string; publishedDate?: string; content: string }[];
+  claims: readonly FactVerificationResult[];
+}): string {
+  const topic = input.topic.trim().toLocaleLowerCase().replace(/\\s+/g, ' ');
+  if (!topic || input.sources.length < 1 || input.sources.length > 5) {
+    throw new Error('Research identity requires a topic and 1–5 sources.');
+  }
+  const sources = input.sources.map(source => ({
+    url: source.url,
+    publishedDate: source.publishedDate ?? null,
+    contentSha256: createHash('sha256').update(source.content).digest('hex'),
+  })).sort((a, b) => a.url.localeCompare(b.url));
+  const claims = input.claims.map(claim => ({
+    claim: claim.claim.trim(),
+    assessment: claim.assessment,
+    confidence: claim.confidence,
+    supportingSourceUrls: [...claim.supportingSourceUrls].sort(),
+    contradictingSourceUrls: [...claim.contradictingSourceUrls].sort(),
+    reasons: [...claim.reasons].sort(),
+  })).sort((a, b) => a.claim.localeCompare(b.claim));
+  const digest = createHash('sha256')
+    .update(JSON.stringify({ topic, sources, claims }))
+    .digest('hex');
+  return `research-${digest}`;
+}
 
 export interface ResearchMemoryInput {
   id: string;
