@@ -67,3 +67,16 @@ test('rejects oversized goal trees and strings rather than truncating them', () 
   tooMany.phases = Array.from({ length: 9 }, (_, i) => ({ ...tooMany.phases[0], title: `Phase ${i + 1}` }));
   assert.throws(() => validateGeneratedGoalPlan(tooMany), /phases/);
 });
+
+test('enforces aggregate tree limits even when each individual list is within bounds', () => {
+  const plan = validPlan();
+  const milestone = plan.phases[0].milestones[0];
+  plan.phases = Array.from({ length: 5 }, (_, index) => ({
+    title: `Phase ${index + 1}`,
+    milestones: Array.from({ length: 20 }, (_, milestoneIndex) => ({
+      ...milestone,
+      title: `Milestone ${index + 1}-${milestoneIndex + 1}`,
+    })),
+  }));
+  assert.throws(() => validateGeneratedGoalPlan(plan), /maximum supported planning size/);
+});
