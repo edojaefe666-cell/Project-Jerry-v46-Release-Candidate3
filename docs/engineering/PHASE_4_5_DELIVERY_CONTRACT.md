@@ -214,3 +214,13 @@ Stage 6.4 publisher independence and duplicate-content safeguards:
 - Malformed fingerprints are excluded. Sources without fingerprints retain the existing domain-only behavior for compatibility.
 - Tests cover parent/subdomain grouping, identical syndicated copies, malformed fingerprints, and end-to-end normalized-copy handling.
 - This is exact normalized-content deduplication, not fuzzy plagiarism detection. Lightly edited syndication, publisher aliases, shared ownership, and common wire-service origins can still appear independent. Such cases require authoritative publisher metadata or a maintained ownership/syndication registry before stronger independence claims.
+
+
+Stage 6.5 publisher identity and syndication registry:
+- Added a server-owned, code-configured publisher registry with primary hosts, explicitly reviewed aliases, publisher IDs, optional shared syndication-family IDs, verification references, and verification timestamps.
+- Resolution is exact-host only. Unknown hosts remain unregistered; the resolver does not infer identity from parent domains or search/model annotations.
+- Registry validation rejects malformed records, duplicate publisher IDs, duplicate aliases, unsafe/invalid hosts, and oversized registries. The default registry is intentionally empty until an operator reviews authoritative ownership/syndication evidence and adds entries.
+- Research evidence can carry registry-resolved publisher identity. Sources sharing one verified publisher ID or syndication-family ID count as one origin even when hosted on unrelated domains.
+- Added registry validation/resolution tests and evidence-independence tests; registered them in the standard test script.
+- Registry identity metadata must be loaded from trusted server-owned code/configuration only. Do not accept it from browser clients, AI annotations, search snippets, or user-submitted source records.
+- Limitation: no publisher has been pre-certified in the default registry. Unknown sources continue to use conservative host-family grouping and must not be described as registry-verified. Registry records require ongoing review and dated authoritative references.
