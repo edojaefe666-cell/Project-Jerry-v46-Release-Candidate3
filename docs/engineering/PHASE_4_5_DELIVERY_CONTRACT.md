@@ -160,3 +160,10 @@ Trusted-provider revocation hardening:
 - The key row is locked with `FOR UPDATE` before checking revocation history, serializing concurrent revocation attempts.
 - A second revocation is rejected as an irreversible-state conflict; the transaction rolls back without adding a duplicate revocation or audit event.
 - Unit tests cover duplicate revocation rollback and rejection of future-dated revocations.
+
+
+Trusted-provider audit retrieval bounds:
+- Trust-root lifecycle audit reads default to the newest 100 events and accept an explicit integer limit from 1 through 500.
+- Results use deterministic descending event-time and audit-ID ordering, with the limit parameterized in SQL.
+- Invalid, fractional, non-finite, zero, negative, and over-limit requests are rejected before database access.
+- This bounds administrative read load without changing the append-only audit evidence.
