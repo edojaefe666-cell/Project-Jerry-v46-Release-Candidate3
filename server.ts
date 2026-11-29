@@ -342,7 +342,7 @@ async function startServer() {
   const storageOwnerPrefix = (ownerUid: string): string =>
     `owners/${createHash('sha256').update(ownerUid, 'utf8').digest('hex')}/uploads/`;
   const allowedStorageContentTypes = new Set([
-    'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain',
+    'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ]);
   const sanitizeStorageFileName = (value: unknown): string => {
     const candidate = typeof value === 'string' ? value : 'file';
@@ -1691,8 +1691,8 @@ async function startServer() {
         res.status(404).json({ error: 'The selected private file was not found in this owner workspace.' });
         return;
       }
-      if (!['application/pdf', 'text/plain', 'text/markdown'].includes(metadata.contentType) &&
-          !/\\.(pdf|txt|md)$/i.test(metadata.fileName)) {
+      if (!['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(metadata.contentType) &&
+          !/\\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
         res.status(415).json({ error: 'Book learning currently supports selectable-text PDF, TXT and Markdown files.' });
         return;
       }
