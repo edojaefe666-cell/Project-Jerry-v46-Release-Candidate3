@@ -397,10 +397,14 @@ async function startServer() {
       // node's SQLite mirror before consulting it, otherwise a stop written on
       // another instance could remain stuck locally after owner recovery.
       synchronizeLocalEmergencyControl(sharedControl, securityStore);
-      executionRegistry.setStopped(
-        sharedControl.stopped || isEmergencyStopActive(),
+      executionRegistry.synchronizeSharedState(
+        sharedControl.stopped,
+        sharedControl.epoch,
         sharedControl.stopped ? 'Shared owner emergency stop propagated to this instance' : 'Shared owner recovery propagated to this instance',
       );
+      if (isEmergencyStopActive()) {
+        executionRegistry.setStopped(true, 'Local out-of-band emergency stop remains active');
+      }
     } catch {
       executionRegistry.setStopped(true, 'Shared execution-control read failed; fail closed');
     } finally {
