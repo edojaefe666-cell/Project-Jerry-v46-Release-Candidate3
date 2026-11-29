@@ -1718,7 +1718,7 @@ async function startServer() {
       }
       const book: BookSource = {
         id: metadata.id,
-        title: title || metadata.fileName.replace(/\\.(pdf|txt|md)$/i, '').slice(0, 240),
+        title: title || metadata.fileName.replace(/\\.(pdf|txt|md|epub|docx)$/i, '').slice(0, 240),
         ...(author ? { author } : {}),
         fileName: metadata.fileName,
         language: 'auto-detect',
