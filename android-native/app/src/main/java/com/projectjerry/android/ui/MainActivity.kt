@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.credentials.CredentialManager
 import androidx.credentials.CredentialManagerCallback
 import androidx.credentials.CustomCredential
@@ -37,6 +38,8 @@ import com.twilio.voice.CallException
 import com.twilio.voice.RegistrationException
 import com.twilio.voice.RegistrationListener
 import com.twilio.voice.Voice
+import com.projectjerry.android.call.JerryTwilioMessagingService
+import com.projectjerry.android.call.PendingJerryCallInvites
 import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
@@ -1033,7 +1036,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         pendingVoiceAccept = null
-        activeVoiceCall?.disconnect()
+        try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
         activeVoiceCall = null
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
