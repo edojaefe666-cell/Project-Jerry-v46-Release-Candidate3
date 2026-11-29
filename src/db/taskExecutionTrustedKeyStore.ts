@@ -76,21 +76,30 @@ export async function revokeTrustedProviderKey(input:{
 }):Promise<TrustedProviderKeyRevocation> {
   const actor=requiredActor(input.revokedBy);
   const reason=input.reason.trim();
+  const revokedAtMs=Date.parse(input.revokedAt);
   if(!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(input.providerName) ||
      !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/.test(input.keyId) ||
-     !reason || reason.length>1000 || !Number.isFinite(Date.parse(input.revokedAt)) ||
-     new Date(input.revokedAt).toISOString()!==input.revokedAt) {
-    throw new Error('Trusted provider key revocation details are invalid.');
+     !reason || reason.length>1000 || !Number.isFinite(revokedAtMs) ||
+     new Date(revokedAtMs).toISOString()!==input.revokedAt ||
+     revokedAtMs>Date.now()+30_000) {
+    throw new Error('Trusted provider key revocation details are invalid or future-dated.');
   }
   const db=input.database??createPool();
   const client:PoolClient=await db.connect();
   try {
     await client.query('BEGIN');
+    // Serialize revocations for this trust root. A concurrent second revocation
+    // must not create a second lifecycle event or appear to succeed.
     const key=await client.query(
-      'SELECT public_key_sha256 AS "publicKeySha256",allowed_actions AS actions FROM jerry_trusted_provider_keys WHERE provider_name=$1 AND key_id=$2 FOR SHARE',
+      'SELECT public_key_sha256 AS "publicKeySha256",allowed_actions AS actions FROM jerry_trusted_provider_keys WHERE provider_name=$1 AND key_id=$2 FOR UPDATE',
       [input.providerName,input.keyId],
     );
     if(key.rowCount!==1) throw new Error('Trusted provider key was not found.');
+    const priorRevocation=await client.query(
+      'SELECT 1 FROM jerry_trusted_provider_key_revocations WHERE provider_name=$1 AND key_id=$2 LIMIT 1',
+      [input.providerName,input.keyId],
+    );
+    if(priorRevocation.rowCount) throw new Error('Trusted provider key is already revoked; revocation is irreversible.');
     const result=await client.query(
       `INSERT INTO jerry_trusted_provider_key_revocations
        (provider_name,key_id,revoked_at,revoked_by,reason)
