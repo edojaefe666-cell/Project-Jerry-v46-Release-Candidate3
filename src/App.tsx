@@ -41,6 +41,7 @@ import type {
   DailySummaryReport,
   ExternalWalletConnection,
   Goal,
+  ExecutionGoal,
   HumanUnderstandingInsight,
   IncomeStream,
   InternetDominanceInsight,
@@ -358,6 +359,16 @@ export default function App() {
         messages: [...prev.messages, ...toAdd],
       };
     });
+  };
+
+  const handleAddExecutionDraft = (draft: ExecutionGoal) => {
+    commitState((prev) => ({
+      ...prev,
+      executionGoals: [
+        draft,
+        ...(prev.executionGoals ?? []).filter((item) => item.id !== draft.id),
+      ],
+    }));
   };
 
   const handleAddGoal = (goal: Goal) => {
@@ -1274,6 +1285,8 @@ export default function App() {
               {activeTab === 'goals' && (
                 <GoalsPlanner
                   goals={state.goals}
+                  executionDrafts={state.executionGoals ?? []}
+                  onAddExecutionDraft={handleAddExecutionDraft}
                   onAddGoal={handleAddGoal}
                   onToggleStep={handleToggleGoalStep}
                   onAuthorizeGoal={handleAuthorizeGoal}
