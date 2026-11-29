@@ -10,16 +10,16 @@ function decodePdfLiteral(value: string): string {
   let output = '';
   for (let i = 0; i < value.length; i += 1) {
     const char = value[i];
-    if (char !== '\\\\') { output += char; continue; }
+    if (char !== '\\') { output += char; continue; }
     const next = value[++i];
     if (next === undefined) break;
-    if (next === 'n') output += '\\n';
-    else if (next === 'r') output += '\\n';
-    else if (next === 't') output += '\\t';
-    else if (next === 'b') output += '\\b';
-    else if (next === 'f') output += '\\f';
-    else if (next === '\\n') { /* PDF line continuation */ }
-    else if (next === '\\r') { if (value[i + 1] === '\\n') i += 1; }
+    if (next === 'n') output += '\n';
+    else if (next === 'r') output += '\n';
+    else if (next === 't') output += '\t';
+    else if (next === 'b') output += '\b';
+    else if (next === 'f') output += '\f';
+    else if (next === '\n') { /* PDF line continuation */ }
+    else if (next === '\r') { if (value[i + 1] === '\n') i += 1; }
     else if (/[0-7]/.test(next)) {
       let octal = next;
       for (let count = 0; count < 2 && /[0-7]/.test(value[i + 1] ?? ''); count += 1) octal += value[++i];
@@ -30,7 +30,7 @@ function decodePdfLiteral(value: string): string {
 }
 
 function decodePdfHex(value: string): string {
-  const hex = value.replace(/\\s+/g, '');
+  const hex = value.replace(/\s+/g, '');
   if (!/^[0-9a-f]*$/i.test(hex)) return '';
   const padded = hex.length % 2 ? hex + '0' : hex;
   const bytes = Buffer.from(padded, 'hex');
@@ -44,21 +44,21 @@ function decodePdfHex(value: string): string {
 
 function extractTextOperators(stream: string): string {
   const output: string[] = [];
-  const textBlocks = stream.matchAll(/BT([\\s\\S]*?)ET/g);
+  const textBlocks = stream.matchAll(/BT([\s\S]*?)ET/g);
   for (const block of textBlocks) {
     const body = block[1];
-    const tokens = /\\(((?:\\\\.|[^\\\\)])*)\\)\\s*Tj|<([0-9a-f\\s]+)>\\s*Tj|\\[((?:[\\s\\S]*?))\\]\\s*TJ/gim;
+    const tokens = /\(((?:\\.|[^\\)])*)\)\s*Tj|<([0-9a-f\s]+)>\s*Tj|\[((?:[\s\S]*?))\]\s*TJ/gim;
     for (const match of body.matchAll(tokens)) {
       if (match[1] !== undefined) output.push(decodePdfLiteral(match[1]));
       else if (match[2] !== undefined) output.push(decodePdfHex(match[2]));
       else if (match[3] !== undefined) {
-        const pieces = match[3].matchAll(/\\(((?:\\\\.|[^\\\\)])*)\\)|<([0-9a-f\\s]+)>/gim);
+        const pieces = match[3].matchAll(/\(((?:\\.|[^\\)])*)\)|<([0-9a-f\s]+)>/gim);
         for (const piece of pieces) output.push(piece[1] !== undefined ? decodePdfLiteral(piece[1]) : decodePdfHex(piece[2] ?? ''));
       }
     }
-    output.push('\\n');
+    output.push('\n');
   }
-  return output.join(' ').replace(/[\\t ]+/g, ' ').replace(/ *\\n */g, '\\n').trim();
+  return output.join(' ').replace(/[\t ]+/g, ' ').replace(/ *\n */g, '\n').trim();
 }
 
 /**
@@ -92,7 +92,7 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
     const extracted = extractTextOperators(decoded);
     if (extracted) texts.push(extracted);
   }
-  const text = texts.join('\\n\\n').replace(/\u0000/g, '').trim();
+  const text = texts.join('\n\n').replace(/\u0000/g, '').trim();
   if (text.length < 40) throw new Error('No selectable text was found. This may be a scanned/image-only PDF; OCR is not yet available.');
   if (text.length > 5_000_000) throw new Error('Extracted PDF text exceeds the 5 MB learning limit.');
   if (warnings.length) warnings.push('Some PDF streams were skipped; Jerry will only claim coverage of the text that was successfully extracted.');
