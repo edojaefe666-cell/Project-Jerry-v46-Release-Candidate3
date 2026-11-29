@@ -83,8 +83,7 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
       /append-only/i,
     );
   } finally {
-    await pool.query('DELETE FROM jerry_task_transition_audit WHERE tenant_id=$1', [tenantId]);
-    await pool.query('DELETE FROM jerry_tasks WHERE tenant_id=$1', [tenantId]);
+    // The audit table is intentionally append-only; this disposable CI database is discarded after the run.
     await pool.end();
   }
 });
