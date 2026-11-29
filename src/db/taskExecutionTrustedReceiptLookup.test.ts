@@ -133,6 +133,27 @@ test('an adapter that ignores AbortSignal cannot hold lookup open after cancella
   assert.equal(adapterCalls,1);
 });
 
+test('cancellation while loading trusted keys prevents receipt persistence',async()=>{
+  const db=database();let releaseKeys:(()=>void)|undefined;let recorded=0;
+  const registry=new TaskExecutionReceiptLookupProviderRegistry();
+  registry.register({name:'trusted-provider',actions:[action],provider:{
+    lookupReceipt:async()=>({receipt,signatureHex:'c'.repeat(128)}),
+  }});
+  const controller=new AbortController();
+  const pending=lookupAndRecordTrustedProviderReceipt({
+    ownerUid,executionId,signal:controller.signal,database:db.pool,
+    withLease:async work=>work(),providerRegistry:registry,
+    resolveProvider:async()=> 'trusted-provider',
+    loadKeys:()=>new Promise(resolve=>{releaseKeys=()=>resolve({} as never);}),
+    record:async()=>{recorded++;throw new Error('receipt must not be persisted after cancellation');},
+  });
+  while(!releaseKeys) await new Promise(resolve=>setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(pending,/cancelled or timed out/);
+  releaseKeys();
+  assert.equal(recorded,0);
+});
+
 test('an already-aborted lookup never calls the provider adapter',async()=>{
   const db=database();let adapterCalls=0;
   const registry=new TaskExecutionReceiptLookupProviderRegistry();
