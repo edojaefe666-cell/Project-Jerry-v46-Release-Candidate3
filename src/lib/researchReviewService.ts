@@ -1,6 +1,7 @@
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource, MultiProviderResearchResult } from './liveResearch.ts';
 import { buildLiveResearchReview, type ResearchReviewResult } from './researchReviewPipeline.ts';
+import type { ResearchRetrievalSummary } from './researchMemory.ts';
 
 export interface ResearchReviewServiceInput {
   ownerUid: string;
@@ -22,10 +23,7 @@ export interface ResearchReviewServiceResult {
   review: ResearchReviewResult;
   memoryEntry: MemoryEntry;
   modelUsed: string;
-  retrievalSummary: MultiProviderResearchResult['providersAttempted'] extends never ? never : {
-    providersAttempted: string[]; providersSucceeded: string[];
-    providerFailures: MultiProviderResearchResult['providerFailures'];
-  } | null;
+  retrievalSummary: ResearchRetrievalSummary | null;
 }
 
 /** Server-side orchestration: authenticated identity, safety gates and persistence are explicit dependencies. */
