@@ -14,7 +14,7 @@ import { addOwnerTaskExecutionReconciliation } from './taskExecutionReconciliati
 import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './taskExecutionEvidenceIntegrity.ts';
 import { verifyAndRecordTrustedProviderReceipt, listOwnerTrustedProviderReceipts } from './taskExecutionTrustedReceiptStore.ts';
 import { createTrustedProviderReceiptKeyRegistry, serializeTrustedProviderReceipt, type SignedProviderReceipt } from './taskExecutionTrustedReceipt.ts';
-import { registerTrustedProviderKey, revokeTrustedProviderKey, loadTrustedProviderReceiptKeyRegistry, listTrustedProviderKeyRegistry , resolveTrustedProviderForAction } from './taskExecutionTrustedKeyStore.ts';
+import { registerTrustedProviderKey, revokeTrustedProviderKey, loadTrustedProviderReceiptKeyRegistry, listTrustedProviderKeyRegistry, listTrustedProviderKeyAudit, resolveTrustedProviderForAction } from './taskExecutionTrustedKeyStore.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -519,6 +519,10 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     const registryHistory=await listTrustedProviderKeyRegistry(pool);
     assert.ok(registryHistory.keys.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId));
     assert.ok(registryHistory.revocations.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId));
+    const trustAudit=await listTrustedProviderKeyAudit(pool);
+    assert.ok(trustAudit.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId&&item.eventType==='key_registered'&&item.actor==='disposable-integration-test'));
+    assert.ok(trustAudit.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId&&item.eventType==='key_revoked'&&item.reason==='Exercise durable key revocation'));
+
     await assert.rejects(
       verifyAndRecordTrustedProviderReceipt({
         ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
