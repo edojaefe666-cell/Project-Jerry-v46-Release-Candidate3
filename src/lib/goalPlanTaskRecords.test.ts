@@ -42,3 +42,12 @@ test('rejects drafts that are not proposed', () => {
   const value = draft(); value.status = 'approved';
   assert.throws(() => buildCanonicalTasksFromExecutionDraft(value, context), /proposed execution draft/);
 });
+
+test('rejects malformed runtime task kinds and missing approval booleans', () => {
+  const invalidKind = draft();
+  (invalidKind.tasks[0] as { kind: string }).kind = 'arbitrary';
+  assert.throws(() => buildCanonicalTasksFromExecutionDraft(invalidKind, context), /kind, approval flag and status/);
+  const invalidGate = draft();
+  (invalidGate.tasks[0] as { requiresApproval: boolean }).requiresApproval = undefined as unknown as boolean;
+  assert.throws(() => buildCanonicalTasksFromExecutionDraft(invalidGate, context), /kind, approval flag and status/);
+});
