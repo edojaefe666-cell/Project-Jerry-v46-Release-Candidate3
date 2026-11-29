@@ -2593,8 +2593,6 @@ async function startServer() {
     }
 
     const execution = await registerSharedExecution();
-
-    const execution = await registerSharedExecution();
     const cancelOnDisconnect = () => {
       if (!res.writableEnded && !execution.signal.aborted) {
         execution.cancel('Jerry chat client disconnected');
