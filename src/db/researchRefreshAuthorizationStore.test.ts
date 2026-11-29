@@ -24,3 +24,25 @@ test('provider reservation rejects an unapproved provider or invalid cost before
  await assert.rejects(()=>reserveAuthorizedResearchRefreshOperation({authorizationId:'bad',ownerUid:'owner-a',jobId:input.jobId,providerId:'tavily',estimatedCostMicros:0},db),/invalid/);
  assert.equal(db.calls.length,0);
 });
+
+test('authorization creation locks exact owner job and commits grant atomically only while queued',async()=>{
+ const calls:string[]=[];
+ const client={query:async(sql:string,values?:unknown[])=>{calls.push(sql);if(sql==='BEGIN'||sql==='COMMIT'||sql==='ROLLBACK')return {rows:[]};if(sql.includes('SELECT id,review_id,topic,status'))return {rows:[{id:input.jobId,review_id:'review-a',topic:'Market demand',status:'queued'}]};if(sql.includes('INSERT INTO jerry_research_refresh_authorizations'))return {rows:[{id:'44444444-4444-4444-8444-444444444444',created_at:new Date().toISOString()}]};return {rows:[]};},release:()=>{calls.push('RELEASE');}};
+ const database={connect:async()=>client} as never;
+ const {createAuthorizationForQueuedResearchRefreshJob}=await import('./researchRefreshAuthorizationStore.ts');
+ const result=await createAuthorizationForQueuedResearchRefreshJob({ownerUid:'owner-a',jobId:input.jobId,maxCostMicros:0,maxOperations:2,allowedProviderIds:['free-search','local-model'],expiresAt:new Date(Date.now()+3600000).toISOString()},database);
+ assert.equal(result.job.reviewId,'review-a');
+ assert.equal(result.job.topic,'Market demand');
+ assert.ok(calls.some(sql=>sql.includes('FOR UPDATE')));
+ assert.equal(calls[0],'BEGIN');
+ assert.equal(calls[calls.length-2],'COMMIT');
+});
+test('authorization creation rejects a job already leased and rolls back',async()=>{
+ const calls:string[]=[];
+ const client={query:async(sql:string)=>{calls.push(sql);if(sql==='BEGIN'||sql==='ROLLBACK')return {rows:[]};if(sql.includes('SELECT id,review_id,topic,status'))return {rows:[{id:input.jobId,review_id:'review-a',topic:'Market demand',status:'leased'}]};return {rows:[]};},release:()=>{calls.push('RELEASE');}};
+ const database={connect:async()=>client} as never;
+ const {createAuthorizationForQueuedResearchRefreshJob}=await import('./researchRefreshAuthorizationStore.ts');
+ await assert.rejects(()=>createAuthorizationForQueuedResearchRefreshJob({ownerUid:'owner-a',jobId:input.jobId,maxCostMicros:0,maxOperations:2,allowedProviderIds:['free-search','local-model'],expiresAt:new Date(Date.now()+3600000).toISOString()},database),/Only a queued/);
+ assert.ok(calls.includes('ROLLBACK'));
+ assert.equal(calls.some(sql=>sql.includes('INSERT INTO')),false);
+});
