@@ -1387,7 +1387,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'phone' && <JerryPhonePanel idToken={idToken} />}
+              <div className={activeTab === 'phone' ? '' : 'hidden'}><JerryPhonePanel idToken={idToken} /></div>
               {activeTab === 'voice_vision' && (
                 <VoiceVisionStudio
                   owner={state.owner}
