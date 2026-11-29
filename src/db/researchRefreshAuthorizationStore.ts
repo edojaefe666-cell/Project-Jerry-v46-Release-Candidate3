@@ -30,7 +30,14 @@ export async function createResearchRefreshAuthorization(input:ResearchRefreshAu
  const result=await q.query(`INSERT INTO jerry_research_refresh_authorizations
  (id,owner_uid,job_id,review_id,topic_sha256,max_cost_micros,max_operations,allowed_provider_ids,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)
- ON CONFLICT(owner_uid,job_id) DO NOTHING RETURNING id,created_at`,
+ ON CONFLICT(owner_uid,job_id) DO UPDATE SET
+ id=EXCLUDED.id,review_id=EXCLUDED.review_id,topic_sha256=EXCLUDED.topic_sha256,
+ max_cost_micros=EXCLUDED.max_cost_micros,max_operations=EXCLUDED.max_operations,
+ allowed_provider_ids=EXCLUDED.allowed_provider_ids,expires_at=EXCLUDED.expires_at,
+ status='active',reserved_cost_micros=0,reserved_operations=0,
+ consumed_at=NULL,revoked_at=NULL,created_at=now()
+ WHERE jerry_research_refresh_authorizations.status IN ('revoked','expired')
+ RETURNING id,created_at`,
  [id,o,input.jobId,input.reviewId,topicHash(input.topic),input.maxCostMicros,input.maxOperations,
  JSON.stringify([...input.allowedProviderIds].sort()),new Date(input.expiresAt).toISOString()]);
  if(!result.rows[0])throw new Error('An authorization already exists for this owner and refresh job; revoke it before replacing.');
