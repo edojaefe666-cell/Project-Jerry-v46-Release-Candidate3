@@ -4,6 +4,7 @@ import {
   createBookCodeUpgradeFingerprint,
   createBookCodeUpgradeProposals,
   createBookLessonMemoryEntry,
+  enrichBookLessonMemoryEntry,
   learnFromBookText,
   deduplicateBookLessons,
   splitBookTextIntoChunks,
@@ -145,4 +146,31 @@ test('does not claim complete book coverage when any chunk analysis fails', asyn
     createdAt: '2026-11-29T12:00:00.000Z',
   }), /provider unavailable/);
   assert.equal(calls, 2);
+});
+
+test('enriches a related existing lesson with source provenance without duplicating the lesson', () => {
+  const existing = {
+    id: 'memory-lesson-1', category: 'lesson' as const, area: 'knowledge_experience' as const,
+    title: 'Evidence-led decisions', content: 'Test assumptions before committing to a decision.',
+    outcome: 'insight' as const, tags: ['owner-taught'], createdAt: '2026-11-01T00:00:00.000Z',
+  };
+  const enriched = enrichBookLessonMemoryEntry(existing, book, {
+    title: 'Check evidence before acting',
+    lesson: 'Compare assumptions with reliable evidence before taking action.',
+    explanation: 'The author recommends testing claims instead of relying on intuition.',
+    application: 'Add a verification step to important Jerry plans.',
+    chapter: 'Decision Quality', pageStart: 42, pageEnd: 43,
+  });
+  assert.equal(enriched.id, existing.id);
+  assert.match(enriched.content, /Related perspective from The Practice of Learning/);
+  assert.match(enriched.content, /Pages: 42–43/);
+  assert.ok(enriched.tags.some(tag => tag.startsWith('book-lesson-source:')));
+  const repeated = enrichBookLessonMemoryEntry(enriched, book, {
+    title: 'Check evidence before acting',
+    lesson: 'Compare assumptions with reliable evidence before taking action.',
+    explanation: 'The author recommends testing claims instead of relying on intuition.',
+    application: 'Add a verification step to important Jerry plans.',
+    chapter: 'Decision Quality', pageStart: 42, pageEnd: 43,
+  });
+  assert.equal(repeated.content, enriched.content);
 });
