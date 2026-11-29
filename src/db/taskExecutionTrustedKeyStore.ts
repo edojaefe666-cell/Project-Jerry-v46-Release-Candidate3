@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import {
@@ -37,20 +37,33 @@ export async function registerTrustedProviderKey(input:{
   const validator=createTrustedProviderReceiptKeyRegistry();
   validator.register(input.key);
   const digest=createHash('sha256').update(input.key.publicKeyPem,'utf8').digest('hex');
-  const db=input.database??createPool();
-  const result=await db.query(
-    `INSERT INTO jerry_trusted_provider_keys
-     (provider_name,key_id,public_key_pem,public_key_sha256,allowed_actions,
-      not_before,not_after,registered_by)
-     VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8)
-     RETURNING registered_at AS "registeredAt"`,
-    [input.key.providerName,input.key.keyId,input.key.publicKeyPem,digest,
-     [...input.key.actions],input.key.notBefore,input.key.notAfter,actor],
-  );
-  return {
-    ...input.key,registeredBy:actor,registeredAt:new Date(result.rows[0].registeredAt).toISOString(),
-    publicKeySha256:digest,
-  };
+  const client:PoolClient=await (input.database??createPool()).connect();
+  try {
+    await client.query('BEGIN');
+    const result=await client.query(
+      `INSERT INTO jerry_trusted_provider_keys
+       (provider_name,key_id,public_key_pem,public_key_sha256,allowed_actions,
+        not_before,not_after,registered_by)
+       VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8)
+       RETURNING registered_at AS "registeredAt"`,
+      [input.key.providerName,input.key.keyId,input.key.publicKeyPem,digest,
+       [...input.key.actions],input.key.notBefore,input.key.notAfter,actor],
+    );
+    await client.query(
+      `INSERT INTO jerry_trusted_provider_key_audit
+       (audit_id,provider_name,key_id,event_type,actor,public_key_sha256,allowed_actions)
+       VALUES($1,$2,$3,'key_registered',$4,$5,$6)`,
+      [randomUUID(),input.key.providerName,input.key.keyId,actor,digest,[...input.key.actions]],
+    );
+    await client.query('COMMIT');
+    return {
+      ...input.key,registeredBy:actor,registeredAt:new Date(result.rows[0].registeredAt).toISOString(),
+      publicKeySha256:digest,
+    };
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>undefined);
+    throw error;
+  } finally { client.release(); }
 }
 
 export async function revokeTrustedProviderKey(input:{
@@ -74,7 +87,7 @@ export async function revokeTrustedProviderKey(input:{
   try {
     await client.query('BEGIN');
     const key=await client.query(
-      'SELECT 1 FROM jerry_trusted_provider_keys WHERE provider_name=$1 AND key_id=$2 FOR SHARE',
+      'SELECT public_key_sha256 AS "publicKeySha256",allowed_actions AS actions FROM jerry_trusted_provider_keys WHERE provider_name=$1 AND key_id=$2 FOR SHARE',
       [input.providerName,input.keyId],
     );
     if(key.rowCount!==1) throw new Error('Trusted provider key was not found.');
@@ -84,6 +97,12 @@ export async function revokeTrustedProviderKey(input:{
        VALUES($1,$2,$3::timestamptz,$4,$5)
        RETURNING recorded_at AS "recordedAt"`,
       [input.providerName,input.keyId,input.revokedAt,actor,reason],
+    );
+    await client.query(
+      `INSERT INTO jerry_trusted_provider_key_audit
+       (audit_id,provider_name,key_id,event_type,actor,public_key_sha256,allowed_actions,reason)
+       VALUES($1,$2,$3,'key_revoked',$4,$5,$6,$7)`,
+      [randomUUID(),input.providerName,input.keyId,actor,key.rows[0].publicKeySha256,key.rows[0].actions,reason],
     );
     await client.query('COMMIT');
     return {
@@ -184,4 +203,22 @@ export async function listTrustedProviderKeyRegistry(
       recordedAt:new Date(row.recordedAt).toISOString(),
     })),
   };
+}
+
+export interface TrustedProviderKeyAuditEvent {
+  auditId:string;providerName:string;keyId:string;eventType:'key_registered'|'key_revoked';
+  actor:string;eventAt:string;publicKeySha256:string;actions:string[];reason:string|null;
+}
+
+/** Read immutable trust-root lifecycle audit evidence. */
+export async function listTrustedProviderKeyAudit(
+  database:Pool=createPool(),
+):Promise<TrustedProviderKeyAuditEvent[]> {
+  const result=await database.query(
+    `SELECT audit_id AS "auditId",provider_name AS "providerName",key_id AS "keyId",
+      event_type AS "eventType",actor,event_at AS "eventAt",
+      public_key_sha256 AS "publicKeySha256",allowed_actions AS actions,reason
+     FROM jerry_trusted_provider_key_audit ORDER BY event_at,audit_id`,
+  );
+  return result.rows.map((row:any)=>({...row,eventAt:new Date(row.eventAt).toISOString()}));
 }
