@@ -41,7 +41,7 @@ export async function listDueResearchRefreshOwnerUids(limit = 20, q: Queryable =
     throw new Error('Research refresh worker owner batch limit must be from 1 to 100.');
   }
   const result = await q.query(
-    "SELECT DISTINCT j.owner_uid FROM jerry_research_refresh_jobs j WHERE j.status='queued' AND j.available_at<=now() AND j.attempt_count<j.max_attempts AND EXISTS (SELECT 1 FROM jerry_research_refresh_authorizations a WHERE a.owner_uid=j.owner_uid AND a.job_id=j.id AND a.review_id=j.review_id AND a.status='active' AND a.expires_at>now()) ORDER BY j.owner_uid LIMIT $1",
+    "SELECT DISTINCT j.owner_uid FROM jerry_research_refresh_jobs j WHERE j.status='queued' AND j.available_at<=now() AND j.attempt_count<j.max_attempts AND EXISTS (SELECT 1 FROM jerry_research_refresh_authorizations a WHERE a.owner_uid=j.owner_uid AND a.job_id=j.id AND a.review_id=j.review_id AND a.status IN ('active','consumed') AND a.expires_at>now()) ORDER BY j.owner_uid LIMIT $1",
     [limit],
   );
   return [...new Set(result.rows.map(row => row.owner_uid).filter((uid): uid is string =>
