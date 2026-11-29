@@ -35,6 +35,21 @@ test('one source, stale evidence, and low-relevance sources cannot verify a clai
   assert.equal(result.staleSourceCount, 1);
 });
 
+test('does not treat undated source records as current corroboration', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim supported by one dated and one undated page.',
+    asOf,
+    evidence: [
+      { sourceUrl: 'https://dated.example/report', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://undated.example/report', publishedAt: null, supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.independentSourceCount, 1);
+  assert.equal(result.supportingSources.length, 1);
+  assert.ok(result.reasons.some(reason => /lacked a publication date and were excluded/.test(reason)));
+});
+
 test('reports conflicting current evidence instead of hiding disagreement', () => {
   const result = verifyResearchClaim({
     claim: 'A disputed claim',
