@@ -222,12 +222,18 @@ export interface TrustedProviderKeyAuditEvent {
 /** Read immutable trust-root lifecycle audit evidence. */
 export async function listTrustedProviderKeyAudit(
   database:Pool=createPool(),
+  limit=100,
 ):Promise<TrustedProviderKeyAuditEvent[]> {
+  if(!Number.isSafeInteger(limit) || limit<1 || limit>500) {
+    throw new Error('Trusted provider key audit limit must be an integer between 1 and 500.');
+  }
   const result=await database.query(
     `SELECT audit_id AS "auditId",provider_name AS "providerName",key_id AS "keyId",
       event_type AS "eventType",actor,event_at AS "eventAt",
       public_key_sha256 AS "publicKeySha256",allowed_actions AS actions,reason
-     FROM jerry_trusted_provider_key_audit ORDER BY event_at,audit_id`,
+     FROM jerry_trusted_provider_key_audit
+     ORDER BY event_at DESC,audit_id DESC LIMIT $1`,
+    [limit],
   );
   return result.rows.map((row:any)=>({...row,eventAt:new Date(row.eventAt).toISOString()}));
 }
