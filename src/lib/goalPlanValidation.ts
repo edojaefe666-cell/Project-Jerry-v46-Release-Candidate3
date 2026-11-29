@@ -47,22 +47,31 @@ export function validateGeneratedGoalPlan(value: unknown): ValidatedGoalPlan {
   if (!categories.includes(root.category as GoalPlanCategory)) throw new Error('Goal plan category is invalid.');
   const phasesInput = list(root.phases, 'phases', 2, 8);
   let totalMilestones = 0, totalTasks = 0, totalSubtasks = 0, totalSteps = 0;
+  const enforceTreeLimits = () => {
+    if (totalMilestones > 80 || totalTasks > 400 || totalSubtasks > 800 || totalSteps > 1_600) {
+      throw new Error('Goal plan exceeds the maximum supported planning size.');
+    }
+  };
   const phases = phasesInput.map((phaseValue, phaseIndex) => {
     const phase = record(phaseValue, `phase ${phaseIndex + 1}`);
     const milestonesInput = list(phase.milestones, `phase ${phaseIndex + 1} milestones`, 1, 20);
     totalMilestones += milestonesInput.length;
+    enforceTreeLimits();
     const milestones = milestonesInput.map((milestoneValue, milestoneIndex) => {
       const milestone = record(milestoneValue, `milestone ${milestoneIndex + 1}`);
       const tasksInput = list(milestone.tasks, 'tasks', 1, 20);
       totalTasks += tasksInput.length;
+      enforceTreeLimits();
       const tasks = tasksInput.map((taskValue, taskIndex) => {
         const task = record(taskValue, `task ${taskIndex + 1}`);
         const subtasksInput = list(task.subtasks, 'subtasks', 1, 20);
         totalSubtasks += subtasksInput.length;
+        enforceTreeLimits();
         const subtasks = subtasksInput.map((subtaskValue, subtaskIndex) => {
           const subtask = record(subtaskValue, `subtask ${subtaskIndex + 1}`);
           const stepsInput = list(subtask.actionSteps, 'action steps', 1, 20);
           totalSteps += stepsInput.length;
+          enforceTreeLimits();
           const actionSteps = stepsInput.map((stepValue, stepIndex) => {
             const step = record(stepValue, `action step ${stepIndex + 1}`);
             const tools = list(step.tools ?? [], 'tools', 0, 20).map((item, index) => text(item, `tool ${index + 1}`, 1, 160));
@@ -88,9 +97,6 @@ export function validateGeneratedGoalPlan(value: unknown): ValidatedGoalPlan {
     });
     return { title: text(phase.title, 'phase title', 3, 180), milestones };
   });
-  if (totalMilestones > 80 || totalTasks > 400 || totalSubtasks > 800 || totalSteps > 1_600) {
-    throw new Error('Goal plan exceeds the maximum supported planning size.');
-  }
   const optional = (key: string, max: number, fallback: string) => root[key] === undefined
     ? fallback : text(root[key], key, 1, max);
   return {
