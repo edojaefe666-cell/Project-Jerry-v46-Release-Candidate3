@@ -51,7 +51,7 @@ test('replaces a revoked or expired grant with a fresh id and reset budget count
  const db=fake([[{id:'fresh-auth-id',created_at:new Date().toISOString()}]]);
  const r=await createResearchRefreshAuthorization(input,db);
  assert.equal(r.id,'fresh-auth-id');
- assert.match(db.calls[0].sql,/status IN \\('revoked','expired'\\)/);
+ assert.match(db.calls[0].sql,/status='revoked'/); assert.match(db.calls[0].sql,/expires_at<=now\\(\\)/);
  assert.match(db.calls[0].sql,/reserved_cost_micros=0,reserved_operations=0/);
  assert.match(db.calls[0].sql,/consumed_at=NULL,revoked_at=NULL/);
 });
