@@ -43,6 +43,9 @@ type NativeBridgeReply = {
   envelope?: DeviceKeyEnvelope;
   recoveryKey?: string;
   recoveryEnvelope?: OwnerMemoryRecoveryEnvelope;
+  permission?: string;
+  granted?: boolean;
+  required?: boolean;
 };
 
 type NativeBridge = {
@@ -115,6 +118,15 @@ function requestNative<T>(
       reject(error instanceof Error ? error : new Error('Unable to contact Android Keystore.'));
     }
   });
+}
+
+/** Requests notification permission only after an explicit owner action in Jerry's trusted UI. */
+export async function requestNativeIncomingCallNotifications(): Promise<{ granted: boolean; required: boolean }> {
+  const reply = await requestNative<NativeBridgeReply>('requestIncomingCallNotifications');
+  if (typeof reply.granted !== 'boolean' || typeof reply.required !== 'boolean') {
+    throw new Error('Android did not return a valid notification permission status.');
+  }
+  return { granted: reply.granted, required: reply.required };
 }
 
 /** Creates the device identity on first explicit enrollment request, then returns its public JWK. */
