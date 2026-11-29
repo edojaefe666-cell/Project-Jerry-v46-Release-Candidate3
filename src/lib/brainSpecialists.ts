@@ -79,10 +79,17 @@ const SPECIALISTS: Record<BrainSpecialistId, BrainSpecialist> = {
 
 export function selectBrainSpecialist(message: string, task: ModelTask): BrainSpecialist {
   const value = message.trim().toLowerCase();
+  // Safety-sensitive domains are selected before generic model-task routing.
   if (/\b(security|privacy|vulnerability|threat|breach|incident|authentication|authorization|emergency stop)\b/.test(value)) return SPECIALISTS.security_analyst;
-  if (/\b(profit|revenue|expense|cash flow|wallet|bitcoin|btc|investment|investing|trading|forex|budget|financial)\b/.test(value)) return SPECIALISTS.financial_analyst;
-  if (/\b(project status|project progress|task tracking|track tasks|backlog|sprint planning|blocked tasks|delivery status|workstream)\b/.test(value)) return SPECIALISTS.project_manager;
-  if (/\b(business idea|business opportunity|business model|customer segment|customer acquisition|go-to-market|market entry|sales strategy|marketing strategy|new revenue stream|startup idea)\b/.test(value)) return SPECIALISTS.business_developer;
+
+  // Delivery intent wins over broad business vocabulary (e.g. "business project backlog").
+  if (/\b(project status|project progress|task tracking|track tasks|backlog|sprint planning|blocked tasks|delivery status|workstream|project roadmap|project milestone)\b/.test(value)) return SPECIALISTS.project_manager;
+
+  // Business-building language is intentionally checked before generic revenue
+  // analysis so "find a new revenue stream" is treated as opportunity discovery.
+  if (/\b(business idea|business opportunity|business model|start (?:a )?business|grow (?:my |the )?business|launch (?:a )?business|customer segment|find customers|customer acquisition|go-to-market|market entry|sales strategy|marketing strategy|new revenue stream|startup idea|side hustle|monetize|product idea|sell (?:a |my )?product|business development)\b/.test(value)) return SPECIALISTS.business_developer;
+
+  if (/\b(profit|revenue|expense|cash flow|wallet|bitcoin|btc|invest(?:ment|ing)?|trading|trade|forex|budget|financial|transfer|send money|withdraw|deposit|spend|purchase|buy|subscribe|borrow|loan|payment|bank|account balance|portfolio|tax|invoice)\b/.test(value)) return SPECIALISTS.financial_analyst;
   if (task === 'coding') return SPECIALISTS.software_engineer;
   if (task === 'research') return SPECIALISTS.researcher;
   if (task === 'planning') return SPECIALISTS.strategist;
