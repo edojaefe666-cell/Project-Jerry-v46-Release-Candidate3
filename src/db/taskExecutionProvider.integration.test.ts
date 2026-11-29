@@ -44,6 +44,14 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
 }, async () => {
   assert.notEqual(process.env.NODE_ENV, 'production');
   const pool = createPool();
+  const initialControl = await readSharedExecutionControl(pool);
+  const controlActorUid = `provider-worker-test-control-${randomUUID()}`;
+  // The database is intentionally initialized stopped. Tests must explicitly
+  // resume as a test owner and restore the original latch state afterward.
+  await updateSharedExecutionControl({
+    stopped:false,actorUid:controlActorUid,
+    reason:'Provider worker integration test setup; fake provider only',
+  });
 
   async function admitAndClaim(label: string) {
     const ownerUid = `provider-worker-${label}-${randomUUID()}`;
@@ -331,6 +339,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(recoveryEvents.rows.at(-1).details_json.automaticRetry,false,
       'A worker crash after the provider boundary must never trigger an automatic retry.');
   } finally {
+    await updateSharedExecutionControl({
+      stopped:initialControl.stopped,actorUid:controlActorUid,
+      reason:'Restore execution-control state after provider worker integration test',
+    }).catch(() => undefined);
     await pool.end();
   }
 });
