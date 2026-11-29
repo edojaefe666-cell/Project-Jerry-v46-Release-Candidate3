@@ -132,6 +132,7 @@ The development branch now contains:
 - `TWILIO_ACCOUNT_SID`: Twilio account SID, stored only as a cloud secret.
 - `TWILIO_AUTH_TOKEN`: Twilio auth token, stored only as a cloud secret.
 - `TWILIO_API_KEY_SID` and `TWILIO_API_KEY_SECRET`: server-side API key credentials used only to mint 60-second incoming-only Voice SDK tokens.
+- `TWILIO_PUSH_CREDENTIAL_SID`: Twilio Push Credential SID (`CR...`) linked to the Firebase Cloud Messaging v1 project. Keep it server-side; the Voice token endpoint fails closed until this is configured.
 - `JERRY_PHONE_TWILIO_INBOUND_SMS_WEBHOOK_URL`: exact public HTTPS URL configured for the Twilio inbound SMS webhook, including path and any query string.
 - `JERRY_PHONE_TWILIO_SMS_STATUS_WEBHOOK_URL`: exact public HTTPS URL configured for Twilio SMS status callbacks.
 - `JERRY_PHONE_TWILIO_VOICE_INBOUND_WEBHOOK_URL`: exact public HTTPS URL configured for inbound voice callbacks.
@@ -172,7 +173,7 @@ These are remaining engineering tasks, not capabilities to imply from the databa
 
 ### Inbound voice and voicemail implementation notes
 
-Inbound Twilio calls now have a voicemail-only fallback while Jerry's live app calling client is unfinished. The caller hears a clear “NOT AVAILABLE” notice, then may leave a message for up to 120 seconds. The recording callback is signature-verified; the recording URL is restricted to the expected Twilio account and recording SID; media downloads are bounded; voicemail audio is AES-256-GCM encrypted before upload to the existing private Neon object-storage bucket. The owner-only playback endpoint decrypts only after verifying the authenticated account owns the call. No public storage URL is returned. The backend can also issue a 60-second incoming-only Voice SDK token to an online, approved device; it does not grant outgoing calling.
+Inbound Twilio calls now have a voicemail-only fallback while Jerry's live app calling client is unfinished. The caller hears a clear “NOT AVAILABLE” notice, then may leave a message for up to 120 seconds. The recording callback is signature-verified; the recording URL is restricted to the expected Twilio account and recording SID; media downloads are bounded; voicemail audio is AES-256-GCM encrypted before upload to the existing private Neon object-storage bucket. The owner-only playback endpoint decrypts only after verifying the authenticated account owns the call. No public storage URL is returned. The backend can issue a 60-second incoming-only Voice SDK token to an online, approved device only when the server-side FCM Push Credential SID is configured; the token carries that push credential SID and does not grant outgoing calling.
 
 Required voice callbacks must be configured as exact HTTPS URLs in the cloud secret manager. The existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `JERRY_STORAGE_BUCKET` storage configuration must also be available. Missing configuration fails closed. The caller hears “NOT AVAILABLE” and is asked to leave a message after the beep. Voicemail retention/deletion controls and Twilio-side recording cleanup still need implementation.
 
