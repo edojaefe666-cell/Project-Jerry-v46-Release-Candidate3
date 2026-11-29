@@ -172,6 +172,13 @@ class MainActivity : AppCompatActivity() {
                                     task.result,
                                     object : RegistrationListener {
                                         override fun onRegistered(registeredAccessToken: String, fcmToken: String) {
+                                            getSharedPreferences(
+                                                com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
+                                                MODE_PRIVATE
+                                            ).edit().putBoolean(
+                                                com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
+                                                false
+                                            ).apply()
                                             try {
                                                 replyProxy.postMessage(
                                                     JSONObject().put("ok", true).put("requestId", requestId)
