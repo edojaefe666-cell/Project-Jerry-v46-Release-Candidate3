@@ -17,6 +17,17 @@ BEGIN
 END;
 $$;
 
+-- Older nonterminal rows created before payload persistence cannot be replayed
+-- safely. Quarantine them for explicit reconciliation; never reconstruct payloads.
+UPDATE jerry_task_executions
+SET status = 'reconciliation_required',
+    failure_code = COALESCE(failure_code, 'missing_immutable_payload'),
+    lease_token_sha256 = NULL,
+    lease_expires_at = NULL,
+    updated_at = now()
+WHERE payload_json IS NULL
+  AND status IN ('admitted','claimed','executing','interrupted','reconciliation_required');
+
 CREATE OR REPLACE FUNCTION jerry_guard_task_execution_payload()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
