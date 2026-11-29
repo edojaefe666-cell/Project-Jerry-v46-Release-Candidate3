@@ -44,7 +44,7 @@ test('provider result metadata enforces nesting, array, string, and byte limits'
   }), /nesting depth/);
   assert.throws(() => validateProviderResultMetadata({ items: Array(101).fill('x') }), /oversized array/);
   assert.throws(() => validateProviderResultMetadata({ note: 'x'.repeat(2_001) }), /oversized string/);
-  assert.throws(() => validateProviderResultMetadata({ note: 'x'.repeat(16_000) }), /size limit/);
+  assert.throws(() => validateProviderResultMetadata({ notes: Array(9).fill('x'.repeat(1_900)) }), /size limit/);
 });
 
 test('undefined provider metadata remains omitted', () => {
