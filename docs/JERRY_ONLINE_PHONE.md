@@ -13,7 +13,7 @@ Required behaviour:
 - Receive calls and SMS on a UK +44 7 mobile-range number.
 - Place outbound calls and send SMS only within owner-authorized scopes.
 - Route incoming calls to Jerry's authenticated live client when a registered device is online.
-- If no authorized client is reachable, play a configured voicemail greeting and store the recording in Jerry's private encrypted storage.
+- If no authorized client is reachable, play the configured “NOT AVAILABLE” greeting and store the recording in Jerry's private encrypted storage.
 - Show separate provider-number health and Android-client presence. Never display the handset as online merely because the carrier number is reachable.
 - Retain missed-call, delivery and voicemail metadata, with owner-controlled retention and deletion.
 - Notify the owner of missed calls, new messages, voicemail, provider outages and unusual usage.
@@ -148,7 +148,7 @@ Do not put any of these values in Android assets, source control, client JavaScr
 - `POST /api/jerry/phone/presence/heartbeat`: owner-authenticated heartbeat from a device registration that is already approved. This endpoint updates presence only.
 - `POST /api/jerry/phone/webhooks/twilio/sms/inbound`: signature-verified inbound SMS; encrypted phone endpoints and body are persisted; webhook event IDs are deduplicated.
 - `POST /api/jerry/phone/webhooks/twilio/sms/status`: signature-verified outbound-message delivery callback. No outbound sender is currently enabled.
-- `POST /api/jerry/phone/webhooks/twilio/voice/inbound`: signature-verified incoming call; currently answers with a caller notice and a maximum 120-second voicemail recording prompt. Live app answering is not yet implemented.
+- `POST /api/jerry/phone/webhooks/twilio/voice/inbound`: signature-verified incoming call; answers with the “NOT AVAILABLE” notice and a maximum 120-second voicemail recording prompt. Live app answering is not yet implemented.
 - `POST /api/jerry/phone/webhooks/twilio/voice/action`: signature-verified Record action callback, which closes the call record even when the caller leaves no message.
 - `POST /api/jerry/phone/webhooks/twilio/voicemail/recording`: signature-verified recording callback; downloads media only from the expected Twilio recording URL, encrypts it with AES-256-GCM and copies it to Jerry's private object storage.
 - `GET /api/jerry/phone/calls`: owner-only call history.
@@ -172,8 +172,8 @@ These are remaining engineering tasks, not capabilities to imply from the databa
 
 ### Inbound voice and voicemail implementation notes
 
-Inbound Twilio calls now have a voicemail-only fallback while Jerry's live app calling client is unfinished. The caller hears a clear notice that live app answering is not available yet, then may leave a message for up to 120 seconds. The recording callback is signature-verified; the recording URL is restricted to the expected Twilio account and recording SID; media downloads are bounded; voicemail audio is AES-256-GCM encrypted before upload to the existing private Neon object-storage bucket. The owner-only playback endpoint decrypts only after verifying the authenticated account owns the call. No public storage URL is returned. The backend can also issue a ten-minute incoming-only Voice SDK token to an online, approved device; it does not grant outgoing calling.
+Inbound Twilio calls now have a voicemail-only fallback while Jerry's live app calling client is unfinished. The caller hears a clear “NOT AVAILABLE” notice, then may leave a message for up to 120 seconds. The recording callback is signature-verified; the recording URL is restricted to the expected Twilio account and recording SID; media downloads are bounded; voicemail audio is AES-256-GCM encrypted before upload to the existing private Neon object-storage bucket. The owner-only playback endpoint decrypts only after verifying the authenticated account owns the call. No public storage URL is returned. The backend can also issue a ten-minute incoming-only Voice SDK token to an online, approved device; it does not grant outgoing calling.
 
-Required voice callbacks must be configured as exact HTTPS URLs in the cloud secret manager. The existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `JERRY_STORAGE_BUCKET` storage configuration must also be available. Missing configuration fails closed. The caller receives a recording notice before the beep. Voicemail retention/deletion controls and Twilio-side recording cleanup still need implementation.
+Required voice callbacks must be configured as exact HTTPS URLs in the cloud secret manager. The existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `JERRY_STORAGE_BUCKET` storage configuration must also be available. Missing configuration fails closed. The caller hears “NOT AVAILABLE” and is asked to leave a message after the beep. Voicemail retention/deletion controls and Twilio-side recording cleanup still need implementation.
 
 **Important distinction:** this delivers inbound calls to voicemail, not a live Jerry conversation. The Android app cannot yet answer a live Twilio call or place an outbound call. The server token endpoint is a foundation only; the browser/Android Voice SDK client and incoming call UI are not yet connected. Those require the Voice SDK/WebRTC client, short-lived owner-bound access tokens, call routing/presence handling, scoped per-call owner approval and Android 10 incoming-call UI. Outbound calling remains disabled.
