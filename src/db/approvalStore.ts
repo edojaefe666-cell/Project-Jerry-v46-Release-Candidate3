@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withSharedExecutionLease } from './executionControl.ts';
 
 export type SharedHighImpactAction =
   | 'outgoing_payment' | 'bitcoin_transfer' | 'purchase' | 'subscription'
@@ -261,7 +262,7 @@ export async function reserveSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, reservationId: string,
   expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
-  return transaction(async (client) => {
+  return withSharedExecutionLease(async () => transaction(async (client) => {
     const control = await client.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
     if (control.rows[0]?.stopped !== false) throw new Error('Shared emergency stop is active or unavailable.');
     const cutoff = new Date(Date.now() - TTL_MS);
@@ -276,7 +277,7 @@ export async function reserveSharedApproval(
     if (!result.rows[0]) return null;
     await audit(client, ownerUid, ownerUid, 'approval.reserved', { id, action, reservationId });
     return mapRow(result.rows[0]);
-  });
+  }));
 }
 
 export async function finalizeSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<SharedApproval | null> {
@@ -306,7 +307,7 @@ export async function releaseSharedApprovalReservation(id: string, ownerUid: str
 export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
-  return transaction(async (client) => {
+  return withSharedExecutionLease(async () => transaction(async (client) => {
     const cutoff = new Date(Date.now() - TTL_MS);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now()
@@ -317,7 +318,7 @@ export async function consumeSharedApproval(
     if (!result.rows[0]) return null;
     await audit(client, ownerUid, ownerUid, 'approval.consumed', { id, action, consumedAt: result.rows[0].consumed_at });
     return mapRow(result.rows[0]);
-  });
+  }));
 }
 
 
