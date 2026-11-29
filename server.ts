@@ -565,7 +565,7 @@ async function startServer() {
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
           Object.keys(body).some((key) => key !== 'recipientDeviceId' && key !== 'envelope') ||
           typeof body.recipientDeviceId !== 'string' ||
-          !/\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
+          !/^[A-Za-z0-9_-]{16,128}$/.test(body.recipientDeviceId)) {
         throw new Error('Recipient device or envelope is invalid.');
       }
       const envelope = body.envelope as Record<string, unknown>;
@@ -855,7 +855,7 @@ async function startServer() {
     const body = req.body as Record<string, unknown> | undefined;
     const targetRegistrationId = req.params.registrationId;
     if (!body || Object.keys(body).length !== 0 ||
-          !/\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
+        !/^[A-Za-z0-9_-]{16,128}$/.test(targetRegistrationId)) {
       res.status(400).json({ error: 'A valid device registration target and empty command body are required.' });
       return;
     }
