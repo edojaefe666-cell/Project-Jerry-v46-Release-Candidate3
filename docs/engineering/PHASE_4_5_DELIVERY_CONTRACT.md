@@ -26,7 +26,7 @@ Implemented in this branch:
 - Deterministic dry-run scheduler reads canonical tasks for the authenticated owner's tenant only.
 - A task is preview-ready only if it is already authorized/queued, every dependency is completed and independently verified, the emergency stop is inactive, and the task is not high-impact.
 - Financial, purchase, investment, contract, external communication, deployment and device-action tasks remain blocked for separate task-scoped approval and a capability-limited adapter.
-- The preview returns a stable SHA-256 dry-run identity, task decisions, blockers and summary counts. It explicitly reports `dispatchPerformed: false` and `externalActionsPerformed: false`.
+- The preview returns a stable SHA-256 dry-run identity, task decisions, blockers and summary counts. The identity binds task version, status, dependency graph, task kind, authorization reference and resource budget. A task is not considered preview-ready unless its persisted authorization reference exists. It explicitly reports `dispatchPerformed: false` and `externalActionsPerformed: false`.
 - Every preview is appended to the owner's security audit history with its decisions, stop epoch and explicit no-dispatch markers.
 - The Android Tasks & Recovery screen can load the preview and offers owner-only pause, return-to-planning and cancel transitions for eligible planning-state tasks. These controls do not authorize execution.
 - Regression tests cover dependency verification, high-impact blocks, emergency stop, tenant isolation, duplicate identities and deterministic output.
