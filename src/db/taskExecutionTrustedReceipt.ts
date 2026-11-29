@@ -106,8 +106,14 @@ export class TrustedProviderReceiptKeyRegistry {
   revoke(providerName: string, keyId: string, revokedAt: string): void {
     const entry = this.keys.get(providerName + ':' + keyId);
     const timestamp = validIso(revokedAt);
-    if (!entry || !Number.isFinite(timestamp)) throw new Error('Trusted receipt key or revocation timestamp is invalid.');
-    if (entry.revokedAt) return;
+    if (!entry || !Number.isFinite(timestamp) ||
+        new Date(timestamp).toISOString() !== revokedAt ||
+        timestamp > Date.now() + 30_000) {
+      throw new Error('Trusted receipt key or revocation timestamp is invalid or future-dated.');
+    }
+    if (entry.revokedAt) {
+      throw new Error('Trusted receipt key is already revoked; revocation is irreversible.');
+    }
     entry.revokedAt = new Date(timestamp).toISOString();
   }
 
