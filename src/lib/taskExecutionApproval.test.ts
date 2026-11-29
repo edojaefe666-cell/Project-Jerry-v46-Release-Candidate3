@@ -5,6 +5,7 @@ import type { Task, UUID } from './orchestration/model.ts';
 import type { SharedApproval } from '../db/approvalStore.ts';
 import {
   assertTaskExecutionApprovalMatches,
+  assertTaskExecutionSnapshotMatches,
   buildTaskExecutionApprovalScope,
 } from './taskExecutionApproval.ts';
 
@@ -97,4 +98,37 @@ test('task execution approval rejects pending, consumed, reserved and unscoped a
   assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, consumedAt: new Date().toISOString() }, scope, ownerUid, action), /not active/i);
   assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, reservationId: 'another-reservation' }, scope, ownerUid, action), /not active/i);
   assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, scope: undefined, scopeHash: undefined }, scope, ownerUid, action), /does not exactly match/i);
+});
+
+test('persisted execution snapshot rehashes payload, task definition and exact approval scope before dispatch', () => {
+  const t = task();
+  const ownerUid = 'firebase-owner-uid';
+  const payload = { recipient: 'approved@example.invalid', subject: 'Approved', body: 'Exact content' };
+  const scope = buildTaskExecutionApprovalScope({ task: t, ownerUid, action, payload });
+  const approval = approved(scope, ownerUid);
+  const reservationId = randomUUID();
+  const snapshot = {
+    task: t, ownerUid, action, payload,
+    payloadSha256: String(scope.payloadSha256),
+    taskDefinitionSha256: String(scope.taskDefinitionSha256),
+    approvalScopeSha256: hash(scope),
+    approval: { ...approval, reservationId },
+    reservationId,
+  };
+  assertTaskExecutionSnapshotMatches(snapshot);
+  assert.throws(() => assertTaskExecutionSnapshotMatches({
+    ...snapshot, payload: { ...payload, body: 'Tampered after approval' },
+  }), /integrity check/i);
+  assert.throws(() => assertTaskExecutionSnapshotMatches({
+    ...snapshot, payloadSha256: '0'.repeat(64),
+  }), /integrity check/i);
+  assert.throws(() => assertTaskExecutionSnapshotMatches({
+    ...snapshot, taskDefinitionSha256: '0'.repeat(64),
+  }), /integrity check/i);
+  assert.throws(() => assertTaskExecutionSnapshotMatches({
+    ...snapshot, approvalScopeSha256: '0'.repeat(64),
+  }), /integrity check/i);
+  assert.throws(() => assertTaskExecutionSnapshotMatches({
+    ...snapshot, approval: { ...snapshot.approval, reservationId: 'different-reservation' },
+  }), /not active/i);
 });
