@@ -60,6 +60,9 @@ test('task admission rejects missing, unverified and cross-tenant dependencies',
 test('task kind and approved action must match the fixed high-impact policy', () => {
   const purchase = makeTask({ kind: 'purchase' });
   assert.doesNotThrow(() => assertTaskExecutionActionMatches(purchase, 'purchase'));
+  const financial = makeTask({ kind: 'financial' });
+  assert.doesNotThrow(() => assertTaskExecutionActionMatches(financial, 'bitcoin_transfer'));
+  assert.doesNotThrow(() => assertTaskExecutionActionMatches(financial, 'outgoing_payment'));
   assert.throws(() => assertTaskExecutionActionMatches(purchase, 'financial_commitment'), /does not match/i);
   const message = makeTask({ kind: 'external_communication' });
   assert.doesNotThrow(() => assertTaskExecutionActionMatches(message, 'confidential_external_share'));
