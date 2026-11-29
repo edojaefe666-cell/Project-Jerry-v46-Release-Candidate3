@@ -1,0 +1,156 @@
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { createPool } from './index.ts';
+import {
+  createTrustedProviderReceiptKeyRegistry,
+  type TrustedProviderReceiptKey,
+  type TrustedProviderReceiptKeyRegistry,
+} from './taskExecutionTrustedReceipt.ts';
+
+export interface PersistedTrustedProviderKey extends TrustedProviderReceiptKey {
+  registeredBy:string;
+  registeredAt:string;
+  publicKeySha256:string;
+}
+export interface TrustedProviderKeyRevocation {
+  providerName:string;
+  keyId:string;
+  revokedAt:string;
+  revokedBy:string;
+  reason:string;
+  recordedAt:string;
+}
+
+function requiredActor(value:string):string {
+  const actor=value.trim();
+  if(!actor || actor.length>256) throw new Error('A privileged trust-registry actor identity is required.');
+  return actor;
+}
+
+export async function registerTrustedProviderKey(input:{
+  key:TrustedProviderReceiptKey;
+  registeredBy:string;
+  database?:Pool;
+}):Promise<PersistedTrustedProviderKey> {
+  const actor=requiredActor(input.registeredBy);
+  // Reuse the cryptographic registry's strict PEM, Ed25519, action and date validation.
+  const validator=createTrustedProviderReceiptKeyRegistry();
+  validator.register(input.key);
+  const digest=createHash('sha256').update(input.key.publicKeyPem,'utf8').digest('hex');
+  const db=input.database??createPool();
+  const result=await db.query(
+    `INSERT INTO jerry_trusted_provider_keys
+     (provider_name,key_id,public_key_pem,public_key_sha256,allowed_actions,
+      not_before,not_after,registered_by)
+     VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$8)
+     RETURNING registered_at AS "registeredAt"`,
+    [input.key.providerName,input.key.keyId,input.key.publicKeyPem,digest,
+     [...input.key.actions],input.key.notBefore,input.key.notAfter,actor],
+  );
+  return {
+    ...input.key,registeredBy:actor,registeredAt:new Date(result.rows[0].registeredAt).toISOString(),
+    publicKeySha256:digest,
+  };
+}
+
+export async function revokeTrustedProviderKey(input:{
+  providerName:string;
+  keyId:string;
+  revokedAt:string;
+  revokedBy:string;
+  reason:string;
+  database?:Pool;
+}):Promise<TrustedProviderKeyRevocation> {
+  const actor=requiredActor(input.revokedBy);
+  const reason=input.reason.trim();
+  if(!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(input.providerName) ||
+     !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/.test(input.keyId) ||
+     !reason || reason.length>1000 || !Number.isFinite(Date.parse(input.revokedAt)) ||
+     new Date(input.revokedAt).toISOString()!==input.revokedAt) {
+    throw new Error('Trusted provider key revocation details are invalid.');
+  }
+  const db=input.database??createPool();
+  const client:PoolClient=await db.connect();
+  try {
+    await client.query('BEGIN');
+    const key=await client.query(
+      'SELECT 1 FROM jerry_trusted_provider_keys WHERE provider_name=$1 AND key_id=$2 FOR SHARE',
+      [input.providerName,input.keyId],
+    );
+    if(key.rowCount!==1) throw new Error('Trusted provider key was not found.');
+    const result=await client.query(
+      `INSERT INTO jerry_trusted_provider_key_revocations
+       (provider_name,key_id,revoked_at,revoked_by,reason)
+       VALUES($1,$2,$3::timestamptz,$4,$5)
+       RETURNING recorded_at AS "recordedAt"`,
+      [input.providerName,input.keyId,input.revokedAt,actor,reason],
+    );
+    await client.query('COMMIT');
+    return {
+      providerName:input.providerName,keyId:input.keyId,revokedAt:input.revokedAt,
+      revokedBy:actor,reason,recordedAt:new Date(result.rows[0].recordedAt).toISOString(),
+    };
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Load current public trust roots from durable storage; missing table/config fails closed. */
+export async function loadTrustedProviderReceiptKeyRegistry(
+  database:Pool=createPool(),
+):Promise<TrustedProviderReceiptKeyRegistry> {
+  const result=await database.query(
+    `SELECT key.provider_name AS "providerName",key.key_id AS "keyId",
+      key.public_key_pem AS "publicKeyPem",key.allowed_actions AS actions,
+      key.not_before AS "notBefore",key.not_after AS "notAfter",
+      revocation.revoked_at AS "revokedAt"
+     FROM jerry_trusted_provider_keys key
+     LEFT JOIN jerry_trusted_provider_key_revocations revocation
+       ON revocation.provider_name=key.provider_name AND revocation.key_id=key.key_id
+     ORDER BY key.provider_name,key.key_id`,
+  );
+  const registry=createTrustedProviderReceiptKeyRegistry();
+  for(const row of result.rows) {
+    const key:TrustedProviderReceiptKey={
+      providerName:row.providerName,keyId:row.keyId,publicKeyPem:row.publicKeyPem,
+      actions:row.actions,notBefore:new Date(row.notBefore).toISOString(),
+      notAfter:new Date(row.notAfter).toISOString(),
+    };
+    registry.register(key);
+    if(row.revokedAt) registry.revoke(key.providerName,key.keyId,new Date(row.revokedAt).toISOString());
+  }
+  return registry;
+}
+
+export async function listTrustedProviderKeyRegistry(
+  database:Pool=createPool(),
+):Promise<{keys:PersistedTrustedProviderKey[];revocations:TrustedProviderKeyRevocation[]}> {
+  const [keys,revocations]=await Promise.all([
+    database.query(
+      `SELECT provider_name AS "providerName",key_id AS "keyId",
+        public_key_pem AS "publicKeyPem",public_key_sha256 AS "publicKeySha256",
+        allowed_actions AS actions,not_before AS "notBefore",not_after AS "notAfter",
+        registered_by AS "registeredBy",registered_at AS "registeredAt"
+       FROM jerry_trusted_provider_keys ORDER BY provider_name,key_id`,
+    ),
+    database.query(
+      `SELECT provider_name AS "providerName",key_id AS "keyId",
+        revoked_at AS "revokedAt",revoked_by AS "revokedBy",reason,
+        recorded_at AS "recordedAt"
+       FROM jerry_trusted_provider_key_revocations ORDER BY revoked_at,provider_name,key_id`,
+    ),
+  ]);
+  return {
+    keys:keys.rows.map((row:any)=>({
+      ...row,notBefore:new Date(row.notBefore).toISOString(),
+      notAfter:new Date(row.notAfter).toISOString(),registeredAt:new Date(row.registeredAt).toISOString(),
+    })),
+    revocations:revocations.rows.map((row:any)=>({
+      ...row,revokedAt:new Date(row.revokedAt).toISOString(),
+      recordedAt:new Date(row.recordedAt).toISOString(),
+    })),
+  };
+}
