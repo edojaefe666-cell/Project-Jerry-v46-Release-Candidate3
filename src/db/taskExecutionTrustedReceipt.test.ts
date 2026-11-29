@@ -110,6 +110,30 @@ test('receipt issue time must fall inside the trusted key validity window',()=>{
   assert.deepEqual(futureKey.verify(value,signature(value),expected),{verified:false,reason:'key_not_yet_valid'});
 });
 
+test('supports deliberate key rotation and immediate revocation',()=>{
+  const rotated=createTrustedProviderReceiptKeyRegistry();
+  rotated.register({
+    providerName:'test-provider',keyId:'old-key',
+    publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+    actions:['contract'],notBefore:'2026-11-01T00:00:00.000Z',
+    notAfter:'2027-01-01T00:00:00.000Z',
+  });
+  const next=generateKeyPairSync('ed25519');
+  rotated.rotate({
+    providerName:'test-provider',keyId:'new-key',
+    publicKeyPem:next.publicKey.export({type:'spki',format:'pem'}).toString(),
+    actions:['contract'],notBefore:'2026-11-29T00:00:00.000Z',
+    notAfter:'2027-01-01T00:00:00.000Z',
+  });
+  const oldReceipt=receipt({keyId:'old-key'});
+  assert.equal(rotated.verify(oldReceipt,signature(oldReceipt),expected).verified,true);
+  rotated.revoke('test-provider','old-key','2026-11-29T11:59:30.000Z');
+  assert.deepEqual(rotated.verify(oldReceipt,signature(oldReceipt),expected),{verified:false,reason:'revoked_key'});
+  const newReceipt=receipt({keyId:'new-key'});
+  const newSignature=sign(null,Buffer.from(serializeTrustedProviderReceipt(newReceipt),'utf8'),next.privateKey).toString('hex');
+  assert.equal(rotated.verify(newReceipt,newSignature,expected).verified,true);
+});
+
 test('registry is empty by default and never trusts self-submitted keys',()=>{
   const empty=createTrustedProviderReceiptKeyRegistry();
   const value=receipt();
