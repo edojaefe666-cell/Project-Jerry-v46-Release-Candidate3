@@ -5,7 +5,7 @@ import type { FactVerificationResult } from './researchEvidence.ts';
 export function createResearchMemoryId(input: {
   topic: string;
   createdAt: string;
-  sources: readonly { title?: string; url: string; publishedDate?: string | null; content: string }[];
+  sources: readonly { title?: string; url: string; publishedDate?: string | null; content: string; retrievedByProviders?: readonly string[] }[];
   claims: readonly FactVerificationResult[];
 }): string {
   const topic = input.topic.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -19,6 +19,7 @@ export function createResearchMemoryId(input: {
     url: source.url,
     publishedDate: source.publishedDate ?? null,
     contentSha256: createHash('sha256').update(source.content).digest('hex'),
+    retrievedByProviders: [...new Set(source.retrievedByProviders ?? [])].sort(),
   })).sort((a, b) => a.url.localeCompare(b.url));
   const claims = input.claims.map(claim => ({
     claim: claim.claim.trim(),
@@ -39,7 +40,7 @@ export interface ResearchMemoryInput {
   topic: string;
   createdAt: string;
   claims: readonly FactVerificationResult[];
-  sources?: readonly { title: string; url: string; publishedDate: string | null; content: string }[];
+  sources?: readonly { title: string; url: string; publishedDate: string | null; content: string; retrievedByProviders?: readonly string[] }[];
 }
 
 /**
@@ -65,7 +66,10 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       if (!source || typeof source.title !== 'string' || !source.title.trim() || source.title.length > 240 ||
           typeof source.url !== 'string' || source.url.length > 2048 ||
           typeof source.content !== 'string' || !source.content.trim() || source.content.length > 6_000 ||
-          (source.publishedDate !== null && (typeof source.publishedDate !== 'string' || Number.isNaN(new Date(source.publishedDate).getTime())))) {
+          (source.publishedDate !== null && (typeof source.publishedDate !== 'string' || Number.isNaN(new Date(source.publishedDate).getTime()))) ||
+          (source.retrievedByProviders !== undefined && (!Array.isArray(source.retrievedByProviders) ||
+            source.retrievedByProviders.length > 8 || source.retrievedByProviders.some(id =>
+              typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id))))) {
         throw new Error(`Research source ${index + 1} is malformed.`);
       }
       let parsed: URL;
@@ -79,6 +83,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         publisherDomain: parsed.hostname.toLowerCase().replace(/^www\./, ''),
         publishedAt: source.publishedDate === null ? null : new Date(source.publishedDate).toISOString(),
         contentSha256: createHash('sha256').update(source.content).digest('hex'),
+        retrievedByProviders: [...new Set(source.retrievedByProviders ?? [])].sort(),
       };
     }).sort((a, b) => a.url.localeCompare(b.url));
   })();
