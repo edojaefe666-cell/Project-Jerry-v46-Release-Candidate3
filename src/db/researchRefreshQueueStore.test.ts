@@ -11,3 +11,17 @@ test('owner history omits lease credentials while worker status lookup returns e
 test('completion and failure require exact owner, lease token and unexpired lease',async()=>{const db=fakeDb([{rows:[{id}]},{rows:[{status:'queued'}]}]);assert.equal(await completeResearchRefreshJob({ownerUid:owner,jobId:id,leaseToken:'lease-token'},db),true);assert.equal(await failResearchRefreshJob({ownerUid:owner,jobId:id,leaseToken:'lease-token',error:'temporary',retryable:true},db),'retry_scheduled');assert.match(db.calls[0].sql,/lease_until>now\\(\\)/);assert.match(db.calls[1].sql,/attempt_count<max_attempts/);});
 test('cancel and history are owner scoped and history limit bounded',async()=>{const db=fakeDb([{rows:[{id}]},{rows:[row]}]);assert.equal(await cancelResearchRefreshJob({ownerUid:owner,jobId:id},db),true);assert.equal((await listResearchRefreshJobsForOwner({ownerUid:owner,limit:20},db)).length,1);assert.equal(db.calls[0].values?.[0],owner);assert.equal(db.calls[1].values?.[0],owner);await assert.rejects(()=>listResearchRefreshJobsForOwner({ownerUid:owner,limit:101},db),/limit/);});
 test('lease renewal is fenced by owner, token, and current lease expiry',async()=>{const db=fakeDb([{rows:[{id}]}]);assert.equal(await renewResearchRefreshLease({ownerUid:owner,jobId:id,leaseToken:'lease-token',leaseMs:30000},db),true);assert.match(db.calls[0].sql,/lease_until>now\\(\\)/);assert.equal(db.calls[0].values?.[0],owner);await assert.rejects(()=>renewResearchRefreshLease({ownerUid:owner,jobId:id,leaseToken:'lease-token',leaseMs:1000},fakeDb([])),/duration/);});
+
+test('lists only distinct due queued owner identities with a bounded batch',async()=>{
+ const db=fake([[{owner_uid:'owner-a'},{owner_uid:'owner-b'},{owner_uid:'owner-a'},{owner_uid:''},{owner_uid:'x'.repeat(257)}]]);
+ const owners=await listDueResearchRefreshOwnerUids(10,db);
+ assert.deepEqual(owners,['owner-a','owner-b','owner-a']);
+ assert.match(db.calls[0].sql,/status='queued'/);
+ assert.match(db.calls[0].sql,/available_at<=now\(\)/);
+ assert.match(db.calls[0].sql,/attempt_count<max_attempts/);
+ assert.equal(db.calls[0].values[0],10);
+});
+test('rejects unbounded or invalid queued-owner discovery limits',async()=>{
+ await assert.rejects(()=>listDueResearchRefreshOwnerUids(0,fake([])),/batch limit/);
+ await assert.rejects(()=>listDueResearchRefreshOwnerUids(101,fake([])),/batch limit/);
+});
