@@ -1709,9 +1709,10 @@ async function startServer() {
         reserveProviderOperation: uid => reserveConfiguredProviderOperation(uid),
         retrieveSources: async (topic, signal) => withSharedExecutionLease(async () => {
           if (signal?.aborted) throw new Error('Research review was cancelled before retrieval.');
-          return searchLiveResearch({ query: topic, apiKey, maxResults: 5, signal });
+          const result = await searchLiveResearch({ query: topic, apiKey, maxResults: 5, signal });
+          return result.sources;
         }),
-        generateClaimAnnotations: async ({ ownerUid, topic, sources, signal }) => {
+        generateClaimAnnotations: async ({ ownerUid, sources, signal }) => {
           const sourceContext = JSON.stringify(sources.map(source => ({
             title: source.title, url: source.url, publishedDate: source.publishedDate, extract: source.content,
           })));
