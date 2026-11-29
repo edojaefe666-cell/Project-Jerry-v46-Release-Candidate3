@@ -32,7 +32,7 @@ test('business and financial specialists remain guidance-only profiles', () => {
 
 test('integrates complementary specialist profiles for cross-domain work', () => {
   const result = buildJerryBrainInstruction(
-    'Research the market, create a business plan and assess security risks',
+    'Find a business opportunity, research the market, create a business plan and assess security risks',
     'research',
   );
   assert.equal(result.specialist.id, 'business_developer');
