@@ -6,6 +6,9 @@ import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { createTaskExecutionApproval, decideSharedApproval } from './approvalStore.ts';
 import { admitTaskExecution } from './taskExecutionAdmission.ts';
+import { createTaskExecutionProviderRegistry } from './taskExecutionProviderRegistry.ts';
+import { dispatchNextRegisteredTaskExecution } from './taskExecutionDispatcher.ts';
+import { readSharedExecutionControl } from './executionControl.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -214,6 +217,120 @@ test('task approval rejection and expiry never queue the linked task', {
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
     await pool.query('DELETE FROM jerry_task_transition_audit WHERE tenant_id=$1', [tenantId]);
     await pool.query('DELETE FROM jerry_tasks WHERE tenant_id=$1', [tenantId]);
+    await pool.end();
+  }
+});
+
+
+test('owner-approved admission flows through the dispatcher to a fake provider exactly once', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Execution admission integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  const pool = createPool();
+  const ownerUid = 'task-admission-dispatch-' + randomUUID();
+  try {
+    const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid') as UUID;
+    const control = await readSharedExecutionControl(pool);
+    assert.equal(control.stopped, false, 'The disposable integration database must be resumed for this fake-provider test.');
+
+    const task = makePurchaseTask(tenantId);
+    const payload = {
+      amountUsd: 25,
+      recipient: 'fake-provider@example.invalid',
+      purpose: 'End-to-end admission/dispatcher integration test',
+      item: 'nonexistent test item',
+    };
+    await new PostgresTaskRepository(pool).create(task);
+    const scope = buildTaskExecutionApprovalScope({ task, ownerUid, action: 'purchase', payload });
+    const pending = await createTaskExecutionApproval({
+      action: 'purchase',
+      summary: 'Fake-provider end-to-end integration authorization',
+      amountUsd: 25,
+      scope,
+      ownerUid,
+      taskId: task.id,
+      tenantId,
+    });
+    const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
+    assert.ok(approved);
+
+    const admitted = await admitTaskExecution({
+      taskId: task.id,
+      tenantId,
+      ownerUid,
+      action: 'purchase',
+      payload,
+      approvalId: approved.id,
+      idempotencyKey: 'end-to-end-' + randomUUID(),
+      database: pool,
+    });
+    assert.equal(admitted.status, 'admitted');
+    assert.equal(admitted.reused, false);
+
+    const registry = createTaskExecutionProviderRegistry();
+    let providerCalls = 0;
+    registry.register({
+      name: 'fake-integration-provider',
+      actions: ['purchase'],
+      provider: {
+        execute: async request => {
+          providerCalls += 1;
+          assert.equal(request.executionId, admitted.executionId);
+          assert.equal(request.idempotencyKey, admitted.idempotencyKey);
+          assert.equal(request.action, 'purchase');
+          assert.equal(request.payload.recipient, payload.recipient);
+          assert.equal(request.signal.aborted, false);
+          return { externalReference: 'fake-receipt-' + admitted.executionId };
+        },
+      },
+    });
+
+    const dispatched = await dispatchNextRegisteredTaskExecution({
+      pool,
+      registry,
+      workerId: 'fake-admission-dispatch-integration',
+      leaseDurationMs: 30_000,
+    });
+    assert.deepEqual(dispatched, {
+      status: 'dispatched',
+      providerName: 'fake-integration-provider',
+      outcome: {
+        status: 'succeeded',
+        externalReference: 'fake-receipt-' + admitted.executionId,
+      },
+    });
+    assert.equal(providerCalls, 1, 'The admitted execution must reach the fake provider exactly once.');
+
+    const final = await pool.query(
+      'SELECT status,external_reference,attempt_count FROM jerry_task_executions WHERE execution_id=$1 AND tenant_id=$2',
+      [admitted.executionId, tenantId],
+    );
+    assert.deepEqual(final.rows[0], {
+      status: 'succeeded',
+      external_reference: 'fake-receipt-' + admitted.executionId,
+      attempt_count: 1,
+    });
+    const events = await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 AND tenant_id=$2 ORDER BY created_at,event_id',
+      [admitted.executionId, tenantId],
+    );
+    assert.deepEqual(events.rows.map(row => row.event_type), [
+      'execution_started',
+      'provider_dispatch_started',
+      'execution_succeeded',
+    ]);
+    const audit = await pool.query(
+      `SELECT event,details FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='task.execution_admitted'
+         AND details->>'executionId'=$2`,
+      [ownerUid, admitted.executionId],
+    );
+    assert.equal(audit.rowCount, 1);
+    assert.equal(audit.rows[0].details.dispatchPerformed, false,
+      'Admission audit must truthfully record that admission itself did not dispatch.');
+  } finally {
     await pool.end();
   }
 });
