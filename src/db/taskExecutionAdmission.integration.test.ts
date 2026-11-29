@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -10,6 +10,8 @@ import { createTaskExecutionProviderRegistry } from './taskExecutionProviderRegi
 import { dispatchNextRegisteredTaskExecution } from './taskExecutionDispatcher.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
 import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './taskExecutionHistory.ts';
+import { addOwnerTaskExecutionReconciliation } from './taskExecutionReconciliation.ts';
+import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './taskExecutionEvidenceIntegrity.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -375,6 +377,58 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     assert.equal(reviewAudit.rowCount,1);
     assert.equal(reviewAudit.rows[0].details.ledgerStatusChanged,false);
     assert.equal(reviewAudit.rows[0].details.retryAuthorized,false);
+
+    // Move the test-only successful fake-provider execution into quarantine so
+    // evidence integrity can be exercised without a real provider or side effect.
+    await pool.query(
+      "UPDATE jerry_task_executions SET status='reconciliation_required' WHERE execution_id=$1 AND owner_uid=$2",
+      [admitted.executionId,ownerUid],
+    );
+    const evidenceContent='Fake provider receipt reference: fake-receipt-'+admitted.executionId;
+    const evidenceSha256=createHash('sha256').update(evidenceContent,'utf8').digest('hex');
+    const reconciliation=await addOwnerTaskExecutionReconciliation({
+      ownerUid,executionId:admitted.executionId,decision:'unresolved',
+      evidenceSource:'service_record',evidenceReference:'test://fake-provider-receipt',
+      evidenceSha256,observedAt:new Date().toISOString(),
+      ownerStatement:'Disposable integration evidence for digest verification.',
+      database:pool,
+    });
+    const matchingCheck=await verifyOwnerEvidenceContent({
+      ownerUid,executionId:admitted.executionId,
+      reconciliationId:reconciliation.reconciliationId,evidenceContent,database:pool,
+    });
+    assert.equal(matchingCheck.integrityMatches,true);
+    assert.equal(matchingCheck.claimedSha256,evidenceSha256);
+    const mismatchingCheck=await verifyOwnerEvidenceContent({
+      ownerUid,executionId:admitted.executionId,
+      reconciliationId:reconciliation.reconciliationId,
+      evidenceContent:evidenceContent+' altered',database:pool,
+    });
+    assert.equal(mismatchingCheck.integrityMatches,false);
+    const integrityHistory=await listOwnerEvidenceIntegrityChecks(
+      ownerUid,admitted.executionId,reconciliation.reconciliationId,pool,
+    );
+    assert.deepEqual(integrityHistory.map(item=>item.integrityMatches),[true,false]);
+    assert.equal((await listOwnerEvidenceIntegrityChecks(
+      ownerUid+'-other',admitted.executionId,reconciliation.reconciliationId,pool,
+    )).length,0,'Evidence integrity history must be owner-isolated.');
+    const quarantine=await pool.query(
+      'SELECT status FROM jerry_task_executions WHERE execution_id=$1 AND owner_uid=$2',
+      [admitted.executionId,ownerUid],
+    );
+    assert.equal(quarantine.rows[0].status,'reconciliation_required',
+      'Digest matches and mismatches must never clear execution quarantine.');
+    const integrityAudit=await pool.query(
+      `SELECT details FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='task.execution_evidence_integrity_checked'
+         AND details->>'executionId'=$2 ORDER BY created_at`,
+      [ownerUid,admitted.executionId],
+    );
+    assert.equal(integrityAudit.rowCount,2);
+    assert.equal(integrityAudit.rows[0].details.sourceAuthenticityVerified,false);
+    assert.equal(integrityAudit.rows[0].details.executionOutcomeVerified,false);
+    assert.equal(integrityAudit.rows[0].details.retryAuthorized,false);
+    assert.equal(integrityAudit.rows[1].details.integrityMatches,false);
   } finally {
     await pool.end();
   }
