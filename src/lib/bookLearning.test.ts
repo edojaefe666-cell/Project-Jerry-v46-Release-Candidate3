@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createBookCodeUpgradeProposals,
+  createBookCodeUpgradeFingerprint,\n  createBookCodeUpgradeProposals,
   createBookLessonMemoryEntry,
   deduplicateBookLessons,
   splitBookTextIntoChunks,
@@ -43,7 +43,7 @@ test('deduplicates lessons already learned from earlier books', () => {
 
 test('marks related lessons for enrichment instead of creating a second copy', () => {
   const result = deduplicateBookLessons([
-    { title: 'Measure progress with feedback', lesson: 'Use regular feedback to measure improvement and adjust practice.' },
+    { title: 'Use feedback regularly to adjust practice', lesson: 'Regular feedback improves performance and helps adjust practice to measure progress.' },
   ], [
     { id: 'memory-feedback', title: 'Use feedback', content: 'Regular feedback helps improve performance.' },
   ]);
@@ -92,10 +92,7 @@ test('book-derived code upgrades remain proposals requiring explicit owner appro
 
 test('skips incomplete and previously proposed code upgrades', () => {
   const proposal = createBookCodeUpgradeProposals(book, [suggestion])[0];
-  const fingerprint = [
-    suggestion.title, suggestion.rationale, suggestion.proposedChange, ...suggestion.affectedAreas,
-  ].join(' ').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().split(/\\s+/).filter(Boolean).sort().join('|');
-  const result = createBookCodeUpgradeProposals(book, [
+  const fingerprint = createBookCodeUpgradeFingerprint(suggestion);\n  const result = createBookCodeUpgradeProposals(book, [
     suggestion,
     { ...suggestion, title: '' },
   ], [fingerprint]);
