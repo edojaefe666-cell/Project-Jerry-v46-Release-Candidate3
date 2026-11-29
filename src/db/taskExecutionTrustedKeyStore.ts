@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import {
@@ -34,9 +34,13 @@ export async function registerTrustedProviderKey(input:{
 }):Promise<PersistedTrustedProviderKey> {
   const actor=requiredActor(input.registeredBy);
   // Reuse the cryptographic registry's strict PEM, Ed25519, action and date validation.
+  const parsedPublicKey=createPublicKey(input.key.publicKeyPem);
+  const canonicalPublicKeyPem=parsedPublicKey.export({type:'spki',format:'pem'}).toString();
+  const canonicalKey={...input.key,publicKeyPem:canonicalPublicKeyPem};
+  // Validate the canonical representation and fingerprint key material, not caller PEM formatting.
   const validator=createTrustedProviderReceiptKeyRegistry();
-  validator.register(input.key);
-  const digest=createHash('sha256').update(input.key.publicKeyPem,'utf8').digest('hex');
+  validator.register(canonicalKey);
+  const digest=createHash('sha256').update(parsedPublicKey.export({type:'spki',format:'der'})).digest('hex');
   const client:PoolClient=await (input.database??createPool()).connect();
   try {
     await client.query('BEGIN');
@@ -53,11 +57,11 @@ export async function registerTrustedProviderKey(input:{
       `INSERT INTO jerry_trusted_provider_key_audit
        (audit_id,provider_name,key_id,event_type,actor,public_key_sha256,allowed_actions)
        VALUES($1,$2,$3,'key_registered',$4,$5,$6)`,
-      [randomUUID(),input.key.providerName,input.key.keyId,actor,digest,[...input.key.actions]],
+      [randomUUID(),input.key.providerName,input.key.keyId,actor,digest,[...canonicalKey.actions]],
     );
     await client.query('COMMIT');
     return {
-      ...input.key,registeredBy:actor,registeredAt:new Date(result.rows[0].registeredAt).toISOString(),
+      ...canonicalKey,registeredBy:actor,registeredAt:new Date(result.rows[0].registeredAt).toISOString(),
       publicKeySha256:digest,
     };
   } catch(error) {
