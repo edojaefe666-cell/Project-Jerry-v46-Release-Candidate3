@@ -90,8 +90,8 @@ export async function claimNextTaskExecution(
        FROM jerry_task_executions
        WHERE status='admitted' AND stop_epoch=$1 AND attempt_count < max_attempts
        ORDER BY created_at,execution_id
-       FOR UPDATE SKIP LOCKED
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE SKIP LOCKED`,
       [stopEpoch],
     );
     if (candidate.rowCount !== 1) {
@@ -112,6 +112,7 @@ export async function claimNextTaskExecution(
     }
 
     const attemptNumber = row.attempt_count + 1;
+    const leaseToken = randomUUID();
     const fencingTokenResult = await client.query<{ fencing_token: string }>(
       `UPDATE jerry_task_executions
        SET status='claimed',attempt_count=attempt_count+1,
@@ -122,7 +123,7 @@ export async function claimNextTaskExecution(
        RETURNING fencing_token`,
       [
         row.execution_id,
-        createHash('sha256').update(leaseTokenForHashPlaceholder()).digest('hex'),
+        createHash('sha256').update(leaseToken).digest('hex'),
         new Date(now.getTime() + leaseDurationMs).toISOString(),
         now.toISOString(),
         stopEpoch,
@@ -138,10 +139,26 @@ export async function claimNextTaskExecution(
       [attemptId,row.execution_id,row.tenant_id,attemptNumber,fencingToken,workerId,stopEpoch,now.toISOString()],
     );
     await client.query('COMMIT');
-
-    // Replace the persisted digest with a digest of the generated secret in the
-    // same transaction before returning it to the caller.
-    throw new Error('Internal claim token generation placeholder must be replaced before enabling worker claims.');
+    return {
+      executionId: row.execution_id,
+      tenantId: row.tenant_id,
+      taskId: row.task_id,
+      ownerUserId: row.owner_user_id,
+      ownerUid: row.owner_uid,
+      action: row.action,
+      payload: row.payload_json,
+      payloadSha256: row.payload_sha256,
+      taskDefinitionSha256: row.task_definition_sha256,
+      approvalId: row.approval_id,
+      approvalReservationId: row.approval_reservation_id,
+      approvalScopeSha256: row.approval_scope_sha256,
+      idempotencyKey: row.idempotency_key,
+      attemptNumber,
+      fencingToken,
+      stopEpoch,
+      leaseToken,
+      leaseExpiresAt: new Date(now.getTime() + leaseDurationMs).toISOString(),
+    };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
@@ -150,6 +167,3 @@ export async function claimNextTaskExecution(
   }
 }
 
-function leaseTokenForHashPlaceholder(): string {
-  return 'CLAIM_TOKEN_PLACEHOLDER_MUST_NOT_BE_USED';
-}
