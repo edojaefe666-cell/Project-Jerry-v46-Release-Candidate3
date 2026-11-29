@@ -42,6 +42,12 @@ export class PostgresTaskRepository implements TaskRepository {
           task.idempotencyKey, requestSha256, JSON.stringify(task), task.createdAt, task.updatedAt],
       );
       if (inserted.rowCount) {
+        await client.query(
+          `INSERT INTO jerry_task_transition_audit
+           (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+           VALUES($1,$2,1,$3,'task.created','__created__',$4,$5,NULL)`,
+          [task.tenantId, task.id, task.createdBy.id, task.status, task.createdAt],
+        );
         await client.query('COMMIT');
         return decodeTask(inserted.rows[0].task_json);
       }
@@ -92,7 +98,7 @@ export class PostgresTaskRepository implements TaskRepository {
          WHERE task_id=$1 AND tenant_id=$2 AND version=$8
          RETURNING task_id`,
         [task.id, task.tenantId, task.businessId, task.status, task.version,
-          JSON.stringify(task), task.updatedAt, expectedVersion],
+          JSON.stringify(task), task.updatedAt, expectedVersion, auditRecord.from],
       );
       if (!updated.rowCount) {
         await client.query('ROLLBACK');
