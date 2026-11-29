@@ -67,7 +67,7 @@ function parseReview(entry: MemoryEntry, label: string): {
 }
 
 function normalizeClaim(value: string): string {
-  return value.normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+  return value.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
 }
 
 /**
@@ -115,7 +115,7 @@ export function buildResearchRefreshComparison(input: {
       if (!current) return { claim: old.claim, status: 'no_longer_observed' as const,
         previousAssessment: old.assessment, currentAssessment: null,
         previousConfidence: old.confidence, currentConfidence: null };
-      return { claim: old.claim, status: old.assessment === current.assessment ? 'unchanged' as const : 'assessment_changed' as const,
+      return { claim: old.claim, status: old.assessment === current.assessment && old.confidence === current.confidence ? 'unchanged' as const : 'assessment_changed' as const,
         previousAssessment: old.assessment, currentAssessment: current.assessment,
         previousConfidence: old.confidence, currentConfidence: current.confidence };
     }),
