@@ -66,3 +66,87 @@ test('invalid proposal identity and digest cannot be persisted', async () => {
   );
   assert.equal(pool.calls.length, 0);
 });
+
+const deliveryFixture = {
+  schemaVersion: 1 as const,
+  id: 'delivery-123',
+  proposalId: 'proposal-A',
+  proposalDigest: 'd'.repeat(64),
+  status: 'prepared_for_owner_review' as const,
+  requiresOwnerApproval: true as const,
+  applied: false as const,
+  deployed: false as const,
+  sourceSha256: '1'.repeat(64),
+  testSha256: '2'.repeat(64),
+  patchSha256: '3'.repeat(64),
+  verificationDigest: '4'.repeat(64),
+  runnerRequestId: 'runner-123',
+  testDurationMs: 100,
+  language: 'typescript',
+  patch: 'diff --git a/a.ts b/a.ts',
+  createdAt: '2026-11-29T16:00:00.000Z',
+  blockers: [],
+};
+
+test('delivery persistence is transactional and requires matching owner approval', async () => {
+  const statements: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes('SELECT proposal_sha256,decision')) {
+        return { rows: [{ proposal_sha256: deliveryFixture.proposalDigest, decision: 'approved_for_code_review' }] };
+      }
+      if (sql.includes('INSERT INTO jerry_book_patch_deliveries')) {
+        return { rows: [{ delivery_json: deliveryFixture }] };
+      }
+      return { rows: [] };
+    },
+    release: () => undefined,
+  };
+  const pool = {
+    query: async () => ({ rows: [] }),
+    connect: async () => client,
+  };
+  const store = new BookPatchDeliveryStore(pool as any);
+  const saved = await store.saveDelivery('owner-A', deliveryFixture as any);
+  assert.equal(saved.id, deliveryFixture.id);
+  assert.deepEqual(statements[0], 'BEGIN');
+  assert.ok(statements.some(sql => sql.includes('WHERE owner_uid=$1 AND proposal_id=$2 FOR SHARE')));
+  assert.ok(statements.includes('COMMIT'));
+  assert.equal(statements.includes('ROLLBACK'), false);
+});
+
+test('delivery persistence rolls back when owner decision does not match exact proposal', async () => {
+  const statements: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (sql.includes('SELECT proposal_sha256,decision')) {
+        return { rows: [{ proposal_sha256: 'e'.repeat(64), decision: 'approved_for_code_review' }] };
+      }
+      return { rows: [] };
+    },
+    release: () => undefined,
+  };
+  const pool = { query: async () => ({ rows: [] }), connect: async () => client };
+  const store = new BookPatchDeliveryStore(pool as any);
+  await assert.rejects(store.saveDelivery('owner-A', deliveryFixture as any), /No matching owner approval/);
+  assert.ok(statements.includes('ROLLBACK'));
+  assert.equal(statements.some(sql => sql.includes('INSERT INTO jerry_book_patch_deliveries')), false);
+});
+
+test('delivery retrieval and listing always scope by authenticated owner UID', async () => {
+  const calls: Array<{ sql: string; values?: unknown[] }> = [];
+  const pool = {
+    query: async (sql: string, values?: unknown[]) => {
+      calls.push({ sql, values });
+      return { rows: sql.includes('LIMIT') ? [{ delivery_json: deliveryFixture }] : [{ delivery_json: deliveryFixture }] };
+    },
+  };
+  const store = new BookPatchDeliveryStore(pool as any);
+  assert.equal((await store.getDelivery('owner-C', 'delivery-123'))?.id, 'delivery-123');
+  assert.equal((await store.listDeliveries('owner-C', 10)).length, 1);
+  assert.deepEqual(calls[0].values, ['owner-C', 'delivery-123']);
+  assert.deepEqual(calls[1].values, ['owner-C', 10]);
+  assert.ok(calls.every(call => call.sql.includes('WHERE owner_uid=$1')));
+});
