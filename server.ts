@@ -4109,7 +4109,10 @@ async function startServer() {
         status: 'completed',
         alerts: persistedAlerts,
         modelUsed: result.modelUsed,
-        researchProvider: 'tavily',
+        researchProvider: 'multi-provider',
+        researchProviders: research.providersAttempted,
+        successfulResearchProviders: research.providersSucceeded,
+        failedResearchProviders: research.providerFailures,
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         sources: result.sources,
       }));
@@ -5425,10 +5428,16 @@ async function startServer() {
     }
     const existingTitles = (body.existingTitles as string[] | undefined) ?? [];
     const seen = new Set(existingTitles.map((title) => title.trim().toLowerCase()));
-    const researchApiKey = process.env.TAVILY_API_KEY?.trim();
-    if (!researchApiKey) {
+    const researchProviders = createConfiguredResearchProviders({
+      tavilyApiKey: process.env.TAVILY_API_KEY,
+      braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+      serperApiKey: process.env.SERPER_API_KEY,
+    });
+    if (researchProviders.length < 2) {
       res.status(503).json({
-        error: 'Live research is unavailable. No business opportunity estimates were generated.',
+        error: 'At least two live search providers must be configured before Jerry can generate opportunity estimates.',
+        configuredProviders: researchProviders.map(provider => provider.id),
+        requiredProviders: 2,
         status: 'not_generated',
       });
       return;
@@ -5449,16 +5458,16 @@ async function startServer() {
         });
         return;
       }
-      assertHostedProviderSpendEnabled('Tavily live research');
+      assertHostedProviderSpendEnabled('multi-provider live research');
       const research = await withSharedExecutionLease(async () => {
         if (execution.signal.aborted) throw new Error('Jerry daily research was cancelled before source retrieval.');
         await reserveConfiguredProviderOperation(req.user!.uid);
         // Hold the shared execution lease through the paid retrieval request.
         // A stop on another server instance cannot commit between admission
         // and the external request; a local stop still aborts the request.
-        return searchLiveResearch({
+        return searchAcrossResearchProviders({
           query: `Current customer problems, demand, competitor offers, pricing and practical legitimate business opportunities relevant to Nigeria. Focus: ${focusHint || 'low-capital, fast-to-validate opportunities'}. Avoid these existing ideas: ${existingTitles.slice(0, 12).join('; ') || 'none'}.`,
-          apiKey: researchApiKey,
+          providers: researchProviders,
           maxResults: 5,
           signal: execution.signal,
         });
