@@ -167,3 +167,89 @@ export async function claimNextTaskExecution(
   }
 }
 
+export interface RenewTaskExecutionLeaseInput {
+  executionId: string;
+  workerId: string;
+  leaseToken: string;
+  fencingToken: string;
+  stopEpoch: number;
+  leaseDurationMs?: number;
+}
+
+/**
+ * Renew an existing worker lease only while it is still current and unexpired.
+ * The shared control row is locked only for this short transaction, allowing
+ * emergency stop to serialize against renewal without holding a lock during I/O.
+ * Returns the new expiry, or null when the worker has lost authority.
+ */
+export async function renewTaskExecutionLease(
+  pool: Pool,
+  input: RenewTaskExecutionLeaseInput,
+): Promise<string | null> {
+  const workerId = input.workerId.trim();
+  if (!input.executionId || !workerId || workerId.length > 256 ||
+      !input.leaseToken || input.leaseToken.length > 256 ||
+      !/^[0-9]+$/.test(input.fencingToken) ||
+      !Number.isSafeInteger(input.stopEpoch) || input.stopEpoch < 1) {
+    throw new Error('A complete, valid task execution lease identity is required.');
+  }
+  const leaseDurationMs = input.leaseDurationMs ?? 30_000;
+  if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000) {
+    throw new Error('Task execution lease must be between 1 and 300 seconds.');
+  }
+
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const control = await client.query<{ stopped: boolean; epoch: string }>(
+      'SELECT stopped, epoch FROM jerry_execution_control WHERE id=1 FOR SHARE',
+    );
+    if (control.rowCount !== 1 || control.rows[0].stopped ||
+        Number(control.rows[0].epoch) !== input.stopEpoch) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    const renewed = await client.query<{ lease_expires_at: Date | string }>(
+      `UPDATE jerry_task_executions
+       SET lease_expires_at = clock_timestamp() + ($7::integer * interval '1 millisecond'),
+           updated_at = clock_timestamp()
+       WHERE execution_id=$1
+         AND status IN ('claimed','executing')
+         AND lease_token_sha256=$2
+         AND fencing_token=$3::bigint
+         AND stop_epoch=$4
+         AND lease_expires_at > clock_timestamp()
+         AND EXISTS (
+           SELECT 1 FROM jerry_task_execution_attempts attempt
+           WHERE attempt.execution_id=$1
+             AND attempt.fencing_token=$3::bigint
+             AND attempt.worker_id=$5
+             AND attempt.stop_epoch=$4
+             AND attempt.status IN ('claimed','started')
+         )
+       RETURNING lease_expires_at`,
+      [
+        input.executionId,
+        createHash('sha256').update(input.leaseToken).digest('hex'),
+        input.fencingToken,
+        input.stopEpoch,
+        workerId,
+        input.leaseToken,
+        leaseDurationMs,
+      ],
+    );
+    if (renewed.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const expiry = renewed.rows[0].lease_expires_at;
+    await client.query('COMMIT');
+    return expiry instanceof Date ? expiry.toISOString() : new Date(expiry).toISOString();
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
