@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { createPool } from './index.ts';
+import { withSharedExecutionLease } from './executionControl.ts';
 import { loadTrustedProviderReceiptKeyRegistry, resolveTrustedProviderForAction } from './taskExecutionTrustedKeyStore.ts';
 import { verifyAndRecordTrustedProviderReceipt } from './taskExecutionTrustedReceiptStore.ts';
 import type { SignedProviderReceipt, TrustedProviderReceiptKeyRegistry } from './taskExecutionTrustedReceipt.ts';
@@ -21,6 +22,7 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
   loadKeys?:()=>Promise<TrustedProviderReceiptKeyRegistry>;
   resolveProvider?:(action:string)=>Promise<string>;
   record?:typeof verifyAndRecordTrustedProviderReceipt;
+  withLease?:<T>(work:()=>Promise<T>)=>Promise<T>;
 }):Promise<TrustedReceiptLookupResult> {
   const ownerUid=input.ownerUid.trim();
   if(!ownerUid || ownerUid.length>256 ||
@@ -29,6 +31,8 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
     throw new Error('Authenticated owner, execution identity, provider registry and abort signal are required.');
   }
   const database=input.database ?? createPool();
+  const withLease=input.withLease ?? (<T>(work:()=>Promise<T>)=>withSharedExecutionLease(()=>work()));
+  return withLease(async()=>{
   const execution=await database.query(
     `SELECT execution_id AS "executionId",idempotency_key AS "idempotencyKey",
        action,status,external_reference AS "externalReference"
@@ -61,4 +65,5 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
     signatureHex:response.signatureHex,registry,database,now:input.now,
   });
   return {status:'verified_and_recorded',providerName:expectedProviderName,record:record.record};
+  });
 }
