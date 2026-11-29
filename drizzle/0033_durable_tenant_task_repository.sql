@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS jerry_task_transition_audit (
   id bigserial PRIMARY KEY,
   tenant_id uuid NOT NULL,
   task_id uuid NOT NULL,
-  task_version integer NOT NULL CHECK (task_version >= 2),
+  task_version integer NOT NULL CHECK (task_version >= 1),
   actor_id text NOT NULL,
   action text NOT NULL,
   from_status text NOT NULL,
