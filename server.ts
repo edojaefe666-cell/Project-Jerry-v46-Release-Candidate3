@@ -1739,12 +1739,37 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       };
       await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
-      const existingLessons = await searchMemoryForUser(uid, email, {
-        area: 'knowledge_experience', category: 'lesson', limit: 1000,
-      });
-      const existingProposalEntries = await searchMemoryForUser(uid, email, {
-        area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade', limit: 1000,
-      });
+      const existingLessons: MemoryEntry[] = [];
+      let lessonCursor: { createdAt: string; id: string } | undefined;
+      let lessonHistoryComplete = false;
+      for (let page = 0; page < 50; page += 1) {
+        const batch = await searchMemoryForUser(uid, email, {
+          area: 'knowledge_experience', category: 'lesson', limit: 1000, before: lessonCursor,
+        });
+        existingLessons.push(...batch);
+        if (batch.length < 1000) { lessonHistoryComplete = true; break; }
+        const last = batch[batch.length - 1];
+        lessonCursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!lessonHistoryComplete) {
+        throw new Error('Jerry has more than 50,000 saved knowledge lessons. Book learning stopped rather than deduplicating against an incomplete memory history.');
+      }
+      const existingProposalEntries: MemoryEntry[] = [];
+      let proposalCursor: { createdAt: string; id: string } | undefined;
+      let proposalHistoryComplete = false;
+      for (let page = 0; page < 20; page += 1) {
+        const batch = await searchMemoryForUser(uid, email, {
+          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+          limit: 1000, before: proposalCursor,
+        });
+        existingProposalEntries.push(...batch);
+        if (batch.length < 1000) { proposalHistoryComplete = true; break; }
+        const last = batch[batch.length - 1];
+        proposalCursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!proposalHistoryComplete) {
+        throw new Error('Jerry has more than 20,000 saved book-upgrade proposals. Book learning stopped rather than skipping duplicate checks.');
+      }
       const existingProposalFingerprints: string[] = [];
       for (const entry of existingProposalEntries) {
         try {
@@ -1795,7 +1820,7 @@ async function startServer() {
           id, digest,
           entry: {
             id, category: 'workflow' as const, area: 'mission_projects' as const,
-            title: `Book code upgrade proposal: ${proposal.title}`,
+            title: `Book code upgrade proposal: ${proposal.title}`.slice(0, 240),
             content: JSON.stringify({ schemaVersion: 1, status: 'pending_owner_approval', digest, proposal }),
             outcome: 'insight' as const,
             tags: ['book-code-upgrade', 'owner-review-required', `book-id:${book.id}`],
