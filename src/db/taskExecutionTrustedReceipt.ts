@@ -72,7 +72,7 @@ function validIso(value: string): number {
 }
 
 export class TrustedProviderReceiptKeyRegistry {
-  private readonly keys = new Map<string, { metadata: TrustedProviderReceiptKey; key: KeyObject; revokedAt?: string }>();
+  private readonly keys = new Map<string, { metadata: TrustedProviderReceiptKey; key: KeyObject; revokedAt?: string }>();\n  private readonly fingerprints = new Set<string>();
 
   register(input: TrustedProviderReceiptKey): void {
     if (!input || !ID.test(input.providerName) || !ID.test(input.keyId) ||
@@ -93,13 +93,19 @@ export class TrustedProviderReceiptKeyRegistry {
     if (key.asymmetricKeyType !== 'ed25519') {
       throw new Error('Trusted provider receipt keys must use Ed25519.');
     }
+    const canonicalPem=key.export({type:'spki',format:'pem'}).toString();
+    const fingerprint=createHash('sha256').update(canonicalPem,'utf8').digest('hex');
     const id = input.providerName + ':' + input.keyId;
     if (this.keys.has(id)) throw new Error('Trusted provider receipt key already exists.');
+    if (this.fingerprints.has(fingerprint)) {
+      throw new Error('Trusted public key material already exists under another trust identity; rotate with a newly generated key.');
+    }
     this.keys.set(id, {
-      metadata: Object.freeze({ ...input, actions: Object.freeze([...input.actions]) }),
+      metadata: Object.freeze({ ...input, publicKeyPem:canonicalPem, actions: Object.freeze([...input.actions]) }),
       key,
       revokedAt: input.revokedAt,
     });
+    this.fingerprints.add(fingerprint);
   }
 
   /** Revoke one trust root immediately; revocation is irreversible within this registry instance. */
