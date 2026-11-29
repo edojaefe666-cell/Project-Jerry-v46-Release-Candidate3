@@ -204,7 +204,7 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
     const config = await pool.query(
       `SELECT id,user_id FROM jerry_phone_service_configs
        WHERE provider='twilio' AND status='active' AND phone_number_e164=$1
-         AND voice_enabled=true LIMIT 1`,
+         AND voice_enabled=true AND voicemail_enabled=true LIMIT 1`,
       [to],
     );
     if (!config.rowCount) {
@@ -327,7 +327,7 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
       const savedCall = await client.query(
         `UPDATE jerry_phone_calls
          SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
-             call_status='completed',ended_at=now(),duration_seconds=$3,updated_at=now()
+             call_status='completed',ended_at=now(),updated_at=now()
          WHERE id=$1 AND voicemail_storage_object_id IS NULL RETURNING id`,
         [owner.id, storageId, duration],
       );
@@ -359,6 +359,24 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
   } catch {
     // Never log voicemail bytes, caller numbers, webhook fields, or provider credentials.
     xml(res, 503, '<Response></Response>');
+  }
+});
+
+/** Owner-only call history; no third-party phone numbers are returned in plaintext. */
+jerryPhoneRouter.get('/calls', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT c.id,c.direction,c.call_status,c.duration_seconds,
+              c.voicemail_duration_seconds,c.created_at,
+              (c.voicemail_storage_object_id IS NOT NULL) AS has_voicemail
+       FROM users u JOIN jerry_phone_calls c ON c.user_id=u.id
+       WHERE u.uid=$1 ORDER BY c.created_at DESC LIMIT 50`,
+      [req.user!.uid],
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ calls: result.rows });
+  } catch {
+    res.status(503).json({ error: 'Jerry call history is temporarily unavailable.' });
   }
 });
 
