@@ -9,6 +9,7 @@ import { admitTaskExecution } from './taskExecutionAdmission.ts';
 import { createTaskExecutionProviderRegistry } from './taskExecutionProviderRegistry.ts';
 import { dispatchNextRegisteredTaskExecution } from './taskExecutionDispatcher.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
+import { addOwnerTaskExecutionReviewNote, listOwnerTaskExecutionHistory } from './taskExecutionHistory.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -332,6 +333,48 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     assert.equal(audit.rowCount, 1);
     assert.equal(audit.rows[0].details.dispatchPerformed, false,
       'Admission audit must truthfully record that admission itself did not dispatch.');
+
+    const history = await listOwnerTaskExecutionHistory(ownerUid,50,pool);
+    const historyItem = history.find(item => item.executionId === admitted.executionId);
+    assert.ok(historyItem, 'The authenticated owner must be able to inspect the completed execution.');
+    assert.equal(historyItem.status, 'succeeded');
+    assert.equal(historyItem.attempts.length, 1);
+    assert.deepEqual(historyItem.events.map(event => event.eventType), [
+      'execution_started',
+      'provider_dispatch_started',
+      'execution_succeeded',
+    ]);
+    assert.equal(historyItem.reviewNotes.length, 0);
+    assert.equal((await listOwnerTaskExecutionHistory(ownerUid + '-other',50,pool)).length, 0,
+      'Execution history must never cross owner boundaries.');
+
+    const review = await addOwnerTaskExecutionReviewNote({
+      ownerUid,
+      executionId:admitted.executionId,
+      disposition:'reviewed',
+      note:'Fake-provider receipt verified in the disposable integration environment.',
+      database:pool,
+    });
+    assert.equal(review.executionId,admitted.executionId);
+    assert.equal(review.disposition,'reviewed');
+    const reviewed = await listOwnerTaskExecutionHistory(ownerUid,50,pool);
+    assert.equal(reviewed.find(item => item.executionId === admitted.executionId)?.reviewNotes.length,1);
+    await assert.rejects(addOwnerTaskExecutionReviewNote({
+      ownerUid:ownerUid + '-other',
+      executionId:admitted.executionId,
+      disposition:'reviewed',
+      note:'Unauthorized owner must not annotate this execution.',
+      database:pool,
+    }),/not found for this owner/i);
+    const reviewAudit = await pool.query(
+      `SELECT details FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='task.execution_owner_reviewed'
+         AND details->>'executionId'=$2`,
+      [ownerUid,admitted.executionId],
+    );
+    assert.equal(reviewAudit.rowCount,1);
+    assert.equal(reviewAudit.rows[0].details.ledgerStatusChanged,false);
+    assert.equal(reviewAudit.rows[0].details.retryAuthorized,false);
   } finally {
     await pool.end();
   }
