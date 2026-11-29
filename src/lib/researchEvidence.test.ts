@@ -372,3 +372,34 @@ test('research coverage excludes overlong URLs and publication-date values', () 
   assert.equal(report.undatedSourceCount, 0);
   assert.equal(report.futureDatedSourceCount, 0);
 });
+
+
+test('research coverage treats conflicting dates for one canonical URL as undated', () => {
+  const report = summarizeResearchCoverage(
+    ['https://publisher.example/report#top'],
+    [
+      { url: 'https://publisher.example/report', publishedDate: '2026-11-20' },
+      { url: 'https://publisher.example/report#copy', publishedDate: '2026-11-22' },
+    ],
+    asOf,
+  );
+  assert.equal(report.sourceCount, 1);
+  assert.equal(report.undatedSourceCount, 1);
+  assert.equal(report.futureDatedSourceCount, 0);
+  assert.equal(report.newestPublishedAt, null);
+  assert.equal(report.oldestPublishedAt, null);
+});
+
+test('research coverage keeps identical duplicate date metadata deterministic', () => {
+  const report = summarizeResearchCoverage(
+    ['https://publisher.example/report'],
+    [
+      { url: 'https://publisher.example/report', publishedDate: '2026-11-20' },
+      { url: 'https://publisher.example/report#copy', publishedDate: '2026-11-20' },
+    ],
+    asOf,
+  );
+  assert.equal(report.sourceCount, 1);
+  assert.equal(report.undatedSourceCount, 0);
+  assert.equal(report.newestPublishedAt, '2026-11-20T00:00:00.000Z');
+});
