@@ -313,12 +313,20 @@ export async function runClaimedTaskExecution(
       throw new Error('Provider returned no valid stable external reference.');
     }
     await stopHeartbeat();
-    const result = validateProviderResultMetadata(receipt.result);
+    let result: Record<string, unknown> | undefined;
+    let resultMetadataRejected = false;
+    try {
+      result = validateProviderResultMetadata(receipt.result);
+    } catch {
+      // The provider receipt is authoritative for the action outcome. Reject
+      // unsafe metadata without misclassifying a confirmed action as uncertain.
+      resultMetadataRejected = true;
+    }
     const saved = await persistOutcome(pool,claim,workerId,{
       status:'succeeded',eventType:'execution_succeeded',
       externalReference:receipt.externalReference,
       result,
-      details:{provider:providerName},
+      details:{provider:providerName,resultMetadataRejected},
     });
     if (!saved) return {status:'reconciliation_required',reason:'Provider returned a receipt but the fenced durable completion write was rejected.'};
     return {status:'succeeded',externalReference:receipt.externalReference};
