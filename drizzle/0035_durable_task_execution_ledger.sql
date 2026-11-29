@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS jerry_task_executions (
   tenant_id uuid NOT NULL,
   task_id uuid NOT NULL,
   owner_user_id integer NOT NULL,
+  owner_uid text NOT NULL CHECK (length(owner_uid) BETWEEN 1 AND 256),
   idempotency_key text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 256),
   action text NOT NULL CHECK (length(action) BETWEEN 1 AND 128),
   payload_sha256 text NOT NULL CHECK (payload_sha256 ~ '^[a-f0-9]{64}$'),
@@ -93,6 +94,24 @@ CREATE TRIGGER jerry_task_execution_attempts_immutable
   BEFORE UPDATE OR DELETE ON jerry_task_execution_attempts
   FOR EACH ROW EXECUTE FUNCTION jerry_reject_task_execution_attempt_mutation();
 
+
+CREATE OR REPLACE FUNCTION jerry_validate_task_execution_owner()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM users
+    WHERE id = NEW.owner_user_id AND uid = NEW.owner_uid
+  ) THEN
+    RAISE EXCEPTION 'Jerry task execution owner identity does not match its immutable owner account.';
+  END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS jerry_task_execution_owner_valid ON jerry_task_executions;
+CREATE TRIGGER jerry_task_execution_owner_valid
+  BEFORE INSERT OR UPDATE ON jerry_task_executions
+  FOR EACH ROW EXECUTE FUNCTION jerry_validate_task_execution_owner();
+
 CREATE OR REPLACE FUNCTION jerry_guard_task_execution_scope()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -100,6 +119,7 @@ BEGIN
     OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
     OR NEW.task_id IS DISTINCT FROM OLD.task_id
     OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
+    OR NEW.owner_uid IS DISTINCT FROM OLD.owner_uid
     OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
     OR NEW.action IS DISTINCT FROM OLD.action
     OR NEW.payload_sha256 IS DISTINCT FROM OLD.payload_sha256
