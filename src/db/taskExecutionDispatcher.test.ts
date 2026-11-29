@@ -32,3 +32,52 @@ test('dispatcher refuses ambiguous provider action ownership before claiming', a
     pool, registry, workerId: 'unit-test-worker',
   }), { status: 'idle', reason: 'no_provider_actions_registered' });
 });
+
+
+import {
+  readTaskExecutionWorkerConfig,
+  runTaskExecutionWorkerCycle,
+} from './taskExecutionWorkerRuntime.ts';
+
+test('worker runtime is disabled by default and does not touch the database', async () => {
+  const config = readTaskExecutionWorkerConfig({});
+  assert.equal(config.enabled, false);
+  const pool = {
+    query() { throw new Error('Disabled worker must not access the database.'); },
+    connect() { throw new Error('Disabled worker must not access the database.'); },
+  } as unknown as Pool;
+  const result = await runTaskExecutionWorkerCycle({
+    pool,
+    registry: createTaskExecutionProviderRegistry(),
+    config,
+  });
+  assert.deepEqual(result, {
+    status: 'disabled',
+    dispatchPerformed: false,
+    externalActionsPerformed: false,
+  });
+});
+
+test('worker runtime requires an explicit bounded identity when enabled', () => {
+  assert.throws(() => readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'true',
+  }), /worker_id/i);
+  assert.throws(() => readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'true',
+    JERRY_TASK_WORKER_ID: 'worker',
+    JERRY_TASK_WORKER_LEASE_MS: '999',
+  }), /LEASE_MS/);
+  assert.equal(readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'TRUE',
+    JERRY_TASK_WORKER_ID: 'worker',
+  }).enabled, false, 'Only the exact opt-in value enables the worker.');
+  assert.deepEqual(readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'true',
+    JERRY_TASK_WORKER_ID: 'worker-a',
+    JERRY_TASK_WORKER_LEASE_MS: '45000',
+  }), {
+    enabled: true,
+    workerId: 'worker-a',
+    leaseDurationMs: 45000,
+  });
+});
