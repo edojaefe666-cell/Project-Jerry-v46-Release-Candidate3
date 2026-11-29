@@ -299,7 +299,6 @@ function parseStrictPublicationDate(value: string): number | null {
   const match = /^(\\d{4})-(\\d{2})-(\\d{2})(?:T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(Z|[+-]\\d{2}:\\d{2}))?$/.exec(value);
   if (!match) return null;
   const [, yearText, monthText, dayText, hourText, minuteText, secondText, , zone] = match;
-  const year = Number(yearText), month = Number(monthText), day = Number(dayText);
   // Compare the parsed calendar date back to its canonical components.
   const calendarCheck = new Date(`${yearText}-${monthText}-${dayText}T00:00:00.000Z`);
   if (!Number.isFinite(calendarCheck.getTime()) ||
