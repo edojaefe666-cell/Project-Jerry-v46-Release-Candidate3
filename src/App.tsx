@@ -41,7 +41,6 @@ import type {
   DailySummaryReport,
   ExternalWalletConnection,
   Goal,
-  ExecutionGoal,
   HumanUnderstandingInsight,
   IncomeStream,
   InternetDominanceInsight,
@@ -57,6 +56,7 @@ import type {
   WalletTransaction,
   WorkspaceTab,
 } from './lib/types';
+import type { ExecutionGoal } from './lib/goalExecutionControlPlane';
 import { OwnerAvatar } from './components/OwnerAvatar';
 import { SecurityApprovals } from './components/SecurityApprovals';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
