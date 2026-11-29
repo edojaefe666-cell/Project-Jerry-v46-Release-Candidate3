@@ -3,7 +3,7 @@ import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
 import { verifyResearchClaim, type FactVerificationResult } from './researchEvidence.ts';
 import { resolveResearchPublisherIdentity } from './researchPublisherRegistry.ts';
-import { buildResearchMemoryEntry, createResearchMemoryId } from './researchMemory.ts';
+import { buildResearchMemoryEntry, createResearchMemoryId, type ResearchRetrievalSummary } from './researchMemory.ts';
 
 export interface ResearchReviewCandidate {
   claim: string;
@@ -70,6 +70,7 @@ export interface ResearchReviewResult {
   claims: FactVerificationResult[];
   memoryEntry: MemoryEntry;
   sourceCount: number;
+  retrievalSummary: ResearchRetrievalSummary | null;
 }
 
 /**
@@ -85,6 +86,7 @@ export function buildLiveResearchReview(input: {
   createdAt: string;
   candidates: unknown;
   sources: readonly ResearchSource[];
+  retrievalSummary?: ResearchRetrievalSummary;
 }): ResearchReviewResult {
   if (!Array.isArray(input.candidates) || input.candidates.length < 1 || input.candidates.length > 50) {
     throw new Error('Research review requires 1–50 candidate claims.');
@@ -133,11 +135,12 @@ export function buildLiveResearchReview(input: {
     return verifyResearchClaim({ claim: record.claim, evidence });
   });
   const memoryEntry = buildResearchMemoryEntry({
-    id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims }),
+    id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims, retrievalSummary: input.retrievalSummary }),
     topic: input.topic,
     createdAt: input.createdAt,
     claims,
     sources: input.sources,
+    retrievalSummary: input.retrievalSummary,
   });
-  return { topic: input.topic.trim(), claims, memoryEntry, sourceCount: sourceByUrl.size };
+  return { topic: input.topic.trim(), claims, memoryEntry, sourceCount: sourceByUrl.size, retrievalSummary: input.retrievalSummary ?? null };
 }
