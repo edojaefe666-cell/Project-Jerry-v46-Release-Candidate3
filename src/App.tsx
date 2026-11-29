@@ -1459,29 +1459,14 @@ export default function App() {
                   onUpdateUpgradeProposal={(id, updates) =>
                     commitState((prev) => {
                       const target = prev.selfUpgrades.find((u) => u.id === id);
-                      const isDeploying =
-                        updates.approvalStatus === 'approved_deployed' &&
-                        target &&
-                        target.approvalStatus !== 'approved_deployed';
+                      // Client-side workspace state must never record a deployment.
+                      // Only a separately verified release pipeline may do that.
+                      if (updates.approvalStatus === 'approved_deployed') return prev;
                       return {
                         ...prev,
                         selfUpgrades: prev.selfUpgrades.map((u) =>
                           u.id === id ? { ...u, ...updates } : u
                         ),
-                        memories: isDeploying
-                          ? [
-                              {
-                                id: `mem-${Date.now()}`,
-                                category: 'workflow',
-                                title: `Deployed Permitted Self-Upgrade (${target.language}): ${target.title}`,
-                                content: target.summary,
-                                outcome: 'success',
-                                tags: ['self-programming', target.language.toLowerCase()],
-                                createdAt: new Date().toISOString(),
-                              },
-                              ...prev.memories,
-                            ]
-                          : prev.memories,
                       };
                     })
                   }
