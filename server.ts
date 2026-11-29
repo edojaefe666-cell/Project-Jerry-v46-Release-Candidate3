@@ -2160,7 +2160,13 @@ async function startServer() {
     const ownerUid = req.user!.uid;
     const ownerEmail = req.user!.email ?? 'owner@jerry.workspace';
     const proposalId = String(req.params.id);
-    const existing = await bookPatchDeliveryStore.getDelivery(ownerUid, body.deliveryId);
+    let existing;
+    try {
+      existing = await bookPatchDeliveryStore.getDelivery(ownerUid, body.deliveryId);
+    } catch {
+      res.status(503).json({ error: 'Book patch review storage is unavailable.' });
+      return;
+    }
     if (existing) {
       res.setHeader('Cache-Control', 'no-store');
       res.json({ delivery: existing, replayed: true });
@@ -2184,10 +2190,24 @@ async function startServer() {
         return;
       }
 
-      const entries = await searchMemoryForUser(ownerUid, ownerEmail, {
-        area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade', limit: 1000,
-      });
-      const entry = entries.find(item => item.id === proposalId);
+      let entry: MemoryEntry | undefined;
+      let proposalCursor: { createdAt: string; id: string } | undefined;
+      let proposalHistoryComplete = false;
+      for (let page = 0; page < 21; page += 1) {
+        const batch = await searchMemoryForUser(ownerUid, ownerEmail, {
+          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+          limit: 1000, before: proposalCursor,
+        });
+        entry = batch.find(item => item.id === proposalId);
+        if (entry) break;
+        if (batch.length < 1000) { proposalHistoryComplete = true; break; }
+        const last = batch[batch.length - 1];
+        proposalCursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!entry && !proposalHistoryComplete) {
+        res.status(503).json({ error: 'Book proposal history exceeds the safe lookup limit. No patch was generated.' });
+        return;
+      }
       if (!entry) {
         res.status(404).json({ error: 'Book proposal was not found in this owner workspace.' });
         return;
@@ -2210,6 +2230,16 @@ async function startServer() {
 
       const proposal = saved.proposal;
       const configuration = providerConfigurationFromEnvironment(process.env);
+      const hostedProviderConfigured = Boolean(
+        configuration.google?.apiKey || configuration.openai?.apiKey || configuration.anthropic?.apiKey,
+      );
+      if (hostedProviderConfigured) {
+        assertHostedProviderSpendEnabled('Book-derived code proposal generation');
+        await reserveConfiguredProviderOperation(ownerUid);
+      } else if (!(configuration.local?.enabled && configuration.local.baseUrl)) {
+        res.status(503).json({ error: 'No approved model provider is configured. No patch was generated.' });
+        return;
+      }
       const generated = await generateWithModelFallback({
         task: 'coding',
         configuration,
