@@ -186,6 +186,33 @@ export function TasksRecovery({
     } finally { setLoadingExecutionHistory(false); }
   };
 
+  const handleLoadTrustedReceipts = async (executionId:string) => {
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/trusted-receipts');
+      const data=await response.json() as {items?:OwnerTrustedReceipt[];error?:string;providerSourceAuthenticityVerified?:boolean;realWorldOutcomeIndependentlyConfirmed?:boolean;retryAuthorized?:boolean;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if(!response.ok || !Array.isArray(data.items) || data.providerSourceAuthenticityVerified!==false || data.realWorldOutcomeIndependentlyConfirmed!==false || data.retryAuthorized!==false || data.dispatchPerformed!==false || data.externalActionsPerformed!==false) throw new Error(data.error || 'Trusted receipt history response failed its safety checks.');
+      setTrustedReceipts(current=>({...current,[executionId]:data.items!}));
+    } catch(error) { setFeedback(error instanceof Error ? error.message : 'Unable to load trusted provider receipts.'); }
+  };
+
+  const handleSubmitTrustedReceipt = async (executionId:string) => {
+    if(submittingTrustedReceiptId) return;
+    let receipt:unknown;
+    try { receipt=JSON.parse(trustedReceiptDrafts[executionId] ?? ''); } catch { setFeedback('The provider receipt must be valid JSON.'); return; }
+    const signatureHex=(trustedSignatureDrafts[executionId] ?? '').trim();
+    if(!receipt || typeof receipt!=='object' || !/^[a-f0-9]{128}$/i.test(signatureHex)) { setFeedback('Provide a receipt JSON object and a 128-character hexadecimal Ed25519 signature.'); return; }
+    setSubmittingTrustedReceiptId(executionId);
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/trusted-receipts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({receipt,signatureHex})});
+      const data=await response.json() as {error?:string;signatureVerified?:boolean;providerSourceAuthenticityVerified?:boolean;realWorldOutcomeIndependentlyConfirmed?:boolean;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;receipt?:OwnerTrustedReceipt};
+      if(!response.ok || data.signatureVerified!==true || data.providerSourceAuthenticityVerified!==false || data.realWorldOutcomeIndependentlyConfirmed!==false || data.ledgerStatusChanged!==false || data.retryAuthorized!==false || !data.receipt) throw new Error(data.error || 'Provider receipt was not safely verified.');
+      setTrustedReceiptDrafts(current=>({...current,[executionId]:''}));
+      setTrustedSignatureDrafts(current=>({...current,[executionId]:''}));
+      await handleLoadTrustedReceipts(executionId);
+      setFeedback('Provider receipt signature verified and recorded. This does not independently prove the external outcome or authorize retry.');
+    } catch(error) { setFeedback(error instanceof Error ? error.message : 'Unable to submit trusted provider receipt.'); }
+    finally { setSubmittingTrustedReceiptId(null); }
+  };
   const handleSaveExecutionReview = async (executionId:string,disposition:'reviewed'|'needs_follow_up') => {
     const note=(reviewDrafts[executionId] ?? '').trim();
     if (!note || savingReviewId) return;
