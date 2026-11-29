@@ -139,3 +139,39 @@ test('coverage marks one publisher and missing evidence conservatively', () => {
   const none = summarizeResearchCoverage([], []);
   assert.equal(none.status, 'no_sources');
 });
+
+test('does not count a parent domain and its subdomain as independent publishers', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://example.org/one', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+      { sourceUrl: 'https://news.example.org/two', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.independentSourceCount, 1);
+});
+
+test('does not count exact syndicated copies with identical normalized content twice', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://publisher-one.example/story', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1, contentFingerprint: 'a'.repeat(64) },
+      { sourceUrl: 'https://publisher-two.example/story', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1, contentFingerprint: 'a'.repeat(64) },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.independentSourceCount, 1);
+});
+
+test('rejects malformed content fingerprints rather than trusting them', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://publisher-one.example/story', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1, contentFingerprint: 'not-a-sha256' },
+      { sourceUrl: 'https://publisher-two.example/story', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  });
+  assert.equal(result.assessment, 'insufficient');
+  assert.equal(result.independentSourceCount, 1);
+});
