@@ -14,7 +14,7 @@ export type AdmittedTaskExecution = {
   approvalId: string;
   idempotencyKey: string;
   stopEpoch: number;
-  status: 'admitted';
+  status: 'admitted' | 'claimed' | 'executing' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted' | 'reconciliation_required';
   reused: boolean;
 };
 
@@ -23,6 +23,15 @@ const ACTIONS = new Set([
   'outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription',
   'contract', 'financial_commitment', 'confidential_external_share', 'high_impact_change',
 ]);
+const TASK_ACTION: Partial<Record<Task['kind'], string>> = {
+  financial: 'financial_commitment',
+  investment: 'financial_commitment',
+  purchase: 'purchase',
+  contract: 'contract',
+  external_communication: 'confidential_external_share',
+  deployment: 'high_impact_change',
+  device_action: 'high_impact_change',
+};
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -58,12 +67,8 @@ export function assertTaskExecutionAdmissionReady(input: {
   if (!task.authorizationId || task.authorizationId !== input.approvalId) {
     throw new Error('Task authorization reference must match the exact owner approval.');
   }
-  if (!ACTIONS.has(task.kind === 'financial' ? 'financial_commitment' :
-      task.kind === 'purchase' ? 'purchase' :
-      task.kind === 'investment' ? 'financial_commitment' :
-      task.kind === 'contract' ? 'contract' :
-      task.kind === 'external_communication' ? 'confidential_external_share' :
-      task.kind === 'deployment' || task.kind === 'device_action' ? 'high_impact_change' : '')) {
+  const requiredAction = TASK_ACTION[task.kind];
+  if (!requiredAction || !ACTIONS.has(requiredAction)) {
     throw new Error('Task kind is not in the explicitly supported high-impact execution registry.');
   }
   const byId = new Map(input.dependencies.map(dependency => [dependency.id, dependency]));
@@ -110,6 +115,38 @@ export async function admitTaskExecution(input: {
   const repository = new PostgresTaskRepository(db);
   const initialTask = await repository.get(input.taskId, input.tenantId);
   if (!initialTask) throw new Error('Task was not found in the authenticated owner tenant.');
+  if (initialTask.authorizationId !== input.approvalId) {
+    throw new Error('Task authorization reference must match the exact owner approval.');
+  }
+  const expectedScope = buildTaskExecutionApprovalScope({
+    task: initialTask, ownerUid, action: input.action, payload: input.payload,
+  });
+  const payloadSha256 = sha256(canonicalJson(input.payload));
+  const taskDefinitionSha256 = String(expectedScope.taskDefinitionSha256);
+  const approvalScopeSha256 = sha256(canonicalJson(expectedScope));
+  const existingBeforeReserve = await db.query<{
+    execution_id: string; task_id: string; owner_uid: string; action: string;
+    payload_sha256: string; task_definition_sha256: string; approval_id: string;
+    approval_scope_sha256: string; status: AdmittedTaskExecution['status']; stop_epoch: string;
+  }>(
+    `SELECT execution_id,task_id,owner_uid,action,payload_sha256,task_definition_sha256,
+            approval_id,approval_scope_sha256,status,stop_epoch
+     FROM jerry_task_executions WHERE tenant_id=$1 AND idempotency_key=$2`,
+    [input.tenantId,idempotencyKey],
+  );
+  if (existingBeforeReserve.rowCount) {
+    const row = existingBeforeReserve.rows[0];
+    if (row.task_id !== input.taskId || row.owner_uid !== ownerUid || row.action !== input.action ||
+        row.payload_sha256 !== payloadSha256 || row.task_definition_sha256 !== taskDefinitionSha256 ||
+        row.approval_id !== input.approvalId || row.approval_scope_sha256 !== approvalScopeSha256) {
+      throw new Error('Execution idempotency key was reused with a different owner, task, approval or payload.');
+    }
+    return {
+      executionId: row.execution_id, tenantId: input.tenantId, taskId: input.taskId,
+      approvalId: input.approvalId, idempotencyKey, stopEpoch: Number(row.stop_epoch),
+      status: row.status, reused: true,
+    };
+  }
   const initialDependencies = await Promise.all(initialTask.dependencyTaskIds.map(id => repository.get(id, input.tenantId)));
   assertTaskExecutionAdmissionReady({
     task: initialTask,
@@ -117,9 +154,9 @@ export async function admitTaskExecution(input: {
     ownerUid,
     approvalId: input.approvalId,
   });
-  const expectedScope = buildTaskExecutionApprovalScope({
-    task: initialTask, ownerUid, action: input.action, payload: input.payload,
-  });
+  if (TASK_ACTION[initialTask.kind] !== input.action) {
+    throw new Error('Requested action does not match the task kind approval policy.');
+  }
   const reservationId = stableReservationId(ownerUid, input.tenantId, idempotencyKey);
   const approval = await reserveTaskExecutionApproval({
     approvalId: input.approvalId,
@@ -197,7 +234,7 @@ export async function admitTaskExecution(input: {
       return {
         executionId: row.execution_id, tenantId: input.tenantId, taskId: input.taskId,
         approvalId: input.approvalId, idempotencyKey, stopEpoch: Number(row.stop_epoch),
-        status: row.status === 'admitted' ? 'admitted' : row.status as AdmittedTaskExecution['status'],
+        status: row.status as AdmittedTaskExecution['status'],
         reused: true,
       } as AdmittedTaskExecution;
     }, () => db.connect());
