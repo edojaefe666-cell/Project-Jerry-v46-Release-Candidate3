@@ -80,3 +80,28 @@ export async function reserveAuthorizedResearchRefreshOperation(input:{
  [input.authorizationId,owner(input.ownerUid),uuid(input.jobId),input.providerId,input.estimatedCostMicros]);
  const row=result.rows[0];return row?{reservedCostMicros:Number(row.reserved_cost_micros),reservedOperations:Number(row.reserved_operations)}:null;
 }
+
+/**
+ * Lock the queued job while creating its grant. This closes the race where a
+ * worker could claim a job between a separate status read and grant insertion.
+ */
+export async function createAuthorizationForQueuedResearchRefreshJob(input:ResearchRefreshAuthorizationScope):Promise<{
+ id:string;createdAt:string;job:{id:string;reviewId:string;topic:string};
+}>{
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const selected=await client.query(`SELECT id,review_id,topic,status FROM jerry_research_refresh_jobs
+   WHERE owner_uid=$1 AND id=$2 FOR UPDATE`,[owner(input.ownerUid),uuid(input.jobId)]);
+  const job=selected.rows[0];
+  if(!job)throw new Error('Research refresh job was not found in this owner workspace.');
+  if(job.status!=='queued')throw new Error('Only a queued research refresh job can receive authorization.');
+  if(job.review_id!==input.reviewId||job.topic!==input.topic)throw new Error('Authorization scope does not match the queued job.');
+  const authorization=await createResearchRefreshAuthorization(input,client);
+  await client.query('COMMIT');
+  return { ...authorization, job:{id:String(job.id),reviewId:String(job.review_id),topic:String(job.topic)} };
+ }catch(error){
+  await client.query('ROLLBACK').catch(()=>undefined);
+  throw error;
+ }finally{client.release();}
+}
