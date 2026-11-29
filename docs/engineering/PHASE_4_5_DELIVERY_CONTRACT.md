@@ -139,3 +139,11 @@ The remaining Phase 5 release gate is current-branch lint/build/test verificatio
 - Phase 5 must first ship in dry-run mode; dry-run records plans and simulated adapter decisions but never claims external execution.
 - Enable each real adapter separately, only after its threat model, permissions, rollback, audit evidence and owner approval contract pass review.
 - No production migration, paid service, spending, deployment or live external action is authorized by this plan.
+
+
+Trusted provider key lifecycle audit:
+- Added migration `0044_trusted_provider_key_audit.sql` with a platform-wide append-only audit ledger for trusted provider key registration and revocation.
+- Registration now inserts the public trust root and its `key_registered` audit event in the same database transaction. Revocation inserts the revocation row and `key_revoked` audit event in the same transaction.
+- Audit events bind provider name, key ID, actor, public-key fingerprint, allowed actions, event time, and revocation reason where applicable. They do not copy private keys or provider credentials.
+- Database triggers reject update/delete of lifecycle audit records. A read-only query returns the immutable event history.
+- Disposable-Postgres integration coverage asserts both registration and revocation audit events are present. This test has not yet run successfully in CI.
