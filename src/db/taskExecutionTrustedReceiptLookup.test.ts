@@ -90,7 +90,7 @@ test('matching signed receipt flows through immutable verifier/store without tas
     ownerUid,executionId,signal:signal(),database:db.pool,providerRegistry:registry,
     resolveProvider:async()=> 'trusted-provider',
     loadKeys:async()=>({} as never),
-    record:(async input=>{captured=input;return record as never;}) as never,
+    record:(async (input:{expectedProviderName:string;receipt:typeof receipt})=>{captured=input;return record as never;}) as never,
   });
   assert.equal(result.status,'verified_and_recorded');
   assert.equal(calls,1);
