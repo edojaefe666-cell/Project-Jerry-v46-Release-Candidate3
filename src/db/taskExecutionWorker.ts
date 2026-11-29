@@ -294,3 +294,108 @@ export async function validateClaimedTaskExecutionSnapshot(
   });
   return task;
 }
+
+export interface BeginTaskExecutionInput {
+  workerId: string;
+  leaseToken: string;
+  fencingToken: string;
+}
+
+/**
+ * Atomically consume the reserved owner approval and move a still-live claim
+ * into executing. Snapshot validation happens immediately before this short
+ * transaction; SQL then rechecks stop epoch, lease, fence, attempt and approval
+ * reservation to close the race before any provider adapter is called.
+ *
+ * This records authorization to begin; it does not dispatch a provider request.
+ */
+export async function beginTaskExecution(
+  pool: Pool,
+  claim: ClaimedTaskExecution,
+  input: BeginTaskExecutionInput,
+): Promise<boolean> {
+  const workerId = input.workerId.trim();
+  if (!workerId || workerId.length > 256 ||
+      input.leaseToken !== claim.leaseToken ||
+      input.fencingToken !== claim.fencingToken) {
+    throw new Error('Worker identity and the exact claimed lease credentials are required.');
+  }
+
+  await validateClaimedTaskExecutionSnapshot(pool, claim);
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const control = await client.query<{ stopped: boolean; epoch: string }>(
+      'SELECT stopped,epoch FROM jerry_execution_control WHERE id=1 FOR SHARE',
+    );
+    if (control.rowCount !== 1 || control.rows[0].stopped ||
+        Number(control.rows[0].epoch) !== claim.stopEpoch) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const approval = await client.query(
+      `UPDATE jerry_security_approvals
+       SET consumed_at=clock_timestamp(),reservation_id=NULL,reserved_at=NULL
+       WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved'
+         AND consumed_at IS NULL AND reservation_id=$4
+         AND scope_hash=$5
+         AND created_at >= clock_timestamp()-interval '15 minutes'
+       RETURNING id`,
+      [claim.approvalId,claim.ownerUid,claim.action,claim.approvalReservationId,claim.approvalScopeSha256],
+    );
+    if (approval.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const started = await client.query<{ tenant_id: string; attempt_count: number }>(
+      `UPDATE jerry_task_executions
+       SET status='executing',updated_at=clock_timestamp()
+       WHERE execution_id=$1 AND tenant_id=$2 AND task_id=$3
+         AND owner_uid=$4 AND approval_id=$5 AND approval_reservation_id=$6
+         AND status='claimed' AND stop_epoch=$7
+         AND fencing_token=$8::bigint
+         AND lease_token_sha256=$9
+         AND lease_expires_at > clock_timestamp()
+       RETURNING tenant_id,attempt_count`,
+      [
+        claim.executionId,claim.tenantId,claim.taskId,claim.ownerUid,
+        claim.approvalId,claim.approvalReservationId,claim.stopEpoch,
+        claim.fencingToken,createHash('sha256').update(input.leaseToken).digest('hex'),
+      ],
+    );
+    if (started.rowCount !== 1 || started.rows[0].attempt_count !== claim.attemptNumber) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const attempt = await client.query(
+      `SELECT 1 FROM jerry_task_execution_attempts
+       WHERE execution_id=$1 AND tenant_id=$2 AND attempt_number=$3
+         AND fencing_token=$4::bigint AND worker_id=$5
+         AND stop_epoch=$6 AND status='claimed'`,
+      [claim.executionId,claim.tenantId,claim.attemptNumber,claim.fencingToken,workerId,claim.stopEpoch],
+    );
+    if (attempt.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    await client.query(
+      `INSERT INTO jerry_task_execution_events
+       (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,worker_id,stop_epoch,details_json)
+       VALUES($1,$2,$3,$4,$5,'execution_started',$6,$7,$8::jsonb)`,
+      [randomUUID(),claim.executionId,claim.tenantId,claim.attemptNumber,
+       claim.fencingToken,workerId,claim.stopEpoch,
+       JSON.stringify({ approvalId: claim.approvalId, approvalConsumed: true })],
+    );
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
