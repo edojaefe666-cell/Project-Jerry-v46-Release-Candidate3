@@ -128,10 +128,15 @@ export async function runOneOwnerResearchRefreshJob(
     }
     const refreshedAt = new Date().toISOString();
     const refreshedReviewId = `refresh-${job.id}-${job.attemptCount}`;
+    const reviewDependencies = dependencies.createReviewDependencies(ownerUid, ownerEmail, authorization);
+    if (typeof reviewDependencies.beforeResearchProviderRequest !== 'function' ||
+        typeof reviewDependencies.reserveAuthorizedModelOperation !== 'function') {
+      throw new Error('Authorized refresh requires per-provider search and per-model reservation hooks. No provider work was started.');
+    }
     const result = await runOwnerResearchRefresh({
       ownerUid, ownerEmail, previousReview, topic: job.topic,
       refreshedReviewId, refreshedAt, signal: controller.signal,
-    }, dependencies.createReviewDependencies(ownerUid, ownerEmail, authorization));
+    }, reviewDependencies);
     if (controller.signal.aborted || leaseLost || cancelled || await dependencies.isEmergencyStopped()) {
       throw new Error('Research refresh stopped before job completion.');
     }
