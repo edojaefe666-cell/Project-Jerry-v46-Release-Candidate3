@@ -3,7 +3,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
 import dotenv from 'dotenv';
-import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
@@ -39,6 +38,7 @@ import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
+import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -64,9 +64,8 @@ import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
-import { reserveProviderTokens, settleProviderTokens, getProviderUsageAudit, type ProviderUsageReservation } from './src/db/providerUsageStore.ts';
-import { estimateProviderCostMicroUsd, reserveProviderCost, settleProviderCost, getProviderCostAudit, type ProviderCostReservation } from './src/db/providerCostStore.ts';
-import { parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.ts';
+import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
+import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
@@ -129,26 +128,6 @@ const PORT = (() => {
   return parsed;
 })();
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
-function isQuotaError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error);
-  return /429|RESOURCE_EXHAUSTED|quota/i.test(msg);
-}
-
 function formatCleanError(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : fallback;
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw)) {
@@ -160,78 +139,6 @@ function formatCleanError(error: unknown, fallback: string): string {
   return raw.slice(0, 200);
 }
 
-
-async function reserveDirectGeminiTokens(ownerUid: string, prompt: string): Promise<ProviderUsageReservation> {
-  const dailyLimitTokens = Number(process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT);
-  if (!Number.isSafeInteger(dailyLimitTokens) || dailyLimitTokens < 1) {
-    throw new Error('JERRY_DAILY_PROVIDER_TOKEN_LIMIT must be configured as a positive integer before Jerry can call external model providers.');
-  }
-  // Reserve a conservative UTF-8 input upper bound, framing overhead and the
-  // enforced output ceiling before the direct SDK request is sent.
-  const reserveTokens = Buffer.byteLength(prompt, 'utf8') + 512 + 2048;
-  return reserveProviderTokens({ ownerUid, reserveTokens, dailyLimitTokens });
-}
-
-async function settleDirectGeminiTokens(
-  reservation: ProviderUsageReservation,
-  response: { usageMetadata?: { totalTokenCount?: number } },
-): Promise<void> {
-  const actualTokens = Number(response.usageMetadata?.totalTokenCount);
-  if (!Number.isSafeInteger(actualTokens) || actualTokens < 0 || actualTokens > reservation.reservedTokens) return;
-  try {
-    await settleProviderTokens(reservation, actualTokens);
-  } catch {
-    // Preserve the full reservation when reconciliation is unavailable.
-  }
-}
-
-
-async function generateDirectGeminiWithBudget<T extends {
-  usageMetadata?: { totalTokenCount?: number; promptTokenCount?: number; candidatesTokenCount?: number };
-}>(
-  ownerUid: string,
-  prompt: string,
-  signal: AbortSignal,
-  generate: () => Promise<T>,
-): Promise<T> {
-  assertHostedProviderSpendEnabled('Google Gemini direct SDK');
-  const model = 'gemini-4-hydrogen';
-  const pricing = parseProviderPricingFromEnvironment(process.env.JERRY_PROVIDER_MODEL_PRICING_JSON);
-  const modelPricing = pricing[`google/${model}`];
-  const dailyLimitMicroUsd = Number(process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD);
-  if ((!modelPricing || !Number.isSafeInteger(dailyLimitMicroUsd) || dailyLimitMicroUsd < 1) &&
-      process.env.NODE_ENV === 'production') {
-    throw new Error('Explicit Google model pricing and JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD are required before direct Gemini execution.');
-  }
-
-  return withSharedExecutionLease(async () => {
-    if (signal.aborted) throw new Error('Jerry direct Gemini request cancelled by emergency stop.');
-    const tokenReservation = await reserveDirectGeminiTokens(ownerUid, prompt);
-    await reserveConfiguredProviderOperation(ownerUid);
-    let costReservation: ProviderCostReservation | undefined;
-    if (modelPricing && Number.isSafeInteger(dailyLimitMicroUsd) && dailyLimitMicroUsd > 0) {
-      const inputUpperBound = Buffer.byteLength(prompt, 'utf8') + 512;
-      const reserveMicroUsd = estimateProviderCostMicroUsd(inputUpperBound, 2048, modelPricing);
-      costReservation = await reserveProviderCost({ ownerUid, reserveMicroUsd, dailyLimitMicroUsd });
-    }
-
-    // The durable shared stop lease covers every budget reservation and the
-    // direct SDK request, preventing a cross-instance stop from racing admission.
-    const response = await generate();
-    await settleDirectGeminiTokens(tokenReservation, response);
-    const inputTokens = Number(response.usageMetadata?.promptTokenCount);
-    const outputTokens = Number(response.usageMetadata?.candidatesTokenCount);
-    if (costReservation && modelPricing &&
-        Number.isSafeInteger(inputTokens) && inputTokens >= 0 &&
-        Number.isSafeInteger(outputTokens) && outputTokens >= 0) {
-      const actualMicroUsd = estimateProviderCostMicroUsd(inputTokens, outputTokens, modelPricing);
-      try { await settleProviderCost(costReservation, actualMicroUsd); } catch {
-        // Keep the full conservative reservation if reconciliation is unavailable.
-      }
-    }
-    return response;
-  });
-}
 
 async function startServer() {
   const app = express();
@@ -1585,7 +1492,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, geminiConfigured: Boolean(getGeminiClient()) });
+    res.json({ ok: true, modelProvidersConfigured: resolveModelRoute('chat', providerConfigurationFromEnvironment(process.env)).length > 0 });
   });
 
   // Readiness is intentionally distinct from liveness: a process can be
