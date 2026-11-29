@@ -45,6 +45,22 @@ export class TaskExecutionProviderRegistry {
     return entry.provider;
   }
 
+  /** Resolve an action only when exactly one registered provider owns it. */
+  resolveAction(action: string): { name: string; provider: TaskExecutionProvider } | null {
+    const matches = [...this.providers.values()].filter(entry => entry.actions.includes(action));
+    if (matches.length !== 1) return null;
+    return { name: matches[0].name, provider: matches[0].provider };
+  }
+
+  /** Actions with exactly one provider, safe to offer to the worker claim query. */
+  listUnambiguousActions(): string[] {
+    const counts = new Map<string, number>();
+    for (const entry of this.providers.values()) {
+      for (const action of entry.actions) counts.set(action, (counts.get(action) ?? 0) + 1);
+    }
+    return [...counts].filter(([, count]) => count === 1).map(([action]) => action).sort();
+  }
+
   list(): Array<{ name: string; actions: string[] }> {
     return [...this.providers.values()].map(entry => ({
       name: entry.name,
