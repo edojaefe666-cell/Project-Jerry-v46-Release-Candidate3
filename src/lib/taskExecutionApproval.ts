@@ -1,0 +1,105 @@
+import { createHash } from 'node:crypto';
+import {
+  releaseSharedApprovalReservation,
+  reserveSharedApproval,
+  type SharedApproval,
+  type SharedHighImpactAction,
+} from '../db/approvalStore.ts';
+import type { Task } from './orchestration/model.ts';
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => [key, canonicalize(item)]));
+  }
+  return value;
+}
+
+function canonicalJson(value: unknown): string {
+  const encoded = JSON.stringify(canonicalize(value));
+  if (encoded === undefined) throw new Error('Task approval scope must be JSON serializable.');
+  return encoded;
+}
+
+function sha256(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+/** Immutable approval scope for one exact task dispatch and external action payload. */
+export function buildTaskExecutionApprovalScope(input: {
+  task: Task;
+  ownerUid: string;
+  action: SharedHighImpactAction;
+  payload: Record<string, unknown>;
+}): Record<string, unknown> {
+  const ownerUid = input.ownerUid.trim();
+  if (!ownerUid || ownerUid.length > 256) throw new Error('Authenticated owner UID is required.');
+  if (!input.task.id || !input.task.tenantId || !Number.isInteger(input.task.version) || input.task.version < 1) {
+    throw new Error('A persisted task identity, tenant and positive version are required.');
+  }
+  if (!input.payload || Array.isArray(input.payload) || typeof input.payload !== 'object' ||
+      Object.keys(input.payload).length === 0) {
+    throw new Error('The exact external action payload is required for task approval.');
+  }
+  const payloadJson = canonicalJson(input.payload);
+  return {
+    kind: 'jerry_task_execution',
+    ownerUid,
+    taskId: input.task.id,
+    tenantId: input.task.tenantId,
+    taskVersion: input.task.version,
+    taskKind: input.task.kind,
+    action: input.action,
+    payloadSha256: sha256(payloadJson),
+    allowedScopes: [...input.task.resourceBudget.allowedScopes].sort(),
+    maxUsdMinor: input.task.resourceBudget.maxUsdMinor,
+  };
+}
+
+/** Reject approvals that are broad, stale, cross-tenant, or bound to another action/payload. */
+export function assertTaskExecutionApprovalMatches(
+  approval: SharedApproval,
+  expected: Record<string, unknown>,
+  ownerUid: string,
+  action: SharedHighImpactAction,
+): void {
+  if (approval.ownerUid !== ownerUid || approval.action !== action || approval.status !== 'approved' ||
+      approval.consumedAt || approval.reservationId) {
+    throw new Error('Owner task approval is not active, unconsumed and correctly bound.');
+  }
+  const expectedHash = sha256(canonicalJson(expected));
+  if (!approval.scope || approval.scopeHash !== expectedHash ||
+      canonicalJson(approval.scope) !== canonicalJson(expected)) {
+    throw new Error('Owner approval does not exactly match this task, tenant, version, action and payload.');
+  }
+}
+
+/**
+ * Reserve only an exact task-scoped owner approval. A missing expected scope is
+ * never passed to the shared approval store. Reservation remains single-use.
+ */
+export async function reserveTaskExecutionApproval(input: {
+  approvalId: string;
+  reservationId: string;
+  ownerUid: string;
+  action: SharedHighImpactAction;
+  expectedScope: Record<string, unknown>;
+}): Promise<SharedApproval | null> {
+  const approval = await reserveSharedApproval(
+    input.approvalId,
+    input.action,
+    input.ownerUid,
+    input.reservationId,
+    input.expectedScope,
+  );
+  if (!approval) return null;
+  try {
+    assertTaskExecutionApprovalMatches(approval, input.expectedScope, input.ownerUid, input.action);
+    return approval;
+  } catch (error) {
+    await releaseSharedApprovalReservation(input.approvalId, input.ownerUid, input.reservationId);
+    throw error;
+  }
+}
