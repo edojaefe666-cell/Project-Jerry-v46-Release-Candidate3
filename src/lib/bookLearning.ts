@@ -219,7 +219,7 @@ export function enrichBookLessonMemoryEntry(
   return {
     ...existing,
     content: `${existing.content}\n\n${source}`,
-    tags: [...new Set([...existing.tags, 'book-learning', `book-id:${book.id}`, sourceKey])].slice(0, 30),
+    tags: [...new Set([...existing.tags.slice(0, 27), 'book-learning', `book-id:${book.id}`, sourceKey])].slice(0, 30),
   };
 }
 
@@ -334,9 +334,32 @@ export async function learnFromBookText(options: {
       options.createdAt,
     ),
   );
+  const lessonMemoryIdByTitle = new Map<string, string>();
+  for (const candidate of allLessons) {
+    const key = candidate.title.trim().toLocaleLowerCase();
+    if (lessonMemoryIdByTitle.has(key)) continue;
+    const newIndex = deduplicated.newLessons.findIndex(item =>
+      item.title.trim().toLocaleLowerCase() === key && item.lesson === candidate.lesson);
+    if (newIndex >= 0) {
+      lessonMemoryIdByTitle.set(key, newLessonEntries[newIndex].id);
+      continue;
+    }
+    const match = deduplicated.matches.find(item =>
+      item.candidate.title.trim().toLocaleLowerCase() === key && item.candidate.lesson === candidate.lesson);
+    if (!match) continue;
+    const matchedId = match.matchedMemoryId.startsWith('new:')
+      ? newLessonEntries[Number(match.matchedMemoryId.slice(4))]?.id
+      : match.matchedMemoryId;
+    if (matchedId) lessonMemoryIdByTitle.set(key, matchedId);
+  }
+  const linkedSuggestions = allSuggestions.flatMap(suggestion => {
+    const linkedIds = suggestion.lessonIds.map(title => lessonMemoryIdByTitle.get(title.trim().toLocaleLowerCase()));
+    if (!linkedIds.length || linkedIds.some(id => !id)) return [];
+    return [{ ...suggestion, lessonIds: [...new Set(linkedIds as string[])] }];
+  });
   const codeUpgradeProposals = createBookCodeUpgradeProposals(
     options.book,
-    allSuggestions,
+    linkedSuggestions,
     options.existingUpgradeFingerprints ?? [],
   ).map((proposal, index) => ({
     ...proposal,
