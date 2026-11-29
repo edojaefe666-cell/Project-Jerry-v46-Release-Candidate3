@@ -234,3 +234,12 @@ Stage 6.6 multi-provider research orchestration:
 - Added tests for deterministic merge order, duplicate URLs, partial provider failure, total provider failure, cancellation, duplicate adapter rejection and Tavily adapter behavior.
 - No second live search provider is configured by default. The framework supports independently configured adapters, but Jerry must not claim multi-provider corroboration until separate providers are actually configured and their source provenance is preserved.
 - Provider failures are represented with generic codes rather than raw exception messages to avoid leaking upstream response data or credentials into owner-facing research reports.
+
+
+Stage 6.7 retrieval provenance and immutable research lineage:
+- Each merged source records the configured provider IDs that returned that exact normalized URL. Duplicate URLs merge their provider attribution without duplicating the source record.
+- Retrieval-provider attribution is explicitly provenance only. Two search services returning the same article do not become two independent publishers and cannot inflate the evidence count.
+- The multi-provider result cap is aligned with the existing five-source research review and memory contract, preventing a valid provider fan-out from producing a downstream oversized-review failure.
+- Research memory source manifests persist sorted, deduplicated provider IDs. Provider provenance is included in the deterministic research-memory identity, so a changed retrieval lineage creates a distinct immutable snapshot.
+- Memory validation rejects malformed provider IDs and caps the number of provider attributions. Legacy sources without provider metadata remain valid and are represented with an empty provider list.
+- Tests cover duplicate URL provider attribution, persisted manifest provenance, malformed IDs, and identity changes when provenance changes.
