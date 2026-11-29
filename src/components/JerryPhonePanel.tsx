@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Phone, MessageSquare, Voicemail, RefreshCw, Wifi, WifiOff, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
-import { registerNativeIncomingVoice, requestNativeIncomingCallNotifications } from '../lib/nativeDeviceSigning';
+import { acceptNativeIncomingVoice, disconnectNativeIncomingVoice, registerNativeIncomingVoice, rejectNativeIncomingVoice, requestNativeIncomingCallNotifications } from '../lib/nativeDeviceSigning';
 
 type PhoneStatus = {
   provider: 'twilio';
@@ -30,6 +30,7 @@ type JerryVoicemail = {
   voicemail_duration_seconds: number | null;
   byte_size: number;
 };
+type IncomingCall = { callSid: string };
 type PhoneMessage = {
   id: string;
   direction: 'inbound' | 'outbound';
@@ -63,6 +64,10 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
   const [approvedDeviceRegistrationId, setApprovedDeviceRegistrationId] = useState<string | null>(null);
   const [registeringIncomingVoice, setRegisteringIncomingVoice] = useState(false);
   const [voiceRegistrationNotice, setVoiceRegistrationNotice] = useState<string | null>(null);
+  const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
+  const [callState, setCallState] = useState<string | null>(null);
+  const [callActionBusy, setCallActionBusy] = useState(false);
+  const [callActionNotice, setCallActionNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!idToken) {
