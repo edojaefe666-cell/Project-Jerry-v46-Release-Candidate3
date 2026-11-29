@@ -34,7 +34,7 @@ export function createAuthorizedResearchRefreshDependencies(input: {
   }
   const reserveSearch = async (providerId: string) => {
     const estimate = input.estimateSearchCostMicros(providerId);
-    if (!Number.isSafeInteger(estimate) || estimate < 0 || estimate > 1_000_000_000_000) {
+    if (!Number.isSafeInteger(estimate) || estimate < 1 || estimate > 1_000_000_000_000) {
       throw new Error('A valid conservative cost estimate is required for every research provider.');
     }
     const reserved = await reserveAuthorizedResearchRefreshOperation({
