@@ -4,10 +4,13 @@ import type { FactVerificationResult } from './researchEvidence.ts';
 
 export function createResearchMemoryId(input: {
   topic: string;
+  createdAt: string;
   sources: readonly { title?: string; url: string; publishedDate?: string | null; content: string }[];
   claims: readonly FactVerificationResult[];
 }): string {
   const topic = input.topic.trim().toLowerCase().replace(/\s+/g, ' ');
+  const createdAt = new Date(input.createdAt);
+  if (Number.isNaN(createdAt.getTime())) throw new Error('Research identity timestamp is invalid.');
   if (!topic || input.sources.length < 1 || input.sources.length > 5) {
     throw new Error('Research identity requires a topic and 1–5 sources.');
   }
@@ -26,7 +29,7 @@ export function createResearchMemoryId(input: {
     reasons: [...claim.reasons].sort(),
   })).sort((a, b) => a.claim.localeCompare(b.claim));
   const digest = createHash('sha256')
-    .update(JSON.stringify({ topic, sources, claims }))
+    .update(JSON.stringify({ topic, reviewedAt: createdAt.toISOString(), sources, claims }))
     .digest('hex');
   return `research-${digest}`;
 }
