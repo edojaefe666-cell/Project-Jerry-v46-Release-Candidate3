@@ -26,6 +26,7 @@ type OwnerExecutionHistory = {
 type OwnerReconciliation = { reconciliationId:string; executionId:string; decision:'confirmed_effect'|'confirmed_no_effect'|'unresolved'; evidenceSource:string; evidenceReference:string; evidenceSha256:string; observedAt:string; ownerStatement:string; createdAt:string };
 type ReconciliationDraft = { decision:'confirmed_effect'|'confirmed_no_effect'|'unresolved'; evidenceSource:'provider_dashboard'|'bank_statement'|'blockchain_explorer'|'recipient_confirmation'|'service_record'|'other'; evidenceReference:string; evidenceSha256:string; observedAt:string; ownerStatement:string };
 type EvidenceIntegrityCheck = { integrityCheckId:string; reconciliationId:string; executionId:string; claimedSha256:string; computedSha256:string; contentBytes:number; integrityMatches:boolean; checkedAt:string };
+type OwnerTrustedReceipt = { trustedReceiptId:string; executionId:string; providerName:string; keyId:string; receiptId:string; action:string; outcome:'accepted'|'rejected'|'settled'|'not_found'; externalReference:string|null; issuedAt:string; expiresAt:string; signedReceiptSha256:string; signatureSha256:string; recordedAt:string };
 type CanonicalDryRun = {
   mode: 'dry_run';
   dryRunId: string;
@@ -126,6 +127,10 @@ export function TasksRecovery({
   const [evidenceContentDrafts,setEvidenceContentDrafts] = useState<Record<string,string>>({});
   const [integrityChecks,setIntegrityChecks] = useState<Record<string,EvidenceIntegrityCheck[]>>({});
   const [checkingEvidenceId,setCheckingEvidenceId] = useState<string|null>(null);
+  const [trustedReceipts,setTrustedReceipts] = useState<Record<string,OwnerTrustedReceipt[]>>({});
+  const [trustedReceiptDrafts,setTrustedReceiptDrafts] = useState<Record<string,string>>({});
+  const [trustedSignatureDrafts,setTrustedSignatureDrafts] = useState<Record<string,string>>({});
+  const [submittingTrustedReceiptId,setSubmittingTrustedReceiptId] = useState<string|null>(null);
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
