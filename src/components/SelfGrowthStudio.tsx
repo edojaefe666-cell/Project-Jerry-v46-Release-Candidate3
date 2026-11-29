@@ -280,26 +280,20 @@ export function SelfGrowthStudio({
         },
         body: JSON.stringify({}),
       });
-      const data = (await response.json()) as {
-        securityAuditPassed: boolean;
-        securityAuditNotes: string;
-        testStatus: 'passed' | 'failed';
-        testReport: string;
-        sourceSha256?: string;
-        testSha256?: string;
-        verificationDigest?: string;
-        verifiedAt?: string;
-      };
+      const data = (await response.json()) as { proposal?: SelfUpgradeProposal; error?: string };
+      if (!response.ok || !data.proposal) throw new Error(data.error || 'Self-upgrade verification failed.');
       onUpdateUpgradeProposal(proposal.id, {
-        securityAuditPassed: data.securityAuditPassed,
-        securityAuditNotes: data.securityAuditNotes,
-        testStatus: data.testStatus,
-        testReport: data.testReport,
-        sourceSha256: data.sourceSha256,
-        testSha256: data.testSha256,
-        verificationDigest: data.verificationDigest,
-        verifiedAt: data.verifiedAt,
+        securityAuditPassed: data.proposal.securityAuditPassed,
+        securityAuditNotes: data.proposal.securityAuditNotes,
+        testStatus: data.proposal.testStatus,
+        testReport: data.proposal.testReport,
+        sourceSha256: data.proposal.sourceSha256,
+        testSha256: data.proposal.testSha256,
+        verificationDigest: data.proposal.verificationDigest,
+        verifiedAt: data.proposal.verifiedAt,
       });
+    } catch (error) {
+      setCodeError(error instanceof Error ? error.message : 'Self-upgrade verification failed.');
     } finally {
       setVerifyingId(null);
     }
