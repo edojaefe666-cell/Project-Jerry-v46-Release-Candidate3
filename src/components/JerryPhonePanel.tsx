@@ -14,7 +14,13 @@ type PhoneStatus = {
   activatedAt: string | null;
   paidActivationAllowed: false;
 };
-type JerryVoicemail = {\n  id: string;\n  created_at: string;\n  voicemail_duration_seconds: number | null;\n  byte_size: number;\n};\ntype PhoneMessage = {
+type JerryVoicemail = {
+  id: string;
+  created_at: string;
+  voicemail_duration_seconds: number | null;
+  byte_size: number;
+};
+type PhoneMessage = {
   id: string;
   direction: 'inbound' | 'outbound';
   from: string;
@@ -33,7 +39,11 @@ function readableDate(value: string | null): string {
 
 export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
   const [status, setStatus] = useState<PhoneStatus | null>(null);
-  const [messages, setMessages] = useState<PhoneMessage[]>([]);\n  const [voicemails, setVoicemails] = useState<JerryVoicemail[]>([]);\n  const [voicemailUrl, setVoicemailUrl] = useState<string | null>(null);\n  const [playingVoicemailId, setPlayingVoicemailId] = useState<string | null>(null);\n  const [voicemailNotice, setVoicemailNotice] = useState<string | null>(null);
+  const [messages, setMessages] = useState<PhoneMessage[]>([]);
+  const [voicemails, setVoicemails] = useState<JerryVoicemail[]>([]);
+  const [voicemailUrl, setVoicemailUrl] = useState<string | null>(null);
+  const [playingVoicemailId, setPlayingVoicemailId] = useState<string | null>(null);
+  const [voicemailNotice, setVoicemailNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
