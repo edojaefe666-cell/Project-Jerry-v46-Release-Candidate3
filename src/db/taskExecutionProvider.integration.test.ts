@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -168,7 +168,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     const uncertain=await admitAndClaim('uncertain-timeout');
     let uncertainCalls=0;
     const uncertainOutcome=await runClaimedTaskExecution({
-      pool,claim:uncertain.claim,workerId:'fake-provider-worker-uncertain',
+      pool,claim:uncertain.claim,workerId:'fake-provider-worker-uncertain-timeout',
       providerName:'deterministic-test-provider',
       provider:{
         execute:async()=>{
@@ -201,7 +201,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     });
     let beforeStopCalls=0;
     const beforeStopOutcome=await runClaimedTaskExecution({
-      pool,claim:beforeStop.claim,workerId:'fake-provider-worker-stop-before',
+      pool,claim:beforeStop.claim,workerId:'fake-provider-worker-owner-stop-before-dispatch',
       providerName:'deterministic-test-provider',
       provider:{execute:async()=>{
         beforeStopCalls += 1;
@@ -225,7 +225,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     const duringStop=await admitAndClaim('owner-stop-during-dispatch');
     let duringStopCalls=0;
     const duringStopOutcome=await runClaimedTaskExecution({
-      pool,claim:duringStop.claim,workerId:'fake-provider-worker-stop-during',
+      pool,claim:duringStop.claim,workerId:'fake-provider-worker-owner-stop-during-dispatch',
       providerName:'deterministic-test-provider',
       provider:{
         execute:async request=>{
@@ -286,7 +286,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
 
     const expiredBeforeDispatch=await admitAndClaim('recovery-executing-before-dispatch');
     assert.equal(await beginTaskExecution(pool,expiredBeforeDispatch.claim,{
-      workerId:'fake-provider-worker-recovery-before-dispatch',
+      workerId:'fake-provider-worker-recovery-executing-before-dispatch',
       leaseToken:expiredBeforeDispatch.claim.leaseToken,
       fencingToken:expiredBeforeDispatch.claim.fencingToken,
     }),true);
@@ -305,7 +305,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
 
     const expiredAfterDispatch=await admitAndClaim('recovery-executing-after-dispatch');
     assert.equal(await beginTaskExecution(pool,expiredAfterDispatch.claim,{
-      workerId:'fake-provider-worker-recovery-after-dispatch',
+      workerId:'fake-provider-worker-recovery-executing-after-dispatch',
       leaseToken:expiredAfterDispatch.claim.leaseToken,
       fencingToken:expiredAfterDispatch.claim.fencingToken,
     }),true);
