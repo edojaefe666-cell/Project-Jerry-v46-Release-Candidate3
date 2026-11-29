@@ -263,7 +263,6 @@ export async function runClaimedTaskExecution(
   let heartbeatLost = false;
 
   const renewOnce = async () => {
-    if (heartbeatStopped) return;
     try {
       const expiry = await renewTaskExecutionLease(pool,{
         executionId:claim.executionId,workerId,leaseToken:claim.leaseToken,
