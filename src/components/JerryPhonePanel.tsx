@@ -346,6 +346,40 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       </div>
 
       {error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}</div>}
+      {(incomingCall || ['connecting', 'connected', 'reconnecting'].includes(callState ?? '')) && (
+        <article className="rounded-2xl border border-cyan-200 bg-cyan-50 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-cyan-950">
+                {incomingCall ? 'Incoming call to Jerry' : callState === 'connected' ? 'Call connected' : callState === 'reconnecting' ? 'Reconnecting call' : 'Connecting call'}
+              </h3>
+              <p className="mt-1 text-sm text-cyan-900">
+                {incomingCall ? 'Answer only if you want to speak. Microphone permission is requested only when you tap Answer.' : 'The call is controlled from this device.'}
+              </p>
+              {callActionNotice && <p role="status" className="mt-2 text-sm text-cyan-900">{callActionNotice}</p>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {incomingCall && <>
+                <button type="button" onClick={() => void acceptIncomingCall()} disabled={callActionBusy || !serviceActive || !deviceOnline || !approvedDeviceRegistrationId}
+                  className="rounded-lg bg-cyan-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                  {callActionBusy ? 'Please wait…' : 'Answer'}
+                </button>
+                <button type="button" onClick={() => void rejectIncomingCall()} disabled={callActionBusy}
+                  className="rounded-lg border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-800 disabled:opacity-50">
+                  Reject
+                </button>
+              </>}
+              {!incomingCall && callState === 'connected' && (
+                <button type="button" onClick={() => void hangUpCall()} disabled={callActionBusy}
+                  className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                  {callActionBusy ? 'Ending…' : 'Hang up'}
+                </button>
+              )}
+            </div>
+          </div>
+        </article>
+      )}
+
 
       <div className="grid gap-4 sm:grid-cols-2">
         <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
