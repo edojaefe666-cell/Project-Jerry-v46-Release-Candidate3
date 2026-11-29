@@ -224,3 +224,13 @@ Stage 6.5 publisher identity and syndication registry:
 - Added registry validation/resolution tests and evidence-independence tests; registered them in the standard test script.
 - Registry identity metadata must be loaded from trusted server-owned code/configuration only. Do not accept it from browser clients, AI annotations, search snippets, or user-submitted source records.
 - Limitation: no publisher has been pre-certified in the default registry. Unknown sources continue to use conservative host-family grouping and must not be described as registry-verified. Registry records require ongoing review and dated authoritative references.
+
+
+Stage 6.6 multi-provider research orchestration:
+- Added a common read-only research search adapter interface and a deterministic multi-provider orchestrator. It queries up to eight configured adapters concurrently, merges in declared provider order, normalizes URLs, removes duplicate URLs, and bounds returned source text and result counts.
+- Partial provider outages preserve usable results while reporting attempted providers, successful providers, and non-sensitive failure codes. If every configured adapter fails, the operation fails rather than returning an empty success.
+- Owner cancellation is checked before and after provider fan-out, and the same AbortSignal is passed to each adapter. Each concrete adapter remains responsible for aborting its underlying network request.
+- Added a Tavily adapter over the existing bounded client; it does not introduce another provider credential or silently register a second provider.
+- Added tests for deterministic merge order, duplicate URLs, partial provider failure, total provider failure, cancellation, duplicate adapter rejection and Tavily adapter behavior.
+- No second live search provider is configured by default. The framework supports independently configured adapters, but Jerry must not claim multi-provider corroboration until separate providers are actually configured and their source provenance is preserved.
+- Provider failures are represented with generic codes rather than raw exception messages to avoid leaking upstream response data or credentials into owner-facing research reports.
