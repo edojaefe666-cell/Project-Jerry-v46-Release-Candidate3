@@ -64,7 +64,8 @@ export function createAuthorizedResearchRefreshDependencies(input: {
     retrieveSources: async (topic, signal, beforeProviderRequest) => searchAcrossResearchProviders({
       query: topic, providers: authorizedSearchProviders.map(provider => ({
         id: provider.id,
-        search: request => withSharedExecutionLease(() => provider.search(request)),
+        search: (request: { query: string; maxResults: number; signal?: AbortSignal }) =>
+          withSharedExecutionLease(() => provider.search(request)),
       })), maxResults: 5, signal,
       beforeProviderRequest: beforeProviderRequest ?? reserveSearch,
     }),
