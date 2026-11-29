@@ -166,6 +166,14 @@ test('financial task approval binds exact USD amount recipient and purpose', () 
     task: t, ownerUid, action: 'purchase',
     payload: { amountUsd: 42.5, recipient: 'vendor@example.invalid', purpose: 'short' },
   }), /exact USD amount, recipient and purpose/i);
+  assert.throws(() => buildTaskExecutionApprovalScope({
+    task: { ...t, resourceBudget: { ...t.resourceBudget, maxUsdMinor: 1000 } },
+    ownerUid, action: 'purchase', payload,
+  }), /exceeds or lacks an explicit owner-approved task budget/i);
+  assert.throws(() => buildTaskExecutionApprovalScope({
+    task: { ...t, resourceBudget: { ...t.resourceBudget, maxUsdMinor: null } },
+    ownerUid, action: 'purchase', payload,
+  }), /exceeds or lacks an explicit owner-approved task budget/i);
 });
 
 test('bitcoin task approval binds exact asset network destination amount and fee', () => {
