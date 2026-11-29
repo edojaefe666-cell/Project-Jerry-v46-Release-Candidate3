@@ -261,3 +261,29 @@ test('predictive signals reject mixed valid and unsafe URLs, duplicates and over
   }, asOf);
   assert.equal(tooMany.direction, 'insufficient');
 });
+
+
+test('research coverage groups a publisher parent host and its subdomains as one source family', () => {
+  const report = summarizeResearchCoverage(
+    ['https://example.org/report', 'https://news.example.org/story', 'https://independent.example.net/report'],
+    [
+      { url: 'https://example.org/report', publishedDate: '2026-11-20' },
+      { url: 'https://news.example.org/story', publishedDate: '2026-11-21' },
+      { url: 'https://independent.example.net/report', publishedDate: '2026-11-22' },
+    ],
+  );
+  assert.equal(report.sourceCount, 3);
+  assert.deepEqual(report.independentPublisherDomains, ['example.org', 'independent.example.net']);
+  assert.equal(report.status, 'multi_publisher_unverified');
+});
+
+test('research coverage does not confuse unrelated hosts sharing a public suffix', () => {
+  const report = summarizeResearchCoverage(
+    ['https://publisher-one.co.uk/story', 'https://publisher-two.co.uk/story'],
+    [
+      { url: 'https://publisher-one.co.uk/story', publishedDate: null },
+      { url: 'https://publisher-two.co.uk/story', publishedDate: null },
+    ],
+  );
+  assert.deepEqual(report.independentPublisherDomains, ['publisher-one.co.uk', 'publisher-two.co.uk']);
+});
