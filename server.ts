@@ -2562,7 +2562,7 @@ async function startServer() {
 
   // Jerry Goal Engine: Generate an owner-reviewed 8-level plan using configured providers.
   app.post('/api/jerry/plan-goal', requireAuth, requireExecutionEnabled, goalPlanRateLimit, async (req: AuthRequest, res) => {
-    const { objective, availableCapitalUsd = 1000, weeklyHours = 10 } = req.body as {
+    const { objective, availableCapitalUsd = 0, weeklyHours = 10 } = req.body as {
       objective?: string;
       availableCapitalUsd?: number;
       weeklyHours?: number;
