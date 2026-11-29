@@ -113,6 +113,13 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      # Emit the actual Gradle signing certificate fingerprints so Firebase
+      # Google sign-in can be configured with the certificate used by this build.
+      # signingReport exposes public certificate fingerprints only, never keystore passwords.
+      - name: Report Android signing certificate fingerprints
+        working-directory: android-native
+        run: gradle --no-daemon :app:signingReport
+
       - name: Build debug and release APKs, run unit tests and lint
         working-directory: android-native
         env:
