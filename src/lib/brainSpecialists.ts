@@ -107,3 +107,25 @@ export function buildBrainSpecialistInstruction(specialist: BrainSpecialist): st
     ...specialist.boundaries.map((item) => '- ' + item),
   ].join('\n');
 }
+
+
+/**
+ * Selects a bounded team for requests that genuinely span multiple domains.
+ * The first member remains the lead specialist; additional members provide
+ * complementary review guidance and never add execution authority.
+ */
+export function selectBrainSpecialistTeam(message: string, task: ModelTask): BrainSpecialist[] {
+  const value = message.trim().toLowerCase();
+  const lead = selectBrainSpecialist(message, task);
+  const team: BrainSpecialist[] = [lead];
+  const add = (id: BrainSpecialistId) => {
+    if (!team.some((member) => member.id === id) && team.length < 4) team.push(SPECIALISTS[id]);
+  };
+
+  if (/\\b(security|privacy|vulnerability|threat|breach|incident|authentication|authorization|emergency stop)\\b/.test(value)) add('security_analyst');
+  if (/\\b(research|investigate|compare|evidence|sources|latest|benchmark|due diligence|market demand|competitor)\\b/.test(value)) add('researcher');
+  if (/\\b(plan|planning|roadmap|milestone|strategy|timeline|business plan|prioriti[sz]e)\\b/.test(value)) add('strategist');
+  if (/\\b(profit|revenue|expense|cash flow|wallet|bitcoin|invest|trading|budget|financial|transfer|spend|purchase|subscribe|borrow|payment|bank|portfolio)\\b/.test(value)) add('financial_analyst');
+  if (/\\b(project status|project progress|task tracking|backlog|sprint planning|blocked tasks|delivery status|workstream)\\b/.test(value)) add('project_manager');
+  return team;
+}
