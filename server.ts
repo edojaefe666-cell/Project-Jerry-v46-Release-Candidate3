@@ -4057,6 +4057,20 @@ async function startServer() {
       return;
     }
     const { interests, availableCapitalUsd } = parsedRequest.value;
+    const researchProviders = createConfiguredResearchProviders({
+      tavilyApiKey: process.env.TAVILY_API_KEY,
+      braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+      serperApiKey: process.env.SERPER_API_KEY,
+    });
+    if (researchProviders.length < 2) {
+      res.status(503).json({
+        status: 'unavailable', alerts: [],
+        error: 'Jerry Opportunity Radar requires at least two configured live search providers.',
+        configuredProviders: researchProviders.map(provider => provider.id),
+        requiredProviders: 2,
+      });
+      return;
+    }
 
     const execution = await registerSharedExecution();
     const cancelOnDisconnect = () => { if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Jerry Opportunity Radar client disconnected'); };
@@ -4066,7 +4080,7 @@ async function startServer() {
       const result = await runOpportunityRadar({
         interests,
         availableCapitalUsd,
-        researchApiKey: process.env.TAVILY_API_KEY,
+        researchProviders,
         ownerUid: req.user!.uid,
         configuration: providerConfigurationFromEnvironment(process.env),
         signal: execution.signal,
@@ -4110,9 +4124,9 @@ async function startServer() {
         alerts: persistedAlerts,
         modelUsed: result.modelUsed,
         researchProvider: 'multi-provider',
-        researchProviders: research.providersAttempted,
-        successfulResearchProviders: research.providersSucceeded,
-        failedResearchProviders: research.providerFailures,
+        researchProviders: result.researchProviders,
+        successfulResearchProviders: result.successfulResearchProviders,
+        failedResearchProviders: result.failedResearchProviders,
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         sources: result.sources,
       }));
