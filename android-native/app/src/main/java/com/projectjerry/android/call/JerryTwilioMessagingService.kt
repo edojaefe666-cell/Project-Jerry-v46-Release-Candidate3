@@ -9,7 +9,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import com.projectjerry.android.R
 import com.projectjerry.android.ui.MainActivity
 import com.twilio.voice.CallException
 import com.twilio.voice.CallInvite
@@ -66,7 +65,7 @@ class JerryTwilioMessagingService : FirebaseMessagingService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, INCOMING_CALL_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(android.R.drawable.sym_action_call)
             .setContentTitle("Incoming call to Jerry")
             .setContentText("Open Jerry to review the call.")
             .setCategory(NotificationCompat.CATEGORY_CALL)
