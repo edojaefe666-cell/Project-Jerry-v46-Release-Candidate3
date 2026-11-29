@@ -286,3 +286,47 @@ test('connectivity probe rejects duplicate adapters and reports cancellation wit
   assert.equal(called, false);
   assert.equal(result.providers[0].status, 'cancelled');
 });
+
+
+test('connectivity probe bounds adapters that ignore abort and redacts timeout details', async () => {
+  const result = await checkResearchProviderConnectivity({
+    timeoutMs: 100,
+    providers: [{ id: 'stalled-provider', search: async () => new Promise<readonly any[]>(() => {}) }],
+  });
+  assert.deepEqual(result.providers, [{
+    providerId: 'stalled-provider', status: 'failed', sourceCount: 0, failureCode: 'provider_request_failed',
+  }]);
+});
+
+test('connectivity probe returns promptly when an adapter ignores owner cancellation', async () => {
+  const controller = new AbortController();
+  const resultPromise = checkResearchProviderConnectivity({
+    timeoutMs: 5_000,
+    signal: controller.signal,
+    providers: [{
+      id: 'uncooperative-provider',
+      search: async () => new Promise<readonly any[]>(() => {}),
+    }],
+  });
+  setTimeout(() => controller.abort(new Error('owner stop')), 10);
+  const result = await resultPromise;
+  assert.equal(result.providers[0].status, 'cancelled');
+  assert.equal(result.providers[0].sourceCount, 0);
+});
+
+test('connectivity probe rejects malformed source records and invalid check timestamps', async () => {
+  const result = await checkResearchProviderConnectivity({
+    providers: [{
+      id: 'malformed-source-provider',
+      search: async () => [{ title: 'Bad', url: 'javascript:alert(1)', publishedDate: null, content: 'Extract' }],
+    }],
+  });
+  assert.deepEqual(result.providers[0], {
+    providerId: 'malformed-source-provider', status: 'failed', sourceCount: 0,
+    failureCode: 'provider_returned_invalid_source_list',
+  });
+  await assert.rejects(() => checkResearchProviderConnectivity({
+    checkedAt: new Date(Number.NaN),
+    providers: [{ id: 'valid-provider', search: async () => [] }],
+  }), /valid date/);
+});
