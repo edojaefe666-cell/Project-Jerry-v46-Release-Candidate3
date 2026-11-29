@@ -1,7 +1,7 @@
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
 import { verifyResearchClaim, type FactVerificationResult } from './researchEvidence.ts';
-import { buildResearchMemoryEntry } from './researchMemory.ts';
+import { buildResearchMemoryEntry, createResearchMemoryId } from './researchMemory.ts';
 
 export interface ResearchReviewCandidate {
   claim: string;
@@ -69,7 +69,7 @@ export function buildLiveResearchReview(input: {
     return verifyResearchClaim({ claim: record.claim, evidence });
   });
   const memoryEntry = buildResearchMemoryEntry({
-    id: input.id,
+    id: createResearchMemoryId({ topic: input.topic, sources: input.sources, claims }),
     topic: input.topic,
     createdAt: input.createdAt,
     claims,
