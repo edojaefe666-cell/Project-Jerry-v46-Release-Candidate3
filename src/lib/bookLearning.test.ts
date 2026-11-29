@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createBookCodeUpgradeFingerprint,\n  createBookCodeUpgradeProposals,
-  createBookLessonMemoryEntry,
+  createBookLessonMemoryEntry,\n  learnFromBookText,
   deduplicateBookLessons,
   splitBookTextIntoChunks,
   type BookCodeUpgradeSuggestion,
@@ -98,4 +98,48 @@ test('skips incomplete and previously proposed code upgrades', () => {
   ], [fingerprint]);
   assert.equal(proposal.applied, false);
   assert.equal(result.length, 0);
+});
+
+
+test('studies every book chunk before returning lessons and upgrade proposals', async () => {
+  const sourceText = ('A full book section with principles, examples, and practical methods.\\n\\n').repeat(500);
+  const calls: string[] = [];
+  const result = await learnFromBookText({
+    book,
+    sourceText,
+    existingLessons: [],
+    analyzeChunk: async chunk => {
+      calls.push(chunk.id);
+      return {
+        lessons: [{ title: 'Use evidence before deciding', lesson: 'Test assumptions against evidence before making a decision.' }],
+        upgradeSuggestions: [suggestion],
+      };
+    },
+    createId: (kind, index) => `${kind}-${index + 1}`,
+    createdAt: '2026-11-29T12:00:00.000Z',
+  });
+  assert.equal(result.sourceCoverage, 'complete');
+  assert.equal(result.processedChunkIds.length, result.totalChunks);
+  assert.deepEqual(calls, result.processedChunkIds);
+  assert.equal(result.newLessonEntries.length, 1);
+  assert.equal(result.codeUpgradeProposals.length, 1);
+  assert.equal(result.codeUpgradeProposals[0].applied, false);
+});
+
+test('does not claim complete book coverage when any chunk analysis fails', async () => {
+  const sourceText = ('A section of the book with enough material to split into chunks.\\n\\n').repeat(500);
+  let calls = 0;
+  await assert.rejects(() => learnFromBookText({
+    book,
+    sourceText,
+    existingLessons: [],
+    analyzeChunk: async () => {
+      calls += 1;
+      if (calls === 2) throw new Error('provider unavailable');
+      return { lessons: [], upgradeSuggestions: [] };
+    },
+    createId: (kind, index) => `${kind}-${index}`,
+    createdAt: '2026-11-29T12:00:00.000Z',
+  }), /provider unavailable/);
+  assert.equal(calls, 2);
 });
