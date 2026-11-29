@@ -85,10 +85,10 @@ export async function reserveAuthorizedResearchRefreshOperation(input:{
  * Lock the queued job while creating its grant. This closes the race where a
  * worker could claim a job between a separate status read and grant insertion.
  */
-export async function createAuthorizationForQueuedResearchRefreshJob(input:Omit<ResearchRefreshAuthorizationScope,'reviewId'|'topic'>):Promise<{
+export async function createAuthorizationForQueuedResearchRefreshJob(input:Omit<ResearchRefreshAuthorizationScope,'reviewId'|'topic'>,database:Pool=pool):Promise<{
  id:string;createdAt:string;job:{id:string;reviewId:string;topic:string};
 }>{
- const client=await pool.connect();
+ const client=await database.connect();
  try{
   await client.query('BEGIN');
   const selected=await client.query(`SELECT id,review_id,topic,status FROM jerry_research_refresh_jobs
