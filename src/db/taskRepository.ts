@@ -6,7 +6,13 @@ import type { Task, TaskStatus, UUID } from '../lib/orchestration/model.ts';
 import type { TaskRepository } from '../lib/orchestration/orchestrator.ts';
 
 function digestTask(task: Task): string {
-  return createHash('sha256').update(JSON.stringify(task), 'utf8').digest('hex');
+  // Exclude generated identity/timestamps so an exact client retry with the
+  // same idempotency key hashes to the same request even after a lost response.
+  const {
+    id, createdAt, updatedAt, createdBy, updatedBy, correlationId, causationId,
+    ...request
+  } = task;
+  return createHash('sha256').update(JSON.stringify(request), 'utf8').digest('hex');
 }
 
 function decodeTask(value: unknown): Task {
@@ -75,6 +81,17 @@ export class PostgresTaskRepository implements TaskRepository {
       [taskId, tenantId],
     );
     return result.rows[0] ? decodeTask(result.rows[0].task_json) : null;
+  }
+
+  async list(tenantId: UUID, limit = 50): Promise<Task[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error('Jerry task list limit must be an integer between 1 and 100.');
+    }
+    const result = await this.pool.query(
+      'SELECT task_json FROM jerry_tasks WHERE tenant_id=$1 ORDER BY updated_at DESC, created_at DESC LIMIT $2',
+      [tenantId, limit],
+    );
+    return result.rows.map((row) => decodeTask(row.task_json));
   }
 
   /** Atomically update the task version and append its immutable transition record. */
