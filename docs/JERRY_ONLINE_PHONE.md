@@ -164,7 +164,7 @@ The current code does **not** yet:
 - provision Twilio resources or perform paid API requests;
 - send outbound SMS or place outbound calls;
 - answer or route incoming voice calls;
-- provide a connected Android/WebRTC incoming-call client, invite acceptance/rejection controls, or a verified live-call UI. The new server-side permit endpoints are a security prerequisite only; they are not yet wired into the Android SDK and do not themselves answer a call;
+- provide a live inbound Dial/Client route or end-to-end verified live-call service. Native Twilio invite retention, owner-triggered accept/reject controls, microphone permission gating, call-state reporting and explicit hang-up are now implemented as development scaffolding, but the current inbound webhook remains voicemail-only;
 - configure Birmingham egress or verify an IP geolocation;
 - render a Jerry Online Phone screen in the Android app.
 
@@ -206,3 +206,16 @@ This is not a production-ready live-call path yet. The repository has no Firebas
 The Firebase messaging service now marks the Twilio registration as stale whenever Firebase rotates the FCM token. A successful owner-triggered Voice.register clears that marker. The app does not reuse an expired Voice token or automatically register in the background; after a token change, the owner must reopen Online Phone and explicitly register again so the backend can issue a fresh, approved incoming-only token.
 
 Before calling the SDK, the native bridge parses the backend JWT claims and checks the expected Jerry identity shape, Twilio account/key identifiers, incoming grant, push-credential SID and short expiry window. The backend remains the token issuer and Twilio performs its own signature validation during registration; this local check is an additional fail-closed guard, not a replacement for server authentication.
+
+
+### Native incoming-call lifecycle scaffold (not live routing)
+
+The Android development branch now includes:
+- Twilio FCM invite retention in process memory, cancellation handling, and a private app broadcast to the trusted Jerry activity.
+- A pending-call event that survives WebView startup/reload, without writing call invites or caller data to disk.
+- Explicit owner Answer and Reject controls in the Jerry phone panel; opening the notification alone never answers.
+- Before Answer can consume the server's call-specific, 30-second, single-use permit, Jerry requests microphone access from the trusted Android WebView. If permission is denied, the permit is not requested or consumed.
+- Native acceptance requires the matching retained CallInvite and already-granted Android microphone permission. Twilio call listener callbacks report connecting, connected, reconnecting, failed and disconnected states.
+- Explicit Hang up calls the Twilio SDK disconnect method; activity destruction also attempts safe call cleanup.
+
+**Important routing boundary:** the current inbound Twilio webhook intentionally still tells callers “NOT AVAILABLE” and offers voicemail. It does not return a live Dial/Client instruction, so this webhook does not yet deliver incoming client invites to the Android app. Do not infer live call answering from the native scaffold. Do not change the caller greeting or routing without separate owner direction. Firebase project configuration, Twilio Push Credential SID, provider resources, live routing approval and end-to-end tests remain outstanding. No number has been purchased or activated, and no paid resources are enabled.
