@@ -22,6 +22,53 @@ export function validateMemoryEntry(entry: MemoryEntry): string | null {
   return null;
 }
 
+export async function saveResearchMemoryEntryForUser(uid: string, email: string, entry: MemoryEntry): Promise<MemoryEntry> {
+  const validationError = validateMemoryEntry(entry);
+  if (validationError) throw new Error(validationError);
+  if (!entry.tags.includes('research') || !entry.tags.includes('evidence-review')) {
+    throw new Error('Immutable research persistence accepts only evidence-review memory entries.');
+  }
+  const user = await getOrCreateUser(uid, email);
+  const values = {
+    id: entry.id,
+    userId: user.id,
+    category: entry.category,
+    memoryArea: entry.area ?? memoryAreaForCategory(entry.category),
+    title: entry.title.trim(),
+    content: entry.content.trim(),
+    outcome: entry.outcome ?? null,
+    tags: entry.tags,
+    createdAt: new Date(entry.createdAt),
+    updatedAt: new Date(),
+  };
+  const inserted = await db.insert(memoryEntries).values(values)
+    .onConflictDoNothing({ target: memoryEntries.id })
+    .returning({ id: memoryEntries.id });
+  if (inserted.length) return entry;
+  const existing = await db.select({
+    id: memoryEntries.id,
+    category: memoryEntries.category,
+    memoryArea: memoryEntries.memoryArea,
+    title: memoryEntries.title,
+    content: memoryEntries.content,
+    outcome: memoryEntries.outcome,
+    tags: memoryEntries.tags,
+    createdAt: memoryEntries.createdAt,
+  }).from(memoryEntries)
+    .where(and(eq(memoryEntries.id, entry.id), eq(memoryEntries.userId, user.id)))
+    .limit(1);
+  if (!existing[0]) throw new Error('Research memory identity is already owned by another workspace.');
+  const row = existing[0];
+  return {
+    ...row,
+    category: row.category as MemoryEntry['category'],
+    area: row.memoryArea as JerryMemoryArea,
+    outcome: row.outcome as MemoryEntry['outcome'],
+    tags: row.tags as string[],
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 export async function saveMemoryEntryForUser(uid: string, email: string, entry: MemoryEntry): Promise<MemoryEntry> {
   const validationError = validateMemoryEntry(entry);
   if (validationError) throw new Error(validationError);
