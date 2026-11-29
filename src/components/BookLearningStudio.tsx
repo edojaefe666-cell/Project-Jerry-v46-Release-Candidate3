@@ -42,7 +42,7 @@ export function BookLearningStudio() {
       const proposalData = await proposalResponse.json() as { proposals?: UpgradeProposal[]; error?: string };
       if (!fileResponse.ok || !Array.isArray(fileData.files)) throw new Error(fileData.error || 'Private vault files could not be loaded.');
       if (!proposalResponse.ok || !Array.isArray(proposalData.proposals)) throw new Error(proposalData.error || 'Book proposals could not be loaded.');
-      setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown'].includes(file.contentType) || /\\.(pdf|txt|md)$/i.test(file.fileName)));
+      setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown'].includes(file.contentType) || /\.(pdf|txt|md)$/i.test(file.fileName)));
       setProposals(proposalData.proposals);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Book learning data is unavailable.');
@@ -119,7 +119,7 @@ export function BookLearningStudio() {
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <label className="space-y-1 text-xs text-slate-600">Private book file
-          <select value={selectedFileId} onChange={event => { setSelectedFileId(event.target.value); const file = files.find(item => item.id === event.target.value); if (file && !title) setTitle(file.fileName.replace(/\\.(pdf|txt|md)$/i, '')); }} disabled={loading || busy} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
+          <select value={selectedFileId} onChange={event => { setSelectedFileId(event.target.value); const file = files.find(item => item.id === event.target.value); if (file && !title) setTitle(file.fileName.replace(/\.(pdf|txt|md)$/i, '')); }} disabled={loading || busy} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm">
             <option value="">Choose from private vault…</option>
             {files.map(file => <option key={file.id} value={file.id}>{file.fileName} ({Math.ceil(file.byteSize / 1024)} KB)</option>)}
           </select>
