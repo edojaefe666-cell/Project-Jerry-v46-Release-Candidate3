@@ -17,7 +17,7 @@ function topicHash(topic:string):string{return createHash('sha256').update(topic
 function validate(input:ResearchRefreshAuthorizationScope):void{
  if(!input.reviewId.trim()||input.reviewId.length>160||!input.topic.trim()||input.topic.length>240||
  !Number.isSafeInteger(input.maxCostMicros)||input.maxCostMicros<0||input.maxCostMicros>1_000_000_000_000||
- !Number.isSafeInteger(input.maxOperations)||input.maxOperations<2||input.maxOperations>20||
+ !Number.isSafeInteger(input.maxOperations)||input.maxOperations<3||input.maxOperations>20||
  !Array.isArray(input.allowedProviderIds)||input.allowedProviderIds.length<1||input.allowedProviderIds.length>10||
  input.allowedProviderIds.some(x=>typeof x!=='string'||! /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(x))||
  new Set(input.allowedProviderIds).size!==input.allowedProviderIds.length)throw new Error('Research refresh authorization scope is invalid.');
