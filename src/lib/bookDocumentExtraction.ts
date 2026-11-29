@@ -201,10 +201,10 @@ export function extractBookDocument(input: {
   if (type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || name.endsWith('.docx')) return extractZipBookText(input.bytes, 'docx');
   if (type === 'application/epub+zip' || name.endsWith('.epub')) return extractZipBookText(input.bytes, 'epub');
   if (type === 'text/plain' || type === 'text/markdown' || name.endsWith('.txt') || name.endsWith('.md')) {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(input.bytes).replace(/^\\uFEFF/, '').trim();
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(input.bytes).replace(/^\uFEFF/, '').trim();
     if (!text) throw new Error('The selected text document is empty.');
     if (text.length > 5_000_000) throw new Error('Book text exceeds the 5 MB learning limit.');
     return { text, format: 'text', warnings: [] };
   }
-  throw new Error('Supported book formats are selectable-text PDF, TXT and Markdown. EPUB, DOCX and scanned-PDF OCR are not yet supported.');
+  throw new Error('Supported book formats are selectable-text PDF, TXT, Markdown, EPUB and DOCX. Scanned-PDF OCR is not yet available.');
 }
