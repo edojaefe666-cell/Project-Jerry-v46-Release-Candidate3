@@ -90,7 +90,9 @@ test('voicemail TwiML includes a caller notice, bounded recording and validated 
     'https://jerry.example.com/api/jerry/phone/webhooks/twilio/voicemail/recording?source=twilio&v=1',
     'https://jerry.example.com/api/jerry/phone/webhooks/twilio/voice/action',
   );
-  assert.match(xml, /Live app calling is not available yet/);
+  assert.match(xml, /NOT AVAILABLE/);
+  assert.match(xml, /Please leave a message after the tone/);
+  assert.doesNotMatch(xml, /Live app calling is not available yet/);
   assert.match(xml, /maxLength="120"/);
   assert.match(xml, /playBeep="true"/);
   assert.match(xml, /recordingStatusCallback="https:\/\/jerry\.example\.com\/api\/jerry\/phone\/webhooks\/twilio\/voicemail\/recording\?source=twilio&amp;v=1"/);
