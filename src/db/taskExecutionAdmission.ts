@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
-import { releaseSharedApprovalReservation } from './approvalStore.ts';
+import { appendSharedSecurityAuditInTransaction, releaseSharedApprovalReservation } from './approvalStore.ts';
 import { buildTaskExecutionApprovalScope, reserveTaskExecutionApproval } from '../lib/taskExecutionApproval.ts';
 import type { Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -190,59 +190,81 @@ export async function admitTaskExecution(input: {
       if (canonicalJson(currentScope) !== canonicalJson(expectedScope)) {
         throw new Error('Task definition changed after owner approval; a new exact approval is required.');
       }
-      const owner = await db.query<{ owner_user_id: number }>(
-        'SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1',
-        [input.tenantId],
-      );
-      if (owner.rowCount !== 1) throw new Error('Authenticated owner tenant mapping is missing or ambiguous.');
+      const client = await db.connect();
+      try {
+        await client.query('BEGIN');
+        const owner = await client.query<{ owner_user_id: number }>(
+          'SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1',
+          [input.tenantId],
+        );
+        if (owner.rowCount !== 1) throw new Error('Authenticated owner tenant mapping is missing or ambiguous.');
 
-      const executionId = randomUUID();
-      const payloadSha256 = sha256(canonicalJson(input.payload));
-      const taskDefinitionSha256 = String(expectedScope.taskDefinitionSha256);
-      const approvalScopeSha256 = sha256(canonicalJson(expectedScope));
-      const inserted = await db.query(
-        `INSERT INTO jerry_task_executions
-         (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,
-          payload_sha256,payload_json,task_definition_sha256,approval_id,approval_reservation_id,
-          approval_scope_sha256,status,max_attempts,stop_epoch)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,'admitted',$14,$15)
-         ON CONFLICT (tenant_id,idempotency_key) DO NOTHING
-         RETURNING execution_id,status`,
-        [executionId,input.tenantId,input.taskId,owner.rows[0].owner_user_id,ownerUid,
-          idempotencyKey,input.action,payloadSha256,canonicalJson(input.payload),taskDefinitionSha256,
-          input.approvalId,reservationId,approvalScopeSha256,
-          Math.min(currentTask.maxAttempts,currentTask.resourceBudget.maxAttempts),lease.epoch],
-      );
-      if (inserted.rowCount === 1) {
-        return {
-          executionId: inserted.rows[0].execution_id,
-          tenantId: input.tenantId, taskId: input.taskId, approvalId: input.approvalId,
-          idempotencyKey, stopEpoch: lease.epoch, status: 'admitted', reused: false,
+        const executionId = randomUUID();
+        const inserted = await client.query(
+          `INSERT INTO jerry_task_executions
+           (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,
+            payload_sha256,payload_json,task_definition_sha256,approval_id,approval_reservation_id,
+            approval_scope_sha256,status,max_attempts,stop_epoch)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13,'admitted',$14,$15)
+           ON CONFLICT (tenant_id,idempotency_key) DO NOTHING
+           RETURNING execution_id,status`,
+          [executionId,input.tenantId,input.taskId,owner.rows[0].owner_user_id,ownerUid,
+            idempotencyKey,input.action,payloadSha256,canonicalJson(input.payload),taskDefinitionSha256,
+            input.approvalId,reservationId,approvalScopeSha256,
+            Math.min(currentTask.maxAttempts,currentTask.resourceBudget.maxAttempts),lease.epoch],
+        );
+        if (inserted.rowCount === 1) {
+          const result: AdmittedTaskExecution = {
+            executionId: inserted.rows[0].execution_id,
+            tenantId: input.tenantId, taskId: input.taskId, approvalId: input.approvalId,
+            idempotencyKey, stopEpoch: lease.epoch, status: 'admitted', reused: false,
+          };
+          await appendSharedSecurityAuditInTransaction(client, ownerUid, 'task.execution_admitted', {
+            executionId: result.executionId, tenantId: input.tenantId, taskId: input.taskId,
+            approvalId: input.approvalId, action: input.action, idempotencyKey,
+            stopEpoch: lease.epoch, reused: false,
+            dispatchPerformed: false, externalActionsPerformed: false,
+          });
+          await client.query('COMMIT');
+          return result;
+        }
+
+        const existing = await client.query<{
+          execution_id: string; task_id: string; owner_uid: string; action: string;
+          payload_sha256: string; task_definition_sha256: string; approval_id: string;
+          approval_reservation_id: string; approval_scope_sha256: string; status: string; stop_epoch: string;
+        }>(
+          `SELECT execution_id,task_id,owner_uid,action,payload_sha256,task_definition_sha256,
+                  approval_id,approval_reservation_id,approval_scope_sha256,status,stop_epoch
+           FROM jerry_task_executions WHERE tenant_id=$1 AND idempotency_key=$2`,
+          [input.tenantId,idempotencyKey],
+        );
+        const row = existing.rows[0];
+        if (!row || row.task_id !== input.taskId || row.owner_uid !== ownerUid ||
+            row.action !== input.action || row.payload_sha256 !== payloadSha256 ||
+            row.task_definition_sha256 !== taskDefinitionSha256 || row.approval_id !== input.approvalId ||
+            row.approval_reservation_id !== reservationId || row.approval_scope_sha256 !== approvalScopeSha256) {
+          throw new Error('Execution idempotency key was reused with a different owner, task, approval or payload.');
+        }
+        const result: AdmittedTaskExecution = {
+          executionId: row.execution_id, tenantId: input.tenantId, taskId: input.taskId,
+          approvalId: input.approvalId, idempotencyKey, stopEpoch: Number(row.stop_epoch),
+          status: row.status as AdmittedTaskExecution['status'], reused: true,
         };
+        await appendSharedSecurityAuditInTransaction(client, ownerUid, 'task.execution_admission_replayed', {
+          executionId: result.executionId, tenantId: input.tenantId, taskId: input.taskId,
+          approvalId: input.approvalId, action: input.action, idempotencyKey,
+          stopEpoch: result.stopEpoch, reused: true,
+          dispatchPerformed: false, externalActionsPerformed: false,
+        });
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+        throw error;
+      } finally {
+        client.release();
       }
-      const existing = await db.query<{
-        execution_id: string; task_id: string; owner_uid: string; action: string;
-        payload_sha256: string; task_definition_sha256: string; approval_id: string;
-        approval_reservation_id: string; approval_scope_sha256: string; status: string; stop_epoch: string;
-      }>(
-        `SELECT execution_id,task_id,owner_uid,action,payload_sha256,task_definition_sha256,
-                approval_id,approval_reservation_id,approval_scope_sha256,status,stop_epoch
-         FROM jerry_task_executions WHERE tenant_id=$1 AND idempotency_key=$2`,
-        [input.tenantId,idempotencyKey],
-      );
-      const row = existing.rows[0];
-      if (!row || row.task_id !== input.taskId || row.owner_uid !== ownerUid ||
-          row.action !== input.action || row.payload_sha256 !== payloadSha256 ||
-          row.task_definition_sha256 !== taskDefinitionSha256 || row.approval_id !== input.approvalId ||
-          row.approval_reservation_id !== reservationId || row.approval_scope_sha256 !== approvalScopeSha256) {
-        throw new Error('Execution idempotency key was reused with a different owner, task, approval or payload.');
-      }
-      return {
-        executionId: row.execution_id, tenantId: input.tenantId, taskId: input.taskId,
-        approvalId: input.approvalId, idempotencyKey, stopEpoch: Number(row.stop_epoch),
-        status: row.status as AdmittedTaskExecution['status'],
-        reused: true,
-      } as AdmittedTaskExecution;
     }, () => db.connect());
   } catch (error) {
     await releaseSharedApprovalReservation(input.approvalId, ownerUid, reservationId).catch(() => false);
