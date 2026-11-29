@@ -6,6 +6,18 @@ import { appendSharedSecurityAuditInTransaction } from './approvalStore.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
 
+export function computeEvidenceContentDigest(evidenceContent: string): { computedSha256: string; contentBytes: number } {
+  if (typeof evidenceContent !== 'string') throw new Error('Evidence content must be UTF-8 text.');
+  const contentBytes = Buffer.byteLength(evidenceContent, 'utf8');
+  if (contentBytes < 1 || contentBytes > 65_536) {
+    throw new Error('Evidence content must be between 1 byte and 65536 bytes.');
+  }
+  return {
+    computedSha256: createHash('sha256').update(evidenceContent, 'utf8').digest('hex'),
+    contentBytes,
+  };
+}
+
 export interface EvidenceIntegrityCheck {
   integrityCheckId: string;
   reconciliationId: string;
@@ -32,14 +44,10 @@ export async function verifyOwnerEvidenceContent(input: {
 }): Promise<EvidenceIntegrityCheck> {
   const ownerUid = input.ownerUid.trim();
   if (!ownerUid || ownerUid.length > 256 || !UUID.test(input.executionId) ||
-      !UUID.test(input.reconciliationId) || typeof input.evidenceContent !== 'string') {
-    throw new Error('A valid owner, execution, reconciliation and UTF-8 evidence content are required.');
+      !UUID.test(input.reconciliationId)) {
+    throw new Error('A valid owner, execution and reconciliation identity are required.');
   }
-  const contentBytes = Buffer.byteLength(input.evidenceContent, 'utf8');
-  if (contentBytes < 1 || contentBytes > 65_536) {
-    throw new Error('Evidence content must be between 1 byte and 65536 bytes.');
-  }
-  const computedSha256 = createHash('sha256').update(input.evidenceContent, 'utf8').digest('hex');
+  const {computedSha256,contentBytes}=computeEvidenceContentDigest(input.evidenceContent);
   const client: PoolClient = await (input.database ?? createPool()).connect();
   const integrityCheckId = randomUUID();
   try {
