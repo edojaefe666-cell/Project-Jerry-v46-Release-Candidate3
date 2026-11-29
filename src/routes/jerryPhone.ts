@@ -243,6 +243,17 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
         [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
       );
     }
+    // Re-check immediately before returning provider instructions: the emergency stop may
+    // have been engaged while the webhook was validating or writing the call record.
+    try {
+      if (await isSharedExecutionStopped()) {
+        xml(res, 423, '<Response><Hangup/></Response>');
+        return;
+      }
+    } catch {
+      xml(res, 503, '<Response><Hangup/></Response>');
+      return;
+    }
     xml(res, 200, buildInboundVoicemailTwiml(recordingCallback, actionCallback));
   } catch {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
@@ -600,6 +611,12 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
     );
     if (!eligible.rowCount) {
       res.status(403).json({ error: 'Live voice is available only to an active phone service and an online, owner-approved device.' });
+      return;
+    }
+    // Re-check after database eligibility work so a newly engaged emergency stop
+    // cannot race token issuance.
+    if (await isSharedExecutionStopped()) {
+      res.status(423).json({ error: 'Jerry emergency stop is engaged; incoming voice access is disabled.' });
       return;
     }
     const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
