@@ -35,11 +35,15 @@ CREATE TABLE IF NOT EXISTS jerry_task_executions (
   started_at timestamptz,
   finished_at timestamptz,
   UNIQUE (tenant_id, idempotency_key),
+  UNIQUE (approval_id),
+  UNIQUE (approval_reservation_id),
   UNIQUE (execution_id, tenant_id),
   FOREIGN KEY (task_id, tenant_id)
     REFERENCES jerry_tasks(task_id, tenant_id) ON DELETE RESTRICT,
   FOREIGN KEY (owner_user_id, tenant_id)
     REFERENCES jerry_owner_tenants(owner_user_id, tenant_id) ON DELETE RESTRICT,
+  FOREIGN KEY (approval_id)
+    REFERENCES jerry_security_approvals(id) ON DELETE RESTRICT,
   CHECK ((lease_token_sha256 IS NULL) = (lease_expires_at IS NULL)),
   CHECK (
     (status IN ('succeeded','failed','cancelled') AND finished_at IS NOT NULL)
