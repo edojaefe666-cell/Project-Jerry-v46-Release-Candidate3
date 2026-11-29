@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runOwnerResearchReview, type ResearchReviewServiceDependencies } from './researchReviewService.ts';
+import type { MemoryEntry } from './types.ts';
+import type { ResearchSource } from './liveResearch.ts';
+
+const sources: ResearchSource[] = [
+  { title: 'Source A', url: 'https://alpha.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Evidence A' },
+  { title: 'Source B', url: 'https://beta.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Evidence B' },
+];
+const generated = {
+  text: JSON.stringify({ claims: [{ claim: 'Demand is rising.', evidence: [
+    { sourceUrl: sources[0].url, supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+    { sourceUrl: sources[1].url, supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
+  ] }] }),
+  provider: 'test-provider', model: 'test-model',
+};
+function harness(overrides: Partial<ResearchReviewServiceDependencies> = {}) {
+  const calls: string[] = [];
+  let savedOwner: string | null = null;
+  let savedEmail: string | null = null;
+  const dependencies: ResearchReviewServiceDependencies = {
+    assertProviderSpend: () => { calls.push('spend-check'); },
+    reserveProviderOperation: async ownerUid => { calls.push('reserve:' + ownerUid); },
+    retrieveSources: async topic => { calls.push('retrieve:' + topic); return sources; },
+    generateClaimAnnotations: async ({ ownerUid }) => { calls.push('generate:' + ownerUid); return generated; },
+    isEmergencyStopped: () => false,
+    persistForOwner: async (ownerUid, email, entry) => {
+      calls.push('persist:' + ownerUid);
+      savedOwner = ownerUid;
+      savedEmail = email;
+      return entry;
+    },
+    ...overrides,
+  };
+  return { dependencies, calls, savedOwner: () => savedOwner, savedEmail: () => savedEmail };
+}
+const input = {
+  ownerUid: 'authenticated-owner-1',
+  ownerEmail: 'owner@example.invalid',
+  topic: 'Market demand',
+  id: 'research-review-test-1',
+  createdAt: '2026-11-22T00:00:00.000Z',
+};
+
+test('research review persists only to the authenticated owner and preserves evidence assessment', async () => {
+  const h = harness();
+  const result = await runOwnerResearchReview(input, h.dependencies);
+  assert.equal(h.savedOwner(), input.ownerUid);
+  assert.equal(h.savedEmail(), input.ownerEmail);
+  assert.equal(result.review.claims[0].assessment, 'corroborated');
+  assert.equal(result.memoryEntry.area, 'knowledge_experience');
+  assert.equal(result.modelUsed, 'test-provider:test-model');
+  assert.deepEqual(h.calls, [
+    'spend-check', 'reserve:' + input.ownerUid, 'retrieve:Market demand',
+    'generate:' + input.ownerUid, 'persist:' + input.ownerUid,
+  ]);
+});
+
+test('missing authenticated owner is rejected before any provider or storage action', async () => {
+  const h = harness();
+  await assert.rejects(runOwnerResearchReview({ ...input, ownerUid: '' }, h.dependencies), /authenticated owner/i);
+  assert.deepEqual(h.calls, []);
+});
+
+test('provider spend policy failure prevents retrieval, model calls and persistence', async () => {
+  const h = harness({ assertProviderSpend: () => { throw new Error('Provider spend disabled'); } });
+  await assert.rejects(runOwnerResearchReview(input, h.dependencies), /spend disabled/i);
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.savedOwner(), null);
+});
+
+test('emergency stop before work prevents provider reservation and persistence', async () => {
+  const h = harness({ isEmergencyStopped: () => true });
+  await assert.rejects(runOwnerResearchReview(input, h.dependencies), /emergency stop/i);
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.savedOwner(), null);
+});
+
+test('emergency stop after model generation prevents owner memory persistence', async () => {
+  let checks = 0;
+  const h = harness({ isEmergencyStopped: () => ++checks >= 3 });
+  await assert.rejects(runOwnerResearchReview(input, h.dependencies), /emergency stop/i);
+  assert.equal(h.savedOwner(), null);
+  assert.ok(!h.calls.some(call => call.startsWith('persist:')));
+});
+
+test('empty retrieval and malformed model output never persist memory', async () => {
+  const noSources = harness({ retrieveSources: async () => [] });
+  await assert.rejects(runOwnerResearchReview(input, noSources.dependencies), /No usable source extracts/);
+  assert.equal(noSources.savedOwner(), null);
+  const malformed = harness({ generateClaimAnnotations: async () => ({ ...generated, text: 'not-json' }) });
+  await assert.rejects(runOwnerResearchReview(input, malformed.dependencies));
+  assert.equal(malformed.savedOwner(), null);
+});
+
+test('persisted entry is passed with authenticated owner arguments, not model-selected identity', async () => {
+  const h = harness({
+    generateClaimAnnotations: async ({ ownerUid }) => {
+      assert.equal(ownerUid, input.ownerUid);
+      return generated;
+    },
+    persistForOwner: async (ownerUid, email, entry: MemoryEntry) => {
+      assert.equal(ownerUid, input.ownerUid);
+      assert.equal(email, input.ownerEmail);
+      return entry;
+    },
+  });
+  await runOwnerResearchReview(input, h.dependencies);
+});
+console.log('researchReviewService tests passed');
