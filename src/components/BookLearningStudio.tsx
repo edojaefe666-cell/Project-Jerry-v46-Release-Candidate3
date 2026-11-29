@@ -42,7 +42,7 @@ export function BookLearningStudio() {
       const proposalData = await proposalResponse.json() as { proposals?: UpgradeProposal[]; error?: string };
       if (!fileResponse.ok || !Array.isArray(fileData.files)) throw new Error(fileData.error || 'Private vault files could not be loaded.');
       if (!proposalResponse.ok || !Array.isArray(proposalData.proposals)) throw new Error(proposalData.error || 'Book proposals could not be loaded.');
-      setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown'].includes(file.contentType) || /\.(pdf|txt|md)$/i.test(file.fileName)));
+      setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.contentType) || /\.(pdf|txt|md)$/i.test(file.fileName)));
       setProposals(proposalData.proposals);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Book learning data is unavailable.');
