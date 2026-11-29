@@ -51,9 +51,8 @@ export async function runOneOwnerResearchRefreshJob(
       !Number.isSafeInteger(heartbeatMs) || heartbeatMs < 1000 || heartbeatMs >= leaseMs) {
     throw new Error('Research refresh worker lease timing is invalid.');
   }
-  // Authorization is checked before claiming so unauthorized work is not leased.
-  // The job itself is only known after claim; the owner-scoped authorization
-  // callback is therefore checked immediately after claim and before any provider call.
+  // The exact job authorization is checked immediately after the owner-scoped claim
+  // and before any provider operation or source retrieval.
   const job = await queue.claim({
     ownerUid, workerEnabled: true, emergencyStopActive: false, leaseMs,
   });
