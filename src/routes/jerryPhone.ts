@@ -7,6 +7,7 @@ import {
   decryptPhoneField,
   decryptVoicemailAudio,
   buildInboundVoicemailTwiml,
+  createTwilioIncomingVoiceToken,
   encryptPhoneField,
   encryptVoicemailAudio,
   mapTwilioMessageStatus,
@@ -488,6 +489,57 @@ jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthReques
     res.status(200).json({ presence: result.rows[0].connection_state, lastHeartbeatAt: result.rows[0].last_heartbeat_at });
   } catch {
     res.status(503).json({ error: 'Jerry device presence could not be updated.' });
+  }
+});
+
+/** Issue a ten-minute incoming-only Voice SDK token to an owner-approved, online device. */
+jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res) => {
+  const body = req.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => key !== 'deviceRegistrationId') ||
+      typeof body.deviceRegistrationId !== 'string' ||
+      !/^[A-Za-z0-9_-]{8,128}$/.test(body.deviceRegistrationId)) {
+    res.status(400).json({ error: 'An approved device registration is required.' });
+    return;
+  }
+  const accountSid = process.env.TWILIO_ACCOUNT_SID?.trim() ?? '';
+  const apiKeySid = process.env.TWILIO_API_KEY_SID?.trim() ?? '';
+  const apiKeySecret = process.env.TWILIO_API_KEY_SECRET?.trim() ?? '';
+  if (!accountSid || !apiKeySid || !apiKeySecret) {
+    res.status(503).json({ error: 'Jerry incoming voice credentials are not configured.' });
+    return;
+  }
+  try {
+    const eligible = await pool.query(
+      `SELECT c.id
+       FROM users u
+       JOIN device_registrations d ON d.user_id=u.id
+       JOIN jerry_phone_device_presence p ON p.user_id=u.id AND p.device_registration_id=d.id
+       JOIN jerry_phone_service_configs c ON c.user_id=u.id
+       WHERE u.uid=$1 AND d.id=$2 AND d.status='active'
+         AND p.connection_state='online' AND p.last_heartbeat_at>now()-interval '90 seconds'
+         AND c.status='active' AND c.voice_enabled=true
+       ORDER BY c.created_at DESC LIMIT 1`,
+      [req.user!.uid, body.deviceRegistrationId],
+    );
+    if (!eligible.rowCount) {
+      res.status(403).json({ error: 'Live voice is available only to an active phone service and an online, owner-approved device.' });
+      return;
+    }
+    const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
+    const token = createTwilioIncomingVoiceToken({
+      accountSid, apiKeySid, apiKeySecret, identity, ttlSeconds: 600,
+    });
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.status(200).json({
+      token: token.token,
+      identity: token.identity,
+      expiresAt: token.expiresAt,
+      capabilities: { incoming: true, outgoing: false },
+    });
+  } catch {
+    res.status(503).json({ error: 'Jerry incoming voice token could not be issued.' });
   }
 });
 
