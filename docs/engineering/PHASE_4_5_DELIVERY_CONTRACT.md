@@ -273,3 +273,14 @@ Set only the keys for providers the owner has independently configured:
 - JERRY_DAILY_PROVIDER_OPERATION_LIMIT (positive integer, owner-approved operational ceiling)
 
 At least two of the three API keys are required for live multi-provider research. A provider is not considered live merely because its adapter exists in source code; it must have a valid server-side key and a successful request. The code does not provision accounts or keys and does not claim a live provider is working until an actual health/request check succeeds.
+
+
+Stage 6.9 live provider adapters and server integration:
+- Added real Brave Search Web API and Serper Google Search API adapters alongside the existing Tavily adapter. Credentials are accepted only through server environment variables; keys are never embedded in source or returned to clients.
+- Added a server-side configured-provider factory. It registers only providers with non-empty server secrets and preserves deterministic provider ordering.
+- Owner research review, research refresh, daily opportunity discovery and Opportunity Radar now require at least two configured live search providers. They fan out concurrently and expose attempted, successful and failed provider IDs.
+- Added an authenticated GET /api/jerry/research/providers status endpoint. It reports configured provider IDs and the paid-services gate but deliberately does not claim live connectivity until an actual request has succeeded.
+- Provider snippets are bounded, normalized source extracts, not verified facts. Existing evidence review gates still apply.
+- The owner daily provider-operation budget is reserved once per configured adapter before requests begin. Failed/ambiguous requests retain their reservations. The global hosted-spend gate remains disabled unless separately enabled by the owner.
+- Added adapter tests for Brave and Serper request endpoints, authentication headers, Nigeria/English targeting, result normalization, invalid responses, provider configuration and outage handling. Added Opportunity Radar multi-provider and partial-failure tests to the standard test suite.
+- Live operation is not yet active: the owner must provision at least two provider API keys as private hosting secrets, set an owner-approved daily provider-operation limit, and separately authorize any paid provider spending. No accounts, subscriptions, credits or keys were purchased or provisioned by this change.
