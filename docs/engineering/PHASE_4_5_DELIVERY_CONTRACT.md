@@ -167,3 +167,10 @@ Trusted-provider audit retrieval bounds:
 - Results use deterministic descending event-time and audit-ID ordering, with the limit parameterized in SQL.
 - Invalid, fractional, non-finite, zero, negative, and over-limit requests are rejected before database access.
 - This bounds administrative read load without changing the append-only audit evidence.
+
+
+Trusted-key revocation consistency (Phase 5.18):
+- The in-memory Ed25519 receipt registry now enforces the same future-time boundary as durable revocation: canonical UTC timestamps only, with no effective time more than 30 seconds ahead of server time.
+- Duplicate revocation is an explicit irreversible-state error rather than a silent success, matching the durable trust-root store.
+- Added regression tests for future-dated and duplicate in-memory revocation. These checks prevent an alternate in-process verification path from weakening the durable key-lifecycle policy.
+- This does not provision keys, enable providers, or authorize task retry/dispatch.
