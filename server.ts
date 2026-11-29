@@ -1666,7 +1666,7 @@ async function startServer() {
   // lessons and review-only upgrade proposals in the existing three-area memory.
   app.post('/api/book-learning/process', requireAuth, requireExecutionEnabled, bookLearningRateLimit, async (req: AuthRequest, res) => {
     const body = req.body as { fileId?: unknown; title?: unknown; author?: unknown };
-    if (typeof body.fileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.fileId)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.fileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.fileId)) {
       res.status(400).json({ error: 'Choose a valid file from Jerry Private File Vault.' });
       return;
     }
@@ -1742,7 +1742,7 @@ async function startServer() {
       const existingLessons: MemoryEntry[] = [];
       let lessonCursor: { createdAt: string; id: string } | undefined;
       let lessonHistoryComplete = false;
-      for (let page = 0; page < 50; page += 1) {
+      for (let page = 0; page < 51; page += 1) {
         const batch = await searchMemoryForUser(uid, email, {
           area: 'knowledge_experience', category: 'lesson', limit: 1000, before: lessonCursor,
         });
@@ -1757,7 +1757,7 @@ async function startServer() {
       const existingProposalEntries: MemoryEntry[] = [];
       let proposalCursor: { createdAt: string; id: string } | undefined;
       let proposalHistoryComplete = false;
-      for (let page = 0; page < 20; page += 1) {
+      for (let page = 0; page < 21; page += 1) {
         const batch = await searchMemoryForUser(uid, email, {
           area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
           limit: 1000, before: proposalCursor,
@@ -1912,9 +1912,12 @@ async function startServer() {
         try {
           const record = JSON.parse(entry.content) as Record<string, unknown>;
           if (record.schemaVersion !== 1 || typeof record.bookId !== 'string') return [];
+          const updatedAt = record.updatedAt ?? record.completedAt ?? record.startedAt;
+          const stale = record.status === 'processing' && typeof updatedAt === 'string' &&
+            Date.now() - Date.parse(updatedAt) > 120_000;
           return [{ id: entry.id, bookId: record.bookId, bookTitle: record.bookTitle,
-            status: record.status, totalChunks: record.totalChunks, processedChunks: record.processedChunks,
-            sourceCoverage: record.sourceCoverage, updatedAt: record.updatedAt ?? record.completedAt ?? record.startedAt }];
+            status: stale ? 'interrupted' : record.status, totalChunks: record.totalChunks, processedChunks: record.processedChunks,
+            sourceCoverage: record.status === 'completed' ? 'complete' : 'incomplete', updatedAt }];
         } catch { return []; }
       });
       res.setHeader('Cache-Control', 'no-store');
@@ -1942,7 +1945,12 @@ async function startServer() {
   });
 
   app.post('/api/book-learning/proposals/:id/decision', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
-    const { decision, digest } = req.body as { decision?: unknown; digest?: unknown };
+    const decisionBody = req.body as { decision?: unknown; digest?: unknown };
+    if (!decisionBody || typeof decisionBody !== 'object' || Array.isArray(decisionBody)) {
+      res.status(400).json({ error: 'A valid owner decision and proposal digest are required.' });
+      return;
+    }
+    const { decision, digest } = decisionBody;
     if (!['approve', 'reject'].includes(String(decision)) || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) {
       res.status(400).json({ error: 'A valid owner decision and proposal digest are required.' });
       return;
