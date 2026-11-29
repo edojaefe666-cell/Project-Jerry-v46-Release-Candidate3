@@ -106,7 +106,7 @@ export async function runOneOwnerResearchRefreshJob(
     if (!authorization || authorization.ownerUid !== ownerUid || authorization.jobId !== job.id ||
         authorization.reviewId !== job.reviewId || authorization.topic.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() !== job.topic.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase() ||
         !Number.isSafeInteger(authorization.maxCostMicros) || authorization.maxCostMicros < 0 || authorization.maxCostMicros > 1_000_000_000_000 ||
-        !Number.isSafeInteger(authorization.maxOperations) || authorization.maxOperations < 2 || authorization.maxOperations > 20 ||
+        !Number.isSafeInteger(authorization.maxOperations) || authorization.maxOperations < 3 || authorization.maxOperations > 20 ||
         !Array.isArray(authorization.allowedProviderIds) || authorization.allowedProviderIds.length < 1 || authorization.allowedProviderIds.length > 10 ||
         authorization.allowedProviderIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(id)) ||
         new Set(authorization.allowedProviderIds).size !== authorization.allowedProviderIds.length ||
