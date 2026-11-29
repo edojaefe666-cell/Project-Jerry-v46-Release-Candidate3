@@ -86,13 +86,17 @@ test('voicemail audio is encrypted before storage and rejects tampering', () => 
 });
 
 test('voicemail TwiML includes a caller notice, bounded recording and validated callback', () => {
-  const xml = buildInboundVoicemailTwiml('https://jerry.example.com/api/jerry/phone/webhooks/twilio/voicemail/recording?source=twilio&v=1');
+  const xml = buildInboundVoicemailTwiml(
+    'https://jerry.example.com/api/jerry/phone/webhooks/twilio/voicemail/recording?source=twilio&v=1',
+    'https://jerry.example.com/api/jerry/phone/webhooks/twilio/voice/action',
+  );
   assert.match(xml, /Live app calling is not available yet/);
   assert.match(xml, /maxLength="120"/);
   assert.match(xml, /playBeep="true"/);
   assert.match(xml, /recordingStatusCallback="https:\/\/jerry\.example\.com\/api\/jerry\/phone\/webhooks\/twilio\/voicemail\/recording\?source=twilio&amp;v=1"/);
-  assert.throws(() => buildInboundVoicemailTwiml('http://jerry.example.com/callback'));
-  assert.throws(() => buildInboundVoicemailTwiml('https://user:pass@jerry.example.com/callback'));
+  assert.match(xml, /action="https:\/\/jerry\.example\.com\/api\/jerry\/phone\/webhooks\/twilio\/voice\/action"/);
+  assert.throws(() => buildInboundVoicemailTwiml('http://jerry.example.com/callback', 'https://jerry.example.com/action'));
+  assert.throws(() => buildInboundVoicemailTwiml('https://jerry.example.com/callback', 'https://user:pass@jerry.example.com/action'));
 });
 
 test('incoming Twilio voice token is short-lived and has no outbound grant', () => {
