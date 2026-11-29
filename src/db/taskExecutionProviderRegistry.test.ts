@@ -29,6 +29,12 @@ test('provider registry resolves only explicitly registered actions', () => {
     name: 'test-only-provider',
     actions: ['test_action'],
   }]);
+  assert.deepEqual(registry.listUnambiguousActions(), ['test_action']);
+  assert.deepEqual(registry.resolveAction('test_action'), {
+    name: 'test-only-provider',
+    provider: fakeProvider,
+  });
+  assert.equal(registry.resolveAction('outgoing_payment'), null);
 });
 
 test('provider registry rejects duplicate, malformed, and empty registrations', () => {
@@ -43,4 +49,7 @@ test('provider registry rejects duplicate, malformed, and empty registrations', 
   assert.throws(() => registry.register({
     name: 'only-once', actions: ['x'], provider: fakeProvider,
   }), /already registered/);
+  registry.register({ name: 'second-provider', actions: ['x'], provider: fakeProvider });
+  assert.equal(registry.resolveAction('x'), null, 'Ambiguous actions must never resolve to a provider.');
+  assert.deepEqual(registry.listUnambiguousActions(), []);
 });
