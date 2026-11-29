@@ -67,6 +67,37 @@ test('task execution admission requires exact approval, persists once and suppor
     assert.equal(ownerApprovedTask?.status, 'queued', 'The owner decision must queue the linked task atomically.');
     task.status = 'queued';
 
+    // A task changed out from under a pending approval must cause the
+    // approval decision transaction to roll back rather than authorize stale work.
+    const staleTask = makePurchaseTask(tenantId);
+    await new PostgresTaskRepository(pool).create(staleTask);
+    const staleScope = buildTaskExecutionApprovalScope({
+      task: staleTask, ownerUid, action: 'purchase', payload,
+    });
+    const staleApproval = await createTaskExecutionApproval({
+      action: 'purchase', summary: 'Stale task approval rollback test',
+      amountUsd: 25, scope: staleScope, ownerUid,
+      taskId: staleTask.id, tenantId,
+    });
+    await pool.query(
+      `UPDATE jerry_tasks
+       SET status='cancelled',version=version+1,
+           task_json=jsonb_set(jsonb_set(task_json,'{status}','"cancelled"'::jsonb),
+                               '{version}',to_jsonb(version+1))
+       WHERE task_id=$1 AND tenant_id=$2`,
+      [staleTask.id,tenantId],
+    );
+    await assert.rejects(
+      decideSharedApproval(staleApproval.id, 'approved', ownerUid),
+      /linked task no longer matches|changed during owner decision/i,
+    );
+    const staleDecision = await pool.query(
+      'SELECT status FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [staleApproval.id,ownerUid],
+    );
+    assert.equal(staleDecision.rows[0]?.status, 'pending',
+      'A stale-task approval decision must roll back with the task transition.');
+
     // Exact approval scope must reject a different authenticated owner even
     // when the caller knows the task ID, tenant ID and approval ID.
     await assert.rejects(admitTaskExecution({
