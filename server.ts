@@ -46,6 +46,7 @@ import { generateWithModelFallback, providerConfigurationFromEnvironment } from 
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
+import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
@@ -4982,6 +4983,10 @@ async function startServer() {
             estimatedHoursSavedPerWeek: hours,
             estimatedDailyProfitUsd: profit,
             startupCapitalUsd: capital,
+            sourceEvidence: summarizeResearchCoverage(
+              sourceUrls,
+              research.sources.map(({ url, publishedDate }) => ({ url, publishedDate })),
+            ),
             status: 'discovered',
           };
         });
