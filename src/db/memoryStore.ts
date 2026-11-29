@@ -7,6 +7,7 @@ import { memoryAreaForCategory } from '../lib/learningMemory.ts';
 
 const MEMORY_CATEGORIES = new Set(['goal', 'decision', 'lesson', 'preference', 'workflow']);
 const MEMORY_OUTCOMES = new Set(['success', 'correction', 'insight']);
+const MEMORY_AREAS = new Set<JerryMemoryArea>(['owner_profile', 'mission_projects', 'knowledge_experience']);
 
 export function validateMemoryEntry(entry: MemoryEntry): string | null {
   if (!entry || typeof entry !== 'object') return 'A memory entry is required.';
@@ -80,7 +81,9 @@ export async function searchMemoryForUser(
   if (query) {
     const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
     conditions.push(or(
-      sql`to_tsvector('simple', coalesce(${memoryEntries.title}, '') || ' ' || coalesce(${memoryEntries.content}, '')) @@ plainto_tsquery('simple', ${query})`,
+      sql`to_tsvector('simple', coalesce(${memoryEntries.title}, '') || ' ' || coalesce(${memoryEntries.content}, '')) @@ websearch_to_tsquery('simple', ${query})`,
+      sql`${memoryEntries.title} ILIKE ${pattern}`,
+      sql`${memoryEntries.content} ILIKE ${pattern}`,
       sql`${memoryEntries.tags}::text ILIKE ${pattern}`,
     )!);
   }
