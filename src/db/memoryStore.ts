@@ -59,6 +59,10 @@ export async function saveResearchMemoryEntryForUser(uid: string, email: string,
     .limit(1);
   if (!existing[0]) throw new Error('Research memory identity is already owned by another workspace.');
   const row = existing[0];
+  if (row.category !== 'lesson' || row.memoryArea !== 'knowledge_experience' ||
+      !row.tags.includes('research') || !row.tags.includes('evidence-review')) {
+    throw new Error('Research memory identity collides with a non-research memory record.');
+  }
   return {
     ...row,
     category: row.category as MemoryEntry['category'],
