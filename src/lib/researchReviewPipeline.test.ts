@@ -31,6 +31,7 @@ assert.equal(storedReview.sourceManifest[0].publisherDomain, 'alpha.example');
 assert.equal(storedReview.sourceManifest[0].publishedAt, sources[0].publishedDate);
 assert.match(storedReview.sourceManifest[0].contentSha256, /^[a-f0-9]{64}$/);
 assert.equal(storedReview.sourceManifest[0].title, 'One');
+assert.deepEqual(storedReview.sourceManifest[0].retrievedByProviders, []);
 
 assert.equal(review.memoryEntry.area, 'knowledge_experience');
 assert.match(review.memoryEntry.content, /evidence assessments, not guarantees/);
@@ -126,3 +127,17 @@ const syndicatedReview = buildLiveResearchReview({
 });
 assert.equal(syndicatedReview.claims[0].assessment, 'insufficient');
 assert.equal(syndicatedReview.claims[0].independentSourceCount, 1);
+
+const multiProviderProvenance = buildLiveResearchReview({
+  id: 'research-review-9', topic: 'Market demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: [
+    { ...sources[0], retrievedByProviders: ['provider-beta', 'provider-alpha', 'provider-alpha'] },
+    sources[1],
+  ],
+  candidates: [{ claim: 'Demand is increasing.', evidence: [
+    { sourceUrl: sources[0].url, evidenceQuote: 'customer demand increased by twelve percent.', supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+    { sourceUrl: sources[1].url, evidenceQuote: 'independent sales data shows demand increased.', supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
+  ] }],
+});
+const multiProviderManifest = JSON.parse(multiProviderProvenance.memoryEntry.content).sourceManifest;
+assert.deepEqual(multiProviderManifest.find((item: { url: string }) => item.url === sources[0].url).retrievedByProviders, ['provider-alpha', 'provider-beta']);
