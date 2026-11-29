@@ -310,3 +310,11 @@ Stage 6.11 — predictive-signal provenance hardening:
 - Predictive scenario signals now require 1–10 unique, credential-free HTTP(S) source URLs. Every URL in a signal must be valid; mixed valid/invalid attribution, duplicate canonical URLs (including fragment-only duplicates), and oversized source lists exclude that signal.
 - Invalid attribution is surfaced as a limiting factor and cannot contribute to a directional assessment. Existing freshness checks, minimum two-signal requirement, low/moderate confidence labels and no-probability disclaimer remain in force.
 - Added regression tests for unsafe mixed URL lists, duplicate references and source-list overflow. These deterministic checks improve provenance hygiene but do not prove that a source supports a signal or that a scenario will occur.
+
+
+
+
+Stage 6.12 — publisher-family coverage accuracy:
+- Research coverage summaries now group a publisher parent host and its subdomains into one source family, matching the deterministic claim-verification rule. This prevents a parent page and its newsroom subdomain from being displayed as independent publisher coverage.
+- The implementation deliberately avoids guessing registrable domains across public-suffix boundaries; unrelated hosts such as separate .co.uk publishers remain distinct unless server-owned publisher metadata groups them.
+- Added tests for parent/subdomain grouping and unrelated public-suffix peers. Coverage remains explicitly labelled unverified publisher diversity, not proof of factual support.
