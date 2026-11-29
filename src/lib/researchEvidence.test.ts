@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessPredictiveScenario, verifyResearchClaim } from './researchEvidence.ts';
+import { assessPredictiveScenario, summarizeResearchCoverage, verifyResearchClaim } from './researchEvidence.ts';
 
 const asOf = new Date('2026-11-29T12:00:00.000Z');
 
@@ -82,4 +82,32 @@ test('insufficient current signals produce no directional forecast', () => {
 
 test('rejects invalid forecast horizons', () => {
   assert.throws(() => assessPredictiveScenario({ horizonDays: 0, signals: [] }, asOf), /horizon/);
+});
+
+test('research coverage reports publisher diversity without pretending it verifies facts', () => {
+  const report = summarizeResearchCoverage(
+    ['https://a.example/market', 'https://www.b.example/report', 'https://a.example/market', 'https://fake.example/not-retrieved'],
+    [
+      { url: 'https://a.example/market', publishedDate: '2026-11-20' },
+      { url: 'https://www.b.example/report', publishedDate: '2026-11-21' },
+    ],
+  );
+  assert.equal(report.sourceCount, 2);
+  assert.deepEqual(report.independentPublisherDomains, ['a.example', 'b.example']);
+  assert.equal(report.status, 'multi_publisher_unverified');
+  assert.match(report.warning, /not fact verification/);
+});
+
+test('coverage marks one publisher and missing evidence conservatively', () => {
+  const one = summarizeResearchCoverage(
+    ['https://a.example/one', 'https://a.example/two'],
+    [
+      { url: 'https://a.example/one', publishedDate: null },
+      { url: 'https://a.example/two', publishedDate: null },
+    ],
+  );
+  assert.equal(one.status, 'single_publisher');
+  assert.equal(one.newestPublishedAt, null);
+  const none = summarizeResearchCoverage([], []);
+  assert.equal(none.status, 'no_sources');
 });
