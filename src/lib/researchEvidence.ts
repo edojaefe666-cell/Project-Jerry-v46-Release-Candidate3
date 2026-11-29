@@ -81,12 +81,6 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     const host = normalizedHost(item.sourceUrl);
     if (!host || seen.has(item.sourceUrl) || item.supportsClaim === item.contradictsClaim) continue;
     seen.add(item.sourceUrl);
-    if (item.contentFingerprint !== undefined) {
-      if (!/^[a-f0-9]{64}$/.test(item.contentFingerprint) || contentFingerprints.has(item.contentFingerprint)) continue;
-      contentFingerprints.add(item.contentFingerprint);
-    }
-    if ([...publisherHosts].some(existing => samePublisherFamily(existing, host))) continue;
-    publisherHosts.add(host);
     // Unknown publication dates are not evidence of recency. Keep them out
     // of corroboration/conflict counts rather than silently treating them as current.
     if (item.publishedAt === null) {
@@ -102,6 +96,12 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
       continue;
     }
     if (item.relevance < 0.5) continue;
+    if (item.contentFingerprint !== undefined) {
+      if (!/^[a-f0-9]{64}$/.test(item.contentFingerprint) || contentFingerprints.has(item.contentFingerprint)) continue;
+      contentFingerprints.add(item.contentFingerprint);
+    }
+    if ([...publisherHosts].some(existing => samePublisherFamily(existing, host))) continue;
+    publisherHosts.add(host);
     if (item.supportsClaim) { support.add(host); supportUrls.add(item.sourceUrl); }
     if (item.contradictsClaim) { contradiction.add(host); contradictionUrls.add(item.sourceUrl); }
   }
