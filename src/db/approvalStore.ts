@@ -442,6 +442,17 @@ export async function verifySharedSecurityAudit(ownerUid: string): Promise<{vali
   }
   return {valid:true,count:result.rows.length};
 }
+export async function appendSharedSecurityAuditInTransaction(
+  client: PoolClient, ownerUid: string, event: string, details: unknown,
+): Promise<void> {
+  const normalizedOwnerUid = ownerUid.trim();
+  if (!normalizedOwnerUid || normalizedOwnerUid.length > 256) {
+    throw new Error('A valid owner identity is required for the security audit.');
+  }
+  await ensureSchema(client);
+  await appendSharedSecurityAudit(client,normalizedOwnerUid,normalizedOwnerUid,event,details);
+}
+
 export async function auditSharedSecurityEvent(ownerUid: string, event: string, details: unknown): Promise<void> {
   await transaction(async client => appendSharedSecurityAudit(client,ownerUid,ownerUid,event,details));
 }
