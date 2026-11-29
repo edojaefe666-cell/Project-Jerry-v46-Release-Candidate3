@@ -124,3 +124,15 @@ test('multi-provider outcomes are returned and persisted with owner research mem
   assert.deepEqual(result.retrievalSummary, retrievalSummary);
   assert.deepEqual(JSON.parse((persisted as MemoryEntry).content).retrievalSummary, retrievalSummary);
 });
+
+test('threads exact search and hosted-model authorization hooks through the review pipeline', async () => {
+  const events:string[]=[];
+  const h=harness({
+    beforeResearchProviderRequest:async providerId=>{events.push('search:'+providerId);},
+    reserveAuthorizedModelOperation:async input=>{events.push('model:'+input.provider+':'+input.model+':'+input.estimatedCostMicroUsd);},
+    retrieveSources:async (_topic,_signal,before)=>{await before?.('tavily');return sources;},
+    generateClaimAnnotations:async input=>{await input.reserveAuthorizedOperation?.('openai','gpt-test',1234);return generated;},
+  });
+  await runOwnerResearchReview(input,h.dependencies);
+  assert.deepEqual(events,['search:tavily','model:openai:gpt-test:1234']);
+});
