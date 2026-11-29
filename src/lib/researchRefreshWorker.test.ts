@@ -5,7 +5,7 @@ import type { ClaimedResearchRefreshJob } from '../db/researchRefreshQueueStore.
 import type { MemoryEntry } from './types.ts';
 import { buildLiveResearchReview } from './researchReviewPipeline.ts';
 
-const job: ResearchRefreshJob = {
+const job: ClaimedResearchRefreshJob = {
   id:'11111111-1111-4111-8111-111111111111',ownerUid:'owner-a',reviewId:'review-a',
   topic:'Market demand',idempotencyKey:'research-refresh-'+'a'.repeat(64),status:'leased',
   attemptCount:1,maxAttempts:4,availableAt:'2026-11-29T00:00:00.000Z',
@@ -39,7 +39,7 @@ function harness(overrides: Partial<ResearchRefreshWorkerDependencies> = {}) {
   queue:{
    claim:async()=>job,complete:async()=>{calls.push('complete');return true;},
    fail:async(i)=>{calls.push('fail:'+i.retryable);return 'failed';},
-   list:async()=>[job],renew:async()=>true,
+   get:async()=>job,renew:async()=>true,
   },
   leaseMs:60000,heartbeatMs:5000,...overrides,
  };
@@ -51,4 +51,4 @@ test('owner authorization is required before loading review or calling provider'
 test('job runs through the normal owner research pipeline and completes with lease fence',async()=>{const h=harness();const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'succeeded');assert.ok(h.calls.indexOf('authorize:owner-a:'+job.id)<h.calls.indexOf('load:owner-a:review-a'));assert.ok(h.calls.includes('reserve'));assert.ok(h.calls.includes('complete'));assert.ok(h.calls.includes('persist:true'));});
 test('owner mismatch or missing prior review fails before provider calls',async()=>{const h=harness({loadPreviousReviewForOwner:async()=>null});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'failed');assert.equal(h.calls.includes('retrieve'),false);});
 test('provider budget assertion failure never retrieves or generates sources',async()=>{const h=harness({createReviewDependencies:()=>({assertProviderSpend:()=>{throw new Error('Budget authorization denied.');},reserveProviderOperation:async()=>{},retrieveSources:async()=>{throw new Error('must not retrieve');},generateClaimAnnotations:async()=>{throw new Error('must not generate');},isEmergencyStopped:()=>false,persistForOwner:async(_u,_e,e)=>e})});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'failed');assert.equal(h.calls.includes('retrieve'),false);});
-test('lease loss prevents successful completion',async()=>{const h=harness({queue:{claim:async()=>job,complete:async()=>false,fail:async()=> 'lease_lost',list:async()=>[job],renew:async()=>true}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'lease_lost');});
+test('lease loss prevents successful completion',async()=>{const h=harness({queue:{claim:async()=>job,complete:async()=>false,fail:async()=> 'lease_lost',get:async()=>job,renew:async()=>true}});const r=await runOneOwnerResearchRefreshJob('owner-a',h.deps);assert.equal(r.status,'lease_lost');});
