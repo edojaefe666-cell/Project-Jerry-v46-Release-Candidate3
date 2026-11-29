@@ -81,7 +81,16 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
      receipt.idempotencyKey!==String(row.idempotencyKey) || receipt.action!==action) {
     throw new Error('Provider lookup returned a receipt that does not match the trusted provider and execution.');
   }
-  const registry=await (input.loadKeys ?? loadTrustedProviderReceiptKeyRegistry)();
+  if(input.signal.aborted) throw new Error('Provider receipt lookup was cancelled or timed out.');
+  const registry=await Promise.race([
+    (input.loadKeys ?? (()=>loadTrustedProviderReceiptKeyRegistry(database)))(),
+    new Promise<never>((_resolve,reject)=>{
+      const onAbort=()=>reject(new Error('Provider receipt lookup was cancelled or timed out.'));
+      input.signal.addEventListener('abort',onAbort,{once:true});
+      if(input.signal.aborted) onAbort();
+    }),
+  ]);
+  if(input.signal.aborted) throw new Error('Provider receipt lookup was cancelled or timed out.');
   const record=await (input.record ?? verifyAndRecordTrustedProviderReceipt)({
     ownerUid,executionId:input.executionId,receipt,expectedProviderName,
     signatureHex:response.signatureHex,registry,database,now:input.now,
