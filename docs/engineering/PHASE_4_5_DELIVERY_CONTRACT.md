@@ -243,3 +243,12 @@ Stage 6.7 retrieval provenance and immutable research lineage:
 - Research memory source manifests persist sorted, deduplicated provider IDs. Provider provenance is included in the deterministic research-memory identity, so a changed retrieval lineage creates a distinct immutable snapshot.
 - Memory validation rejects malformed provider IDs and caps the number of provider attributions. Legacy sources without provider metadata remain valid and are represented with an empty provider list.
 - Tests cover duplicate URL provider attribution, persisted manifest provenance, malformed IDs, and identity changes when provenance changes.
+
+
+Stage 6.8 provider availability and retrieval-run audit:
+- The owner research service now accepts either the legacy source-array retrieval contract or the structured multi-provider result.
+- Structured provider outcomes (attempted, succeeded, and failed provider IDs) are validated and persisted with the research memory snapshot. Failure details are restricted to a small non-sensitive code allowlist; raw upstream exception text is never persisted.
+- Retrieval-run outcomes are included in the deterministic research-memory identity, so an otherwise identical evidence set collected during a degraded provider run is a distinct immutable snapshot.
+- Service responses expose the retrieval summary so the owner can distinguish complete provider coverage from partial outages. Existing single-provider callers remain compatible and report no multi-provider summary.
+- Tests cover service integration, durable summary persistence, invalid/inconsistent provider identities, failure-code allowlisting, and identity changes when provider availability changes.
+- This is per-run provenance, not a historical reliability score. No provider is labeled trustworthy or ranked based on a small number of requests.
