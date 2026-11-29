@@ -935,7 +935,7 @@ class MainActivity : AppCompatActivity() {
                     if (pendingAudioPermission === request) pendingAudioPermission = null
                 }
             }
-            webViewClient = object : WebViewClientCompat() {
+            webViewClient = object : android.webkit.WebViewClient() {
                 override fun onReceivedError(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
@@ -960,7 +960,7 @@ class MainActivity : AppCompatActivity() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
-                ) {
+                ): android.webkit.WebResourceResponse? {
                     val response = assetLoader.shouldInterceptRequest(request.url)
                     if (request.url.host == "localhost") {
                         Log.d("JerryWebView", "Asset ${request.url.encodedPath}: ${if (response == null) "not found" else "served"}")
