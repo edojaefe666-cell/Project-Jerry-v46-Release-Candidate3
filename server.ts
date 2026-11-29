@@ -565,7 +565,7 @@ async function startServer() {
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
           Object.keys(body).some((key) => key !== 'recipientDeviceId' && key !== 'envelope') ||
           typeof body.recipientDeviceId !== 'string' ||
-          !/^[A-Za-z0-9_-]{16,128}$/.test(body.recipientDeviceId)) {
+          !/\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
         throw new Error('Recipient device or envelope is invalid.');
       }
       const envelope = body.envelope as Record<string, unknown>;
@@ -855,7 +855,7 @@ async function startServer() {
     const body = req.body as Record<string, unknown> | undefined;
     const targetRegistrationId = req.params.registrationId;
     if (!body || Object.keys(body).length !== 0 ||
-        !/^[A-Za-z0-9_-]{16,128}$/.test(targetRegistrationId)) {
+          !/\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
       res.status(400).json({ error: 'A valid device registration target and empty command body are required.' });
       return;
     }
@@ -1694,7 +1694,7 @@ async function startServer() {
         return;
       }
       if (!['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(metadata.contentType) &&
-          !/\\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
+          !/\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
         res.status(415).json({ error: 'Book learning supports selectable-text PDF, TXT, Markdown, EPUB and DOCX files. Scanned-PDF OCR is not yet available.' });
         return;
       }
@@ -1720,7 +1720,7 @@ async function startServer() {
       }
       const book: BookSource = {
         id: metadata.id,
-        title: title || metadata.fileName.replace(/\\.(pdf|txt|md|epub|docx)$/i, '').slice(0, 240),
+        title: title || metadata.fileName.replace(/\.(pdf|txt|md|epub|docx)$/i, '').slice(0, 240),
         ...(author ? { author } : {}),
         fileName: metadata.fileName,
         language: 'auto-detect',
