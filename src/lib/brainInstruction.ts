@@ -30,7 +30,7 @@ export function buildJerryBrainInstruction(message: string, task: ModelTask): Je
     task,
     specialist,
     specialistTeam,
-    systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\\n\\n' +
-      specialistTeam.map(buildBrainSpecialistInstruction).join('\\n\\n'),
+    systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\n\n' +
+      specialistTeam.map(buildBrainSpecialistInstruction).join('\n\n'),
   };
 }
