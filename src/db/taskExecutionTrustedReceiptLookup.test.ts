@@ -113,3 +113,38 @@ test('matching signed receipt flows through immutable verifier/store without tas
   assert.equal((captured as {receipt:typeof receipt}).receipt.executionId,executionId);
   assert.equal(db.calls.length,1);
 });
+
+
+test('an adapter that ignores AbortSignal cannot hold lookup open after cancellation',async()=>{
+  const db=database();let adapterCalls=0;
+  const registry=new TaskExecutionReceiptLookupProviderRegistry();
+  registry.register({name:'trusted-provider',actions:[action],provider:{
+    lookupReceipt:async()=>{adapterCalls++;return await new Promise<null>(()=>{});},
+  }});
+  const controller=new AbortController();
+  const pending=lookupAndRecordTrustedProviderReceipt({
+    ownerUid,executionId,signal:controller.signal,database:db.pool,
+    withLease:async work=>work(),providerRegistry:registry,
+    resolveProvider:async()=> 'trusted-provider',
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(pending,/cancelled or timed out/);
+  assert.equal(adapterCalls,1);
+});
+
+test('an already-aborted lookup never calls the provider adapter',async()=>{
+  const db=database();let adapterCalls=0;
+  const registry=new TaskExecutionReceiptLookupProviderRegistry();
+  registry.register({name:'trusted-provider',actions:[action],provider:{
+    lookupReceipt:async()=>{adapterCalls++;return null;},
+  }});
+  const controller=new AbortController();
+  controller.abort();
+  await assert.rejects(lookupAndRecordTrustedProviderReceipt({
+    ownerUid,executionId,signal:controller.signal,database:db.pool,
+    withLease:async work=>work(),providerRegistry:registry,
+    resolveProvider:async()=> 'trusted-provider',
+  }),/cancelled before the provider request started/);
+  assert.equal(adapterCalls,0);
+});
