@@ -3788,6 +3788,7 @@ async function startServer() {
         summary: `Self-programmed ${chosenLang} module drafted for ${targetModule}. Must pass verification tests and explicit owner permission before deployment.`,
         code,
         testCode,
+        ...createSelfUpgradeIntegrity(code, testCode),
         securityAuditPassed: audit.passed,
         securityAuditNotes: audit.notes,
         testStatus: 'pending',
@@ -3805,8 +3806,18 @@ async function startServer() {
     if (!hasProvider) {
       const fallbackExecution = await registerSharedExecution();
       try {
+        const proposal = buildPolyglotFallback();
+        const saved = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+          req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+          `self-upgrade-create:${proposal.id}`, `self-upgrade-create:${proposal.id}`,
+          async (current) => {
+            const existing = current.selfUpgrades?.find((item) => item.id === proposal.id);
+            const next = existing ? current : { ...current, selfUpgrades: [proposal, ...(current.selfUpgrades ?? [])] };
+            return { state: next, response: { proposal: existing ?? proposal } };
+          },
+        ));
         await deliverWithSharedExecutionLease(fallbackExecution, res, () => res.json({
-          proposal: buildPolyglotFallback(),
+          proposal: saved.response.proposal,
           modelUsed: 'Jerry Polyglot Engine (offline template; no AI provider configured)',
           evidenceStatus: 'template_not_model_generated',
         }));
@@ -3872,6 +3883,7 @@ async function startServer() {
           ? parsed.summary.trim().slice(0, 2000) : `Generated ${chosenLang} proposal for ${targetModule}; independent verification required.`,
         code: generatedCode,
         testCode,
+        ...createSelfUpgradeIntegrity(generatedCode, testCode),
         securityAuditPassed: audit.passed,
         securityAuditNotes: audit.notes,
         testStatus: 'pending',
@@ -3880,8 +3892,17 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       };
 
+      const saved = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+        `self-upgrade-create:${proposal.id}`, `self-upgrade-create:${proposal.id}`,
+        async (current) => {
+          const existing = current.selfUpgrades?.find((item) => item.id === proposal.id);
+          const next = existing ? current : { ...current, selfUpgrades: [proposal, ...(current.selfUpgrades ?? [])] };
+          return { state: next, response: { proposal: existing ?? proposal } };
+        },
+      ));
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
-        proposal,
+        proposal: saved.response.proposal,
         modelUsed: generated.model,
         evidenceStatus: 'model_generated_unverified_proposal',
       }));
