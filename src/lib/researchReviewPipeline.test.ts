@@ -75,3 +75,39 @@ const irrelevantQuotes = buildLiveResearchReview({
 });
 assert.equal(irrelevantQuotes.claims[0].assessment, 'insufficient');
 assert.equal(irrelevantQuotes.claims[0].independentSourceCount, 0);
+
+const polaritySources: ResearchSource[] = [
+  { title: 'Polarity source A', url: 'https://polarity-a.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Demand is not increasing this quarter.' },
+  { title: 'Polarity source B', url: 'https://polarity-b.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Demand is not increasing in this period.' },
+];
+const reversedPolarity = buildLiveResearchReview({
+  id: 'research-review-5', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: polaritySources,
+  candidates: [{ claim: 'Demand is increasing.', evidence: polaritySources.map(source => ({
+    sourceUrl: source.url, evidenceQuote: source.content,
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  })) }],
+});
+assert.equal(reversedPolarity.claims[0].assessment, 'insufficient');
+assert.equal(reversedPolarity.claims[0].independentSourceCount, 0);
+
+const explicitContradiction = buildLiveResearchReview({
+  id: 'research-review-6', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: polaritySources,
+  candidates: [{ claim: 'Demand is increasing.', evidence: polaritySources.map(source => ({
+    sourceUrl: source.url, evidenceQuote: source.content,
+    supportsClaim: false, contradictsClaim: true, relevance: 1,
+  })) }],
+});
+assert.equal(explicitContradiction.claims[0].assessment, 'insufficient');
+assert.equal(explicitContradiction.claims[0].contradictingSources.length, 2);
+
+const matchingNegativeClaim = buildLiveResearchReview({
+  id: 'research-review-7', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: polaritySources,
+  candidates: [{ claim: 'Demand is not increasing.', evidence: polaritySources.map(source => ({
+    sourceUrl: source.url, evidenceQuote: source.content,
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  })) }],
+});
+assert.equal(matchingNegativeClaim.claims[0].assessment, 'corroborated');
