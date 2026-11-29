@@ -1731,7 +1731,7 @@ async function startServer() {
           if (execution.signal.aborted || isEmergencyStopActive()) {
             throw new Error('Emergency stop blocked research memory persistence.');
           }
-          return saveMemoryEntryForUser(uid, email, entry);
+          return saveResearchMemoryEntryForUser(uid, email, entry);
         }),
       });
       await deliverWithSharedExecutionLease(execution, res, () => res.status(201).json({
