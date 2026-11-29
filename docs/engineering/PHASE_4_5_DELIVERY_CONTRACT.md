@@ -60,6 +60,7 @@ Byte-level evidence integrity checks are now implemented separately from reconci
 - Mismatches are recorded as immutable failures rather than silently corrected. Neither match nor mismatch changes execution status, clears quarantine, authorizes retry, or dispatches anything.
 - Android Tasks & Recovery exposes the content-digest check and prior check history, with explicit source-authenticity and execution-outcome warnings.
 - Unit tests cover exact UTF-8 hashing, mismatches, empty input and the 64 KiB byte limit.
+- The disposable-Postgres admission integration test now exercises matching and mismatching evidence content, owner-isolated check history, atomic audit evidence, and confirms that neither result clears quarantine. This integration test has not yet been run successfully in the current environment.
 
 Owner-attested reconciliation evidence intake is now implemented as a separate, append-only review artifact:
 - Migration `0040_task_execution_reconciliation_evidence.sql` stores the owner decision (`confirmed_effect`, `confirmed_no_effect`, or `unresolved`), evidence source/reference, SHA-256 digest, observation time and bounded owner statement.
