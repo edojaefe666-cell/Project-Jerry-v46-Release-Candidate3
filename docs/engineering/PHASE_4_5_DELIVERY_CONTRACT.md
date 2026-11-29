@@ -184,3 +184,11 @@ Trusted-provider key identity and rotation hardening (Phase 5.19):
 - Added regression tests for durable registration rejection on duplicate fingerprints and in-memory rejection of the same key under another identity. Existing rotation tests continue to cover new-key overlap and immediate old-key revocation.
 - Restart recovery continues to rebuild the verifier from the durable key table plus append-only revocation ledger. Expired keys remain unusable by receipt verification/provider resolution; revoked identities cannot be reactivated or overwritten.
 - This phase does not provision production keys, enable provider adapters, change execution ledger state, authorize retries, or enable dispatch. Current-branch CI, database migration execution, and Android release verification remain required before acceptance.
+
+
+Stage 6 research evidence hardening:
+- Research claim annotations must now include an exact evidenceQuote between 12 and 1,000 characters.
+- The quote must occur verbatim in the retrieved source extract associated with the exact source URL. A real URL alone is no longer sufficient to contribute support or contradiction to the deterministic evidence assessment.
+- Missing, too-short, too-long, forged, or paraphrased-but-not-verbatim quotes are excluded; if the remaining eligible evidence is insufficient, the claim remains `insufficient`.
+- This is source-grounding validation, not semantic proof: a quoted passage may still be misinterpreted by the model. Claim support/contradiction remains an untrusted annotation and must be reviewed; no research result authorizes financial commitments or external actions.
+- Pipeline and owner research-service fixtures now exercise verbatim source quotes and fabricated quote rejection. Test execution remains pending until a functioning CI runner is available.
