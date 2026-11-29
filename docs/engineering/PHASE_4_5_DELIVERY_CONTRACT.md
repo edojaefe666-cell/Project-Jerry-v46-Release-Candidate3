@@ -63,7 +63,7 @@ Read-only provider receipt lookup:
 - Added a narrow adapter contract that exposes only `lookupReceipt`; it has no task-execution method and is held in an empty-by-default server registry.
 - Added an orchestration service that reads the owner-scoped quarantined execution, derives the provider identity from durable trusted keys, and sends only the existing execution ID, idempotency key, action, and optional provider reference to the read-only adapter.
 - Adapter output must include the original signed receipt. The orchestration layer rejects provider, execution, idempotency, or action mismatches before invoking the existing cryptographic verifier and immutable receipt store.
-- Added an authenticated owner-triggered lookup endpoint with a ten-second timeout and owner UI control. It never calls the task dispatcher, submits a payment, replays an action, changes ledger status, or authorizes retry.
+- Added an authenticated owner-triggered lookup endpoint with a ten-second timeout and owner UI control. It never calls the task dispatcher, submits a payment, replays an action, changes ledger status, or authorizes retry. The lookup holds Jerry's shared emergency-stop lease for the complete provider request; if the stop is engaged or the control row is unavailable, no provider request is made.
 - No provider adapter is registered by default. Until a reviewed read-only adapter and matching trusted public key are deliberately configured, lookup fails closed. No live provider credentials or integration are configured.
 - Unit coverage checks empty registry behavior, quarantine gating, no-adapter behavior, exact execution binding, mismatched receipt rejection, and verifier/store handoff. Full suite remains pending CI.
 
