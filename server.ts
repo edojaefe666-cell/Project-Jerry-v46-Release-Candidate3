@@ -2242,7 +2242,7 @@ async function startServer() {
       const patch = typeof parsed.patch === 'string' ? parsed.patch.slice(0, 256_000) : '';
       const language = typeof parsed.language === 'string' ? parsed.language.slice(0, 40) : '';
       const audit = source ? auditSelfProgrammedCode(source) : { passed: false, notes: ['Generated source is missing.'] };
-      let isolated = { status: 'unavailable' as const, report: 'Static security audit blocked execution; no sandbox tests were run.' };
+      let isolated: import('./src/lib/isolatedSelfUpgradeRunner.ts').IsolatedTestResult = { status: 'unavailable', report: 'Static security audit blocked execution; no sandbox tests were run.' };
       if (audit.passed && source && testCode && language) {
         isolated = await runIsolatedTestsWithStop({ language, source, testCode });
       }
