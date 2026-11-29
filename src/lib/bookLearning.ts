@@ -243,3 +243,82 @@ export function createBookCodeUpgradeProposals(
   }
   return proposals;
 }
+
+
+export interface BookChunkAnalysis {
+  lessons: BookLessonCandidate[];
+  upgradeSuggestions: BookCodeUpgradeSuggestion[];
+}
+
+export interface BookLearningResult {
+  book: BookSource;
+  totalChunks: number;
+  processedChunkIds: string[];
+  sourceCoverage: 'complete';
+  newLessonEntries: MemoryEntry[];
+  matchedLessons: BookLessonMatch[];
+  codeUpgradeProposals: BookCodeUpgradeProposal[];
+}
+
+/**
+ * Sequentially studies every extracted chunk, then deduplicates against Jerry's
+ * existing knowledge before returning persistable lessons and approval-gated
+ * code proposals. The caller must persist the returned entries through Jerry's
+ * authenticated shared memory service; this function never mutates production.
+ */
+export async function learnFromBookText(options: {
+  book: BookSource;
+  sourceText: string;
+  existingLessons: readonly Pick<MemoryEntry, 'id' | 'title' | 'content'>[];
+  existingUpgradeFingerprints?: readonly string[];
+  analyzeChunk: (chunk: BookTextChunk, book: BookSource) => Promise<BookChunkAnalysis>;
+  createId: (kind: 'lesson' | 'upgrade', index: number) => string;
+  createdAt: string;
+}): Promise<BookLearningResult> {
+  const chunks = splitBookTextIntoChunks(options.book.id, options.sourceText);
+  const allLessons: BookLessonCandidate[] = [];
+  const allSuggestions: BookCodeUpgradeSuggestion[] = [];
+  const processedChunkIds: string[] = [];
+
+  for (const chunk of chunks) {
+    const analysis = await options.analyzeChunk(chunk, options.book);
+    if (!analysis || !Array.isArray(analysis.lessons) || !Array.isArray(analysis.upgradeSuggestions)) {
+      throw new Error(`Book analysis returned an invalid result for chunk ${chunk.index + 1}.`);
+    }
+    allLessons.push(...analysis.lessons);
+    allSuggestions.push(...analysis.upgradeSuggestions);
+    processedChunkIds.push(chunk.id);
+  }
+
+  if (processedChunkIds.length !== chunks.length) {
+    throw new Error('Book learning cannot be marked complete until every source chunk is processed.');
+  }
+
+  const deduplicated = deduplicateBookLessons(allLessons, options.existingLessons);
+  const newLessonEntries = deduplicated.newLessons.map((lesson, index) =>
+    createBookLessonMemoryEntry(
+      options.createId('lesson', index),
+      options.book,
+      lesson,
+      options.createdAt,
+    ),
+  );
+  const codeUpgradeProposals = createBookCodeUpgradeProposals(
+    options.book,
+    allSuggestions,
+    options.existingUpgradeFingerprints ?? [],
+  ).map((proposal, index) => ({
+    ...proposal,
+    id: options.createId('upgrade', index),
+  }));
+
+  return {
+    book: options.book,
+    totalChunks: chunks.length,
+    processedChunkIds,
+    sourceCoverage: 'complete',
+    newLessonEntries,
+    matchedLessons: deduplicated.matches,
+    codeUpgradeProposals,
+  };
+}
