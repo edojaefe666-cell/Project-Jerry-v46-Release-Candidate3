@@ -8,3 +8,19 @@ test('rejects duplicate or invalid provider/cost scopes',async()=>{await assert.
 test('consumes authorization once for exact owner, job, review and normalized topic',async()=>{const db=fake([{id:'auth-id',owner_uid:'owner-a',job_id:input.jobId,review_id:'review-a',max_cost_micros:'250000',max_operations:2,allowed_provider_ids:['model-x','tavily'],expires_at:input.expiresAt,consumed_at:new Date().toISOString()}]);const r=await consumeResearchRefreshAuthorization({ownerUid:'owner-a',jobId:input.jobId,reviewId:'review-a',topic:'  MARKET   DEMAND '},db);assert.equal(r?.maxCostMicros,250000);assert.deepEqual(r?.allowedProviderIds,['model-x','tavily']);assert.match(db.calls[0].sql,/status='active' AND expires_at>now\(\)/);assert.equal(db.calls[0].values[0],'owner-a');});
 test('mismatched or expired authorization returns null and cannot be reused',async()=>{const db=fake([]);assert.equal(await consumeResearchRefreshAuthorization({ownerUid:'owner-b',jobId:input.jobId,reviewId:'review-a',topic:input.topic},db),null);assert.match(db.calls[0].sql,/owner_uid=\$1 AND job_id=\$2 AND review_id=\$3/);});
 test('revocation is owner scoped and only affects active grant',async()=>{const db=fake([{id:'auth-id'}]);assert.equal(await revokeResearchRefreshAuthorization({ownerUid:'owner-a',jobId:input.jobId},db),true);assert.match(db.calls[0].sql,/owner_uid=\$1 AND job_id=\$2 AND status='active'/);});
+
+test('provider reservation enforces allowlist, operation count and cumulative cost atomically',async()=>{
+ const {reserveAuthorizedResearchRefreshOperation}=await import('./researchRefreshAuthorizationStore.ts');
+ const db=fake([{reserved_cost_micros:'100000',reserved_operations:1}]);
+ const r=await reserveAuthorizedResearchRefreshOperation({authorizationId:'33333333-3333-4333-8333-333333333333',ownerUid:'owner-a',jobId:input.jobId,providerId:'tavily',estimatedCostMicros:100000},db);
+ assert.deepEqual(r,{reservedCostMicros:100000,reservedOperations:1});
+ assert.match(db.calls[0].sql,/allowed_provider_ids \? \$4/);
+ assert.match(db.calls[0].sql,/reserved_cost_micros <= max_cost_micros-\$5/);
+ assert.match(db.calls[0].sql,/reserved_operations<max_operations/);
+});
+test('provider reservation rejects an unapproved provider or invalid cost before database access',async()=>{
+ const {reserveAuthorizedResearchRefreshOperation}=await import('./researchRefreshAuthorizationStore.ts');
+ const db=fake([]);
+ await assert.rejects(()=>reserveAuthorizedResearchRefreshOperation({authorizationId:'bad',ownerUid:'owner-a',jobId:input.jobId,providerId:'tavily',estimatedCostMicros:0},db),/invalid/);
+ assert.equal(db.calls.length,0);
+});
