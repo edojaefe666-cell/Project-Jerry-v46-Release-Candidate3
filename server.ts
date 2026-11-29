@@ -1666,21 +1666,24 @@ async function startServer() {
   // selectable PDF/TXT/Markdown text, analyse every bounded chunk via Jerry's
   // provider-neutral router, deduplicate against shared knowledge, then persist
   // lessons and review-only upgrade proposals in the existing three-area memory.
+  // Resumable book learning processes exactly one bounded source chunk per
+  // authenticated request. Chunk analyses and progress are persisted in shared
+  // owner memory, so mobile disconnects, app restarts and worker restarts can resume.
   app.post('/api/book-learning/process', requireAuth, requireExecutionEnabled, bookLearningRateLimit, async (req: AuthRequest, res) => {
     const body = req.body as { fileId?: unknown; title?: unknown; author?: unknown };
-    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.fileId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.fileId)) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.fileId !== 'string' ||
+        !/^[0-9a-f-]{36}$/i.test(body.fileId)) {
       res.status(400).json({ error: 'Choose a valid file from Jerry Private File Vault.' });
       return;
     }
-    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 240) : '';
-    const author = typeof body.author === 'string' ? body.author.trim().slice(0, 160) : '';
     const uid = req.user!.uid;
     const email = req.user!.email ?? 'owner@jerry.workspace';
     const execution = await registerSharedExecution();
     let progressRecord: MemoryEntry | null = null;
     let processedChunkIds: string[] = [];
+    let book: BookSource | null = null;
     const cancelOnDisconnect = () => {
-      if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Book learning client disconnected');
+      if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Book learning chunk client disconnected');
     };
     res.once('close', cancelOnDisconnect);
     try {
@@ -1698,49 +1701,168 @@ async function startServer() {
         res.status(415).json({ error: 'Book learning supports selectable-text PDF, TXT, Markdown, EPUB and DOCX files. Scanned-PDF OCR is not yet available.' });
         return;
       }
-      const signed = createNeonStoragePresignedUrl({
-        method: 'GET', bucket: storageBucket, objectKey: metadata.objectKey, expiresInSeconds: 120,
-      });
-      const downloaded = await fetch(signed.url, { signal: AbortSignal.any([execution.signal, AbortSignal.timeout(30_000)]) });
-      if (!downloaded.ok) throw new Error('Jerry could not retrieve the selected private book file.');
-      const bytes = new Uint8Array(await downloaded.arrayBuffer());
-      if (bytes.byteLength !== metadata.byteSize) throw new Error('Private book file size did not match its stored metadata.');
-      const extracted = extractBookDocument({ bytes, fileName: metadata.fileName, contentType: metadata.contentType });
-      if (extracted.warnings.length) {
-        res.status(422).json({
-          error: 'PDF extraction skipped one or more content streams. Jerry will not claim complete book coverage; use a text-exported copy.',
-          warnings: extracted.warnings,
-          extractedCharacters: extracted.text.length,
+
+      const cacheKey = `${uid}:${metadata.id}`;
+      let cached = bookTextCache.get(cacheKey);
+      if (!cached) {
+        const signed = createNeonStoragePresignedUrl({
+          method: 'GET', bucket: storageBucket, objectKey: metadata.objectKey, expiresInSeconds: 120,
         });
-        return;
+        const downloaded = await fetch(signed.url, { signal: AbortSignal.any([execution.signal, AbortSignal.timeout(30_000)]) });
+        if (!downloaded.ok) throw new Error('Jerry could not retrieve the selected private book file.');
+        const bytes = new Uint8Array(await downloaded.arrayBuffer());
+        if (bytes.byteLength !== metadata.byteSize) throw new Error('Private book file size did not match its stored metadata.');
+        const extracted = extractBookDocument({ bytes, fileName: metadata.fileName, contentType: metadata.contentType });
+        if (extracted.warnings.length) {
+          res.status(422).json({
+            error: 'PDF extraction skipped one or more content streams. Jerry will not claim complete book coverage; use a text-exported copy.',
+            warnings: extracted.warnings, extractedCharacters: extracted.text.length,
+          });
+          return;
+        }
+        if (extracted.text.length > 1_400_000) {
+          res.status(413).json({ error: 'This book is larger than the current safe analysis limit of 1.4 million extracted characters.' });
+          return;
+        }
+        const requestedTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 240) : '';
+        const requestedAuthor = typeof body.author === 'string' ? body.author.trim().slice(0, 160) : '';
+        book = {
+          id: metadata.id,
+          title: requestedTitle || metadata.fileName.replace(/\.(pdf|txt|md|epub|docx)$/i, '').slice(0, 240),
+          ...(requestedAuthor ? { author: requestedAuthor } : {}),
+          fileName: metadata.fileName, language: 'auto-detect',
+        };
+        cached = { text: extracted.text, book };
+        bookTextCache.set(cacheKey, cached);
+        while (bookTextCache.size > 3) bookTextCache.delete(bookTextCache.keys().next().value as string);
+      } else {
+        book = cached.book;
       }
-      if (extracted.text.length > 1_400_000) {
-        res.status(413).json({ error: 'This book is larger than the current safe analysis limit of 1.4 million extracted characters.' });
-        return;
-      }
-      const book: BookSource = {
-        id: metadata.id,
-        title: title || metadata.fileName.replace(/\.(pdf|txt|md|epub|docx)$/i, '').slice(0, 240),
-        ...(author ? { author } : {}),
-        fileName: metadata.fileName,
-        language: 'auto-detect',
-      };
-      const sourceChunks = splitBookTextIntoChunks(book.id, extracted.text);
+      const sourceChunks = splitBookTextIntoChunks(book.id, cached.text);
       if (sourceChunks.length > 120) {
         res.status(413).json({ error: 'This book requires more than 120 model-analysis chunks. Use a shorter or chapter-sized file.' });
         return;
       }
-      progressRecord = {
-        id: `book-progress-${createHash('sha256').update(`${uid}:${metadata.id}`).digest('hex').slice(0, 48)}`,
-        category: 'workflow', area: 'mission_projects',
-        title: `Book learning progress: ${book.title.slice(0, 180)}`,
-        content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, status: 'processing',
-          totalChunks: sourceChunks.length, processedChunks: 0, processedChunkIds: [], sourceCoverage: 'incomplete',
-          startedAt: new Date().toISOString() }),
-        outcome: 'insight', tags: ['book-learning-progress', `book-id:${book.id}`],
-        createdAt: new Date().toISOString(),
-      };
-      await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+
+      const progressId = `book-progress-${createHash('sha256').update(`${uid}:${metadata.id}`).digest('hex').slice(0, 48)}`;
+      const progressEntries = await searchMemoryForUser(uid, email, {
+        area: 'mission_projects', category: 'workflow', query: 'book-learning-progress', limit: 100,
+      });
+      progressRecord = progressEntries.find(entry => entry.id === progressId) ?? null;
+      let savedProgress: Record<string, unknown> = {};
+      if (progressRecord) {
+        savedProgress = JSON.parse(progressRecord.content) as Record<string, unknown>;
+        if (savedProgress.schemaVersion !== 1 || savedProgress.bookId !== metadata.id ||
+            savedProgress.totalChunks !== sourceChunks.length) {
+          throw new Error('Saved book progress does not match the selected source file. No existing learning data was overwritten.');
+        }
+        if (savedProgress.status === 'completed') {
+          res.json({
+            status: 'completed', book: { title: String(savedProgress.bookTitle ?? book.title) },
+            totalChunks: sourceChunks.length, processedChunks: sourceChunks.length,
+            sourceCoverage: 'complete', newLessons: 0, enrichedLessons: 0,
+            matchedLessons: [], proposals: [], alreadyLearned: true, codeChangesApplied: false,
+          });
+          return;
+        }
+        if (typeof savedProgress.bookTitle === 'string' && savedProgress.bookTitle.trim()) {
+          book = { ...book, title: savedProgress.bookTitle };
+          cached = { ...cached, book };
+          bookTextCache.set(cacheKey, cached);
+        }
+        if (typeof savedProgress.author === 'string' && savedProgress.author.trim()) {
+          book = { ...book, author: savedProgress.author };
+          cached = { ...cached, book };
+          bookTextCache.set(cacheKey, cached);
+        }
+      } else {
+        progressRecord = {
+          id: progressId, category: 'workflow', area: 'mission_projects',
+          title: `Book learning progress: ${book.title.slice(0, 180)}`,
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, author: book.author ?? null,
+            status: 'processing', totalChunks: sourceChunks.length, processedChunks: 0,
+            processedChunkIds: [], sourceCoverage: 'incomplete', startedAt: new Date().toISOString() }),
+          outcome: 'insight', tags: ['book-learning-progress', `book-id:${book.id}`],
+          createdAt: new Date().toISOString(),
+        };
+        await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+      }
+
+      const chunkEntries = await searchMemoryForUser(uid, email, {
+        area: 'mission_projects', category: 'workflow', query: 'book-chunk-analysis', limit: 200,
+      });
+      const analysisByIndex = new Map<number, BookChunkAnalysis>();
+      for (const entry of chunkEntries) {
+        if (!entry.tags.includes('book-chunk-analysis') || !entry.tags.includes(`book-id:${book.id}`)) continue;
+        const envelope = JSON.parse(entry.content) as {
+          schemaVersion?: number; bookId?: string; chunkId?: string; index?: number;
+          compression?: string; analysisGzip?: string;
+        };
+        if (envelope.schemaVersion !== 1 || envelope.bookId !== book.id ||
+            !Number.isSafeInteger(envelope.index) || typeof envelope.analysisGzip !== 'string' ||
+            envelope.compression !== 'gzip+base64') {
+          throw new Error('A saved book chunk analysis failed its integrity checks.');
+        }
+        const decoded = gunzipSync(Buffer.from(envelope.analysisGzip, 'base64'), { maxOutputLength: 256 * 1024 }).toString('utf8');
+        const analysis = JSON.parse(decoded) as BookChunkAnalysis;
+        const sourceChunk = sourceChunks[envelope.index!];
+        if (!sourceChunk || sourceChunk.id !== envelope.chunkId ||
+            !Array.isArray(analysis.lessons) || !Array.isArray(analysis.upgradeSuggestions)) {
+          throw new Error('A saved book chunk analysis does not match the source chunk sequence.');
+        }
+        analysisByIndex.set(envelope.index!, analysis);
+      }
+      processedChunkIds = sourceChunks.filter(chunk => analysisByIndex.has(chunk.index)).map(chunk => chunk.id);
+      const nextChunk = sourceChunks.find(chunk => !analysisByIndex.has(chunk.index));
+      if (nextChunk) {
+        if (execution.signal.aborted || isEmergencyStopActive()) {
+          res.status(423).json({ error: 'Jerry emergency stop interrupted book learning.', status: 'cancelled' });
+          return;
+        }
+        const generated = await generateWithModelFallback({
+          task: 'research',
+          systemInstruction: bookChunkAnalysisSystemInstruction(),
+          prompt: buildBookChunkAnalysisPrompt(book, nextChunk),
+          configuration: providerConfigurationFromEnvironment(process.env),
+          ownerUid: uid, signal: execution.signal, timeoutMs: 45_000,
+        });
+        const analysis = parseBookChunkAnalysis(generated.text);
+        const analysisGzip = gzipSync(Buffer.from(JSON.stringify(analysis), 'utf8')).toString('base64');
+        const chunkEntry: MemoryEntry = {
+          id: `book-chunk-${createHash('sha256').update(`${uid}:${book.id}:${nextChunk.index}`).digest('hex').slice(0, 48)}`,
+          category: 'workflow', area: 'mission_projects',
+          title: `Book chunk analysis ${nextChunk.index + 1}: ${book.title}`.slice(0, 240),
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, chunkId: nextChunk.id,
+            index: nextChunk.index, compression: 'gzip+base64', analysisGzip }),
+          outcome: 'insight',
+          tags: ['book-chunk-analysis', `book-id:${book.id}`, `chunk-index:${nextChunk.index}`],
+          createdAt: new Date().toISOString(),
+        };
+        if (chunkEntry.content.length > 19_500) throw new Error('The validated chunk analysis is too large to persist safely.');
+        processedChunkIds = [...processedChunkIds, nextChunk.id];
+        progressRecord = {
+          ...progressRecord!,
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, author: book.author ?? null,
+            status: 'processing', totalChunks: sourceChunks.length, processedChunks: processedChunkIds.length,
+            processedChunkIds, sourceCoverage: 'incomplete', updatedAt: new Date().toISOString() }),
+        };
+        await withSharedExecutionLease(async () => {
+          if (execution.signal.aborted || isEmergencyStopActive()) throw new Error('Jerry emergency stop blocked book chunk persistence.');
+          await saveMemoryEntryForUser(uid, email, chunkEntry);
+          await saveMemoryEntryForUser(uid, email, progressRecord!);
+        });
+        await deliverWithSharedExecutionLease(execution, res, () => res.json({
+          status: 'processing', book: { title: book!.title }, totalChunks: sourceChunks.length,
+          processedChunks: processedChunkIds.length, sourceCoverage: 'incomplete',
+          nextChunk: nextChunk.index + 1, codeChangesApplied: false,
+        }));
+        return;
+      }
+
+      if (analysisByIndex.size !== sourceChunks.length) {
+        throw new Error('Jerry cannot finalize book learning until every unique chunk analysis is persisted.');
+      }
+      const analyses = sourceChunks.map(chunk => analysisByIndex.get(chunk.index)!);
       const existingLessons: MemoryEntry[] = [];
       let lessonCursor: { createdAt: string; id: string } | undefined;
       let lessonHistoryComplete = false;
@@ -1753,9 +1875,7 @@ async function startServer() {
         const last = batch[batch.length - 1];
         lessonCursor = { createdAt: last.createdAt, id: last.id };
       }
-      if (!lessonHistoryComplete) {
-        throw new Error('Jerry has more than 50,000 saved knowledge lessons. Book learning stopped rather than deduplicating against an incomplete memory history.');
-      }
+      if (!lessonHistoryComplete) throw new Error('Jerry has more than 50,000 saved knowledge lessons. Book learning stopped rather than deduplicating against an incomplete memory history.');
       const existingProposalEntries: MemoryEntry[] = [];
       let proposalCursor: { createdAt: string; id: string } | undefined;
       let proposalHistoryComplete = false;
@@ -1769,53 +1889,21 @@ async function startServer() {
         const last = batch[batch.length - 1];
         proposalCursor = { createdAt: last.createdAt, id: last.id };
       }
-      if (!proposalHistoryComplete) {
-        throw new Error('Jerry has more than 20,000 saved book-upgrade proposals. Book learning stopped rather than skipping duplicate checks.');
-      }
+      if (!proposalHistoryComplete) throw new Error('Jerry has more than 20,000 saved book-upgrade proposals. Book learning stopped rather than skipping duplicate checks.');
       const existingProposalFingerprints: string[] = [];
       for (const entry of existingProposalEntries) {
         try {
           const saved = JSON.parse(entry.content) as { proposal?: Record<string, unknown> };
-          if (saved.proposal && typeof saved.proposal === 'object') {
-            existingProposalFingerprints.push(createBookCodeUpgradeFingerprint(saved.proposal as any));
-          }
+          if (saved.proposal && typeof saved.proposal === 'object') existingProposalFingerprints.push(createBookCodeUpgradeFingerprint(saved.proposal as any));
         } catch { /* unrelated workflow memory remains untouched */ }
       }
-      const result = await learnFromBookText({
-        book,
-        sourceText: extracted.text,
-        existingLessons,
+      const result = finalizeBookLearning({
+        book, analyses, processedChunkIds, totalChunks: sourceChunks.length, existingLessons,
         existingUpgradeFingerprints: existingProposalFingerprints,
-        analyzeChunk: async (chunk, source) => {
-          if (execution.signal.aborted || isEmergencyStopActive()) throw new Error('Book learning was cancelled by Jerry emergency stop.');
-          const generated = await generateWithModelFallback({
-            task: 'research',
-            systemInstruction: bookChunkAnalysisSystemInstruction(),
-            prompt: buildBookChunkAnalysisPrompt(source, chunk),
-            configuration: providerConfigurationFromEnvironment(process.env),
-            ownerUid: uid,
-            signal: execution.signal,
-            timeoutMs: 45_000,
-          });
-          const analysis = parseBookChunkAnalysis(generated.text);
-          processedChunkIds = [...processedChunkIds, chunk.id];
-          progressRecord = {
-            ...progressRecord!,
-            content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, status: 'processing',
-              totalChunks: sourceChunks.length, processedChunks: processedChunkIds.length,
-              processedChunkIds, sourceCoverage: 'incomplete', updatedAt: new Date().toISOString() }),
-          };
-          await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
-          return analysis;
-        },
         createId: (kind, index) => `book-${kind}-${createHash('sha256').update(`${uid}:${metadata.id}:${kind}:${index}`).digest('hex').slice(0, 48)}`,
         createdAt: new Date().toISOString(),
       });
-      if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
-        res.status(423).json({ error: 'Jerry emergency stop interrupted book learning. No lessons were accepted.', status: 'cancelled' });
-        return;
-      }
-      const proposalRecords = result.codeUpgradeProposals.map((proposal) => {
+      const proposalRecords = result.codeUpgradeProposals.map(proposal => {
         const digest = createHash('sha256').update(JSON.stringify(proposal), 'utf8').digest('hex');
         const id = `book-proposal-${createHash('sha256').update(`${uid}:${proposal.id}`).digest('hex').slice(0, 48)}`;
         return {
@@ -1825,7 +1913,7 @@ async function startServer() {
             title: `Book code upgrade proposal: ${proposal.title}`.slice(0, 240),
             content: JSON.stringify({ schemaVersion: 1, status: 'pending_owner_approval', digest, proposal }),
             outcome: 'insight' as const,
-            tags: ['book-code-upgrade', 'owner-review-required', `book-id:${book.id}`],
+            tags: ['book-code-upgrade', 'owner-review-required', `book-id:${book!.id}`],
             createdAt: new Date().toISOString(),
           },
         };
@@ -1839,12 +1927,10 @@ async function startServer() {
           try {
             if (match.matchedMemoryId.startsWith('new:')) {
               const index = Number(match.matchedMemoryId.slice(4));
-              if (Number.isSafeInteger(index) && newLessonEntries[index]) {
-                newLessonEntries[index] = enrichBookLessonMemoryEntry(newLessonEntries[index], book, match.candidate);
-              }
+              if (Number.isSafeInteger(index) && newLessonEntries[index]) newLessonEntries[index] = enrichBookLessonMemoryEntry(newLessonEntries[index], book!, match.candidate);
             } else {
               const existing = existingLessons.find(entry => entry.id === match.matchedMemoryId);
-              if (existing) enrichedExisting.set(existing.id, enrichBookLessonMemoryEntry(existing, book, match.candidate));
+              if (existing) enrichedExisting.set(existing.id, enrichBookLessonMemoryEntry(existing, book!, match.candidate));
             }
           } catch { /* preserve original lesson if bounded enrichment cannot be safely appended */ }
         }
@@ -1856,38 +1942,39 @@ async function startServer() {
         for (const record of proposalRecords) proposals.push(await saveMemoryEntryForUser(uid, email, record.entry));
         progressRecord = {
           ...progressRecord!,
-          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, status: 'completed',
+          content: JSON.stringify({ schemaVersion: 1, bookId: book!.id, bookTitle: book!.title, status: 'completed',
             totalChunks: result.totalChunks, processedChunks: result.processedChunkIds.length,
             processedChunkIds: result.processedChunkIds, sourceCoverage: 'complete', completedAt: new Date().toISOString() }),
         };
         await saveMemoryEntryForUser(uid, email, progressRecord);
         return { lessons, proposals, enrichedLessons };
       });
+      bookTextCache.delete(cacheKey);
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
-        book, sourceFormat: extracted.format, extractedCharacters: extracted.text.length,
+        status: 'completed', book, sourceFormat: metadata.contentType, extractedCharacters: cached!.text.length,
         totalChunks: result.totalChunks, processedChunks: result.processedChunkIds.length,
-        sourceCoverage: result.sourceCoverage, newLessons: result.newLessonEntries.length, enrichedLessons: persisted.enrichedLessons,
+        sourceCoverage: result.sourceCoverage, newLessons: result.newLessonEntries.length,
+        enrichedLessons: persisted.enrichedLessons,
         matchedLessons: result.matchedLessons.map(match => ({
           title: match.candidate.title, matchedMemoryId: match.matchedMemoryId,
           disposition: match.disposition, similarity: match.similarity,
         })),
         proposals: persisted.proposals.map((entry, index) => ({
           id: entry.id, digest: proposalRecords[index].digest,
-          proposal: result.codeUpgradeProposals[index],
-          status: 'pending_owner_approval',
+          proposal: result.codeUpgradeProposals[index], status: 'pending_owner_approval',
         })),
-        persisted: true,
-        codeChangesApplied: false,
+        persisted: true, codeChangesApplied: false,
       }));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Book learning failed.';
       if (progressRecord) {
         try {
+          const previous = JSON.parse(progressRecord.content) as Record<string, unknown>;
           progressRecord = {
             ...progressRecord,
-            content: JSON.stringify({ schemaVersion: 1, bookId: body.fileId, status: 'incomplete',
-              processedChunks: processedChunkIds.length, processedChunkIds,
-              sourceCoverage: 'incomplete', failureReason: message.slice(0, 180), updatedAt: new Date().toISOString() }),
+            content: JSON.stringify({ ...previous, status: 'interrupted', processedChunks: processedChunkIds.length,
+              processedChunkIds, sourceCoverage: 'incomplete', failureReason: message.slice(0, 180),
+              updatedAt: new Date().toISOString() }),
           };
           await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
         } catch { /* emergency stop or database outage must not be bypassed to write progress */ }
@@ -1897,7 +1984,7 @@ async function startServer() {
         return;
       }
       res.status(/provider|model|quota|configured/i.test(message) ? 503 : 422).json({
-        error: message.slice(0, 240), sourceCoverage: 'incomplete', persisted: false,
+        error: message.slice(0, 240), sourceCoverage: 'incomplete', persisted: false, resumable: true,
       });
     } finally {
       res.off('close', cancelOnDisconnect);
