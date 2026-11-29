@@ -236,6 +236,8 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     assert.equal(control.stopped, false, 'The disposable integration database must be resumed for this fake-provider test.');
 
     const task = makePurchaseTask(tenantId);
+    task.kind = 'contract';
+    task.title = 'Fake-provider contract admission test';
     const payload = {
       amountUsd: 25,
       recipient: 'fake-provider@example.invalid',
@@ -243,9 +245,9 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
       item: 'nonexistent test item',
     };
     await new PostgresTaskRepository(pool).create(task);
-    const scope = buildTaskExecutionApprovalScope({ task, ownerUid, action: 'purchase', payload });
+    const scope = buildTaskExecutionApprovalScope({ task, ownerUid, action: 'contract', payload });
     const pending = await createTaskExecutionApproval({
-      action: 'purchase',
+      action: 'contract',
       summary: 'Fake-provider end-to-end integration authorization',
       amountUsd: 25,
       scope,
@@ -260,7 +262,7 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
       taskId: task.id,
       tenantId,
       ownerUid,
-      action: 'purchase',
+      action: 'contract',
       payload,
       approvalId: approved.id,
       idempotencyKey: 'end-to-end-' + randomUUID(),
@@ -273,13 +275,13 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     let providerCalls = 0;
     registry.register({
       name: 'fake-integration-provider',
-      actions: ['purchase'],
+      actions: ['contract'],
       provider: {
         execute: async request => {
           providerCalls += 1;
           assert.equal(request.executionId, admitted.executionId);
           assert.equal(request.idempotencyKey, admitted.idempotencyKey);
-          assert.equal(request.action, 'purchase');
+          assert.equal(request.action, 'contract');
           assert.equal(request.payload.recipient, payload.recipient);
           assert.equal(request.signal.aborted, false);
           return { externalReference: 'fake-receipt-' + admitted.executionId };
