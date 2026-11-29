@@ -39,7 +39,7 @@ export function buildLiveResearchReview(input: {
   if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > 5) {
     throw new Error('Research review requires 1–5 retrieved sources.');
   }
-  const sourceByUrl = new Map(input.sources.map(source => [source.url, source]));
+  const sourceByUrl = new Map<string, ResearchSource>(input.sources.map(source => [source.url, source] as const));
   const claims = input.candidates.map((candidate, index) => {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
       throw new Error(`Research claim ${index + 1} is malformed.`);
