@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { searchLiveResearch } from './liveResearch';
+import { searchLiveResearch, searchAcrossResearchProviders } from './liveResearch';
 
 test('returns bounded source references and strips unsafe URL components', async () => {
   let request: any;
@@ -81,4 +81,61 @@ test('does not accept retrieved sources when owner stop occurs during response p
     },
   });
   await assert.rejects(pending, /owner stop during body parsing/);
+});
+
+test('multi-provider search merges independent adapters deterministically and deduplicates URLs', async () => {
+  const result = await searchAcrossResearchProviders({
+    query: 'Nigeria SME demand',
+    providers: [
+      { id: 'provider-alpha', search: async () => [
+        { title: 'Alpha', url: 'https://alpha.example/story#one', publishedDate: '2026-11-20', content: 'Alpha evidence' },
+        { title: 'Shared', url: 'https://shared.example/story', publishedDate: null, content: 'Shared evidence' },
+      ] },
+      { id: 'provider-beta', search: async () => [
+        { title: 'Duplicate URL', url: 'https://shared.example/story', publishedDate: null, content: 'Duplicate evidence' },
+        { title: 'Beta', url: 'https://beta.example/story', publishedDate: '2026-11-21', content: 'Beta evidence' },
+      ] },
+    ],
+  });
+  assert.deepEqual(result.providersAttempted, ['provider-alpha', 'provider-beta']);
+  assert.deepEqual(result.providersSucceeded, ['provider-alpha', 'provider-beta']);
+  assert.deepEqual(result.providerFailures, []);
+  assert.deepEqual(result.sources.map(source => source.url), [
+    'https://alpha.example/story', 'https://shared.example/story', 'https://beta.example/story',
+  ]);
+});
+
+test('multi-provider search preserves partial results and reports unavailable adapters', async () => {
+  const result = await searchAcrossResearchProviders({
+    query: 'Nigeria SME demand',
+    providers: [
+      { id: 'available-provider', search: async () => [
+        { title: 'Available', url: 'https://available.example/story', publishedDate: null, content: 'Available evidence' },
+      ] },
+      { id: 'offline-provider', search: async () => { throw new Error('upstream timeout'); } },
+    ],
+  });
+  assert.deepEqual(result.providersSucceeded, ['available-provider']);
+  assert.deepEqual(result.providerFailures, [{ providerId: 'offline-provider', reason: 'upstream timeout' }]);
+  assert.equal(result.sources.length, 1);
+});
+
+test('multi-provider search fails closed when every adapter fails', async () => {
+  await assert.rejects(() => searchAcrossResearchProviders({
+    query: 'market',
+    providers: [
+      { id: 'provider-alpha', search: async () => { throw new Error('offline'); } },
+      { id: 'provider-beta', search: async () => { throw new Error('offline'); } },
+    ],
+  }), /All configured research providers failed/);
+});
+
+test('multi-provider search rejects duplicate adapters and honors cancellation', async () => {
+  const provider = { id: 'same-provider', search: async () => [] };
+  await assert.rejects(() => searchAcrossResearchProviders({ query: 'market', providers: [provider, provider] }), /duplicate adapter/);
+  const controller = new AbortController();
+  controller.abort(new Error('owner emergency stop'));
+  await assert.rejects(() => searchAcrossResearchProviders({
+    query: 'market', providers: [provider], signal: controller.signal,
+  }), /owner emergency stop/);
 });
