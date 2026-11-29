@@ -1,3 +1,5 @@
+import type { ExecutionGoal } from './goalExecutionControlPlane';
+
 export type WorkspaceTab =
   | 'overview'
   | 'brain'
@@ -560,6 +562,8 @@ export interface JerryState {
   ventures: BusinessVenture[];
   salesReports: SalesPerformanceEntry[];
   goals: Goal[];
+  /** Owner-visible proposed execution plans; drafts carry no execution authority. */
+  executionGoals?: ExecutionGoal[];
   tasks: AutonomousTask[];
   proactiveDiscussions: ProactiveDiscussion[];
   opportunities: BusinessOpportunity[];
