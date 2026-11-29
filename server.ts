@@ -1920,7 +1920,7 @@ async function startServer() {
           entry: {
             id, category: 'workflow' as const, area: 'mission_projects' as const,
             title: `Book code upgrade proposal: ${proposal.title}`.slice(0, 240),
-            content: JSON.stringify({ schemaVersion: 1, status: 'pending_owner_approval', digest, proposal }),
+            content: JSON.stringify({ schemaVersion: 1, status: 'pending_owner_approval', digest, sourceBookTitle: book!.title, proposal }),
             outcome: 'insight' as const,
             tags: ['book-code-upgrade', 'owner-review-required', `book-id:${book!.id}`],
             createdAt: new Date().toISOString(),
@@ -2030,9 +2030,9 @@ async function startServer() {
       });
       const proposals = entries.flatMap(entry => {
         try {
-          const saved = JSON.parse(entry.content) as { schemaVersion?: number; status?: string; digest?: string; proposal?: unknown };
+          const saved = JSON.parse(entry.content) as { schemaVersion?: number; status?: string; digest?: string; sourceBookTitle?: string; proposal?: unknown };
           if (saved.schemaVersion !== 1 || !saved.proposal || typeof saved.proposal !== 'object') return [];
-          return [{ id: entry.id, title: entry.title, status: saved.status, digest: saved.digest, proposal: saved.proposal }];
+          return [{ id: entry.id, title: entry.title, status: saved.status, digest: saved.digest, sourceBookTitle: saved.sourceBookTitle, proposal: saved.proposal }];
         } catch { return []; }
       });
       res.setHeader('Cache-Control', 'no-store');
