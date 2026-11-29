@@ -74,3 +74,20 @@ test('emergency stop blocks an otherwise-ready task in every dry-run', () => {
   assert.equal(result.items[0].decision, 'blocked');
   assert.ok(result.items[0].blockers.includes('emergency_stop_active'));
 });
+
+test('authorized status without a durable authorization reference is blocked', () => {
+  const taskWithoutAuthorization = task(5, { authorizationId: null });
+  const result = buildTaskExecutionDryRun({ ...context, tasks: [taskWithoutAuthorization] });
+  assert.equal(result.summary.readyForOwnerReview, 0);
+  assert.equal(result.items[0].decision, 'blocked');
+  assert.ok(result.items[0].blockers.includes('authorization_record_missing'));
+});
+
+test('dry-run identity changes when dependency graph changes', () => {
+  const prerequisite = task(6, { status: 'completed', verificationId: id(71) });
+  const first = task(7, { dependencyTaskIds: [prerequisite.id] });
+  const second = task(7, { dependencyTaskIds: [] });
+  const a = buildTaskExecutionDryRun({ ...context, tasks: [first, prerequisite] });
+  const b = buildTaskExecutionDryRun({ ...context, tasks: [second, prerequisite] });
+  assert.notEqual(a.dryRunId, b.dryRunId);
+});
