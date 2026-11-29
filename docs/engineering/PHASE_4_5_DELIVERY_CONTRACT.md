@@ -52,6 +52,13 @@ Owner-visible execution history and reconciliation review are also implemented:
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
 
+Recovery assessment and key lifecycle hardening:
+- Trust roots now support deliberate key rotation by registering a new key ID and explicit revocation of an existing key. Revocation blocks verification at and after the revocation time and rejects receipts issued at or after that time.
+- Receipt verification now requires a caller-pinned expected provider name; the verifier no longer treats the provider name inside an untrusted receipt as the expected identity.
+- `taskExecutionRecoveryAssessment.ts` classifies signed outcomes into safe owner-review dispositions. A reported settlement means do not retry; acceptance means wait for final evidence; rejection/not-found require owner review; missing evidence stays blocked.
+- Every disposition hard-codes retry, dispatch, ledger transition and independent outcome confirmation to false. A future recovery must be a separately created task with a new exact owner approval after reconciliation. This assessment does not alter ledger state.
+- Added tests for key rotation/revocation and each fail-closed recovery classification. The standard test command includes the new recovery assessment test.
+
 Trusted signed provider receipt verification has now been added as a separate evidence layer:
 - `taskExecutionTrustedReceipt.ts` defines an explicit Ed25519 trust-root registry and verifies canonical signed receipts bound to provider name, key ID, execution ID, exact idempotency key, action, receipt ID, outcome and a short expiry window.
 - Trust roots are empty by default. Keys must be provisioned deliberately by reviewed composition code; a key or provider name supplied by the receipt itself is never trusted automatically. RSA and other non-Ed25519 keys are rejected.
