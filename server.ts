@@ -2597,7 +2597,8 @@ async function startServer() {
     const formattedHistory = history
       .map((item) => `${item.role === 'user' ? 'Owner' : 'Jerry'}: ${item.content}`)
       .join('\n');
-    const systemInstruction = buildJerryBrainInstruction(message.trim(), inferBrainTask(message.trim())).systemInstruction;
+    const brainInstruction = buildJerryBrainInstruction(message.trim(), inferBrainTask(message.trim()));
+    const systemInstruction = brainInstruction.systemInstruction;
 
     const execution = await registerSharedExecution();
     const cancelOnDisconnect = () => {
@@ -2630,6 +2631,8 @@ async function startServer() {
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         reply: result.text,
         modelUsed: `${result.provider}:${result.model}`,
+        brainTask: brainInstruction.task,
+        specialist: brainInstruction.specialist.id,
       }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
