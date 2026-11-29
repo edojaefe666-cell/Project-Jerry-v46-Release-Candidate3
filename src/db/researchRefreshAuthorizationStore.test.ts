@@ -7,7 +7,7 @@ test('creates one authorization bound to owner and exact queued job scope',async
 test('rejects duplicate or invalid provider/cost scopes',async()=>{await assert.rejects(()=>createResearchRefreshAuthorization({...input,maxCostMicros:-1},fake([])),/scope/);await assert.rejects(()=>createResearchRefreshAuthorization({...input,allowedProviderIds:['tavily','tavily']},fake([])),/scope/);await assert.rejects(()=>createResearchRefreshAuthorization(input,fake([])),/already exists/);});
 test('consumes authorization once for exact owner, job, review and normalized topic',async()=>{const db=fake([[{id:'auth-id',owner_uid:'owner-a',job_id:input.jobId,review_id:'review-a',max_cost_micros:'250000',max_operations:3,allowed_provider_ids:['model-x','tavily'],expires_at:input.expiresAt,consumed_at:new Date().toISOString()}]]);const r=await consumeResearchRefreshAuthorization({ownerUid:'owner-a',jobId:input.jobId,reviewId:'review-a',topic:'  MARKET   DEMAND '},db);assert.equal(r?.maxCostMicros,250000);assert.deepEqual(r?.allowedProviderIds,['model-x','tavily']);assert.match(db.calls[0].sql,/status='active' AND expires_at>now\(\)/);assert.equal(db.calls[0].values[0],'owner-a');});
 test('mismatched or expired authorization returns null and cannot be reused',async()=>{const db=fake([]);assert.equal(await consumeResearchRefreshAuthorization({ownerUid:'owner-b',jobId:input.jobId,reviewId:'review-a',topic:input.topic},db),null);assert.match(db.calls[0].sql,/owner_uid=\$1 AND job_id=\$2 AND review_id=\$3/);});
-test('revocation is owner scoped and only affects active grant',async()=>{const db=fake([[{id:'auth-id'}]]);assert.equal(await revokeResearchRefreshAuthorization({ownerUid:'owner-a',jobId:input.jobId},db),true);assert.match(db.calls[0].sql,/owner_uid=\$1 AND job_id=\$2 AND status='active'/);});
+test('revocation is owner scoped and only affects active grant',async()=>{const db=fake([[{id:'auth-id'}]]);assert.equal(await revokeResearchRefreshAuthorization({ownerUid:'owner-a',jobId:input.jobId},db),true);assert.match(db.calls[0].sql,/owner_uid=\$1 AND job_id=\$2 AND status IN \\('active','consumed'\\)/);});
 
 test('provider reservation enforces allowlist, operation count and cumulative cost atomically',async()=>{
  const {reserveAuthorizedResearchRefreshOperation}=await import('./researchRefreshAuthorizationStore.ts');
@@ -54,4 +54,13 @@ test('replaces a revoked or expired grant with a fresh id and reset budget count
  assert.match(db.calls[0].sql,/status='revoked'/); assert.match(db.calls[0].sql,/expires_at<=now\\(\\)/);
  assert.match(db.calls[0].sql,/reserved_cost_micros=0,reserved_operations=0/);
  assert.match(db.calls[0].sql,/consumed_at=NULL,revoked_at=NULL/);
+});
+
+test('reuses the same consumed grant on retry without resetting its budget',async()=>{
+ const db=fake([[{id:'auth-id',owner_uid:'owner-a',job_id:input.jobId,review_id:'review-a',max_cost_micros:'250000',max_operations:3,allowed_provider_ids:['model-x','tavily'],expires_at:input.expiresAt,consumed_at:'2026-11-29T12:00:00.000Z'}]]);
+ const r=await consumeResearchRefreshAuthorization({ownerUid:'owner-a',jobId:input.jobId,reviewId:'review-a',topic:input.topic},db);
+ assert.equal(r?.id,'auth-id');
+ assert.equal(r?.consumedAt,'2026-11-29T12:00:00.000Z');
+ assert.match(db.calls[0].sql,/COALESCE\\(consumed_at,now\\(\\)\\)/);
+ assert.match(db.calls[0].sql,/status IN \\('active','consumed'\\)/);
 });
