@@ -54,7 +54,10 @@ function stableReservationId(ownerUid: string, tenantId: string, idempotencyKey:
 }
 
 export function assertTaskExecutionActionMatches(task: Task, action: string): void {
-  if (!ACTIONS.has(action) || TASK_ACTION[task.kind] !== action) {
+  const allowed = task.kind === 'financial'
+    ? ['outgoing_payment', 'bitcoin_transfer', 'financial_commitment']
+    : TASK_ACTION[task.kind] ? [TASK_ACTION[task.kind]] : [];
+  if (!ACTIONS.has(action) || !allowed.includes(action)) {
     throw new Error('Requested action does not match the task kind approval policy.');
   }
 }
