@@ -1642,9 +1642,9 @@ async function startServer() {
         return;
       }
       const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
-      const entries = await searchMemoryForUser(uid, email, {
+      const entries = (await searchMemoryForUser(uid, email, {
         query, category, area: area as import('./src/lib/types.ts').JerryMemoryArea | undefined, limit: limitRaw,
-      });
+      })).filter(entry => !entry.tags.includes('book-chunk-analysis') && !entry.tags.includes('book-learning-progress'));
       res.json({ entries, count: entries.length });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Memory search failed.' });
@@ -2948,12 +2948,12 @@ async function startServer() {
       // Search each persistent area independently, then interleave results.
       // This guarantees that a large owner-profile history cannot crowd project
       // knowledge or lessons out of the bounded Brain context window.
-      const memoryGroups = await Promise.all(BRAIN_MEMORY_AREAS.map((area) =>
-        searchMemoryForUser(
+      const memoryGroups = await Promise.all(BRAIN_MEMORY_AREAS.map(async (area) =>
+        (await searchMemoryForUser(
           req.user!.uid,
           req.user!.email ?? 'owner@jerry.workspace',
           { query: message.trim(), area, limit: 4 },
-        ),
+        )).filter(entry => !entry.tags.includes('book-chunk-analysis') && !entry.tags.includes('book-learning-progress')),
       ));
       const relevantMemories = mergeBrainMemoryAreas(memoryGroups, 8);
       const brainRequest = prepareBrainRequest({
