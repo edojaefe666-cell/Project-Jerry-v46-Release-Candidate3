@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import {
   buildTwilioSignature,
   decryptPhoneField,
+  decryptVoicemailAudio,
   encryptPhoneField,
+  encryptVoicemailAudio,
   mapTwilioMessageStatus,
   verifyTwilioSignature,
 } from './jerryPhoneProvider.ts';
@@ -66,4 +68,17 @@ test('Twilio delivery statuses are normalized without treating unknown values as
   assert.equal(mapTwilioMessageStatus('undelivered'), 'undelivered');
   assert.equal(mapTwilioMessageStatus('failed'), 'failed');
   assert.equal(mapTwilioMessageStatus('unknown-status'), 'failed');
+});
+
+test('voicemail audio is encrypted before storage and rejects tampering', () => {
+  const key = Buffer.alloc(32, 11).toString('base64');
+  const audio = Buffer.from('synthetic voicemail audio bytes');
+  const encrypted = encryptVoicemailAudio(audio, key);
+  assert.notDeepEqual(encrypted, audio);
+  assert.deepEqual(decryptVoicemailAudio(encrypted, key), audio);
+  const tampered = Buffer.from(encrypted);
+  tampered[tampered.length - 1] ^= 1;
+  assert.throws(() => decryptVoicemailAudio(tampered, key));
+  assert.throws(() => decryptVoicemailAudio(encrypted, Buffer.alloc(32, 12).toString('base64')));
+  assert.throws(() => encryptVoicemailAudio(Buffer.alloc(0), key));
 });
