@@ -36,6 +36,16 @@ export async function runOwnerResearchRefresh(
   if (!input.previousReview.id || !input.refreshedReviewId.trim()) {
     throw new Error('Previous and refreshed review identities are required.');
   }
+  let priorTopic: unknown;
+  try {
+    priorTopic = (JSON.parse(input.previousReview.content) as { topic?: unknown }).topic;
+  } catch {
+    throw new Error('The previous research review is malformed.');
+  }
+  const normalizeTopic = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (typeof priorTopic !== 'string' || normalizeTopic(priorTopic) !== normalizeTopic(input.topic)) {
+    throw new Error('Research refresh topic must match the previous review.');
+  }
   const refreshed = await runOwnerResearchReview({
     ownerUid: input.ownerUid,
     ownerEmail: input.ownerEmail,
