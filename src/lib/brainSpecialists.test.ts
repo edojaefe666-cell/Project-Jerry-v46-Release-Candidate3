@@ -70,7 +70,7 @@ test('security specialist preserves emergency stop and access controls', () => {
 
 test('coordinates a bounded specialist team for cross-domain requests', () => {
   const team = selectBrainSpecialistTeam(
-    'Research the market, build a business plan, check security and estimate revenue',
+    'Find a business opportunity, research the market, build a business plan, check security and estimate revenue',
     'research',
   );
   assert.equal(team[0].id, 'business_developer');
