@@ -10,6 +10,7 @@ test('every Jerry Brain specialist inherits the immutable owner safety policy', 
     ['Implement a secure API', 'coding'],
   ] as const) {
     const result = buildJerryBrainInstruction(message, task);
+    assert.equal(result.task, task);
     assert.ok(result.systemInstruction.startsWith(JERRY_BRAIN_BASE_INSTRUCTION));
     assert.match(result.systemInstruction, /Never spend, transfer, trade, purchase, subscribe, borrow, sign/i);
     assert.match(result.systemInstruction, /owner-controlled emergency stop/i);
