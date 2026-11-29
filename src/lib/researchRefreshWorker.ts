@@ -2,8 +2,8 @@ import type { MemoryEntry } from './types.ts';
 import { runOwnerResearchRefresh, type ResearchRefreshServiceDependencies } from './researchRefreshService.ts';
 import {
   claimResearchRefreshJob, completeResearchRefreshJob, failResearchRefreshJob,
-  getResearchRefreshJobForOwner, renewResearchRefreshLease,
-  type ClaimedResearchRefreshJob,\n  type ResearchRefreshJob,
+  getResearchRefreshJobLeaseStateForOwner, renewResearchRefreshLease,
+  type ResearchRefreshJob,
 } from '../db/researchRefreshQueueStore.ts';
 
 export interface ResearchRefreshWorkerDependencies {
@@ -20,7 +20,7 @@ export interface ResearchRefreshWorkerDependencies {
     claim: typeof claimResearchRefreshJob;
     complete: typeof completeResearchRefreshJob;
     fail: typeof failResearchRefreshJob;
-    get: typeof getResearchRefreshJobForOwner;
+    get: typeof getResearchRefreshJobLeaseStateForOwner;
     renew: typeof renewResearchRefreshLease;
   };
 }
@@ -42,7 +42,7 @@ export async function runOneOwnerResearchRefreshJob(
   if (await dependencies.isEmergencyStopped()) return { status: 'stopped' };
   const queue = dependencies.queue ?? {
     claim: claimResearchRefreshJob, complete: completeResearchRefreshJob,
-    fail: failResearchRefreshJob, get: getResearchRefreshJobForOwner,
+    fail: failResearchRefreshJob, get: getResearchRefreshJobLeaseStateForOwner,
     renew: renewResearchRefreshLease,
   };
   const leaseMs = dependencies.leaseMs ?? 60000;
