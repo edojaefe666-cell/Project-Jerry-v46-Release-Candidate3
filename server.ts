@@ -44,7 +44,7 @@ import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, saveResearchMemoryEntryForUser, searchMemoryForUser, getMemoryEntryForUserById } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
-import { searchAcrossResearchProviders, createConfiguredResearchProviders } from './src/lib/liveResearch.ts';
+import { searchAcrossResearchProviders, createConfiguredResearchProviders, checkResearchProviderConnectivity } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { summarizeResearchCoverage } from './src/lib/researchEvidence.ts';
 import { runOwnerResearchReview } from './src/lib/researchReviewService.ts';
@@ -1704,6 +1704,50 @@ async function startServer() {
       credentialsExposed: false,
       liveConnectivityVerified: false,
     });
+  });
+
+  // Explicit owner-triggered provider connectivity check. This performs one bounded
+  // read-only search request per configured provider and consumes the owner's
+  // provider-operation budget; the paid-services gate is checked before any call.
+  app.post('/api/jerry/research/providers/check', requireAuth, requireExecutionEnabled, researchReviewRateLimit, async (req: AuthRequest, res) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length !== 0) {
+      res.status(400).json({ error: 'This connectivity check accepts an empty request body.' });
+      return;
+    }
+    const providers = createConfiguredResearchProviders({
+      tavilyApiKey: process.env.TAVILY_API_KEY,
+      braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+      serperApiKey: process.env.SERPER_API_KEY,
+    });
+    if (providers.length < 2) {
+      res.status(503).json({ error: 'At least two configured providers are required.', configuredProviders: providers.map(provider => provider.id) });
+      return;
+    }
+    const execution = await registerSharedExecution();
+    const cancelOnDisconnect = () => {
+      if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Provider connectivity check client disconnected');
+    };
+    res.once('close', cancelOnDisconnect);
+    try {
+      assertHostedProviderSpendEnabled('owner-requested multi-provider connectivity check');
+      for (const _provider of providers) await reserveConfiguredProviderOperation(req.user!.uid);
+      const result = await withSharedExecutionLease(() => checkResearchProviderConnectivity({
+        providers, signal: execution.signal,
+      }));
+      res.json({
+        ...result,
+        reachableProviderCount: result.providers.filter(provider => provider.status === 'reachable').length,
+        requiredProviderCount: 2,
+        multiProviderConnectivityVerified: result.providers.filter(provider => provider.status === 'reachable').length >= 2,
+        sourceContentExposed: false,
+        credentialsExposed: false,
+      });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Provider connectivity check failed.' });
+    } finally {
+      res.removeListener('close', cancelOnDisconnect);
+      execution.finish();
+    }
   });
 
   app.post('/api/research/review', requireAuth, requireExecutionEnabled, researchReviewRateLimit, async (req: AuthRequest, res) => {
