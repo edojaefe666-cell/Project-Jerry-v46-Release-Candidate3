@@ -84,7 +84,7 @@ export async function verifyAndRecordTrustedProviderReceipt(input:{
       keyId:verification.keyId,receiptId:verification.receiptId,
       outcome:verification.outcome,externalReference:verification.externalReference,
       signedReceiptSha256,signatureSha256,cryptographicSignatureVerified:true,
-      providerSourceAuthenticityVerified:true,realWorldOutcomeIndependentlyConfirmed:false,
+      trustedKeySignatureVerified:true,providerSourceAuthenticityVerified:false,realWorldOutcomeIndependentlyConfirmed:false,
       ledgerStatusChanged:false,retryAuthorized:false,dispatchPerformed:false,
       externalActionsPerformed:false,
     });
