@@ -9,11 +9,20 @@ import {
   Plus,
   DollarSign,
   Loader2,
+  History,
 } from 'lucide-react';
 import { buildDailyProfitPlan } from '../lib/jerryEngine';
 import type { AutonomousTask, Goal, TaskExecutionStatus } from '../lib/types';
 import { apiFetch } from '../lib/apiClient';
 
+type OwnerExecutionHistory = {
+  executionId:string; taskId:string; action:string; status:string; attemptCount:number; maxAttempts:number;
+  failureCode:string|null; externalReference:string|null; createdAt:string; updatedAt:string;
+  startedAt:string|null; finishedAt:string|null;
+  attempts:Array<{attemptNumber:number;status:string;workerId:string;startedAt:string;finishedAt:string|null;failureCode:string|null}>;
+  events:Array<{eventType:string;workerId:string;createdAt:string}>;
+  reviewNotes:Array<{noteId:string;disposition:'reviewed'|'needs_follow_up';note:string;createdAt:string}>;
+};
 type CanonicalDryRun = {
   mode: 'dry_run';
   dryRunId: string;
@@ -104,6 +113,10 @@ export function TasksRecovery({
   const [runningDailyRoutine, setRunningDailyRoutine] = useState(false);
   const [canonicalDryRun, setCanonicalDryRun] = useState<CanonicalDryRun | null>(null);
   const [loadingDryRun, setLoadingDryRun] = useState(false);
+  const [executionHistory,setExecutionHistory] = useState<OwnerExecutionHistory[]>([]);
+  const [loadingExecutionHistory,setLoadingExecutionHistory] = useState(false);
+  const [reviewDrafts,setReviewDrafts] = useState<Record<string,string>>({});
+  const [savingReviewId,setSavingReviewId] = useState<string|null>(null);
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -143,6 +156,42 @@ export function TasksRecovery({
       setFeedback(err instanceof Error ? err.message : 'Unable to update canonical task review state.');
     }
   };
+  const handleLoadExecutionHistory = async () => {
+    if (loadingExecutionHistory) return;
+    setLoadingExecutionHistory(true);
+    try {
+      const response = await apiFetch('/api/jerry/tasks/executions/history?limit=50');
+      const data = await response.json() as {items?:OwnerExecutionHistory[];error?:string;dispatchPerformed?:boolean;externalActionsPerformed?:boolean};
+      if (!response.ok || !Array.isArray(data.items) || data.dispatchPerformed !== false || data.externalActionsPerformed !== false) {
+        throw new Error(data.error || 'Unable to verify owner execution history.');
+      }
+      setExecutionHistory(data.items);
+      setFeedback(`Loaded ${data.items.length} owner-scoped execution records.`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to load execution history.');
+    } finally { setLoadingExecutionHistory(false); }
+  };
+
+  const handleSaveExecutionReview = async (executionId:string,disposition:'reviewed'|'needs_follow_up') => {
+    const note=(reviewDrafts[executionId] ?? '').trim();
+    if (!note || savingReviewId) return;
+    setSavingReviewId(executionId);
+    try {
+      const response=await apiFetch('/api/jerry/tasks/executions/'+encodeURIComponent(executionId)+'/review',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({disposition,note}),
+      });
+      const data=await response.json() as {error?:string;ledgerStatusChanged?:boolean;retryAuthorized?:boolean;review?:unknown};
+      if (!response.ok || data.ledgerStatusChanged !== false || data.retryAuthorized !== false || !data.review) {
+        throw new Error(data.error || 'Review note could not be verified.');
+      }
+      setReviewDrafts(current=>({...current,[executionId]:''}));
+      await handleLoadExecutionHistory();
+      setFeedback('Review note saved. Ledger status unchanged; no retry authorized.');
+    } catch(err) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to save review note.');
+    } finally { setSavingReviewId(null); }
+  };
+
   const handleRunDailyRoutine = async () => {
     setRunningDailyRoutine(true);
     try {
@@ -706,6 +755,45 @@ export function TasksRecovery({
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Execution History &amp; Reconciliation Review</h2>
+            <p className="text-xs text-slate-500 mt-1">Immutable owner-scoped ledger and lifecycle evidence. Review notes do not change execution status or authorize retries.</p>
+          </div>
+          <button type="button" onClick={() => void handleLoadExecutionHistory()} disabled={loadingExecutionHistory} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            {loadingExecutionHistory ? <Loader2 className="h-4 w-4 animate-spin" /> : <History className="h-4 w-4" />}
+            {loadingExecutionHistory ? 'Loading…' : 'Load execution history'}
+          </button>
+        </div>
+        {executionHistory.length === 0 ? <p className="text-xs text-slate-500">Load your private execution records to inspect attempts and outcomes.</p> : (
+          <div className="divide-y divide-slate-200">
+            {executionHistory.map(item => <article key={item.executionId} className="space-y-3 py-4 first:pt-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <strong className="text-slate-900">{item.action.replaceAll('_',' ')}</strong>
+                <span className="rounded bg-slate-100 px-2 py-1">{item.status.replaceAll('_',' ')}</span>
+                <span className="text-slate-500">Attempts {item.attemptCount}/{item.maxAttempts}</span>
+                <span className="text-slate-500">{new Date(item.createdAt).toLocaleString()}</span>
+              </div>
+              <p className="break-all font-mono text-[10px] text-slate-500">{item.executionId}</p>
+              {item.failureCode && <p className="text-xs text-rose-700">Failure: {item.failureCode}</p>}
+              {item.externalReference && <p className="text-xs text-slate-600">Provider reference: {item.externalReference}</p>}
+              <div className="space-y-1">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Lifecycle evidence</p>
+                {item.events.map((event,index)=><p key={event.eventType+event.createdAt+index} className="text-[11px] text-slate-600">{event.eventType.replaceAll('_',' ')} · {new Date(event.createdAt).toLocaleString()} · {event.workerId}</p>)}
+                {item.attempts.map(attempt=><p key={attempt.attemptNumber} className="text-[11px] text-slate-500">Attempt {attempt.attemptNumber}: {attempt.status} · {attempt.workerId}{attempt.failureCode ? ' · '+attempt.failureCode : ''}</p>)}
+              </div>
+              {item.status === 'reconciliation_required' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Human reconciliation required. Verify the provider outcome independently; Jerry will not replay this action automatically.</div>}
+              {item.reviewNotes.map(note=><p key={note.noteId} className="text-xs text-slate-700"><strong>{note.disposition.replaceAll('_',' ')}:</strong> {note.note}</p>)}
+              <textarea rows={2} maxLength={2000} value={reviewDrafts[item.executionId] ?? ''} onChange={e=>setReviewDrafts(current=>({...current,[item.executionId]:e.target.value}))} placeholder="What did you verify, or what still needs follow-up?" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={!reviewDrafts[item.executionId]?.trim() || savingReviewId!==null} onClick={()=>void handleSaveExecutionReview(item.executionId,'reviewed')} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs disabled:opacity-50">Record reviewed</button>
+                <button type="button" disabled={!reviewDrafts[item.executionId]?.trim() || savingReviewId!==null} onClick={()=>void handleSaveExecutionReview(item.executionId,'needs_follow_up')} className="rounded-md border border-amber-300 px-3 py-1.5 text-xs text-amber-800 disabled:opacity-50">Needs follow-up</button>
+              </div>
+            </article>)}
           </div>
         )}
       </section>
