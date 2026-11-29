@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Task, UUID } from './orchestration/model.ts';
+import type { SharedApproval } from '../db/approvalStore.ts';
+import {
+  assertTaskExecutionApprovalMatches,
+  buildTaskExecutionApprovalScope,
+} from './taskExecutionApproval.ts';
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonicalize(item)]));
+  }
+  return value;
+}
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(canonicalize(value)), 'utf8').digest('hex');
+}
+function task(overrides: Partial<Task> = {}): Task {
+  const id = randomUUID() as UUID;
+  const now = new Date().toISOString() as Task['createdAt'];
+  const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
+  return {
+    id, entityType: 'task', schemaVersion: 1, createdAt: now, createdBy: actor,
+    updatedAt: now, updatedBy: actor, version: 4, tenantId: randomUUID() as UUID,
+    businessId: null, correlationId: randomUUID() as UUID, causationId: null,
+    archivedAt: null, metadata: {}, goalId: null, milestoneId: null, parentTaskId: null,
+    title: 'Send approved proposal', description: 'External action', kind: 'external_communication',
+    status: 'authorized', priority: 3, assignedEngineId: null, assignedAgentId: null,
+    dependencyTaskIds: [], idempotencyKey: randomUUID(), attemptCount: 0, maxAttempts: 1,
+    nextAttemptAt: null, startedAt: null, completedAt: null, checkpointRef: null,
+    resultSummary: null, acceptanceCriteria: [], authorizationId: randomUUID() as UUID,
+    verificationId: null,
+    resourceBudget: { maxUsdMinor: null, maxDurationSeconds: 60, maxAttempts: 1, allowedScopes: ['email.send'] },
+    failure: null, ...overrides,
+  };
+}
+const action = 'confidential_external_share' as const;
+function approved(scope: Record<string, unknown>, ownerUid: string): SharedApproval {
+  return {
+    id: randomUUID(), action, summary: 'Exact task approval', scope, scopeHash: hash(scope),
+    status: 'approved', createdAt: new Date().toISOString(), ownerUid,
+  };
+}
+
+test('task execution approval binds owner, tenant, task version, action and exact payload', () => {
+  const t = task();
+  const ownerUid = 'firebase-owner-uid';
+  const payload = { recipient: 'approved@example.invalid', subject: 'Proposal', body: 'Exact approved content' };
+  const scope = buildTaskExecutionApprovalScope({ task: t, ownerUid, action, payload });
+  assert.equal(scope.kind, 'jerry_task_execution');
+  assert.equal(scope.taskId, t.id);
+  assert.equal(scope.tenantId, t.tenantId);
+  assert.equal(scope.taskVersion, t.version);
+  assert.equal(scope.ownerUid, ownerUid);
+  assert.equal(scope.action, action);
+  assertTaskExecutionApprovalMatches(approved(scope, ownerUid), scope, ownerUid, action);
+});
+
+test('task execution approval rejects another payload, task version, tenant, owner or action', () => {
+  const t = task();
+  const ownerUid = 'firebase-owner-uid';
+  const payload = { recipient: 'approved@example.invalid', body: 'Approved content' };
+  const scope = buildTaskExecutionApprovalScope({ task: t, ownerUid, action, payload });
+  const approval = approved(scope, ownerUid);
+  const changedPayload = buildTaskExecutionApprovalScope({
+    task: t, ownerUid, action, payload: { ...payload, body: 'Changed content' },
+  });
+  assert.throws(() => assertTaskExecutionApprovalMatches(approval, changedPayload, ownerUid, action), /does not exactly match/i);
+  const changedVersion = buildTaskExecutionApprovalScope({
+    task: { ...t, version: t.version + 1 }, ownerUid, action, payload,
+  });
+  assert.throws(() => assertTaskExecutionApprovalMatches(approval, changedVersion, ownerUid, action), /does not exactly match/i);
+  const changedTenant = buildTaskExecutionApprovalScope({
+    task: { ...t, tenantId: randomUUID() as UUID }, ownerUid, action, payload,
+  });
+  assert.throws(() => assertTaskExecutionApprovalMatches(approval, changedTenant, ownerUid, action), /does not exactly match/i);
+  assert.throws(() => assertTaskExecutionApprovalMatches(approval, scope, 'another-owner', action), /not active/i);
+  assert.throws(() => assertTaskExecutionApprovalMatches(approval, scope, ownerUid, 'purchase'), /not active/i);
+});
+
+test('task execution approval rejects pending, consumed, reserved and unscoped approvals', () => {
+  const t = task();
+  const ownerUid = 'firebase-owner-uid';
+  const scope = buildTaskExecutionApprovalScope({
+    task: t, ownerUid, action, payload: { recipient: 'approved@example.invalid' },
+  });
+  const valid = approved(scope, ownerUid);
+  assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, status: 'pending' }, scope, ownerUid, action), /not active/i);
+  assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, consumedAt: new Date().toISOString() }, scope, ownerUid, action), /not active/i);
+  assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, reservationId: 'another-reservation' }, scope, ownerUid, action), /not active/i);
+  assert.throws(() => assertTaskExecutionApprovalMatches({ ...valid, scope: undefined, scopeHash: undefined }, scope, ownerUid, action), /does not exactly match/i);
+});
