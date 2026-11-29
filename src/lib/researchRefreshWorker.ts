@@ -3,7 +3,7 @@ import { runOwnerResearchRefresh, type ResearchRefreshServiceDependencies } from
 import {
   claimResearchRefreshJob, completeResearchRefreshJob, failResearchRefreshJob,
   listResearchRefreshJobsForOwner, renewResearchRefreshLease,
-  type ResearchRefreshJob,
+  type ClaimedResearchRefreshJob,\n  type ResearchRefreshJob,
 } from '../db/researchRefreshQueueStore.ts';
 
 export interface ResearchRefreshWorkerDependencies {
@@ -77,7 +77,7 @@ export async function runOneOwnerResearchRefreshJob(
         controller.abort(new Error('Job cancelled by owner.'));
         return;
       }
-      if (currentJob.status !== 'leased' || currentJob.leaseToken !== job.leaseToken) {
+      if (currentJob.status !== 'leased') {
         leaseLost = true;
         controller.abort(new Error('Research refresh lease was lost.'));
         return;
