@@ -3,6 +3,8 @@ export interface ResearchSource {
   url: string;
   publishedDate: string | null;
   content: string;
+  /** Search adapters that returned this URL; provenance only, never publisher independence. */
+  retrievedByProviders?: string[];
 }
 
 export interface LiveResearchResult {
@@ -148,7 +150,8 @@ export async function searchAcrossResearchProviders(input: {
   if (!Array.isArray(input.providers) || input.providers.length < 1 || input.providers.length > 8) {
     throw new Error('Configure 1–8 research search providers.');
   }
-  const maxResults = Math.min(20, Math.max(1, Math.floor(input.maxResults ?? 10)));
+  // Downstream review and memory contracts currently accept at most five source records.
+  const maxResults = Math.min(5, Math.max(1, Math.floor(input.maxResults ?? 5)));
   const ids = new Set<string>();
   for (const provider of input.providers) {
     if (!provider || typeof provider.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(provider.id) ||
@@ -182,7 +185,10 @@ export async function searchAcrossResearchProviders(input: {
       const normalized = normalizeSourceUrl(source.url);
       if (!normalized || seenUrls.has(normalized)) continue;
       seenUrls.add(normalized);
-      sources.push({ ...source, url: normalized, title: source.title.trim().slice(0, 240), content: source.content.trim().slice(0, 6000) });
+      sources.push({
+        ...source, url: normalized, title: source.title.trim().slice(0, 240),
+        content: source.content.trim().slice(0, 6000), retrievedByProviders: [provider.id],
+      });
       if (sources.length >= maxResults) break;
     }
   });
