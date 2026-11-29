@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Phone, MessageSquare, Voicemail, RefreshCw, Wifi, WifiOff, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 
 type PhoneStatus = {
   provider: 'twilio';
@@ -48,6 +49,31 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     setError(null);
     try {
       const headers = { Authorization: `Bearer ${idToken}` };
+      // Report this installation only if it already has owner-approved device registration.
+      // Presence does not grant calling/SMS authority or activate the paid phone number.
+      try {
+        const deviceId = getOrCreateJerryDeviceId();
+        const deviceResponse = await apiFetch('/api/devices', { headers });
+        if (deviceResponse.ok) {
+          const devicePayload = await deviceResponse.json().catch(() => ({}));
+          const activeDevice = Array.isArray(devicePayload.devices)
+            ? devicePayload.devices.find((device: { deviceId?: string; id?: string; status?: string }) =>
+                device.deviceId === deviceId && device.status === 'active')
+            : null;
+          if (activeDevice?.id) {
+            await apiFetch('/api/jerry/phone/presence/heartbeat', {
+              method: 'POST',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                deviceRegistrationId: activeDevice.id,
+                connectionState: navigator.onLine ? 'online' : 'offline',
+              }),
+            });
+          }
+        }
+      } catch {
+        // Missing approval, network or device identity must never be treated as online.
+      }
       const response = await apiFetch('/api/jerry/phone/status', { headers });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'Phone service status is unavailable.');
