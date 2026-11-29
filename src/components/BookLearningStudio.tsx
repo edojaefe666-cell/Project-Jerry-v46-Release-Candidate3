@@ -34,16 +34,20 @@ export function BookLearningStudio() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [fileResponse, proposalResponse] = await Promise.all([
+      const [fileResponse, proposalResponse, progressResponse] = await Promise.all([
         apiFetch('/api/storage/files'),
         apiFetch('/api/book-learning/proposals'),
+        apiFetch('/api/book-learning/progress'),
       ]);
       const fileData = await fileResponse.json() as { files?: VaultBook[]; error?: string };
       const proposalData = await proposalResponse.json() as { proposals?: UpgradeProposal[]; error?: string };
+      const progressData = await progressResponse.json() as { progress?: ReadingProgress[]; error?: string };
       if (!fileResponse.ok || !Array.isArray(fileData.files)) throw new Error(fileData.error || 'Private vault files could not be loaded.');
       if (!proposalResponse.ok || !Array.isArray(proposalData.proposals)) throw new Error(proposalData.error || 'Book proposals could not be loaded.');
+      if (!progressResponse.ok || !Array.isArray(progressData.progress)) throw new Error(progressData.error || 'Book reading progress could not be loaded.');
       setFiles(fileData.files.filter(file => ['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.contentType) || /\.(pdf|txt|md|epub|docx)$/i.test(file.fileName)));
       setProposals(proposalData.proposals);
+      setProgress(progressData.progress);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Book learning data is unavailable.');
     } finally { setLoading(false); }
@@ -135,6 +139,10 @@ export function BookLearningStudio() {
         {busy ? 'Processing / saving…' : 'Read book and learn'}
       </button>
       {busy && <div className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800" role="status">Sequential analysis is in progress. Jerry will not report completion until every extracted chunk has been processed.</div>}
+      {progress.slice(0, 5).map(item => <div key={item.id} className="rounded-lg border border-slate-100 p-2">
+        <div className="flex items-center justify-between gap-2 text-xs"><span className="truncate font-medium text-slate-700">{item.bookTitle || 'Book reading'}</span><span className="text-slate-500">{item.status.replace(/_/g, ' ')}</span></div>
+        <div className="mt-1 flex justify-between text-[11px] text-slate-500"><span>{item.processedChunks}/{item.totalChunks} chunks</span><span>{item.sourceCoverage === 'complete' ? 'Complete coverage' : 'Incomplete coverage'}</span></div>
+      </div>)}
       {busy && progress.filter(item => item.status === 'processing').slice(0, 1).map(item => <div key={item.id} className="space-y-1">
         <div className="flex justify-between text-xs text-slate-600"><span>Reading {item.bookTitle || 'selected book'}</span><span>{item.processedChunks}/{item.totalChunks} chunks</span></div>
         <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: String(item.totalChunks ? Math.min(100, item.processedChunks / item.totalChunks * 100) : 0) + '%' }} /></div>
