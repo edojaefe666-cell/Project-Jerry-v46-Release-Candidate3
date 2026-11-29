@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  buildInboundVoicemailTwiml,
   buildTwilioSignature,
   decryptPhoneField,
   decryptVoicemailAudio,
@@ -81,4 +82,14 @@ test('voicemail audio is encrypted before storage and rejects tampering', () => 
   assert.throws(() => decryptVoicemailAudio(tampered, key));
   assert.throws(() => decryptVoicemailAudio(encrypted, Buffer.alloc(32, 12).toString('base64')));
   assert.throws(() => encryptVoicemailAudio(Buffer.alloc(0), key));
+});
+
+test('voicemail TwiML includes a caller notice, bounded recording and validated callback', () => {
+  const xml = buildInboundVoicemailTwiml('https://jerry.example.com/api/jerry/phone/webhooks/twilio/voicemail/recording?source=twilio&v=1');
+  assert.match(xml, /Live app calling is not available yet/);
+  assert.match(xml, /maxLength="120"/);
+  assert.match(xml, /playBeep="true"/);
+  assert.match(xml, /recordingStatusCallback="https:\/\/jerry\.example\.com\/api\/jerry\/phone\/webhooks\/twilio\/voicemail\/recording\?source=twilio&amp;v=1"/);
+  assert.throws(() => buildInboundVoicemailTwiml('http://jerry.example.com/callback'));
+  assert.throws(() => buildInboundVoicemailTwiml('https://user:pass@jerry.example.com/callback'));
 });
