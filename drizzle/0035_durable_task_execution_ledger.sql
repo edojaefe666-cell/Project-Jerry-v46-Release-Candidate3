@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS jerry_task_executions (
   execution_id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL,
   task_id uuid NOT NULL,
-  owner_uid text NOT NULL,
+  owner_user_id integer NOT NULL,
   idempotency_key text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 256),
   action text NOT NULL CHECK (length(action) BETWEEN 1 AND 128),
   payload_sha256 text NOT NULL CHECK (payload_sha256 ~ '^[a-f0-9]{64}$'),
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS jerry_task_executions (
   UNIQUE (execution_id, tenant_id),
   FOREIGN KEY (task_id, tenant_id)
     REFERENCES jerry_tasks(task_id, tenant_id) ON DELETE RESTRICT,
-  FOREIGN KEY (owner_uid, tenant_id)
+  FOREIGN KEY (owner_user_id, tenant_id)
     REFERENCES jerry_owner_tenants(owner_user_id, tenant_id) ON DELETE RESTRICT,
   CHECK ((lease_token_sha256 IS NULL) = (lease_expires_at IS NULL)),
   CHECK (
@@ -95,7 +95,7 @@ BEGIN
   IF NEW.execution_id IS DISTINCT FROM OLD.execution_id
     OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
     OR NEW.task_id IS DISTINCT FROM OLD.task_id
-    OR NEW.owner_uid IS DISTINCT FROM OLD.owner_uid
+    OR NEW.owner_user_id IS DISTINCT FROM OLD.owner_user_id
     OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
     OR NEW.action IS DISTINCT FROM OLD.action
     OR NEW.payload_sha256 IS DISTINCT FROM OLD.payload_sha256
