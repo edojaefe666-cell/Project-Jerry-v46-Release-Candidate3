@@ -7,6 +7,7 @@ export interface ResearchReviewCandidate {
   claim: string;
   evidence: Array<{
     sourceUrl: string;
+    evidenceQuote: string;
     supportsClaim: boolean;
     contradictsClaim: boolean;
     relevance: number;
@@ -52,9 +53,13 @@ export function buildLiveResearchReview(input: {
     const evidence = record.evidence.flatMap(item => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const annotation = item as Record<string, unknown>;
-      if (typeof annotation.sourceUrl !== 'string') return [];
+      if (typeof annotation.sourceUrl !== 'string' || typeof annotation.evidenceQuote !== 'string') return [];
       const source = sourceByUrl.get(annotation.sourceUrl);
-      if (!source || typeof annotation.supportsClaim !== 'boolean' ||
+      const quote = annotation.evidenceQuote.trim();
+      // A model annotation is eligible only when its quoted passage is present
+      // verbatim in the retrieved extract; URL attribution alone is insufficient.
+      if (!source || quote.length < 12 || quote.length > 1_000 || !source.content.includes(quote) ||
+          typeof annotation.supportsClaim !== 'boolean' ||
           typeof annotation.contradictsClaim !== 'boolean' ||
           !Number.isFinite(annotation.relevance) ||
           (annotation.relevance as number) < 0 || (annotation.relevance as number) > 1) return [];
