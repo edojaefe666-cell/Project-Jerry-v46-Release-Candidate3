@@ -167,5 +167,6 @@ jobs:
           emulator-boot-timeout: 900
           # Do not ask the emulator action to mutate global animation settings: on
           # this constrained API 29 image that ADB call can break the pipe after boot.
+          disable-animations: false
           script: bash scripts/android-emulator-smoke.sh
 
