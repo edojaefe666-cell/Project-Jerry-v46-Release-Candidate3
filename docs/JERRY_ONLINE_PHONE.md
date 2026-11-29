@@ -164,8 +164,7 @@ The current code does **not** yet:
 - provision Twilio resources or perform paid API requests;
 - send outbound SMS or place outbound calls;
 - answer or route incoming voice calls;
-- provide WebRTC voice client tokens or Android incoming-call UI;
-- record, encrypt or store voicemail audio;
+- provide a connected Android/WebRTC incoming-call client, invite acceptance/rejection controls, or a verified live-call UI;
 - configure Birmingham egress or verify an IP geolocation;
 - render a Jerry Online Phone screen in the Android app.
 
@@ -175,6 +174,6 @@ These are remaining engineering tasks, not capabilities to imply from the databa
 
 Inbound Twilio calls now have a voicemail-only fallback while Jerry's live app calling client is unfinished. The caller hears a clear “NOT AVAILABLE” notice, then may leave a message for up to 120 seconds. The recording callback is signature-verified; the recording URL is restricted to the expected Twilio account and recording SID; media downloads are bounded; voicemail audio is AES-256-GCM encrypted before upload to the existing private Neon object-storage bucket. The owner-only playback endpoint decrypts only after verifying the authenticated account owns the call. No public storage URL is returned. The backend can issue a 60-second incoming-only Voice SDK token to an online, approved device only when the server-side FCM Push Credential SID is configured; the token carries that push credential SID and does not grant outgoing calling.
 
-Required voice callbacks must be configured as exact HTTPS URLs in the cloud secret manager. The existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `JERRY_STORAGE_BUCKET` storage configuration must also be available. Missing configuration fails closed. The caller hears “NOT AVAILABLE” and is asked to leave a message after the beep. Voicemail retention/deletion controls and Twilio-side recording cleanup still need implementation.
+Required voice callbacks must be configured as exact HTTPS URLs in the cloud secret manager. The existing `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, and `JERRY_STORAGE_BUCKET` storage configuration must also be available. Missing configuration fails closed. The caller hears “NOT AVAILABLE” and is asked to leave a message after the beep. Voicemail retention/deletion controls and Twilio-side recording cleanup still need implementation. The encrypted recording ingestion and owner-scoped playback foundation are implemented in the backend, but must still pass the current CI and deployment security review.
 
 **Important distinction:** this delivers inbound calls to voicemail, not a live Jerry conversation. The Android app cannot yet answer a live Twilio call or place an outbound call. The server token endpoint is a foundation only; the browser/Android Voice SDK client and incoming call UI are not yet connected. Those require the Voice SDK/WebRTC client, short-lived owner-bound access tokens, call routing/presence handling, scoped per-call owner approval and Android 10 incoming-call UI. Outbound calling remains disabled.
