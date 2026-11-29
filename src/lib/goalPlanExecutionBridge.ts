@@ -1,0 +1,121 @@
+import type { ValidatedGoalPlan } from './goalPlanValidation';
+import type { ExecutionGoal, GoalTask, GoalTaskKind } from './goalExecutionControlPlane';
+
+export interface GoalPlanBridgeOptions {
+  idFactory?: () => string;
+  now?: () => string;
+}
+
+const HIGH_IMPACT: Array<{ kind: GoalTaskKind; pattern: RegExp }> = [
+  { kind: 'financial', pattern: /\\b(pay|purchase|buy|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment)\\b/i },
+  { kind: 'deployment', pattern: /\\b(deploy|publish|production|release to users|go live|submit to app store)\\b/i },
+  { kind: 'external_action', pattern: /\\b(contact|email|message|send to customer|submit form|create account|change account|sign contract|outreach)\\b/i },
+];
+
+function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: boolean } {
+  for (const item of HIGH_IMPACT) {
+    if (item.pattern.test(value)) return { kind: item.kind, requiresApproval: true };
+  }
+  if (/\\b(code|implement|build|develop|integrate|program|software|app|api|database|test suite)\\b/i.test(value)) {
+    return { kind: 'engineering', requiresApproval: false };
+  }
+  if (/\\b(research|investigate|compare|validate demand|interview|benchmark|market analysis)\\b/i.test(value)) {
+    return { kind: 'research', requiresApproval: false };
+  }
+  if (/\\b(write|draft|design content|article|copywriting|documentation|landing page)\\b/i.test(value)) {
+    return { kind: 'content', requiresApproval: false };
+  }
+  if (/\\b(plan|strategy|prioritize|roadmap|milestone|scope|requirements)\\b/i.test(value)) {
+    return { kind: 'planning', requiresApproval: false };
+  }
+  return { kind: 'operations', requiresApproval: false };
+}
+
+/**
+ * Converts a validated Brain plan into a reviewable execution draft.
+ * It does not authorize the goal, dispatch tasks, spend funds, or call external systems.
+ * High-impact steps remain separately gated and optional until owner approval.
+ */
+export function createExecutionDraftFromGoalPlan(
+  plan: ValidatedGoalPlan,
+  options: GoalPlanBridgeOptions = {},
+): ExecutionGoal {
+  const idFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
+  const now = options.now ?? (() => new Date().toISOString());
+  const createdAt = now();
+  const goalId = idFactory();
+  const rows: Array<{ title: string; description: string; deadline: string; completionCheck: string; dependencies: string[]; kind: GoalTaskKind; requiresApproval: boolean; optional: boolean }> = [];
+
+  for (const phase of plan.phases) {
+    for (const milestone of phase.milestones) {
+      for (const task of milestone.tasks) {
+        for (const subtask of task.subtasks) {
+          for (const step of subtask.actionSteps) {
+            const context = [phase.title, milestone.title, task.title, subtask.title].join(' → ');
+            const fullText = [step.title, step.instructions, ...step.tools, ...step.resources].join(' ');
+            const classification = classifyTask(fullText);
+            rows.push({
+              title: step.title,
+              description: [
+                `Plan path: ${context}`,
+                `Instructions: ${step.instructions}`,
+                `Tools: ${step.tools.join(', ') || 'None specified'}`,
+                `Resources: ${step.resources.join(', ') || 'None specified'}`,
+                `Deadline: ${step.deadline}`,
+                `Completion check: ${step.completionCheck}`,
+              ].join('\\n'),
+              deadline: step.deadline,
+              completionCheck: step.completionCheck,
+              dependencies: step.dependencies,
+              kind: classification.kind,
+              requiresApproval: classification.requiresApproval,
+              optional: classification.requiresApproval,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (rows.length < 2 || rows.length > 1_600) throw new Error('Execution draft must contain 2–1,600 action steps.');
+  const titleCounts = new Map<string, number>();
+  for (const row of rows) titleCounts.set(row.title, (titleCounts.get(row.title) ?? 0) + 1);
+  const taskIds = new Map<string, string>();
+  rows.forEach((row) => {
+    if (titleCounts.get(row.title) !== 1) throw new Error(`Action-step titles must be unique to resolve dependencies safely: ${row.title}`);
+    taskIds.set(row.title, idFactory());
+  });
+
+  const tasks: GoalTask[] = rows.map((row) => {
+    const missing = row.dependencies.filter((dependency) => !taskIds.has(dependency));
+    if (missing.length) throw new Error(`Execution draft dependency does not match an action-step title: ${missing[0]}`);
+    return {
+      id: taskIds.get(row.title)!,
+      title: row.title,
+      description: row.description,
+      kind: row.kind,
+      status: row.requiresApproval ? 'awaiting_approval' : 'queued',
+      dependsOn: row.dependencies.map((dependency) => taskIds.get(dependency)!),
+      requiresApproval: row.requiresApproval,
+      optional: row.optional,
+      approvalReason: row.requiresApproval
+        ? 'This action can affect money, an external party, an account, or production. Obtain separate explicit owner approval for the exact action and scope.'
+        : undefined,
+      attempts: 0,
+      updatedAt: createdAt,
+    };
+  });
+
+  return {
+    id: goalId,
+    title: plan.title,
+    description: `Validated ${plan.category} plan. Strategy: ${plan.strategy}`,
+    projectType: 'general',
+    targetOutcome: plan.profitabilityPotential,
+    status: 'proposed',
+    tasks,
+    createdAt,
+    updatedAt: createdAt,
+    version: 1,
+  };
+}
