@@ -52,6 +52,13 @@ Owner-visible execution history and reconciliation review are also implemented:
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
 
+Read-only provider receipt lookup contract:
+- Added `taskExecutionReceiptLookupProviderRegistry.ts` defining a separate read-only adapter interface that can query a provider using the original execution ID, idempotency key, action and optional external reference.
+- A lookup adapter must return the original signed receipt and signature. Unsigned status text is not evidence. The contract explicitly forbids creating/replaying a transaction during lookup.
+- Registry is empty by default, rejects malformed/duplicate registrations, restricts adapters to declared actions and blocks ambiguous action ownership. It is separate from the task execution provider registry.
+- Added unit tests for empty defaults, action scoping, duplicate/malformed registrations and ambiguity; included them in the standard test command.
+- No lookup provider implementation is registered, no provider is polled, and this interface does not grant execution authority. Retrieved receipts still require the persisted trust-root verification and owner-bound receipt ledger.
+
 Owner-facing signed receipt intake and reconciliation:
 - Added authenticated GET/POST `/api/jerry/tasks/executions/:executionId/trusted-receipts` endpoints. Receipt submissions accept only the exact signed receipt schema plus an Ed25519 signature; execution ownership is derived from the authenticated session.
 - The client cannot nominate the expected provider. The server resolves it from persisted, currently valid, unrevoked trust roots matching the execution action. Zero configured providers or multiple distinct providers for an action fail closed; multiple active key IDs for one provider support key rotation.
