@@ -175,3 +175,17 @@ test('rejects malformed content fingerprints rather than trusting them', () => {
   assert.equal(result.assessment, 'insufficient');
   assert.equal(result.independentSourceCount, 1);
 });
+
+test('stale or irrelevant copies do not suppress a later current relevant source', () => {
+  const result = verifyResearchClaim({
+    claim: 'A claim', asOf,
+    evidence: [
+      { sourceUrl: 'https://example.org/old', publishedAt: '2020-01-01', supportsClaim: true, contradictsClaim: false, relevance: 1, contentFingerprint: 'b'.repeat(64) },
+      { sourceUrl: 'https://news.example.org/current', publishedAt: '2026-11-20', supportsClaim: true, contradictsClaim: false, relevance: 1, contentFingerprint: 'b'.repeat(64) },
+      { sourceUrl: 'https://independent.example/report', publishedAt: '2026-11-21', supportsClaim: true, contradictsClaim: false, relevance: 1, contentFingerprint: 'c'.repeat(64) },
+    ],
+  });
+  assert.equal(result.assessment, 'corroborated');
+  assert.equal(result.independentSourceCount, 2);
+  assert.equal(result.staleSourceCount, 1);
+});
