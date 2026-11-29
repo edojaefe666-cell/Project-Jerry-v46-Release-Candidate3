@@ -14,7 +14,7 @@ type PhoneStatus = {
   activatedAt: string | null;
   paidActivationAllowed: false;
 };
-type PhoneMessage = {
+type JerryVoicemail = {\n  id: string;\n  created_at: string;\n  voicemail_duration_seconds: number | null;\n  byte_size: number;\n};\ntype PhoneMessage = {
   id: string;
   direction: 'inbound' | 'outbound';
   from: string;
@@ -33,7 +33,7 @@ function readableDate(value: string | null): string {
 
 export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
   const [status, setStatus] = useState<PhoneStatus | null>(null);
-  const [messages, setMessages] = useState<PhoneMessage[]>([]);
+  const [messages, setMessages] = useState<PhoneMessage[]>([]);\n  const [voicemails, setVoicemails] = useState<JerryVoicemail[]>([]);\n  const [voicemailUrl, setVoicemailUrl] = useState<string | null>(null);\n  const [playingVoicemailId, setPlayingVoicemailId] = useState<string | null>(null);\n  const [voicemailNotice, setVoicemailNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
@@ -92,6 +92,20 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
         setMessages([]);
         setInboxNotice('The inbox will be available after separate owner-approved activation.');
       }
+      if (payload.serviceStatus === 'active' && payload.capabilities?.voicemail) {
+        const voicemailResponse = await apiFetch('/api/jerry/phone/voicemails', { headers });
+        const voicemailPayload = await voicemailResponse.json().catch(() => ({}));
+        if (voicemailResponse.ok && Array.isArray(voicemailPayload.voicemails)) {
+          setVoicemails(voicemailPayload.voicemails as JerryVoicemail[]);
+          setVoicemailNotice(null);
+        } else {
+          setVoicemailNotice(voicemailPayload.error || 'Voicemail storage is not available yet.');
+          setVoicemails([]);
+        }
+      } else {
+        setVoicemails([]);
+        setVoicemailNotice('Voicemail becomes available after separate owner-approved activation.');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Phone service is unavailable.');
       setStatus(null);
@@ -110,6 +124,26 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
     const timer = window.setInterval(() => { void refresh(); }, 30_000);
     return () => window.clearInterval(timer);
   }, [idToken, refresh]);
+
+  useEffect(() => () => {
+    if (voicemailUrl) URL.revokeObjectURL(voicemailUrl);
+  }, [voicemailUrl]);
+
+  const playVoicemail = async (callId: string) => {
+    if (!idToken) return;
+    try {
+      const response = await apiFetch(`/api/jerry/phone/voicemails/${encodeURIComponent(callId)}/audio`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!response.ok) throw new Error('Jerry could not open this private voicemail.');
+      const blob = await response.blob();
+      if (voicemailUrl) URL.revokeObjectURL(voicemailUrl);
+      setVoicemailUrl(URL.createObjectURL(blob));
+      setPlayingVoicemailId(callId);
+    } catch (err) {
+      setVoicemailNotice(err instanceof Error ? err.message : 'Voicemail playback is unavailable.');
+    }
+  };
 
   const serviceActive = status?.serviceStatus === 'active';
   const deviceOnline = status?.devicePresence === 'online';
@@ -224,6 +258,35 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
             </div>
           ))}
         </div>
+      </article>
+
+      <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-950">Private voicemail</h3>
+          <span className="text-xs text-slate-500">{voicemails.length} recordings</span>
+        </div>
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+          Incoming calls currently use a voicemail greeting. Live app-to-app voice answering is still under development.
+        </p>
+        {voicemailNotice && <p className="mt-3 text-sm text-slate-500">{voicemailNotice}</p>}
+        {!voicemailNotice && voicemails.length === 0 && <p className="mt-3 text-sm text-slate-500">No voicemail recordings yet.</p>}
+        <div className="mt-3 divide-y divide-slate-100">
+          {voicemails.map((item) => (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">{readableDate(item.created_at)}</p>
+                <p className="text-xs text-slate-500">
+                  {item.voicemail_duration_seconds ?? 0}s · {(item.byte_size / 1024).toFixed(0)} KB · encrypted storage
+                </p>
+              </div>
+              <button type="button" onClick={() => void playVoicemail(item.id)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700">
+                <Voicemail className="h-4 w-4" /> {playingVoicemailId === item.id ? 'Reload audio' : 'Play voicemail'}
+              </button>
+            </div>
+          ))}
+        </div>
+        {voicemailUrl && <audio className="mt-3 w-full" controls preload="none" src={voicemailUrl}>Audio playback is not supported on this device.</audio>}
       </article>
 
       <p className="flex items-start gap-2 text-xs leading-5 text-slate-500">
