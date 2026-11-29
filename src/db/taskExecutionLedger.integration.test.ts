@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -57,18 +57,20 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
     assert.ok(approvedApproval, 'The test approval must be explicitly owner-approved.');
     const executionId = randomUUID();
     const reservationId = randomUUID();
+    const payload = { kind: 'integration_test', target: task.id };
+    const payloadSha256 = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     await pool.query(
       'UPDATE jerry_security_approvals SET reservation_id=$1,reserved_at=now() WHERE id=$2 AND owner_uid=$3 AND status=$4',
       [reservationId, approvedApproval.id, ownerUid, 'approved'],
     );
     const insert = await pool.query(
       `INSERT INTO jerry_task_executions
-       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,payload_json,
         task_definition_sha256,approval_id,approval_reservation_id,approval_scope_sha256,status,max_attempts,stop_epoch)
-       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8,$9,$10,$11,'admitted',3,$12)
+       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8::jsonb,$9,$10,$11,$12,'admitted',3,$13)
        RETURNING status,fencing_token,attempt_count`,
       [executionId, tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
-        `exec-${randomUUID()}`, 'a'.repeat(64), 'b'.repeat(64),
+        `exec-${randomUUID()}`, payloadSha256, JSON.stringify(payload), 'b'.repeat(64),
         approvedApproval.id, reservationId, approvedApproval.scopeHash, control.epoch],
     );
     assert.deepEqual(insert.rows[0], { status: 'admitted', fencing_token: '0', attempt_count: 0 });
@@ -80,6 +82,10 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
     await assert.rejects(
       pool.query('UPDATE jerry_task_executions SET approval_reservation_id=$1 WHERE execution_id=$2', [randomUUID(), executionId]),
       /authorization scope is immutable/i,
+    );
+    await assert.rejects(
+      pool.query('UPDATE jerry_task_executions SET payload_json=$1::jsonb WHERE execution_id=$2', [JSON.stringify({ kind: 'tampered' }), executionId]),
+      /payload is immutable/i,
     );
 
     const attemptId = randomUUID();
@@ -113,13 +119,13 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
     );
     const duplicate = await pool.query(
       `INSERT INTO jerry_task_executions
-       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,payload_sha256,payload_json,
         task_definition_sha256,approval_id,approval_reservation_id,approval_scope_sha256,status,max_attempts,stop_epoch)
-       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8,$9,$10,$11,'admitted',3,$12)
+       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8::jsonb,$9,$10,$11,$12,'admitted',3,$13)
        ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING execution_id`,
       [randomUUID(), tenantId, task.id, owner.rows[0].owner_user_id, ownerUid,
         (await pool.query('SELECT idempotency_key FROM jerry_task_executions WHERE execution_id=$1', [executionId])).rows[0].idempotency_key,
-        'a'.repeat(64), 'b'.repeat(64), secondApproval.id, secondReservationId, secondApproval.scopeHash, control.epoch],
+        payloadSha256, JSON.stringify(payload), 'b'.repeat(64), secondApproval.id, secondReservationId, secondApproval.scopeHash, control.epoch],
     );
     assert.equal(duplicate.rowCount, 0, 'Execution idempotency key must be unique within a tenant.');
   } finally {
