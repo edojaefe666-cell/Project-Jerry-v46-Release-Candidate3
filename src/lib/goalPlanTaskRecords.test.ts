@@ -35,7 +35,7 @@ test('rejects missing dependencies, cycles, invalid IDs and downgraded approval 
   assert.throws(() => buildCanonicalTasksFromExecutionDraft(cycle, context), /cycles/);
   const gate = draft(); gate.tasks[1].requiresApproval = false; gate.tasks[1].status = 'queued';
   assert.throws(() => buildCanonicalTasksFromExecutionDraft(gate, context), /mandatory approval gate/);
-  const invalid = draft(); invalid.tasks[0].id = 'not-a-uuid';
+  const invalid = draft(); (invalid.tasks[0] as { id: string }).id = 'not-a-uuid';
   assert.throws(() => buildCanonicalTasksFromExecutionDraft(invalid, context), /unique canonical UUID/);
 });
 
