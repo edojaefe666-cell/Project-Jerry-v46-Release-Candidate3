@@ -90,3 +90,32 @@ test('trusted provider key audit history rejects invalid limits before querying'
   }
   assert.equal(queried,false);
 });
+
+test('canonical public-key fingerprint prevents the same key being reintroduced under another ID',async()=>{
+  const pair=generateKeyPairSync('ed25519');
+  const pem=pair.publicKey.export({type:'spki',format:'pem'}).toString();
+  const fingerprints=new Set<string>();
+  let auditEvents=0;
+  const client={
+    query:async(sql:string,values:unknown[]=[]):Promise<any>=>{
+      if(sql.includes('INSERT INTO jerry_trusted_provider_keys')) {
+        const fingerprint=String(values[3]);
+        if(fingerprints.has(fingerprint)) {
+          const error=Object.assign(new Error('duplicate trusted public-key fingerprint'),{code:'23505'});
+          throw error;
+        }
+        fingerprints.add(fingerprint);
+        return {rows:[{registeredAt:'2026-11-29T12:00:00.000Z'}],rowCount:1};
+      }
+      if(sql.includes('INSERT INTO jerry_trusted_provider_key_audit')) auditEvents++;
+      return {rows:[],rowCount:1};
+    },
+    release:()=>undefined,
+  };
+  const database={connect:async()=>client} as unknown as Pool;
+  const base={providerName:'provider-a',publicKeyPem:pem,actions:['outgoing_payment'],notBefore:'2026-11-29T00:00:00.000Z',notAfter:'2027-11-29T00:00:00.000Z'};
+  await registerTrustedProviderKey({key:{...base,keyId:'first-key'},registeredBy:'release-admin',database});
+  await assert.rejects(registerTrustedProviderKey({key:{...base,keyId:'replacement-key'},registeredBy:'release-admin',database}),/duplicate trusted public-key fingerprint/);
+  assert.equal(fingerprints.size,1);
+  assert.equal(auditEvents,1);
+});
