@@ -33,3 +33,24 @@ DROP TRIGGER IF EXISTS jerry_task_execution_reconciliations_immutable ON jerry_t
 CREATE TRIGGER jerry_task_execution_reconciliations_immutable
   BEFORE UPDATE OR DELETE ON jerry_task_execution_reconciliations
   FOR EACH ROW EXECUTE FUNCTION jerry_reject_task_execution_reconciliation_mutation();
+
+-- Defense in depth: bind every evidence row to the immutable execution owner.
+CREATE OR REPLACE FUNCTION jerry_validate_task_execution_reconciliation_owner()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM jerry_task_executions execution
+    WHERE execution.execution_id = NEW.execution_id
+      AND execution.tenant_id = NEW.tenant_id
+      AND execution.owner_uid = NEW.owner_uid
+      AND execution.status = 'reconciliation_required'
+  ) THEN
+    RAISE EXCEPTION 'Jerry reconciliation evidence must belong to the execution owner while it is quarantined.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS jerry_task_execution_reconciliation_owner_valid ON jerry_task_execution_reconciliations;
+CREATE TRIGGER jerry_task_execution_reconciliation_owner_valid
+  BEFORE INSERT ON jerry_task_execution_reconciliations
+  FOR EACH ROW EXECUTE FUNCTION jerry_validate_task_execution_reconciliation_owner();
