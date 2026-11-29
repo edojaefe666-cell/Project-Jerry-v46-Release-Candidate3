@@ -1827,7 +1827,7 @@ async function startServer() {
         reserveProviderOperation: async ownerUid => { for (const _provider of researchProviders) await reserveConfiguredProviderOperation(ownerUid); },
         retrieveSources: async (topic, signal) => withSharedExecutionLease(async () => {
           if (signal?.aborted) throw new Error('Research refresh was cancelled before retrieval.');
-          return (await searchAcrossResearchProviders({ query: topic, providers: researchProviders, maxResults: 5, signal })).sources;
+          return searchAcrossResearchProviders({ query: topic, providers: researchProviders, maxResults: 5, signal });
         }),
         generateClaimAnnotations: async ({ ownerUid, sources, signal }) => {
           const sourceContext = JSON.stringify(sources.map(source => ({
