@@ -47,6 +47,9 @@ type NativeBridgeReply = {
   granted?: boolean;
   required?: boolean;
   registered?: boolean;
+  accepted?: boolean;
+  rejected?: boolean;
+  disconnected?: boolean;
 };
 
 type NativeBridge = {
@@ -141,6 +144,26 @@ export async function registerNativeIncomingVoice(accessToken: string): Promise<
   if (reply.registered !== true) {
     throw new Error('Android did not confirm incoming-call registration.');
   }
+}
+
+/** Accepts a specific pending invite after the authenticated backend permit has been consumed. */
+export async function acceptNativeIncomingVoice(callSid: string): Promise<void> {
+  if (!/^CA[0-9a-fA-F]{32}$/.test(callSid)) throw new Error('Incoming call ID is invalid.');
+  const reply = await requestNative<NativeBridgeReply>('acceptIncomingVoice', { callSid }, 45_000);
+  if (reply.accepted !== true) throw new Error('Android did not confirm call acceptance.');
+}
+
+/** Rejects a pending incoming invite only after the owner taps Reject. */
+export async function rejectNativeIncomingVoice(callSid: string): Promise<void> {
+  if (!/^CA[0-9a-fA-F]{32}$/.test(callSid)) throw new Error('Incoming call ID is invalid.');
+  const reply = await requestNative<NativeBridgeReply>('rejectIncomingVoice', { callSid });
+  if (reply.rejected !== true) throw new Error('Android did not confirm call rejection.');
+}
+
+/** Ends the current VoIP call after an explicit owner hang-up action. */
+export async function disconnectNativeIncomingVoice(): Promise<void> {
+  const reply = await requestNative<NativeBridgeReply>('disconnectIncomingVoice');
+  if (reply.disconnected !== true) throw new Error('Android did not confirm call disconnection.');
 }
 
 /** Creates the device identity on first explicit enrollment request, then returns its public JWK. */
