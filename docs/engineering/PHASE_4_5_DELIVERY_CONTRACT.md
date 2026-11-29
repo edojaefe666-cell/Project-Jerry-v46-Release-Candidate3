@@ -206,3 +206,11 @@ Stage 6.3 explicit-polarity consistency:
 - If the claim and quotation have different explicit-negation status, the annotation is accepted only as contradiction; if their status matches, it is accepted only as support. Ambiguous or contradictory labels are excluded.
 - Regression tests cover a positive claim paired with a negated quotation, an explicit contradiction, and a matching negative claim.
 - This is a narrow lexical safety check, not full semantic reasoning. It does not resolve negation scope, double negatives, sarcasm, modality, causal claims, or omitted context. Claims with only contradictory evidence remain unresolved rather than verified.
+
+
+Stage 6.4 publisher independence and duplicate-content safeguards:
+- Evidence may carry a SHA-256 fingerprint of normalized retrieved source text. Identical fingerprints are counted once even when copied to different domains.
+- Publisher host comparison collapses a parent host and its subdomains, but deliberately does not guess registrable domains across public-suffix boundaries. This avoids treating news.example.org and example.org as independent publishers.
+- Malformed fingerprints are excluded. Sources without fingerprints retain the existing domain-only behavior for compatibility.
+- Tests cover parent/subdomain grouping, identical syndicated copies, malformed fingerprints, and end-to-end normalized-copy handling.
+- This is exact normalized-content deduplication, not fuzzy plagiarism detection. Lightly edited syndication, publisher aliases, shared ownership, and common wire-service origins can still appear independent. Such cases require authoritative publisher metadata or a maintained ownership/syndication registry before stronger independence claims.
