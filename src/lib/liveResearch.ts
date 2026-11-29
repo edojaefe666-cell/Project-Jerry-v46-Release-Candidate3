@@ -390,16 +390,25 @@ export async function checkResearchProviderConnectivity(input: {
     const abortFromParent = () => controller.abort(input.signal?.reason ?? new Error('Connectivity check cancelled.'));
     input.signal?.addEventListener('abort', abortFromParent, { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let removeAbortListener = () => {};
     try {
       if (input.signal?.aborted) abortFromParent();
       const request = provider.search({ query, maxResults: 1, signal: controller.signal });
+      const aborted = new Promise<never>((_, reject) => {
+        const onAbort = () => reject(controller.signal.reason instanceof Error ? controller.signal.reason : new Error('Connectivity check cancelled.'));
+        if (controller.signal.aborted) onAbort();
+        else {
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          removeAbortListener = () => controller.signal.removeEventListener('abort', onAbort);
+        }
+      });
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           controller.abort(new Error('Connectivity check timed out.'));
           reject(new Error('Connectivity check timed out.'));
         }, timeoutMs);
       });
-      const sources = await Promise.race([request, timeout]);
+      const sources = await Promise.race([request, timeout, aborted]);
       if (input.signal?.aborted) {
         return { providerId: provider.id, status: 'cancelled' as const, sourceCount: 0 };
       }
@@ -425,6 +434,7 @@ export async function checkResearchProviderConnectivity(input: {
       };
     } finally {
       if (timer) clearTimeout(timer);
+      removeAbortListener();
       input.signal?.removeEventListener('abort', abortFromParent);
     }
   }));
