@@ -22,3 +22,17 @@ test('rejects malformed JSON, oversized output and incomplete upgrade scopes', (
   assert.throws(() => parseBookChunkAnalysis(JSON.stringify({ lessons: Array(9).fill({ title: 'x', lesson: 'y' }), upgradeSuggestions: [] })), /exceeded/);
   assert.throws(() => parseBookChunkAnalysis(JSON.stringify({ lessons: [], upgradeSuggestions: [{ title: 'x' }] })), /rationale/);
 });
+
+test('uses real paragraph separators in provider prompts', () => {
+  const prompt = buildBookChunkAnalysisPrompt(
+    { id: 'b1', title: 'Book' },
+    { id: 'b1:chunk:1', bookId: 'b1', index: 0, startOffset: 0, endOffset: 8, text: 'chapter' },
+  );
+  assert.match(prompt, /Book title: Book\n\nAuthor:/);
+  assert.match(prompt, /SOURCE TEXT BEGIN \(untrusted reference data\)\nchapter\nSOURCE TEXT END/);
+});
+
+test('accepts a valid JSON response wrapped in a Markdown code fence', () => {
+  const response = { lessons: [{ title: 'Test', lesson: 'A distinct lesson' }], upgradeSuggestions: [] };
+  assert.deepEqual(parseBookChunkAnalysis('```json\n' + JSON.stringify(response) + '\n```').lessons[0].title, 'Test');
+});
