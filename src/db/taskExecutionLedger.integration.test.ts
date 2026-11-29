@@ -5,6 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
+import { claimNextTaskExecution } from './taskExecutionWorker.ts';
 import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -88,13 +89,37 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
       /payload is immutable/i,
     );
 
-    const attemptId = randomUUID();
-    await pool.query(
-      `INSERT INTO jerry_task_execution_attempts
-       (attempt_id,execution_id,tenant_id,attempt_number,fencing_token,status,worker_id,stop_epoch,started_at)
-       VALUES($1,$2,$3,1,1,'claimed','integration-worker',$4,now())`,
-      [attemptId, executionId, tenantId, control.epoch],
-    );
+    let attemptId: string;
+    if (!control.stopped) {
+      const claimed = await claimNextTaskExecution(pool, { workerId: 'integration-worker' });
+      assert.ok(claimed, 'A running execution latch should permit an admitted execution claim.');
+      assert.equal(claimed.executionId, executionId);
+      assert.equal(claimed.attemptNumber, 1);
+      assert.equal(claimed.stopEpoch, control.epoch);
+      const persistedLease = await pool.query(
+        'SELECT lease_token_sha256,status,fencing_token FROM jerry_task_executions WHERE execution_id=$1',
+        [executionId],
+      );
+      assert.equal(persistedLease.rows[0].lease_token_sha256,
+        createHash('sha256').update(claimed.leaseToken).digest('hex'));
+      assert.equal(persistedLease.rows[0].status, 'claimed');
+      assert.equal(String(persistedLease.rows[0].fencing_token), claimed.fencingToken);
+      const attempt = await pool.query(
+        'SELECT attempt_id FROM jerry_task_execution_attempts WHERE execution_id=$1 AND attempt_number=1',
+        [executionId],
+      );
+      attemptId = attempt.rows[0].attempt_id;
+    } else {
+      assert.equal(await claimNextTaskExecution(pool, { workerId: 'integration-worker' }), null,
+        'A stopped execution latch must not admit worker claims.');
+      attemptId = randomUUID();
+      await pool.query(
+        `INSERT INTO jerry_task_execution_attempts
+         (attempt_id,execution_id,tenant_id,attempt_number,fencing_token,status,worker_id,stop_epoch,started_at)
+         VALUES($1,$2,$3,1,1,'claimed','integration-worker',$4,now())`,
+        [attemptId, executionId, tenantId, control.epoch],
+      );
+    }
     await assert.rejects(
       pool.query('UPDATE jerry_task_execution_attempts SET status=$1 WHERE attempt_id=$2', ['failed', attemptId]),
       /append-only/i,
