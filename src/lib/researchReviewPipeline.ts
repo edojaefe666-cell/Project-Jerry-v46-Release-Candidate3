@@ -40,6 +40,29 @@ function quoteHasClaimTerms(claim: string, quote: string): boolean {
   return matched >= Math.max(1, Math.ceil(terms.length * 0.5));
 }
 
+
+const RESEARCH_NEGATION_TERMS = new Set([
+  'not','no','never','neither','nor','none','cannot','cant','isnt','arent','wasnt','werent','doesnt','didnt','wont','wouldnt','couldnt','shouldnt','without','lack','lacks','lacking','failed','fails','declined','decreased','fell','falling','rejected',
+]);
+function hasExplicitNegation(value: string): boolean {
+  return (value.toLowerCase().match(/[a-z]+/g) ?? [])
+    .map(evidenceToken).some(token => RESEARCH_NEGATION_TERMS.has(token));
+}
+/**
+ * Conservative stance consistency check. This catches explicit polarity
+ * reversals, not subtle scope, sarcasm, double-negation, or semantic entailment.
+ */
+function annotationMatchesExplicitPolarity(
+  claim: string,
+  quote: string,
+  supportsClaim: boolean,
+  contradictsClaim: boolean,
+): boolean {
+  if (supportsClaim === contradictsClaim) return false;
+  const samePolarity = hasExplicitNegation(claim) === hasExplicitNegation(quote);
+  return samePolarity ? supportsClaim : contradictsClaim;
+}
+
 export interface ResearchReviewResult {
   topic: string;
   claims: FactVerificationResult[];
@@ -52,7 +75,7 @@ export interface ResearchReviewResult {
  * retrieved source set, then performs deterministic evidence triage.
  * The annotations are untrusted assessments, not proof that a page supports
  * a claim. Verbatim quote and lexical-overlap gates reject obvious mismatches,
- * but cannot establish semantic entailment, polarity, or omitted context.
+ * but cannot establish semantic entailment or resolve subtle negation scope and omitted context.
  */
 export function buildLiveResearchReview(input: {
   id: string;
@@ -89,6 +112,9 @@ export function buildLiveResearchReview(input: {
           !quoteHasClaimTerms(record.claim as string, quote) ||
           typeof annotation.supportsClaim !== 'boolean' ||
           typeof annotation.contradictsClaim !== 'boolean' ||
+          !annotationMatchesExplicitPolarity(
+            record.claim as string, quote, annotation.supportsClaim, annotation.contradictsClaim,
+          ) ||
           !Number.isFinite(annotation.relevance) ||
           (annotation.relevance as number) < 0 || (annotation.relevance as number) > 1) return [];
       return [{
