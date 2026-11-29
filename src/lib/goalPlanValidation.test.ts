@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateGeneratedGoalPlan } from './goalPlanValidation';
 
-const validPlan = () => ({
+const validPlan = (): Record<string, any> => ({
   title: 'Launch a local service',
   strategy: 'Validate demand before expanding delivery capacity.',
   category: 'Revenue',
