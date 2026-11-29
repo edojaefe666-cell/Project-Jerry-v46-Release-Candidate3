@@ -163,10 +163,8 @@ test('Tavily adapter conforms to the common provider interface', async () => {
 test('multi-provider search rejects invalid limits and malformed adapter responses safely', async () => {
   const provider = { id: 'provider-alpha', search: async () => [] };
   await assert.rejects(() => searchAcrossResearchProviders({ query: 'market', providers: [provider], maxResults: Number.NaN }), /positive integer/);
-  const malformed = await searchAcrossResearchProviders({
+  await assert.rejects(() => searchAcrossResearchProviders({
     query: 'market',
     providers: [{ id: 'malformed-provider', search: async () => null as unknown as readonly any[] }],
-  });
-  assert.deepEqual(malformed.providersSucceeded, []);
-  assert.deepEqual(malformed.providerFailures, [{ providerId: 'malformed-provider', reason: 'provider_returned_invalid_source_list' }]);
+  }), /All configured research providers failed/);
 });
