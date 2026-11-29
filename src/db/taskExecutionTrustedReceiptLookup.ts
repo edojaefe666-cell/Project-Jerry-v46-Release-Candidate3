@@ -24,7 +24,7 @@ export async function lookupAndRecordTrustedProviderReceipt(input:{
 }):Promise<TrustedReceiptLookupResult> {
   const ownerUid=input.ownerUid.trim();
   if(!ownerUid || ownerUid.length>256 ||
-     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(input.executionId) ||
+     !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.executionId) ||
      !input.providerRegistry || !(input.signal instanceof AbortSignal)) {
     throw new Error('Authenticated owner, execution identity, provider registry and abort signal are required.');
   }
