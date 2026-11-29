@@ -90,6 +90,45 @@ export function assertTaskExecutionApprovalMatches(
 }
 
 /**
+ * Revalidate the immutable database snapshot immediately before dispatch.
+ * Workers must not trust a stored digest without hashing the persisted JSON
+ * payload and recomputing the task-definition and approval-scope digests.
+ */
+export function assertTaskExecutionSnapshotMatches(input: {
+  task: Task;
+  ownerUid: string;
+  action: SharedHighImpactAction;
+  payload: Record<string, unknown>;
+  payloadSha256: string;
+  taskDefinitionSha256: string;
+  approvalScopeSha256: string;
+  approval: SharedApproval;
+  reservationId: string;
+}): void {
+  const expected = buildTaskExecutionApprovalScope({
+    task: input.task,
+    ownerUid: input.ownerUid,
+    action: input.action,
+    payload: input.payload,
+  });
+  const expectedPayloadHash = String(expected.payloadSha256);
+  const expectedTaskHash = String(expected.taskDefinitionSha256);
+  const expectedScopeHash = sha256(canonicalJson(expected));
+  if (input.payloadSha256 !== expectedPayloadHash ||
+      input.taskDefinitionSha256 !== expectedTaskHash ||
+      input.approvalScopeSha256 !== expectedScopeHash) {
+    throw new Error('Persisted task execution payload or authorization snapshot failed its integrity check.');
+  }
+  assertTaskExecutionApprovalMatches(
+    input.approval,
+    expected,
+    input.ownerUid,
+    input.action,
+    input.reservationId,
+  );
+}
+
+/**
  * Reserve only an exact task-scoped owner approval. A missing expected scope is
  * never passed to the shared approval store. Reservation remains single-use.
  */
