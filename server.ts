@@ -4211,6 +4211,7 @@ async function startServer() {
     try {
       const uid = req.user!.uid;
       const workspace = await getWorkspaceForUser(uid, req.user!.email ?? 'owner@jerry.workspace');
+      if (!workspace) { res.status(404).json({ error: 'Owner workspace not found.' }); return; }
       const proposal = workspace.selfUpgrades?.find(item => item.id === String(req.params.proposalId));
       if (!proposal) { res.status(404).json({ error: 'Code proposal not found.' }); return; }
       const proposalSha256 = createHash('sha256').update(JSON.stringify({
