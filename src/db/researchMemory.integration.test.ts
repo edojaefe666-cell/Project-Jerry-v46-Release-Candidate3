@@ -9,7 +9,11 @@ import type { MemoryEntry } from '../lib/types.ts';
 const enabled = process.env.JERRY_RESEARCH_MEMORY_TEST_DATABASE === '1';
 const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
 
-function makeEntry(id: string, content = '{"recordType":"research_evidence_review","claims":[]}'): MemoryEntry {
+function makeEntry(
+  id: string,
+  content = '{"recordType":"research_evidence_review","claims":[]}',
+  createdAt = '2026-11-29T20:00:00.000Z',
+): MemoryEntry {
   return {
     id,
     category: 'lesson',
@@ -18,7 +22,7 @@ function makeEntry(id: string, content = '{"recordType":"research_evidence_revie
     content,
     outcome: 'correction',
     tags: ['research', 'evidence-review', 'phase-6'],
-    createdAt: '2026-11-29T20:00:00.000Z',
+    createdAt,
   };
 }
 
@@ -35,6 +39,7 @@ test('PostgreSQL research memory is immutable, idempotent under concurrency and 
   const ownerEmail = ownerUid + '@example.invalid';
   const otherEmail = otherUid + '@example.invalid';
   const id = 'research-' + randomUUID();
+  const olderId = 'research-' + randomUUID();
   let ownerId: number | undefined;
   let otherId: number | undefined;
   try {
@@ -51,6 +56,12 @@ test('PostgreSQL research memory is immutable, idempotent under concurrency and 
     ));
     assert.equal(concurrent.length, 8);
     assert.ok(concurrent.every(record => record.id === id && record.content === entry.content));
+
+    await saveResearchMemoryEntryForUser(
+      ownerUid,
+      ownerEmail,
+      makeEntry(olderId, undefined, '2026-11-28T20:00:00.000Z'),
+    );
 
     const rows = await pool.query(
       'SELECT id,title,content,tags FROM memory_entries WHERE user_id=$1 AND id=$2',
@@ -70,14 +81,39 @@ test('PostgreSQL research memory is immutable, idempotent under concurrency and 
       'A different owner must not claim an existing research identity.',
     );
 
-    const visibleToOwner = await searchMemoryForUser(ownerUid, ownerEmail, { query: 'concurrency test' });
+    const visibleToOwner = await searchMemoryForUser(ownerUid, ownerEmail, {
+      query: 'concurrency test',
+      area: 'knowledge_experience',
+      category: 'lesson',
+    });
     assert.ok(visibleToOwner.some(record => record.id === id));
+    assert.ok(visibleToOwner.some(record => record.id === olderId));
+
+    const firstPage = await searchMemoryForUser(ownerUid, ownerEmail, {
+      query: 'concurrency test',
+      limit: 1,
+    });
+    assert.equal(firstPage.length, 1);
+    const secondPage = await searchMemoryForUser(ownerUid, ownerEmail, {
+      query: 'concurrency test',
+      limit: 1,
+      before: { createdAt: firstPage[0].createdAt, id: firstPage[0].id },
+    });
+    assert.equal(secondPage.length, 1);
+    assert.notEqual(secondPage[0].id, firstPage[0].id);
+    assert.ok(
+      new Date(secondPage[0].createdAt).getTime() <= new Date(firstPage[0].createdAt).getTime(),
+      'Cursor pagination must continue in stable descending timestamp order.',
+    );
     const visibleToOther = await searchMemoryForUser(otherUid, otherEmail, { query: 'concurrency test' });
     assert.equal(visibleToOther.some(record => record.id === id), false,
       'Memory search must not reveal another owner\'s research record.');
     assert.notEqual(otherId, ownerId);
   } finally {
-    if (ownerId !== undefined) await pool.query('DELETE FROM memory_entries WHERE user_id=$1 AND id=$2', [ownerId, id]);
+    if (ownerId !== undefined) await pool.query(
+      'DELETE FROM memory_entries WHERE user_id=$1 AND id = ANY($2::text[])',
+      [ownerId, [id, olderId]],
+    );
     if (ownerId !== undefined) await pool.query('DELETE FROM users WHERE id=$1 AND uid=$2', [ownerId, ownerUid]);
     if (otherId !== undefined) await pool.query('DELETE FROM users WHERE id=$1 AND uid=$2', [otherId, otherUid]);
     await pool.end();
