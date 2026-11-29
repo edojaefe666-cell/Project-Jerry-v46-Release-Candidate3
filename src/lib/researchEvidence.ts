@@ -58,6 +58,7 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
   const supportUrls = new Set<string>();
   const contradictionUrls = new Set<string>();
   let staleSourceCount = 0;
+  let undatedSourceCount = 0;
   const reasons: string[] = [];
 
   for (const item of input.evidence) {
@@ -67,12 +68,16 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     const host = normalizedHost(item.sourceUrl);
     if (!host || seen.has(item.sourceUrl) || item.supportsClaim === item.contradictsClaim) continue;
     seen.add(item.sourceUrl);
-    let stale = false;
-    if (item.publishedAt !== null) {
-      const date = new Date(item.publishedAt);
-      if (Number.isNaN(date.getTime()) || date.getTime() > asOf.getTime()) stale = true;
-      else stale = asOf.getTime() - date.getTime() > maxAgeDays * 86_400_000;
+    // Unknown publication dates are not evidence of recency. Keep them out
+    // of corroboration/conflict counts rather than silently treating them as current.
+    if (item.publishedAt === null) {
+      undatedSourceCount++;
+      continue;
     }
+    let stale = false;
+    const date = new Date(item.publishedAt);
+    if (Number.isNaN(date.getTime()) || date.getTime() > asOf.getTime()) stale = true;
+    else stale = asOf.getTime() - date.getTime() > maxAgeDays * 86_400_000;
     if (stale) {
       staleSourceCount++;
       continue;
@@ -97,6 +102,7 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
     reasons.push('Independent, current evidence is insufficient; do not present the claim as verified.');
   }
   if (staleSourceCount) reasons.push(`${staleSourceCount} stale or future-dated source record(s) were excluded.`);
+  if (undatedSourceCount) reasons.push(`${undatedSourceCount} source record(s) lacked a publication date and were excluded from current-evidence assessment.`);
   return {
     claim, assessment, confidence,
     supportingSources: [...support].sort(),
