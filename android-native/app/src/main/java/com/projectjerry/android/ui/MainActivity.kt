@@ -44,6 +44,19 @@ class MainActivity : AppCompatActivity() {
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
+    private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
+
+    // Notifications are optional and requested only after the trusted Jerry UI asks.
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val reply = pendingNotificationPermissionReply
+        pendingNotificationPermissionReply = null
+        reply?.postMessage(
+            JSONObject().put("ok", true).put("permission", "POST_NOTIFICATIONS")
+                .put("granted", granted).toString()
+        )
+    }
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
     private val audioPermissionLauncher = registerForActivityResult(
@@ -119,6 +132,27 @@ class MainActivity : AppCompatActivity() {
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
             when (message.optString("type")) {
+                "requestIncomingCallNotifications" -> {
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                        replyProxy.postMessage(
+                            JSONObject().put("ok", true).put("permission", "POST_NOTIFICATIONS")
+                                .put("granted", true).put("required", false).toString()
+                        )
+                    } else if (ContextCompat.checkSelfPermission(
+                            this, Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED) {
+                        replyProxy.postMessage(
+                            JSONObject().put("ok", true).put("permission", "POST_NOTIFICATIONS")
+                                .put("granted", true).put("required", true).toString()
+                        )
+                    } else if (pendingNotificationPermissionReply != null) {
+                        throw IllegalStateException("A notification permission request is already in progress.")
+                    } else {
+                        pendingNotificationPermissionReply = replyProxy
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    true
+                }
                 "getDeviceSigningPublicKey" -> {
                     val key = deviceSigningKeyStore.createOrGetPublicKey()
                     replyProxy.postMessage(
