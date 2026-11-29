@@ -690,17 +690,17 @@ jerryPhoneRouter.post('/voice/accept/authorize', requireAuth, async (req: AuthRe
     }
     const rawPermit = randomBytes(32).toString('base64url');
     const permitHash = createHash('sha256').update(rawPermit, 'utf8').digest('hex');
+    await pool.query(
+      `DELETE FROM jerry_phone_call_acceptance_grants
+       WHERE provider_call_sid=$1 AND consumed_at IS NULL AND expires_at<=now()`,
+      [body.callSid],
+    );
     const grant = await pool.query(
       `INSERT INTO jerry_phone_call_acceptance_grants
        (id,user_id,phone_config_id,phone_call_id,provider_call_sid,device_registration_id,
         permit_sha256,expires_at,created_at)
        VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4,$5,$6,$7,now()+interval '30 seconds',now())
-       ON CONFLICT(provider_call_sid) DO UPDATE SET
-         id=EXCLUDED.id,phone_config_id=EXCLUDED.phone_config_id,
-         phone_call_id=EXCLUDED.phone_call_id,device_registration_id=EXCLUDED.device_registration_id,
-         permit_sha256=EXCLUDED.permit_sha256,expires_at=EXCLUDED.expires_at,created_at=now()
-       WHERE jerry_phone_call_acceptance_grants.consumed_at IS NULL
-         AND jerry_phone_call_acceptance_grants.expires_at<=now()
+       ON CONFLICT(provider_call_sid) DO NOTHING
        RETURNING expires_at`,
       [randomUUID(), req.user!.uid, eligible.rows[0].config_id, eligible.rows[0].call_id,
         body.callSid, eligible.rows[0].device_id, permitHash],
