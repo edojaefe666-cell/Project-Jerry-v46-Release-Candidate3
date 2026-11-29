@@ -347,3 +347,10 @@ Stage 6.16 — conflicting source-manifest metadata:
 - Identical date metadata for canonical duplicates remains one source and one date observation.
 - Added regression tests for conflicting and identical duplicate manifest records.
 - This avoids order-dependent recency claims when multiple retrieval providers describe the same canonical source differently. It does not independently verify a publisher's publication date.
+
+Stage 6.17 — strict publication-date parsing:
+- Research coverage accepts only calendar dates in `YYYY-MM-DD` form or ISO-8601 timestamps with an explicit timezone (`Z` or numeric offset).
+- Calendar rollover dates, invalid clock components, timezone-less timestamps and locale-dependent date strings are classified as undated instead of relying on permissive `Date.parse` behavior.
+- Valid timezone-qualified timestamps are normalized to UTC for the reported oldest/newest range.
+- Added regression coverage for valid date-only and offset timestamps, impossible dates, invalid time components, missing timezone and ambiguous locale strings.
+- This validates date syntax and calendar plausibility only; it does not authenticate the publisher's stated publication date.
