@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl } from './executionControl.ts';
-import { claimNextTaskExecution } from './taskExecutionWorker.ts';
+import { beginTaskExecution, claimNextTaskExecution, recoverExpiredTaskExecutions } from './taskExecutionWorker.ts';
 import {
   ProviderConfirmedNotAcceptedError,
   runClaimedTaskExecution,
@@ -252,6 +252,84 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       stopped:false,actorUid:duringStop.ownerUid,
       reason:'Integration test owner resumed after provider reconciliation case',
     });
+
+    const expiredClaim=await admitAndClaim('recovery-expired-claim');
+    await pool.query(
+      "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
+      [expiredClaim.executionId],
+    );
+    const claimedRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(claimedRecovery.cancelledBeforeDispatch,1);
+    const expiredClaimRow=await pool.query(
+      'SELECT status,lease_token_sha256,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [expiredClaim.executionId],
+    );
+    assert.equal(expiredClaimRow.rows[0].status,'cancelled');
+    assert.equal(expiredClaimRow.rows[0].lease_token_sha256,null);
+    assert.ok(expiredClaimRow.rows[0].finished_at);
+    const releasedApproval=await pool.query(
+      'SELECT reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredClaim.claim.approvalId,expiredClaim.ownerUid],
+    );
+    assert.equal(releasedApproval.rows[0].reservation_id,null,
+      'A claim that never began must release its exact unconsumed owner approval reservation.');
+
+    const expiredBeforeDispatch=await admitAndClaim('recovery-executing-before-dispatch');
+    assert.equal(await beginTaskExecution(pool,expiredBeforeDispatch.claim,{
+      workerId:'fake-provider-worker-recovery-before-dispatch',
+      leaseToken:expiredBeforeDispatch.claim.leaseToken,
+      fencingToken:expiredBeforeDispatch.claim.fencingToken,
+    }),true);
+    await pool.query(
+      "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
+      [expiredBeforeDispatch.executionId],
+    );
+    const beforeDispatchRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(beforeDispatchRecovery.cancelledBeforeDispatch,1);
+    const beforeDispatchRow=await pool.query(
+      'SELECT status,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [expiredBeforeDispatch.executionId],
+    );
+    assert.equal(beforeDispatchRow.rows[0].status,'cancelled');
+    assert.ok(beforeDispatchRow.rows[0].finished_at);
+
+    const expiredAfterDispatch=await admitAndClaim('recovery-executing-after-dispatch');
+    assert.equal(await beginTaskExecution(pool,expiredAfterDispatch.claim,{
+      workerId:'fake-provider-worker-recovery-after-dispatch',
+      leaseToken:expiredAfterDispatch.claim.leaseToken,
+      fencingToken:expiredAfterDispatch.claim.fencingToken,
+    }),true);
+    await pool.query(
+      `INSERT INTO jerry_task_execution_events
+       (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,
+        worker_id,stop_epoch,details_json)
+       VALUES($1,$2,$3,$4,$5,'provider_dispatch_started',$6,$7,'{"provider":"fake-crash-test"}'::jsonb)`,
+      [
+        randomUUID(),expiredAfterDispatch.executionId,expiredAfterDispatch.claim.tenantId,
+        expiredAfterDispatch.claim.attemptNumber,expiredAfterDispatch.claim.fencingToken,
+        'fake-provider-worker-recovery-after-dispatch',expiredAfterDispatch.claim.stopEpoch,
+      ],
+    );
+    await pool.query(
+      "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
+      [expiredAfterDispatch.executionId],
+    );
+    const afterDispatchRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(afterDispatchRecovery.reconciliationRequired,1);
+    const afterDispatchRow=await pool.query(
+      'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [expiredAfterDispatch.executionId],
+    );
+    assert.equal(afterDispatchRow.rows[0].status,'reconciliation_required');
+    assert.equal(afterDispatchRow.rows[0].finished_at,null);
+    assert.equal(afterDispatchRow.rows[0].lease_token_sha256,null);
+    const recoveryEvents=await pool.query(
+      'SELECT event_type,details_json FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [expiredAfterDispatch.executionId],
+    );
+    assert.equal(recoveryEvents.rows.at(-1).event_type,'reconciliation_required');
+    assert.equal(recoveryEvents.rows.at(-1).details_json.automaticRetry,false,
+      'A worker crash after the provider boundary must never trigger an automatic retry.');
   } finally {
     await pool.end();
   }
