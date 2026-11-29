@@ -128,6 +128,21 @@ export function TasksRecovery({
       setLoadingDryRun(false);
     }
   };
+  const transitionCanonicalTask = async (taskId: string, to: 'planned' | 'blocked' | 'cancelled') => {
+    try {
+      const response = await apiFetch('/api/jerry/tasks/' + encodeURIComponent(taskId) + '/transition', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to, reason: 'Owner action from the canonical task monitor; no execution authority granted.' }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Task review transition was rejected.');
+      setFeedback(to === 'cancelled' ? 'Task cancelled. No external action was performed.' : to === 'blocked' ? 'Task paused in the planning queue. No external action was performed.' : 'Task returned to planning. It remains unauthorized and will not execute.');
+      await handlePreviewCanonicalTasks();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Unable to update canonical task review state.');
+    }
+  };
   const handleRunDailyRoutine = async () => {
     setRunningDailyRoutine(true);
     try {
@@ -244,6 +259,11 @@ export function TasksRecovery({
                     <span className="text-[11px] rounded-full bg-slate-100 px-2 py-1 text-slate-700">{item.decision.replaceAll('_', ' ')}</span>
                   </div>
                   <p className="text-[11px] text-slate-500">Status: {item.status}{item.blockers.length ? ' · ' + item.blockers.join('; ') : ''}</p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(item.status === 'evaluated' || item.status === 'planned' || item.status === 'waiting_for_approval') && <button type="button" onClick={() => void transitionCanonicalTask(item.taskId, 'blocked')} className="text-[11px] rounded border border-amber-300 px-2 py-1 text-amber-800">Pause planning</button>}
+                    {item.status === 'blocked' && <button type="button" onClick={() => void transitionCanonicalTask(item.taskId, 'planned')} className="text-[11px] rounded border border-slate-300 px-2 py-1 text-slate-700">Return to planning</button>}
+                    {(item.status === 'evaluated' || item.status === 'planned' || item.status === 'waiting_for_approval' || item.status === 'blocked') && <button type="button" onClick={() => void transitionCanonicalTask(item.taskId, 'cancelled')} className="text-[11px] rounded border border-red-200 px-2 py-1 text-red-700">Cancel task</button>}
+                  </div>
                 </div>
               ))}
             </div>
