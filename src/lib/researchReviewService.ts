@@ -1,5 +1,5 @@
 import type { MemoryEntry } from './types.ts';
-import type { ResearchSource } from './liveResearch.ts';
+import type { ResearchSource, MultiProviderResearchResult } from './liveResearch.ts';
 import { buildLiveResearchReview, type ResearchReviewResult } from './researchReviewPipeline.ts';
 
 export interface ResearchReviewServiceInput {
@@ -13,7 +13,7 @@ export interface ResearchReviewServiceInput {
 export interface ResearchReviewServiceDependencies {
   assertProviderSpend: () => void;
   reserveProviderOperation: (ownerUid: string) => Promise<void>;
-  retrieveSources: (topic: string, signal?: AbortSignal) => Promise<readonly ResearchSource[]>;
+  retrieveSources: (topic: string, signal?: AbortSignal) => Promise<readonly ResearchSource[] | MultiProviderResearchResult>;
   generateClaimAnnotations: (input: { ownerUid: string; topic: string; sources: readonly ResearchSource[]; signal?: AbortSignal }) => Promise<{ text: string; provider: string; model: string }>;
   isEmergencyStopped: () => boolean | Promise<boolean>;
   persistForOwner: (ownerUid: string, ownerEmail: string, entry: MemoryEntry) => Promise<MemoryEntry>;
@@ -22,6 +22,10 @@ export interface ResearchReviewServiceResult {
   review: ResearchReviewResult;
   memoryEntry: MemoryEntry;
   modelUsed: string;
+  retrievalSummary: MultiProviderResearchResult['providersAttempted'] extends never ? never : {
+    providersAttempted: string[]; providersSucceeded: string[];
+    providerFailures: MultiProviderResearchResult['providerFailures'];
+  } | null;
 }
 
 /** Server-side orchestration: authenticated identity, safety gates and persistence are explicit dependencies. */
@@ -39,7 +43,16 @@ export async function runOwnerResearchReview(
   dependencies.assertProviderSpend();
   await dependencies.reserveProviderOperation(input.ownerUid);
   await assertActive();
-  const sources = await dependencies.retrieveSources(input.topic.trim(), input.signal);
+  const retrieval = await dependencies.retrieveSources(input.topic.trim(), input.signal);
+  const isMultiProviderResult = !Array.isArray(retrieval);
+  const sources = isMultiProviderResult
+    ? (retrieval as MultiProviderResearchResult).sources
+    : retrieval as readonly ResearchSource[];
+  const retrievalSummary = isMultiProviderResult ? {
+    providersAttempted: [...(retrieval as MultiProviderResearchResult).providersAttempted],
+    providersSucceeded: [...(retrieval as MultiProviderResearchResult).providersSucceeded],
+    providerFailures: (retrieval as MultiProviderResearchResult).providerFailures,
+  } : undefined;
   if (!sources.length) throw new Error('No usable source extracts were retrieved. Nothing was saved.');
   await assertActive();
   const generated = await dependencies.generateClaimAnnotations({
@@ -50,9 +63,9 @@ export async function runOwnerResearchReview(
   const parsed = JSON.parse(raw) as { claims?: unknown };
   const review = buildLiveResearchReview({
     id: input.id, topic: input.topic.trim(), createdAt: input.createdAt,
-    candidates: parsed?.claims, sources,
+    candidates: parsed?.claims, sources, retrievalSummary,
   });
   await assertActive();
   const memoryEntry = await dependencies.persistForOwner(input.ownerUid, input.ownerEmail, review.memoryEntry);
-  return { review, memoryEntry, modelUsed: generated.provider + ':' + generated.model };
+  return { review, memoryEntry, modelUsed: generated.provider + ':' + generated.model, retrievalSummary: review.retrievalSummary };
 }
