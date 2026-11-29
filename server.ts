@@ -42,6 +42,7 @@ import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
+import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -2511,11 +2512,17 @@ async function startServer() {
     res.once('close', cancelOnDisconnect);
 
     try {
-      const relevantMemories = await searchMemoryForUser(
-        req.user!.uid,
-        req.user!.email ?? 'owner@jerry.workspace',
-        { query: message.trim(), limit: 8 },
-      );
+      // Search each persistent area independently, then interleave results.
+      // This guarantees that a large owner-profile history cannot crowd project
+      // knowledge or lessons out of the bounded Brain context window.
+      const memoryGroups = await Promise.all(BRAIN_MEMORY_AREAS.map((area) =>
+        searchMemoryForUser(
+          req.user!.uid,
+          req.user!.email ?? 'owner@jerry.workspace',
+          { query: message.trim(), area, limit: 4 },
+        ),
+      ));
+      const relevantMemories = mergeBrainMemoryAreas(memoryGroups, 8);
       const brainRequest = prepareBrainRequest({
         message: message.trim(),
         history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
