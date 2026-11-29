@@ -55,6 +55,7 @@ test('worker runtime is disabled by default and does not touch the database', as
     status: 'disabled',
     dispatchPerformed: false,
     externalActionsPerformed: false,
+    externalActionsMayHaveOccurred: false,
   });
 });
 
