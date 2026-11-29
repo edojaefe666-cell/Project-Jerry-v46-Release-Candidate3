@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createPool } from './index.ts';
+import { getTaskTenantForOwner } from './taskTenant.ts';
+import { PostgresTaskRepository } from './taskRepository.ts';
+import { readSharedExecutionControl } from './executionControl.ts';
+import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
+
+const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
+const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
+
+function makeTask(tenantId: UUID): Task {
+  const now = new Date().toISOString() as ISODateTime;
+  const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
+  return {
+    id: randomUUID() as UUID, entityType: 'task', schemaVersion: 1,
+    createdAt: now, createdBy: actor, updatedAt: now, updatedBy: actor,
+    version: 1, tenantId, businessId: null, correlationId: randomUUID() as UUID,
+    causationId: null, archivedAt: null, metadata: {},
+    goalId: null, milestoneId: null, parentTaskId: null,
+    title: 'Execution ledger schema test', description: 'Validate durable owner-bound execution records',
+    kind: 'research', status: 'authorized', priority: 3, assignedEngineId: null,
+    assignedAgentId: null, dependencyTaskIds: [], idempotencyKey: `exec-task-${randomUUID()}`,
+    attemptCount: 0, maxAttempts: 3, nextAttemptAt: null, startedAt: null, completedAt: null,
+    checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
+    authorizationId: randomUUID() as UUID, verificationId: null,
+    resourceBudget: { maxUsdMinor: null, maxDurationSeconds: 60, maxAttempts: 3, allowedScopes: [] },
+    failure: null,
+  };
+}
+
+test('PostgreSQL task execution ledger binds immutable owner/task/action scope and append-only attempts', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Execution ledger integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && process.env.SQL_DB_NAME);
+  const pool = createPool();
+  try {
+    const ownerUid = `task-execution-ledger-${randomUUID()}`;
+    const tenantId = await getTaskTenantForOwner(ownerUid, `${ownerUid}@example.invalid`);
+    const owner = await pool.query('SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1', [tenantId]);
+    assert.equal(owner.rowCount, 1);
+    const task = makeTask(tenantId as UUID);
+    await new PostgresTaskRepository(pool).create(task);
+    const control = await readSharedExecutionControl();
+    const executionId = randomUUID();
+    const reservationId = randomUUID();
+    const insert = await pool.query(
+      `INSERT INTO jerry_task_executions
+       (execution_id,tenant_id,task_id,owner_user_id,idempotency_key,action,payload_sha256,
+        task_definition_sha256,approval_id,approval_reservation_id,status,max_attempts,stop_epoch)
+       VALUES($1,$2,$3,$4,$5,'research.execute',$6,$7,$8,$9,'admitted',3,$10)
+       RETURNING status,fencing_token,attempt_count`,
+      [executionId, tenantId, task.id, owner.rows[0].owner_user_id,
+        `exec-${randomUUID()}`, 'a'.repeat(64), 'b'.repeat(64),
+        `approval-${randomUUID()}`, reservationId, control.epoch],
+    );
+    assert.deepEqual(insert.rows[0], { status: 'admitted', fencing_token: '0', attempt_count: 0 });
+
+    await assert.rejects(
+      pool.query('UPDATE jerry_task_executions SET payload_sha256=$1 WHERE execution_id=$2', ['c'.repeat(64), executionId]),
+      /authorization scope is immutable/i,
+    );
+    await assert.rejects(
+      pool.query('UPDATE jerry_task_executions SET approval_reservation_id=$1 WHERE execution_id=$2', [randomUUID(), executionId]),
+      /authorization scope is immutable/i,
+    );
+
+    const attemptId = randomUUID();
+    await pool.query(
+      `INSERT INTO jerry_task_execution_attempts
+       (attempt_id,execution_id,tenant_id,attempt_number,fencing_token,status,worker_id,stop_epoch,started_at)
+       VALUES($1,$2,$3,1,1,'claimed','integration-worker',$4,now())`,
+      [attemptId, executionId, tenantId, control.epoch],
+    );
+    await assert.rejects(
+      pool.query('UPDATE jerry_task_execution_attempts SET status=$1 WHERE attempt_id=$2', ['failed', attemptId]),
+      /append-only/i,
+    );
+    await assert.rejects(
+      pool.query('DELETE FROM jerry_task_execution_attempts WHERE attempt_id=$1', [attemptId]),
+      /append-only/i,
+    );
+
+    const duplicate = await pool.query(
+      `INSERT INTO jerry_task_executions
+       (execution_id,tenant_id,task_id,owner_user_id,idempotency_key,action,payload_sha256,
+        task_definition_sha256,approval_id,approval_reservation_id,status,max_attempts,stop_epoch)
+       VALUES($1,$2,$3,$4,$5,'research.execute',$6,$7,$8,$9,'admitted',3,$10)
+       ON CONFLICT(tenant_id,idempotency_key) DO NOTHING RETURNING execution_id`,
+      [randomUUID(), tenantId, task.id, owner.rows[0].owner_user_id,
+        (await pool.query('SELECT idempotency_key FROM jerry_task_executions WHERE execution_id=$1', [executionId])).rows[0].idempotency_key,
+        'a'.repeat(64), 'b'.repeat(64), `approval-${randomUUID()}`, randomUUID(), control.epoch],
+    );
+    assert.equal(duplicate.rowCount, 0, 'Execution idempotency key must be unique within a tenant.');
+  } finally {
+    await pool.end();
+  }
+});
