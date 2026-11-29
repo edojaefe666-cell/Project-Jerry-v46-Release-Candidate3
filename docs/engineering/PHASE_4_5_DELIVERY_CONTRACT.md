@@ -52,6 +52,15 @@ Owner-visible execution history and reconciliation review are also implemented:
 - Review annotations do not change ledger status, consume or create approvals, authorize retries, or dispatch work. A `reconciliation_required` record remains quarantined until an independently verified reconciliation workflow is designed and approved.
 - A disposable-Postgres integration test covers owner isolation, execution history, event/attempt visibility, note persistence and audit evidence.
 
+Byte-level evidence integrity checks are now implemented separately from reconciliation attestations:
+- Migration `0041_task_execution_evidence_integrity.sql` adds an append-only verification ledger bound by database trigger to the owner, execution, reconciliation record and claimed digest.
+- Authenticated owner endpoints accept the exact UTF-8 evidence text (1 byte to 64 KiB), calculate SHA-256 server-side, persist only the computed digest, byte count and match/mismatch result, and expose owner-scoped check history.
+- The raw evidence text is not persisted. The check and hash-chained audit event commit in one transaction.
+- A digest match proves only that the supplied bytes match the previously claimed digest. It does not prove that the source is genuine, the evidence is complete or truthful, or the external action occurred.
+- Mismatches are recorded as immutable failures rather than silently corrected. Neither match nor mismatch changes execution status, clears quarantine, authorizes retry, or dispatches anything.
+- Android Tasks & Recovery exposes the content-digest check and prior check history, with explicit source-authenticity and execution-outcome warnings.
+- Unit tests cover exact UTF-8 hashing, mismatches, empty input and the 64 KiB byte limit.
+
 Owner-attested reconciliation evidence intake is now implemented as a separate, append-only review artifact:
 - Migration `0040_task_execution_reconciliation_evidence.sql` stores the owner decision (`confirmed_effect`, `confirmed_no_effect`, or `unresolved`), evidence source/reference, SHA-256 digest, observation time and bounded owner statement.
 - Database constraints and a trigger bind each record to the same authenticated owner and a quarantined `reconciliation_required` execution. Evidence records reject update/delete; duplicate evidence digest + decision pairs are rejected.
