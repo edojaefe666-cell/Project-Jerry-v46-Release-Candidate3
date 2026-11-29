@@ -98,6 +98,7 @@ export class TrustedProviderReceiptKeyRegistry {
     this.keys.set(id, {
       metadata: Object.freeze({ ...input, actions: Object.freeze([...input.actions]) }),
       key,
+      revokedAt: input.revokedAt,
     });
   }
 
