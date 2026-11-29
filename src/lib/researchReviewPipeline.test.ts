@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { buildLiveResearchReview } from './researchReviewPipeline.ts';
+import type { ResearchSource } from './liveResearch.ts';
+
+const sources: ResearchSource[] = [
+  { title: 'One', url: 'https://alpha.example/report', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Extract one' },
+  { title: 'Two', url: 'https://beta.example/report', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Extract two' },
+];
+
+const review = buildLiveResearchReview({
+  id: 'research-review-1',
+  topic: 'Market demand',
+  createdAt: '2026-11-22T00:00:00.000Z',
+  sources,
+  candidates: [{
+    claim: 'Demand is increasing.',
+    evidence: [
+      { sourceUrl: sources[0].url, supportsClaim: true, contradictsClaim: false, relevance: 0.9 },
+      { sourceUrl: sources[1].url, supportsClaim: true, contradictsClaim: false, relevance: 0.8 },
+      { sourceUrl: 'https://forged.example/fake', supportsClaim: true, contradictsClaim: false, relevance: 1 },
+    ],
+  }],
+});
+assert.equal(review.claims[0].assessment, 'corroborated');
+assert.equal(review.claims[0].independentSourceCount, 2);
+assert.equal(review.memoryEntry.area, 'knowledge_experience');
+assert.match(review.memoryEntry.content, /evidence assessments, not guarantees/);
+assert.equal(review.sourceCount, 2);
+
+const unsupported = buildLiveResearchReview({
+  id: 'research-review-2',
+  topic: 'Market demand',
+  createdAt: '2026-11-22T00:00:00.000Z',
+  sources,
+  candidates: [{
+    claim: 'A fabricated claim.',
+    evidence: [{ sourceUrl: 'https://not-retrieved.example/', supportsClaim: true, contradictsClaim: false, relevance: 1 }],
+  }],
+});
+assert.equal(unsupported.claims[0].assessment, 'insufficient');
+assert.equal(unsupported.claims[0].independentSourceCount, 0);
+
+assert.throws(() => buildLiveResearchReview({
+  id: 'bad', topic: 'Bad', createdAt: '2026-11-22T00:00:00.000Z', sources, candidates: [],
+}), /1–50/);
+console.log('researchReviewPipeline tests passed');
