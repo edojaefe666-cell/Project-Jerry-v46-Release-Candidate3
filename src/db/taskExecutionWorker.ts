@@ -30,6 +30,8 @@ export interface ClaimTaskExecutionOptions {
   workerId: string;
   leaseDurationMs?: number;
   now?: Date;
+  /** Restrict claims to actions with exactly one configured provider. */
+  allowedActions?: readonly string[];
 }
 
 /**
@@ -54,6 +56,13 @@ export async function claimNextTaskExecution(
   }
   const now = options.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error('A valid claim timestamp is required.');
+  if (options.allowedActions !== undefined &&
+      (!Array.isArray(options.allowedActions) ||
+       options.allowedActions.some(action => typeof action !== 'string' || !action.trim() || action.length > 128) ||
+       new Set(options.allowedActions).size !== options.allowedActions.length)) {
+    throw new Error('Worker claim action allowlist must contain unique, bounded action names.');
+  }
+  if (options.allowedActions && options.allowedActions.length === 0) return null;
 
   // Worker polling is also the lease-recovery trigger after process restarts.
   // Recovery only cancels pre-dispatch work or quarantines uncertain dispatches;
@@ -98,10 +107,11 @@ export async function claimNextTaskExecution(
               attempt_count,max_attempts
        FROM jerry_task_executions
        WHERE status='admitted' AND stop_epoch=$1 AND attempt_count < max_attempts
+         AND ($2::text[] IS NULL OR action = ANY($2::text[]))
        ORDER BY created_at,execution_id
        LIMIT 1
        FOR UPDATE SKIP LOCKED`,
-      [stopEpoch],
+      [stopEpoch, options.allowedActions ? [...options.allowedActions] : null],
     );
     if (candidate.rowCount !== 1) {
       await client.query('COMMIT');
