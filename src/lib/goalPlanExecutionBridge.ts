@@ -7,25 +7,25 @@ export interface GoalPlanBridgeOptions {
 }
 
 const HIGH_IMPACT: Array<{ kind: GoalTaskKind; pattern: RegExp }> = [
-  { kind: 'financial', pattern: /\\b(pay|purchase|buy|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment)\\b/i },
-  { kind: 'deployment', pattern: /\\b(deploy|publish|production|release to users|go live|submit to app store)\\b/i },
-  { kind: 'external_action', pattern: /\\b(contact|email|message|send to customer|submit form|create account|change account|sign contract|outreach)\\b/i },
+  { kind: 'financial', pattern: /\b(pay|purchase|buy|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment)\b/i },
+  { kind: 'deployment', pattern: /\b(deploy|publish|production|release to users|go live|submit to app store)\b/i },
+  { kind: 'external_action', pattern: /\b(contact|email|message|send to customer|submit form|create account|change account|sign contract|outreach)\b/i },
 ];
 
 function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: boolean } {
   for (const item of HIGH_IMPACT) {
     if (item.pattern.test(value)) return { kind: item.kind, requiresApproval: true };
   }
-  if (/\\b(code|implement|build|develop|integrate|program|software|app|api|database|test suite)\\b/i.test(value)) {
+  if (/\b(code|implement|build|develop|integrate|program|software|app|api|database|test suite)\b/i.test(value)) {
     return { kind: 'engineering', requiresApproval: false };
   }
-  if (/\\b(research|investigate|compare|validate demand|interview|benchmark|market analysis)\\b/i.test(value)) {
+  if (/\b(research|investigate|compare|validate demand|interview|benchmark|market analysis)\b/i.test(value)) {
     return { kind: 'research', requiresApproval: false };
   }
-  if (/\\b(write|draft|design content|article|copywriting|documentation|landing page)\\b/i.test(value)) {
+  if (/\b(write|draft|design content|article|copywriting|documentation|landing page)\b/i.test(value)) {
     return { kind: 'content', requiresApproval: false };
   }
-  if (/\\b(plan|strategy|prioritize|roadmap|milestone|scope|requirements)\\b/i.test(value)) {
+  if (/\b(plan|strategy|prioritize|roadmap|milestone|scope|requirements)\b/i.test(value)) {
     return { kind: 'planning', requiresApproval: false };
   }
   return { kind: 'operations', requiresApproval: false };
@@ -63,7 +63,7 @@ export function createExecutionDraftFromGoalPlan(
                 `Resources: ${step.resources.join(', ') || 'None specified'}`,
                 `Deadline: ${step.deadline}`,
                 `Completion check: ${step.completionCheck}`,
-              ].join('\\n'),
+              ].join('\n'),
               deadline: step.deadline,
               completionCheck: step.completionCheck,
               dependencies: step.dependencies,
