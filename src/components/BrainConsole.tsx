@@ -27,7 +27,10 @@ export function BrainConsole({ state, onAppendMessages, onSpeakText }: BrainCons
     const waysCount = (state.dailyDiscoveries ?? []).length;
     const prevDay = (state.dailyProfitHistory ?? []).slice(-1)[0];
     const topInsights = (state.humanInsights ?? []).slice(0, 2).map((h) => h.title).join('; ');
-    return `Owner: ${state.owner.name}, TOP PRIORITY DAILY TASK & GOAL: Generate and save at least $${state.owner.dailyProfitThresholdUsd}/day in non-investment Profit Reserve AND earn MORE than previous day ($${prevDay?.profitUsd ?? 1085} on ${prevDay?.date ?? 'yesterday'}), Weekly min: $${state.owner.weeklyProfitMinimumUsd}/week, Monthly min: $${state.owner.monthlyProfitMinimumUsd}/month, Learned Ways: ${waysCount}, Understanding Records: ${state.memories.length}, Human Understanding Principles: ${topInsights || 'Clarity, empathy, verifiable facts'}, Autonomy threshold: $${state.owner.autonomyThresholdUsd}\nGoals:\n${goalLines}\nTasks:\n${taskLines}`;
+    const previousDaySummary = prevDay
+      ? `Previous recorded day: ${prevDay.profitUsd} on ${prevDay.date}`
+      : 'No verified previous-day profit record is available.';
+    return `Owner: ${state.owner.name}\nConfigured daily profit-reserve target: ${state.owner.dailyProfitThresholdUsd}\nConfigured weekly target: ${state.owner.weeklyProfitMinimumUsd}\nConfigured monthly target: ${state.owner.monthlyProfitMinimumUsd}\n${previousDaySummary}\nSaved discovery records: ${waysCount}\nSaved memory records: ${state.memories.length}\nHuman understanding principles: ${topInsights || 'No saved principles are available.'}\nAutonomy threshold: ${state.owner.autonomyThresholdUsd}\nGoals:\n${goalLines}\nTasks:\n${taskLines}`;
   };
 
   const sendMessage = async (textToSend: string) => {
