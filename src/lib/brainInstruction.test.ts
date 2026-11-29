@@ -43,3 +43,14 @@ test('integrates complementary specialist profiles for cross-domain work', () =>
   assert.match(result.systemInstruction, /Never disable or bypass Jerry emergency stop/);
   assert.ok(result.specialistTeam.length <= 5);
 });
+
+
+test('multilingual intelligence is a permanent Brain capability, including Arabic and African languages', () => {
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /understand, read, write, explain, and translate/i);
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /reply in the language the owner uses/i);
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /Arabic as a first-class right-to-left language/i);
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /Modern Standard Arabic/i);
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /Hausa, Yoruba, Igbo, and Swahili/i);
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /speech recognition and spoken replies/i);
+  assert.match(JERRY_BRAIN_BASE_INSTRUCTION, /never claim perfect fluency/i);
+});
