@@ -558,7 +558,7 @@ jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthReques
   }
 });
 
-/** Issue a ten-minute incoming-only Voice SDK token to an owner-approved, online device. */
+/** Issue a 60-second incoming-only Voice SDK token to an owner-approved, online device. */
 jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res) => {
   try {
     if (await isSharedExecutionStopped()) {
