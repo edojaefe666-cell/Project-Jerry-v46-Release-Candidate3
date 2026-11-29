@@ -2,6 +2,9 @@ package com.projectjerry.android.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.net.Uri
@@ -29,6 +32,8 @@ import androidx.webkit.JavaScriptReplyProxy
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.messaging.FirebaseMessaging
+import com.twilio.voice.Call
+import com.twilio.voice.CallException
 import com.twilio.voice.RegistrationException
 import com.twilio.voice.RegistrationListener
 import com.twilio.voice.Voice
@@ -50,6 +55,15 @@ class MainActivity : AppCompatActivity() {
     private var pendingAudioPermission: PermissionRequest? = null
     private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
     private var pendingNotificationPermissionRequestId: String? = null
+    private var pendingVoiceAccept: PendingVoiceAccept? = null
+    private var activeVoiceCall: Call? = null
+    private var incomingCallReceiverRegistered = false
+    private val incomingCallReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val callSid = intent.getStringExtra("callSid") ?: return
+            dispatchIncomingCallEvent(callSid, intent.action == JerryTwilioMessagingService.ACTION_INCOMING_CALL_CANCELLED)
+        }
+    }
 
     // Notifications are optional and requested only after the trusted Jerry UI asks.
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -64,6 +78,22 @@ class MainActivity : AppCompatActivity() {
                 .put("permission", "POST_NOTIFICATIONS").put("granted", granted).put("required", true).toString()
         )
     }
+
+    private val voiceAcceptPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingVoiceAccept
+        pendingVoiceAccept = null
+        if (pending == null) return@registerForActivityResult
+        if (granted) acceptPendingInvite(pending.callSid, pending.replyProxy, pending.requestId)
+        else replyToNative(pending.replyProxy, pending.requestId, false, "Microphone permission was denied; the call was not answered.")
+    }
+
+    private data class PendingVoiceAccept(
+        val callSid: String,
+        val replyProxy: JavaScriptReplyProxy,
+        val requestId: String
+    )
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
     private val audioPermissionLauncher = registerForActivityResult(
@@ -214,6 +244,37 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                     }
+                    true
+                }
+                "acceptIncomingVoice" -> {
+                    val callSid = message.optString("callSid")
+                    require(callSid.matches(Regex("CA[0-9a-fA-F]{32}"))) { "Incoming call ID is invalid." }
+                    require(PendingJerryCallInvites.find(callSid) != null) { "This incoming call is no longer available." }
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        acceptPendingInvite(callSid, replyProxy, requestId)
+                    } else {
+                        check(pendingVoiceAccept == null) { "A microphone permission request is already in progress." }
+                        pendingVoiceAccept = PendingVoiceAccept(callSid, replyProxy, requestId)
+                        voiceAcceptPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                    true
+                }
+                "rejectIncomingVoice" -> {
+                    val callSid = message.optString("callSid")
+                    require(callSid.matches(Regex("CA[0-9a-fA-F]{32}"))) { "Incoming call ID is invalid." }
+                    val invite = PendingJerryCallInvites.find(callSid)
+                        ?: throw IllegalStateException("This incoming call is no longer available.")
+                    invite.reject(this)
+                    PendingJerryCallInvites.remove(callSid)
+                    NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+                    dispatchCallState(callSid, "rejected")
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("rejected", true).toString())
+                    true
+                }
+                "disconnectIncomingVoice" -> {
+                    val call = activeVoiceCall ?: throw IllegalStateException("There is no active Jerry call.")
+                    call.disconnect()
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("disconnected", true).toString())
                     true
                 }
                 "requestIncomingCallNotifications" -> {
@@ -725,6 +786,87 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun replyToNative(
+        replyProxy: JavaScriptReplyProxy,
+        requestId: String,
+        ok: Boolean,
+        error: String? = null,
+        accepted: Boolean = false
+    ) {
+        try {
+            val response = JSONObject().put("ok", ok).put("requestId", requestId).put("accepted", accepted)
+            if (error != null) response.put("error", error)
+            replyProxy.postMessage(response.toString())
+        } catch (_: Exception) { }
+    }
+
+    private fun acceptPendingInvite(callSid: String, replyProxy: JavaScriptReplyProxy, requestId: String) {
+        val invite = PendingJerryCallInvites.find(callSid)
+        if (invite == null) {
+            replyToNative(replyProxy, requestId, false, "This incoming call has expired or was cancelled.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            replyToNative(replyProxy, requestId, false, "Microphone permission is required to answer.")
+            return
+        }
+        try {
+            val call = invite.accept(this, object : Call.Listener {
+                override fun onRinging(call: Call) { dispatchCallState(callSid, "connecting") }
+                override fun onConnected(call: Call) { dispatchCallState(callSid, "connected") }
+                override fun onConnectFailure(call: Call, callException: CallException) {
+                    activeVoiceCall = null
+                    PendingJerryCallInvites.remove(callSid)
+                    dispatchCallState(callSid, "failed")
+                }
+                override fun onDisconnected(call: Call, callException: CallException?) {
+                    if (activeVoiceCall === call) activeVoiceCall = null
+                    PendingJerryCallInvites.remove(callSid)
+                    dispatchCallState(callSid, "disconnected")
+                }
+                override fun onReconnecting(call: Call, callException: CallException) {
+                    dispatchCallState(callSid, "reconnecting")
+                }
+                override fun onReconnected(call: Call) { dispatchCallState(callSid, "connected") }
+            })
+            activeVoiceCall = call
+            PendingJerryCallInvites.remove(callSid)
+            NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+            dispatchCallState(callSid, "connecting")
+            replyToNative(replyProxy, requestId, true, accepted = true)
+        } catch (_: SecurityException) {
+            replyToNative(replyProxy, requestId, false, "Android microphone permission is required to answer.")
+        } catch (_: Exception) {
+            replyToNative(replyProxy, requestId, false, "Jerry could not accept this incoming call.")
+        }
+    }
+
+    private fun dispatchCallState(callSid: String, state: String) {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val detail = JSONObject().put("callSid", callSid).put("state", state)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-call-state',{detail:$detail}))",
+                null
+            )
+        }
+    }
+
+    private fun dispatchIncomingCallEvent(callSid: String, cancelled: Boolean = false) {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val detail = JSONObject().put("callSid", callSid).put("cancelled", cancelled)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-incoming-call',{detail:$detail}))",
+                null
+            )
+        }
+    }
+
+    private fun dispatchPendingIncomingCall() {
+        PendingJerryCallInvites.current()?.let { dispatchIncomingCallEvent(it.callSid) }
+    }
+
     private fun dispatchNativeAuthResult(idToken: String, isReauthentication: Boolean) {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
         val quotedToken = JSONObject.quote(idToken)
@@ -800,6 +942,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (url == "https://localhost/public/index.html") dispatchPendingIncomingCall()
+                }
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
@@ -863,7 +1008,33 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://localhost/public/index.html")
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!incomingCallReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(JerryTwilioMessagingService.ACTION_INCOMING_CALL)
+                addAction(JerryTwilioMessagingService.ACTION_INCOMING_CALL_CANCELLED)
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, incomingCallReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            incomingCallReceiverRegistered = true
+        }
+        dispatchPendingIncomingCall()
+    }
+
+    override fun onStop() {
+        if (incomingCallReceiverRegistered) {
+            unregisterReceiver(incomingCallReceiver)
+            incomingCallReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        pendingVoiceAccept = null
+        activeVoiceCall?.disconnect()
+        activeVoiceCall = null
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
         pendingNotificationPermissionReply = null
