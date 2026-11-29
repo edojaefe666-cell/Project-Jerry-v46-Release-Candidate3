@@ -1689,6 +1689,23 @@ async function startServer() {
   // claims to exact retrieved URLs, deterministically assess those annotations,
   // then persist the uncertainty-preserving review in this authenticated owner's
   // searchable knowledge memory. Source text and model annotations remain untrusted.
+  app.get('/api/jerry/research/providers', requireAuth, (req: AuthRequest, res) => {
+    const providers = createConfiguredResearchProviders({
+      tavilyApiKey: process.env.TAVILY_API_KEY,
+      braveApiKey: process.env.BRAVE_SEARCH_API_KEY,
+      serperApiKey: process.env.SERPER_API_KEY,
+    });
+    res.json({
+      configuredProviders: providers.map(provider => provider.id),
+      configuredProviderCount: providers.length,
+      requiredProviderCount: 2,
+      multiProviderReady: providers.length >= 2,
+      paidServicesEnabled: process.env.JERRY_PAID_SERVICES_ENABLED === '1',
+      credentialsExposed: false,
+      liveConnectivityVerified: false,
+    });
+  });
+
   app.post('/api/research/review', requireAuth, requireExecutionEnabled, researchReviewRateLimit, async (req: AuthRequest, res) => {
     const body = req.body as { topic?: unknown };
     if (!body || typeof body !== 'object' || Array.isArray(body) ||
