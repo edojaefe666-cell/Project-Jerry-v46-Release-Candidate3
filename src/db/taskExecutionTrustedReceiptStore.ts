@@ -56,7 +56,7 @@ export async function verifyAndRecordTrustedProviderReceipt(input:{
       throw new Error('Trusted provider receipts can only be recorded for quarantined executions.');
     }
     const verification=input.registry.verify(input.receipt,input.signatureHex,{
-      providerName:input.receipt.providerName,
+      providerName:input.expectedProviderName,
       executionId:input.executionId,
       idempotencyKey:String(row.idempotency_key),
       action:String(row.action),
