@@ -108,6 +108,7 @@ test('incoming Twilio voice token is short-lived and has no outbound grant', () 
     apiKeySid: `SK${'b'.repeat(32)}`,
     apiKeySecret: 'a-secure-test-api-key-secret-value',
     identity: 'jerry_owner_1234567890',
+    pushCredentialSid: `CR${'c'.repeat(32)}`,
     ttlSeconds: 600,
     now,
   });
@@ -117,6 +118,7 @@ test('incoming Twilio voice token is short-lived and has no outbound grant', () 
   assert.equal(header.alg, 'HS256');
   assert.equal(header.cty, 'twilio-fpa;v=1');
   assert.equal(payload.grants.voice.incoming.allow, true);
+  assert.equal(payload.grants.voice.push_credential_sid, `CR${'c'.repeat(32)}`);
   assert.equal(payload.grants.voice.outgoing, undefined);
   assert.equal(payload.exp - payload.iat, 600);
   assert.ok(signature.length > 20);
@@ -134,4 +136,5 @@ test('incoming Twilio voice token rejects invalid account keys and excessive lif
   assert.throws(() => createTwilioIncomingVoiceToken({ ...base, ttlSeconds: 10 }));
   assert.throws(() => createTwilioIncomingVoiceToken({ ...base, apiKeySid: 'bad' }));
   assert.throws(() => createTwilioIncomingVoiceToken({ ...base, identity: 'owner with spaces' }));
+  assert.throws(() => createTwilioIncomingVoiceToken({ ...base, pushCredentialSid: 'not-a-push-credential' }));
 });
