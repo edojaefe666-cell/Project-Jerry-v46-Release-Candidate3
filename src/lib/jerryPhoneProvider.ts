@@ -127,3 +127,52 @@ export function buildInboundVoicemailTwiml(recordingCallbackUrl: string): string
     <Say voice="alice">Thank you. Your message has been saved for Jerry.</Say><Hangup/>
   </Response>`;
 }
+
+export type TwilioVoiceTokenInput = {
+  accountSid: string;
+  apiKeySid: string;
+  apiKeySecret: string;
+  identity: string;
+  ttlSeconds?: number;
+  now?: Date;
+};
+
+/** Short-lived incoming-only Voice SDK token. Deliberately grants no outbound calling permission. */
+export function createTwilioIncomingVoiceToken(input: TwilioVoiceTokenInput): {
+  token: string; expiresAt: string; identity: string;
+} {
+  if (!/^AC[0-9a-fA-F]{32}$/.test(input.accountSid) ||
+      !/^SK[0-9a-fA-F]{32}$/.test(input.apiKeySid) ||
+      !input.apiKeySecret || input.apiKeySecret.length < 20 ||
+      !/^[A-Za-z0-9_]{3,64}$/.test(input.identity)) {
+    throw new Error('Twilio incoming voice token configuration is invalid.');
+  }
+  const ttl = input.ttlSeconds ?? 600;
+  if (!Number.isInteger(ttl) || ttl < 60 || ttl > 3600) {
+    throw new Error('Twilio voice token lifetime must be between 60 and 3600 seconds.');
+  }
+  const now = input.now ?? new Date();
+  const issuedAt = Math.floor(now.getTime() / 1000);
+  if (!Number.isFinite(issuedAt) || issuedAt <= 0) throw new Error('Twilio token clock is invalid.');
+  const expiresAtEpoch = issuedAt + ttl;
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
+  const header = encode({ typ: 'JWT', alg: 'HS256', cty: 'twilio-fpa;v=1' });
+  const payload = encode({
+    jti: `${input.apiKeySid}-${issuedAt}`,
+    iss: input.apiKeySid,
+    sub: input.accountSid,
+    iat: issuedAt,
+    exp: expiresAtEpoch,
+    grants: {
+      identity: input.identity,
+      voice: { incoming: { allow: true } },
+    },
+  });
+  const unsigned = `${header}.${payload}`;
+  const signature = createHmac('sha256', input.apiKeySecret).update(unsigned, 'utf8').digest('base64url');
+  return {
+    token: `${unsigned}.${signature}`,
+    expiresAt: new Date(expiresAtEpoch * 1000).toISOString(),
+    identity: input.identity,
+  };
+}
