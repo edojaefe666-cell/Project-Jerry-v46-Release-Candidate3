@@ -110,7 +110,7 @@ export async function loadTrustedProviderReceiptKeyRegistry(
      FROM jerry_trusted_provider_keys k
      LEFT JOIN jerry_trusted_provider_key_revocations revocation
        ON revocation.provider_name=k.provider_name AND revocation.key_id=k.key_id
-     ORDER BY key.provider_name,key.key_id`,
+     ORDER BY k.provider_name,k.key_id`,
   );
   const registry=createTrustedProviderReceiptKeyRegistry();
   for(const row of result.rows) {
