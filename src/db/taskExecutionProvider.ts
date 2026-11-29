@@ -10,6 +10,7 @@ import {
   type ClaimedTaskExecution,
 } from './taskExecutionWorker.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
+import { releaseSharedApprovalReservation } from './approvalStore.ts';
 
 export interface TaskExecutionProviderRequest {
   executionId: string;
@@ -183,6 +184,48 @@ async function recordProviderDispatchStarted(
   }
 }
 
+/** Cancel a still-claimed execution when owner stop/epoch prevents it starting. */
+async function cancelClaimedBeforeStart(
+  pool: Pool,
+  claim: ClaimedTaskExecution,
+  workerId: string,
+  failureCode: string,
+): Promise<boolean> {
+  // beginTaskExecution rolls back approval consumption when its stop/epoch
+  // guard rejects. Release the exact reservation so the owner can approve anew.
+  await releaseSharedApprovalReservation(claim.approvalId,claim.ownerUid,claim.approvalReservationId);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const changed = await client.query(
+      `UPDATE jerry_task_executions
+       SET status='cancelled',failure_code=$6,
+           lease_token_sha256=NULL,lease_expires_at=NULL,
+           finished_at=clock_timestamp(),updated_at=clock_timestamp()
+       WHERE execution_id=$1 AND tenant_id=$2 AND status='claimed'
+         AND fencing_token=$3::bigint AND stop_epoch=$4
+         AND lease_token_sha256=$5 AND lease_expires_at > clock_timestamp()
+       RETURNING execution_id`,
+      [claim.executionId,claim.tenantId,claim.fencingToken,claim.stopEpoch,
+       createHash('sha256').update(claim.leaseToken).digest('hex'),failureCode],
+    );
+    if (changed.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    await appendLifecycleEvent(client,claim,workerId,'execution_cancelled',{
+      phase:'before_execution_start',failureCode,
+    });
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 /**
  * Store a known outcome using the current fencing token. Completion is allowed
  * after emergency stop so a provider receipt already received is not discarded;
@@ -290,7 +333,11 @@ export async function runClaimedTaskExecution(
     const started = await beginTaskExecution(pool,claim,{
       workerId,leaseToken:claim.leaseToken,fencingToken:claim.fencingToken,
     });
-    if (!started) return {status:'cancelled',reason:'Execution start guard rejected the claim.'};
+    if (!started) {
+      await cancelClaimedBeforeStart(pool,claim,workerId,'execution_start_guard_rejected')
+        .catch(() => false);
+      return {status:'cancelled',reason:'Execution start guard rejected the claim; no provider request was sent.'};
+    }
 
     guard = await createExecutionCancellationGuard({
       admittedEpoch:claim.stopEpoch,
