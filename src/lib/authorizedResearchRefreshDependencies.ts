@@ -1,6 +1,7 @@
 import { reserveAuthorizedResearchRefreshOperation, type ConsumedResearchRefreshAuthorization } from '../db/researchRefreshAuthorizationStore.ts';
 import { reserveConfiguredProviderOperation } from '../db/providerOperationStore.ts';
 import { assertHostedProviderSpendEnabled } from './providerSpendPolicy.ts';
+import { withSharedExecutionLease } from '../db/executionControl.ts';
 import { searchAcrossResearchProviders, type ResearchSearchProvider } from './liveResearch.ts';
 import { generateWithModelFallback } from './providerAdapters.ts';
 import type { ProviderConfiguration } from './modelRouter.ts';
@@ -58,7 +59,10 @@ export function createAuthorizedResearchRefreshDependencies(input: {
       if (!reserved) throw new Error('Owner research refresh model authorization or cost ceiling was exceeded.');
     },
     retrieveSources: async (topic, signal, beforeProviderRequest) => searchAcrossResearchProviders({
-      query: topic, providers: input.providers, maxResults: 5, signal,
+      query: topic, providers: input.providers.map(provider => ({
+        id: provider.id,
+        search: request => withSharedExecutionLease(() => provider.search(request)),
+      })), maxResults: 5, signal,
       beforeProviderRequest: beforeProviderRequest ?? reserveSearch,
     }),
     generateClaimAnnotations: async ({ ownerUid: requestOwner, sources, signal, reserveAuthorizedOperation }) => {
