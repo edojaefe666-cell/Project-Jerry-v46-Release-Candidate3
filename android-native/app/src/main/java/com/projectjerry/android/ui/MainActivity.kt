@@ -188,6 +188,76 @@ class MainActivity : AppCompatActivity() {
                     }
                     true
                 }
+                "registerIncomingVoice" -> {
+                    val accessToken = message.optString("accessToken")
+                    require(accessToken.length in 100..16_384) { "A short-lived incoming-only voice token is required." }
+                    val tokenParts = accessToken.split('.')
+                    require(tokenParts.size == 3) { "Voice token format is invalid." }
+                    val claims = JSONObject(
+                        String(android.util.Base64.decode(
+                            tokenParts[1], android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+                        ), Charsets.UTF_8)
+                    )
+                    val grants = claims.optJSONObject("grants")
+                    val voice = grants?.optJSONObject("voice")
+                    val incoming = voice?.optJSONObject("incoming")
+                    val expiry = claims.optLong("exp", 0L)
+                    val now = System.currentTimeMillis() / 1000L
+                    require(claims.optString("iss").matches(Regex("SK[0-9a-fA-F]{32}")) &&
+                        claims.optString("sub").matches(Regex("AC[0-9a-fA-F]{32}")) &&
+                        claims.optString("jti").startsWith(claims.optString("iss") + "-") &&
+                        grants?.optString("identity")?.matches(Regex("jerry_[0-9a-f]{32}")) == true &&
+                        incoming?.optBoolean("allow", false) == true &&
+                        voice?.optString("push_credential_sid")?.matches(Regex("CR[0-9a-fA-F]{32}")) == true &&
+                        expiry > now && expiry <= now + 120L) {
+                        "Voice token is not a valid short-lived incoming-only Jerry token."
+                    }
+                    FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                        if (task.isSuccessful && !task.result.isNullOrBlank()) {
+                            try {
+                                Voice.register(
+                                    accessToken,
+                                    Voice.RegistrationChannel.FCM,
+                                    task.result,
+                                    object : RegistrationListener {
+                                        override fun onRegistered(registeredAccessToken: String, fcmToken: String) {
+                                            try {
+                                                replyProxy.postMessage(
+                                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                                        .put("registered", true).toString()
+                                                )
+                                            } catch (_: Exception) { }
+                                        }
+
+                                        override fun onError(
+                                            registrationException: RegistrationException,
+                                            failedAccessToken: String,
+                                            fcmToken: String
+                                        ) {
+                                            try {
+                                                replyProxy.postMessage(
+                                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                                        .put("error", "Twilio rejected incoming-call device registration.").toString()
+                                                )
+                                            } catch (_: Exception) { }
+                                        }
+                                    }
+                                )
+                            } catch (_: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", "Incoming-call registration could not be started.").toString()
+                                )
+                            }
+                        } else {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Firebase Messaging is not configured or could not provide a device token.").toString()
+                            )
+                        }
+                    }
+                    true
+                }
                 "requestIncomingCallNotifications" -> {
                     if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
                         replyProxy.postMessage(
