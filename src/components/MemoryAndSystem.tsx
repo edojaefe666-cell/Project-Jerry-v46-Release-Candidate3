@@ -188,6 +188,8 @@ export function MemoryAndSystem({
           assessment: 'corroborated' | 'conflicted' | 'insufficient';
           confidence: 'low' | 'moderate' | 'high';
           independentSourceCount: number;
+          supportingSourceUrls: string[];
+          contradictingSourceUrls: string[];
           reasons: string[];
         }> };
         persisted?: boolean;
@@ -270,6 +272,28 @@ export function MemoryAndSystem({
                 {claim.reasons.map((reason, reasonIndex) => (
                   <p key={reasonIndex} className="text-xs text-slate-500">{reason}</p>
                 ))}
+                {(claim.supportingSourceUrls.length > 0 || claim.contradictingSourceUrls.length > 0) && (
+                  <div className="pt-1 space-y-1">
+                    {claim.supportingSourceUrls.length > 0 && (
+                      <p className="text-xs text-slate-600">
+                        Supporting sources: {claim.supportingSourceUrls.map((url, sourceIndex) => (
+                          <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="underline break-all mr-2">
+                            Source {sourceIndex + 1}
+                          </a>
+                        ))}
+                      </p>
+                    )}
+                    {claim.contradictingSourceUrls.length > 0 && (
+                      <p className="text-xs text-amber-700">
+                        Contradicting sources: {claim.contradictingSourceUrls.map((url, sourceIndex) => (
+                          <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="underline break-all mr-2">
+                            Source {sourceIndex + 1}
+                          </a>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
             <p className="text-xs text-amber-700">
