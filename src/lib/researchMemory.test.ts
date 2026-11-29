@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildResearchMemoryEntry } from './researchMemory.ts';
+import type { FactVerificationResult } from './researchEvidence.ts';
+
+const claims: FactVerificationResult[] = [
+  {
+    claim: 'Two sources report increased demand.',
+    assessment: 'corroborated',
+    confidence: 'moderate',
+    supportingSources: ['alpha.example', 'beta.example'],
+    contradictingSources: [],
+    independentSourceCount: 2,
+    staleSourceCount: 0,
+    reasons: ['Two independent domains support this claim.'],
+  },
+  {
+    claim: 'The market will double next year.',
+    assessment: 'insufficient',
+    confidence: 'low',
+    supportingSources: [],
+    contradictingSources: [],
+    independentSourceCount: 0,
+    staleSourceCount: 1,
+    reasons: ['Evidence is insufficient.'],
+  },
+];
+
+test('stores research review as searchable knowledge memory and preserves uncertainty', () => {
+  const entry = buildResearchMemoryEntry({
+    id: 'research-1',
+    topic: 'Local market demand',
+    createdAt: '2026-11-29T20:00:00.000Z',
+    claims,
+  });
+  assert.equal(entry.category, 'lesson');
+  assert.equal(entry.area, 'knowledge_experience');
+  assert.equal(entry.outcome, 'correction');
+  const stored = JSON.parse(entry.content);
+  assert.equal(stored.recordType, 'research_evidence_review');
+  assert.equal(stored.claims[0].assessment, 'corroborated');
+  assert.equal(stored.claims[1].assessment, 'insufficient');
+  assert.match(stored.interpretation, /not guarantees/);
+  assert.ok(entry.tags.includes('phase-6'));
+});
+
+test('rejects malformed ids, timestamps, empty claims and oversized claim collections', () => {
+  assert.throws(() => buildResearchMemoryEntry({ id: ' ', topic: 'Topic', createdAt: '2026-11-29', claims }), /id/);
+  assert.throws(() => buildResearchMemoryEntry({ id: 'x', topic: 'Topic', createdAt: 'invalid', claims }), /timestamp/);
+  assert.throws(() => buildResearchMemoryEntry({ id: 'x', topic: 'Topic', createdAt: '2026-11-29', claims: [] }), /1–50/);
+  assert.throws(() => buildResearchMemoryEntry({ id: 'x', topic: 'Topic', createdAt: '2026-11-29', claims: Array(51).fill(claims[0]) }), /1–50/);
+});
+
+test('rejects malformed assessment records instead of persisting them', () => {
+  assert.throws(() => buildResearchMemoryEntry({
+    id: 'x',
+    topic: 'Topic',
+    createdAt: '2026-11-29',
+    claims: [{ ...claims[0], assessment: 'certain' } as unknown as FactVerificationResult],
+  }), /malformed/);
+});
