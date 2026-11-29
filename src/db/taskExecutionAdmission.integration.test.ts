@@ -14,7 +14,7 @@ import { addOwnerTaskExecutionReconciliation } from './taskExecutionReconciliati
 import { verifyOwnerEvidenceContent, listOwnerEvidenceIntegrityChecks } from './taskExecutionEvidenceIntegrity.ts';
 import { verifyAndRecordTrustedProviderReceipt, listOwnerTrustedProviderReceipts } from './taskExecutionTrustedReceiptStore.ts';
 import { createTrustedProviderReceiptKeyRegistry, serializeTrustedProviderReceipt, type SignedProviderReceipt } from './taskExecutionTrustedReceipt.ts';
-import { registerTrustedProviderKey, revokeTrustedProviderKey, loadTrustedProviderReceiptKeyRegistry, listTrustedProviderKeyRegistry } from './taskExecutionTrustedKeyStore.ts';
+import { registerTrustedProviderKey, revokeTrustedProviderKey, loadTrustedProviderReceiptKeyRegistry, listTrustedProviderKeyRegistry , resolveTrustedProviderForAction } from './taskExecutionTrustedKeyStore.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
@@ -477,6 +477,8 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
       },
       registeredBy:'disposable-integration-test',database:pool,
     });
+    assert.equal(await resolveTrustedProviderForAction(String(executionBinding.rows[0].action),pool,now),persistedKey.providerName,
+      'The backend must resolve the provider from trusted keys, not from the submitted receipt.');
     const persistedRegistry=await loadTrustedProviderReceiptKeyRegistry(pool);
     const persistedReceipt:SignedProviderReceipt={
       ...signedReceipt,providerName:persistedKey.providerName,keyId:persistedKey.keyId,
@@ -499,6 +501,21 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
       idempotencyKey:String(executionBinding.rows[0].idempotency_key),
       action:String(executionBinding.rows[0].action),now,
     }),{verified:false,reason:'revoked_key'});
+    await registerTrustedProviderKey({
+      key:{
+        providerName:'second-fake-persisted-provider',keyId:'second-ed25519-'+randomUUID(),
+        publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+        actions:[String(executionBinding.rows[0].action)],
+        notBefore:new Date(now.getTime()-60_000).toISOString(),
+        notAfter:new Date(now.getTime()+60*60_000).toISOString(),
+      },
+      registeredBy:'disposable-integration-test',database:pool,
+    });
+    await assert.rejects(
+      resolveTrustedProviderForAction(String(executionBinding.rows[0].action),pool,now),
+      /Multiple trusted providers claim this action/,
+      'Ambiguous provider ownership must block receipt intake.',
+    );
     const registryHistory=await listTrustedProviderKeyRegistry(pool);
     assert.ok(registryHistory.keys.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId));
     assert.ok(registryHistory.revocations.some(item=>item.providerName===persistedKey.providerName&&item.keyId===persistedKey.keyId));
