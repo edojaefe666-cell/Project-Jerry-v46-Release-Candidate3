@@ -65,6 +65,15 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: node --import tsx --test src/db/jerryPhoneCallAcceptance.integration.test.ts
+      - name: Dedicated PostgreSQL durable task repository gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskRepository.integration.test.ts
       - name: Dedicated PostgreSQL tenant-isolation gate
         env:
           NODE_ENV: test
