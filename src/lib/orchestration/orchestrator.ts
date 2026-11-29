@@ -50,8 +50,8 @@ export function assertTransitionGuards(task: Task, to: TaskStatus, context: Tran
   if ((to === "authorized" || to === "queued" || to === "executing") && context.authorizationValid !== true) {
     throw new OrchestratorError("AUTHORIZATION_REQUIRED", "A current positive authorization decision is required.");
   }
-  if (to === "authorized" && context.ownerApprovalRequired && context.approvalValid !== true) {
-    throw new OrchestratorError("APPROVAL_REQUIRED", "Required owner approval is missing or invalid.");
+  if ((to === "authorized" || to === "queued" || to === "executing") && context.ownerApprovalRequired && context.approvalValid !== true) {
+    throw new OrchestratorError("APPROVAL_REQUIRED", "Required owner approval is missing, expired or invalid at this execution boundary.");
   }
   if ((to === "queued" || to === "executing") && context.dependenciesSatisfied !== true) {
     throw new OrchestratorError("DEPENDENCIES_UNSATISFIED", "All required dependencies must be satisfied before queue admission.");
