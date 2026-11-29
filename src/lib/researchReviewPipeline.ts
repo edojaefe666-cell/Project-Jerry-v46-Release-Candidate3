@@ -69,7 +69,7 @@ export function buildLiveResearchReview(input: {
     return verifyResearchClaim({ claim: record.claim, evidence });
   });
   const memoryEntry = buildResearchMemoryEntry({
-    id: createResearchMemoryId({ topic: input.topic, sources: input.sources, claims }),
+    id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims }),
     topic: input.topic,
     createdAt: input.createdAt,
     claims,
