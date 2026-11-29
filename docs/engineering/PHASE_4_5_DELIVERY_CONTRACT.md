@@ -153,3 +153,10 @@ Trusted-key audit transaction failure tests:
 - Added a focused unit test with a fault-injected PostgreSQL client. It forces the audit insert to fail during both key registration and key revocation.
 - Each case asserts the lifecycle operation issues ROLLBACK, never COMMIT, and releases its database client. This protects the atomic trust-root-plus-audit invariant independently of the disposable-Postgres integration suite.
 - The test is included in the standard package test command. Execution remains pending because GitHub Actions has not started the job steps on the current branch.
+
+
+Trusted-provider revocation hardening:
+- Revocation timestamps more than 30 seconds in the future are rejected, preventing a privileged caller from scheduling a window in which a compromised key remains trusted.
+- The key row is locked with `FOR UPDATE` before checking revocation history, serializing concurrent revocation attempts.
+- A second revocation is rejected as an irreversible-state conflict; the transaction rolls back without adding a duplicate revocation or audit event.
+- Unit tests cover duplicate revocation rollback and rejection of future-dated revocations.
