@@ -103,6 +103,8 @@ test('multi-provider search merges independent adapters deterministically and de
   assert.deepEqual(result.sources.map(source => source.url), [
     'https://alpha.example/story', 'https://shared.example/story', 'https://beta.example/story',
   ]);
+  assert.deepEqual(result.sources[1].retrievedByProviders, ['provider-alpha', 'provider-beta']);
+  assert.deepEqual(result.sources[0].retrievedByProviders, ['provider-alpha']);
 });
 
 test('multi-provider search preserves partial results and reports unavailable adapters', async () => {
