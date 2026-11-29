@@ -5,10 +5,13 @@ import { createPool } from '../db/index.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import {
   decryptPhoneField,
+  decryptVoicemailAudio,
   encryptPhoneField,
+  encryptVoicemailAudio,
   mapTwilioMessageStatus,
   verifyTwilioSignature,
 } from '../lib/jerryPhoneProvider.ts';
+import { createNeonStoragePresignedUrl } from '../lib/neonStorageSigning.ts';
 
 export const jerryPhoneRouter = Router();
 const pool = createPool();
@@ -155,6 +158,270 @@ jerryPhoneRouter.post('/webhooks/twilio/sms/status', async (req, res) => {
     xml(res, 200, '<Response></Response>');
   } catch {
     xml(res, 503, '<Response></Response>');
+  }
+});
+
+function xmlEscape(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;');
+}
+
+async function readBoundedResponse(response: globalThis.Response, maxBytes: number): Promise<Buffer> {
+  const length = Number(response.headers.get('content-length') ?? 0);
+  if (length > maxBytes) throw new Error('Provider media exceeds Jerry voicemail size limit.');
+  if (!response.body) throw new Error('Provider media response is empty.');
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error('Provider media exceeds Jerry voicemail size limit.');
+    }
+    chunks.push(Buffer.from(part.value));
+  }
+  if (!total) throw new Error('Provider media response is empty.');
+  return Buffer.concat(chunks, total);
+}
+
+/** Incoming voice calls are answered by an explicit voicemail greeting until live app calling is shipped. */
+jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
+  const parameters = verifyWebhook(req, 'JERRY_PHONE_TWILIO_VOICE_INBOUND_WEBHOOK_URL');
+  if (!parameters) {
+    xml(res, 403, '<Response><Hangup/></Response>');
+    return;
+  }
+  const callSid = parameters.CallSid;
+  const from = parameters.From;
+  const to = parameters.To;
+  const recordingCallback = process.env.JERRY_PHONE_TWILIO_VOICEMAIL_WEBHOOK_URL?.trim();
+  if (!callSid || !/^CA[0-9a-fA-F]{32}$/.test(callSid) || !from || !to ||
+      !recordingCallback || !/^https:\/\//i.test(recordingCallback)) {
+    xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
+    return;
+  }
+  try {
+    const config = await pool.query(
+      `SELECT id,user_id FROM jerry_phone_service_configs
+       WHERE provider='twilio' AND status='active' AND phone_number_e164=$1
+         AND voice_enabled=true LIMIT 1`,
+      [to],
+    );
+    if (!config.rowCount) {
+      xml(res, 404, '<Response><Say>This number is not available.</Say><Hangup/></Response>');
+      return;
+    }
+    const owner = config.rows[0] as { id: string; user_id: number };
+    const fromCipher = encryptPhoneField(from, process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY ?? '');
+    const toCipher = encryptPhoneField(to, process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY ?? '');
+    const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
+    await pool.query(
+      `INSERT INTO jerry_phone_calls
+       (id,user_id,phone_config_id,provider_call_sid,direction,from_number_ciphertext,
+        to_number_ciphertext,call_status,started_at,created_at,updated_at)
+       VALUES($1,$2,$3,$4,'inbound',$5,$6,'ringing',now(),now(),now())
+       ON CONFLICT(provider_call_sid) DO NOTHING`,
+      [randomUUID(), owner.user_id, owner.id, callSid, fromCipher, toCipher],
+    );
+    await pool.query(
+      `INSERT INTO jerry_phone_audit_events
+       (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+       VALUES($1,$2,$3,'inbound_call',$4,$5,'{"recording":"voicemail_only"}')
+       ON CONFLICT(id) DO NOTHING`,
+      [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
+    );
+    const callback = xmlEscape(recordingCallback);
+    xml(res, 200,
+      `<?xml version="1.0" encoding="UTF-8"?><Response>
+        <Say voice="alice">You have reached Jerry. Live app calling is not available yet. Please leave a voicemail after the tone. Your message will be encrypted and stored for the account owner.</Say>
+        <Record maxLength="120" playBeep="true" trim="trim-silence" recordingStatusCallback="${callback}" recordingStatusCallbackMethod="POST"/>
+        <Say voice="alice">Thank you. Your message has been saved for Jerry.</Say><Hangup/>
+      </Response>`);
+  } catch {
+    xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
+  }
+});
+
+/** Verify provider callback, copy recording into private encrypted storage, then retain no provider media URL. */
+jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) => {
+  const parameters = verifyWebhook(req, 'JERRY_PHONE_TWILIO_VOICEMAIL_WEBHOOK_URL');
+  if (!parameters) {
+    xml(res, 403, '<Response></Response>');
+    return;
+  }
+  const recordingSid = parameters.RecordingSid;
+  const callSid = parameters.CallSid;
+  const recordingUrl = parameters.RecordingUrl;
+  const duration = Number(parameters.RecordingDuration ?? 0);
+  const accountSid = process.env.TWILIO_ACCOUNT_SID?.trim();
+  const authToken = process.env.TWILIO_AUTH_TOKEN?.trim();
+  const encryptionKey = process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY?.trim();
+  const bucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
+  if (parameters.RecordingStatus !== 'completed' || !recordingSid ||
+      !/^RE[0-9a-fA-F]{32}$/.test(recordingSid) || !callSid ||
+      !/^CA[0-9a-fA-F]{32}$/.test(callSid) || !recordingUrl ||
+      !Number.isInteger(duration) || duration < 0 || duration > 120 ||
+      !accountSid || !/^AC[0-9a-fA-F]{32}$/.test(accountSid) || !authToken || !encryptionKey) {
+    xml(res, 400, '<Response></Response>');
+    return;
+  }
+  try {
+    const call = await pool.query(
+      `SELECT c.id,c.user_id,c.phone_config_id,c.voicemail_storage_object_id,u.uid
+       FROM jerry_phone_calls c JOIN users u ON u.id=c.user_id
+       WHERE c.provider_call_sid=$1 AND c.direction='inbound' LIMIT 1`,
+      [callSid],
+    );
+    if (!call.rowCount) {
+      xml(res, 404, '<Response></Response>');
+      return;
+    }
+    const owner = call.rows[0] as {
+      id: string; user_id: number; phone_config_id: string; voicemail_storage_object_id: string | null; uid: string;
+    };
+    if (owner.voicemail_storage_object_id) {
+      xml(res, 200, '<Response></Response>');
+      return;
+    }
+    const expectedPath = `/2010-04-01/Accounts/${accountSid}/Recordings/${recordingSid}`;
+    const supplied = new URL(recordingUrl);
+    if (supplied.protocol !== 'https:' || supplied.hostname !== 'api.twilio.com' ||
+        supplied.pathname !== expectedPath || supplied.search || supplied.hash ||
+        supplied.username || supplied.password) {
+      xml(res, 400, '<Response></Response>');
+      return;
+    }
+    const mediaUrl = `https://api.twilio.com${expectedPath}.mp3`;
+    const basic = Buffer.from(`${accountSid}:${authToken}`, 'utf8').toString('base64');
+    const mediaResponse = await fetch(mediaUrl, {
+      headers: { Authorization: `Basic ${basic}`, Accept: 'audio/mpeg' },
+      signal: AbortSignal.timeout(20_000),
+      redirect: 'error',
+    });
+    if (!mediaResponse.ok) {
+      xml(res, 503, '<Response></Response>');
+      return;
+    }
+    const media = await readBoundedResponse(mediaResponse, 7_800_000);
+    const encrypted = encryptVoicemailAudio(media, encryptionKey);
+    const ownerHash = createHash('sha256').update(owner.uid, 'utf8').digest('hex');
+    const objectKey = `owners/${ownerHash}/voicemail/${recordingSid}.jvvm`;
+    const objectId = randomUUID();
+    const signed = createNeonStoragePresignedUrl({
+      method: 'PUT', bucket, objectKey, contentType: 'application/octet-stream', expiresInSeconds: 120,
+    });
+    const uploaded = await fetch(signed.url, {
+      method: 'PUT', headers: signed.headers, body: new Uint8Array(encrypted),
+      signal: AbortSignal.timeout(20_000), redirect: 'error',
+    });
+    if (!uploaded.ok) {
+      xml(res, 503, '<Response></Response>');
+      return;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const object = await client.query(
+        `INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size)
+         VALUES($1,$2,$3,'application/octet-stream',$4,$5)
+         ON CONFLICT(object_key) DO UPDATE SET object_key=EXCLUDED.object_key
+         RETURNING id`,
+        [objectId, owner.user_id, objectKey, `voicemail-${recordingSid}.jvvm`, encrypted.length],
+      );
+      const storageId = object.rows[0].id as string;
+      await client.query(
+        `UPDATE jerry_phone_calls
+         SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
+             call_status='completed',ended_at=now(),duration_seconds=$3,updated_at=now()
+         WHERE id=$1 AND voicemail_storage_object_id IS NULL`,
+        [owner.id, storageId, duration],
+      );
+      const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
+      await client.query(
+        `INSERT INTO jerry_phone_audit_events
+         (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+         VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
+        [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
+      );
+      await client.query(
+        `INSERT INTO jerry_phone_webhook_inbox
+         (id,provider,provider_event_key,payload_sha256,signature_verified,processing_status,processed_at)
+         VALUES($1,'twilio',$2,$3,true,'processed',now())
+         ON CONFLICT(provider,provider_event_key) DO UPDATE
+         SET processing_status='processed',processed_at=now(),payload_sha256=EXCLUDED.payload_sha256`,
+        [randomUUID(), recordingSid, eventHash],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    xml(res, 200, '<Response></Response>');
+  } catch {
+    // Never log voicemail bytes, caller numbers, webhook fields, or provider credentials.
+    xml(res, 503, '<Response></Response>');
+  }
+});
+
+/** Owner-only voicemail index. Audio itself is never exposed through a public object URL. */
+jerryPhoneRouter.get('/voicemails', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT c.id,c.created_at,c.voicemail_duration_seconds,s.byte_size
+       FROM users u JOIN jerry_phone_calls c ON c.user_id=u.id
+       JOIN storage_objects s ON s.id=c.voicemail_storage_object_id
+       WHERE u.uid=$1 ORDER BY c.created_at DESC LIMIT 50`,
+      [req.user!.uid],
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ voicemails: result.rows });
+  } catch {
+    res.status(503).json({ error: 'Jerry voicemail list is temporarily unavailable.' });
+  }
+});
+
+/** Decrypt private voicemail only after matching the authenticated owner to the call record. */
+jerryPhoneRouter.get('/voicemails/:callId/audio', requireAuth, async (req: AuthRequest, res) => {
+  const key = process.env.JERRY_PHONE_DATA_ENCRYPTION_KEY?.trim();
+  if (!key) {
+    res.status(503).json({ error: 'Jerry voicemail encryption is not configured.' });
+    return;
+  }
+  try {
+    const result = await pool.query(
+      `SELECT s.object_key FROM users u
+       JOIN jerry_phone_calls c ON c.user_id=u.id
+       JOIN storage_objects s ON s.id=c.voicemail_storage_object_id
+       WHERE u.uid=$1 AND c.id=$2 LIMIT 1`,
+      [req.user!.uid, req.params.callId],
+    );
+    if (!result.rowCount) {
+      res.status(404).json({ error: 'Voicemail not found.' });
+      return;
+    }
+    const bucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
+    const signed = createNeonStoragePresignedUrl({
+      method: 'GET', bucket, objectKey: result.rows[0].object_key as string, expiresInSeconds: 60,
+    });
+    const stored = await fetch(signed.url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
+    if (!stored.ok) {
+      res.status(503).json({ error: 'Jerry voicemail storage is unavailable.' });
+      return;
+    }
+    const envelope = await readBoundedResponse(stored, 8_000_000);
+    const audio = decryptVoicemailAudio(envelope, key);
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Content-Disposition', 'inline; filename="jerry-voicemail.mp3"');
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.status(200).send(audio);
+  } catch {
+    res.status(503).json({ error: 'Jerry voicemail playback is temporarily unavailable.' });
   }
 });
 
