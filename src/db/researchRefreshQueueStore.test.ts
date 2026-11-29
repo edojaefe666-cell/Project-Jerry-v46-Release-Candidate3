@@ -18,7 +18,7 @@ test('lists only distinct due queued owner identities with a bounded batch',asyn
  assert.deepEqual(owners,['owner-a','owner-b']);
  assert.match(db.calls[0].sql,/status='queued'/);
  assert.match(db.calls[0].sql,/available_at<=now\(\)/);
- assert.match(db.calls[0].sql,/attempt_count<max_attempts/);
+ assert.match(db.calls[0].sql,/j\\.attempt_count<j\\.max_attempts/);
  assert.equal(db.calls[0].values[0],10);
 });
 test('rejects unbounded or invalid queued-owner discovery limits',async()=>{
