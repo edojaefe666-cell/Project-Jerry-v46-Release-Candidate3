@@ -85,7 +85,7 @@ import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySn
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { extractBookDocument } from './src/lib/bookDocumentExtraction.ts';
 import { buildBookChunkAnalysisPrompt, bookChunkAnalysisSystemInstruction, parseBookChunkAnalysis } from './src/lib/bookLearningAnalysis.ts';
-import { createBookCodeUpgradeFingerprint, learnFromBookText, splitBookTextIntoChunks, type BookSource } from './src/lib/bookLearning.ts';
+import { createBookCodeUpgradeFingerprint, enrichBookLessonMemoryEntry, learnFromBookText, splitBookTextIntoChunks, type BookSource } from './src/lib/bookLearning.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
@@ -1805,8 +1805,26 @@ async function startServer() {
       });
       const persisted = await withSharedExecutionLease(async () => {
         if (execution.signal.aborted || isEmergencyStopActive()) throw new Error('Jerry emergency stop blocked book lesson persistence.');
+        const newLessonEntries = [...result.newLessonEntries];
+        const enrichedExisting = new Map<string, MemoryEntry>();
+        for (const match of result.matchedLessons) {
+          if (match.disposition !== 'merge_into_existing') continue;
+          try {
+            if (match.matchedMemoryId.startsWith('new:')) {
+              const index = Number(match.matchedMemoryId.slice(4));
+              if (Number.isSafeInteger(index) && newLessonEntries[index]) {
+                newLessonEntries[index] = enrichBookLessonMemoryEntry(newLessonEntries[index], book, match.candidate);
+              }
+            } else {
+              const existing = existingLessons.find(entry => entry.id === match.matchedMemoryId);
+              if (existing) enrichedExisting.set(existing.id, enrichBookLessonMemoryEntry(existing, book, match.candidate));
+            }
+          } catch { /* preserve original lesson if bounded enrichment cannot be safely appended */ }
+        }
         const lessons = [];
-        for (const entry of result.newLessonEntries) lessons.push(await saveMemoryEntryForUser(uid, email, entry));
+        for (const entry of newLessonEntries) lessons.push(await saveMemoryEntryForUser(uid, email, entry));
+        for (const entry of enrichedExisting.values()) lessons.push(await saveMemoryEntryForUser(uid, email, entry));
+        const enrichedLessons = enrichedExisting.size + newLessonEntries.filter((entry, index) => entry !== result.newLessonEntries[index]).length;
         const proposals = [];
         for (const record of proposalRecords) proposals.push(await saveMemoryEntryForUser(uid, email, record.entry));
         progressRecord = {
@@ -1816,12 +1834,12 @@ async function startServer() {
             processedChunkIds: result.processedChunkIds, sourceCoverage: 'complete', completedAt: new Date().toISOString() }),
         };
         await saveMemoryEntryForUser(uid, email, progressRecord);
-        return { lessons, proposals };
+        return { lessons, proposals, enrichedLessons };
       });
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         book, sourceFormat: extracted.format, extractedCharacters: extracted.text.length,
         totalChunks: result.totalChunks, processedChunks: result.processedChunkIds.length,
-        sourceCoverage: result.sourceCoverage, newLessons: persisted.lessons.length,
+        sourceCoverage: result.sourceCoverage, newLessons: result.newLessonEntries.length, enrichedLessons: persisted.enrichedLessons,
         matchedLessons: result.matchedLessons.map(match => ({
           title: match.candidate.title, matchedMemoryId: match.matchedMemoryId,
           disposition: match.disposition, similarity: match.similarity,
