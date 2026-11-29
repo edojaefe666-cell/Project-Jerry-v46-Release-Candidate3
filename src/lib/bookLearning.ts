@@ -198,7 +198,7 @@ export function enrichBookLessonMemoryEntry(
   book: BookSource,
   lesson: BookLessonCandidate,
 ): MemoryEntry {
-  if (existing.area !== 'knowledge_experience' && existing.category !== 'lesson') {
+  if (existing.area !== 'knowledge_experience' || existing.category !== 'lesson') {
     throw new Error('Only an existing knowledge lesson may be enriched by book learning.');
   }
   const sourceKey = `book-lesson-source:${book.id}:${createBookCodeUpgradeFingerprint({
