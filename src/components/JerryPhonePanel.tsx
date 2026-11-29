@@ -217,8 +217,14 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       return;
     }
     setCallActionBusy(true);
-    setCallActionNotice('Checking call authorization…');
+    setCallActionNotice('Requesting microphone permission…');
     try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('This Android WebView cannot request microphone access safely.');
+      }
+      const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
+      microphone.getTracks().forEach((track) => track.stop());
+      setCallActionNotice('Microphone permission granted. Checking call authorization…');
       const headers = { Authorization: 'Bearer ' + idToken, 'Content-Type': 'application/json' };
       const requestBody = { callSid: incomingCall.callSid, deviceRegistrationId: approvedDeviceRegistrationId };
       const authorizeResponse = await apiFetch('/api/jerry/phone/voice/accept/authorize', {
@@ -235,7 +241,7 @@ export function JerryPhonePanel({ idToken }: { idToken: string | null }) {
       if (!consumeResponse.ok || consumed.consumed !== true) {
         throw new Error(consumed.error || 'Jerry could not confirm the one-time call authorization.');
       }
-      setCallActionNotice('Authorization confirmed. Android will request microphone access if needed.');
+      setCallActionNotice('Authorization confirmed. Connecting the call…');
       await acceptNativeIncomingVoice(incomingCall.callSid);
       setCallState('connecting');
       setIncomingCall(null);
