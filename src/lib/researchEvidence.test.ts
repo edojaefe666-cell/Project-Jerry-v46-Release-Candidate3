@@ -17,6 +17,8 @@ test('corroborates a claim only with two independent current publisher domains',
   assert.equal(result.assessment, 'corroborated');
   assert.equal(result.confidence, 'moderate');
   assert.equal(result.independentSourceCount, 2);
+  assert.deepEqual(result.supportingSourceUrls, ['https://beta.example/data', 'https://www.alpha.example/report']);
+  assert.deepEqual(result.contradictingSourceUrls, []);
 });
 
 test('one source, stale evidence, and low-relevance sources cannot verify a claim', () => {
@@ -46,6 +48,8 @@ test('reports conflicting current evidence instead of hiding disagreement', () =
   assert.equal(result.confidence, 'low');
   assert.equal(result.supportingSources.length, 1);
   assert.equal(result.contradictingSources.length, 1);
+  assert.deepEqual(result.supportingSourceUrls, ['https://support.example/a']);
+  assert.deepEqual(result.contradictingSourceUrls, ['https://against.example/b']);
 });
 
 test('rejects malformed claims and evidence overflow', () => {
