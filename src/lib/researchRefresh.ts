@@ -83,7 +83,9 @@ export function buildResearchRefreshComparison(input: {
   const refreshed = parseReview(input.refreshed, 'Refreshed');
   const refreshedAt = new Date(input.refreshedAt);
   if (Number.isNaN(refreshedAt.getTime())) throw new Error('Refresh timestamp is invalid.');
-  if (previous.id === refreshed.id && input.previous.content !== input.refreshed.content) {\n    throw new Error('Research review identity collision: matching IDs contain different snapshots.');\n  }
+  if (previous.id === refreshed.id && input.previous.content !== input.refreshed.content) {
+    throw new Error('Research review identity collision: matching IDs contain different snapshots.');
+  }
   if (normalizeClaim(previous.topic) !== normalizeClaim(refreshed.topic)) throw new Error('Research refresh topic must match the previous review.');
 
   const oldSources = new Map(previous.sourceManifest.map(source => [source.url, source]));
