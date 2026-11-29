@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createBookCodeUpgradeFingerprint,\n  createBookCodeUpgradeProposals,
-  createBookLessonMemoryEntry,\n  learnFromBookText,
+  createBookCodeUpgradeFingerprint,
+  createBookCodeUpgradeProposals,
+  createBookLessonMemoryEntry,
+  learnFromBookText,
   deduplicateBookLessons,
   splitBookTextIntoChunks,
   type BookCodeUpgradeSuggestion,
@@ -92,7 +94,8 @@ test('book-derived code upgrades remain proposals requiring explicit owner appro
 
 test('skips incomplete and previously proposed code upgrades', () => {
   const proposal = createBookCodeUpgradeProposals(book, [suggestion])[0];
-  const fingerprint = createBookCodeUpgradeFingerprint(suggestion);\n  const result = createBookCodeUpgradeProposals(book, [
+  const fingerprint = createBookCodeUpgradeFingerprint(suggestion);
+  const result = createBookCodeUpgradeProposals(book, [
     suggestion,
     { ...suggestion, title: '' },
   ], [fingerprint]);
@@ -102,7 +105,7 @@ test('skips incomplete and previously proposed code upgrades', () => {
 
 
 test('studies every book chunk before returning lessons and upgrade proposals', async () => {
-  const sourceText = ('A full book section with principles, examples, and practical methods.\\n\\n').repeat(500);
+  const sourceText = ('A full book section with principles, examples, and practical methods.\n\n').repeat(500);
   const calls: string[] = [];
   const result = await learnFromBookText({
     book,
@@ -127,7 +130,7 @@ test('studies every book chunk before returning lessons and upgrade proposals', 
 });
 
 test('does not claim complete book coverage when any chunk analysis fails', async () => {
-  const sourceText = ('A section of the book with enough material to split into chunks.\\n\\n').repeat(500);
+  const sourceText = ('A section of the book with enough material to split into chunks.\n\n').repeat(500);
   let calls = 0;
   await assert.rejects(() => learnFromBookText({
     book,
