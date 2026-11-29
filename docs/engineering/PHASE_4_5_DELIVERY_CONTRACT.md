@@ -333,3 +333,10 @@ Stage 6.14 — research coverage URL and publication-date integrity:
 - Coverage now reports undated/malformed publication dates and future-dated records separately. Future dates are excluded from the displayed oldest/newest publication-date range; invalid dates are never silently presented as current.
 - The reference timestamp is validated and injectable for deterministic tests. Added regression coverage for canonical URL matching, unsafe/unretrieved URLs, future dates, undated/malformed dates and invalid reference time.
 - Coverage remains attribution metadata, not fact verification or semantic source support.
+
+
+Stage 6.15 — bounded research coverage inputs:
+- Research coverage now rejects source-manifest or citation collections larger than 500 records before iterating or allocating deduplication structures.
+- Individual URLs are limited to 2,048 characters and publication-date strings to 100 characters; oversized values are excluded from coverage rather than parsed or persisted into the summary.
+- Added regression tests for both collection caps and oversized URL/date fields.
+- These limits bound this deterministic summary operation; upstream retrieval, request-body limits and database storage still require their own independent bounds. Coverage remains attribution metadata, not fact verification.
