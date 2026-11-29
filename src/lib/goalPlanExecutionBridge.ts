@@ -7,9 +7,9 @@ export interface GoalPlanBridgeOptions {
 }
 
 const HIGH_IMPACT: Array<{ kind: GoalTaskKind; pattern: RegExp }> = [
-  { kind: 'financial', pattern: /\b(pay|purchase|buy|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment)\b/i },
+  { kind: 'financial', pattern: /\b(pay|purchase|buy|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment|budget|fee|paid advertising)\b/i },
   { kind: 'deployment', pattern: /\b(deploy|publish|production|release to users|go live|submit to app store)\b/i },
-  { kind: 'external_action', pattern: /\b(contact|email|message|send to customer|submit form|create account|change account|sign contract|outreach)\b/i },
+  { kind: 'external_action', pattern: /\b(contact|email|message|send to customer|call customer|submit form|create account|change account|sign contract|outreach)\b/i },
 ];
 
 function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: boolean } {
@@ -31,6 +31,23 @@ function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: bo
   return { kind: 'operations', requiresApproval: false };
 }
 
+function assertAcyclic(tasks: GoalTask[]): void {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (id: string): void => {
+    if (visiting.has(id)) throw new Error('Execution draft dependencies must not contain cycles.');
+    if (visited.has(id)) return;
+    visiting.add(id);
+    const task = byId.get(id);
+    if (!task) throw new Error('Execution draft dependency references an unknown task.');
+    for (const dependency of task.dependsOn) visit(dependency);
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const task of tasks) visit(task.id);
+}
+
 /**
  * Converts a validated Brain plan into a reviewable execution draft.
  * It does not authorize the goal, dispatch tasks, spend funds, or call external systems.
@@ -40,7 +57,16 @@ export function createExecutionDraftFromGoalPlan(
   plan: ValidatedGoalPlan,
   options: GoalPlanBridgeOptions = {},
 ): ExecutionGoal {
-  const idFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
+  const rawIdFactory = options.idFactory ?? (() => globalThis.crypto.randomUUID());
+  const issuedIds = new Set<string>();
+  const idFactory = (): string => {
+    const value = rawIdFactory();
+    if (typeof value !== 'string' || !value.trim() || value.length > 128 || issuedIds.has(value)) {
+      throw new Error('Execution draft identifiers must be unique non-empty strings.');
+    }
+    issuedIds.add(value);
+    return value;
+  };
   const now = options.now ?? (() => new Date().toISOString());
   const createdAt = now();
   const goalId = idFactory();
@@ -89,6 +115,10 @@ export function createExecutionDraftFromGoalPlan(
   const tasks: GoalTask[] = rows.map((row) => {
     const missing = row.dependencies.filter((dependency) => !taskIds.has(dependency));
     if (missing.length) throw new Error(`Execution draft dependency does not match an action-step title: ${missing[0]}`);
+    if (new Set(row.dependencies).size !== row.dependencies.length) {
+      throw new Error(`Execution draft contains duplicate dependencies for: ${row.title}`);
+    }
+    if (row.dependencies.includes(row.title)) throw new Error(`Execution draft task cannot depend on itself: ${row.title}`);
     return {
       id: taskIds.get(row.title)!,
       title: row.title,
@@ -105,6 +135,7 @@ export function createExecutionDraftFromGoalPlan(
       updatedAt: createdAt,
     };
   });
+  assertAcyclic(tasks);
 
   return {
     id: goalId,
