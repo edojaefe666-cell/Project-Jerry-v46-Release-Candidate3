@@ -284,3 +284,13 @@ Stage 6.9 live provider adapters and server integration:
 - The owner daily provider-operation budget is reserved once per configured adapter before requests begin. Failed/ambiguous requests retain their reservations. The global hosted-spend gate remains disabled unless separately enabled by the owner.
 - Added adapter tests for Brave and Serper request endpoints, authentication headers, Nigeria/English targeting, result normalization, invalid responses, provider configuration and outage handling. Added Opportunity Radar multi-provider and partial-failure tests to the standard test suite.
 - Live operation is not yet active: the owner must provision at least two provider API keys as private hosting secrets, set an owner-approved daily provider-operation limit, and separately authorize any paid provider spending. No accounts, subscriptions, credits or keys were purchased or provisioned by this change.
+
+
+
+
+Stage 6.10 — owner-triggered provider connectivity verification:
+- Added a bounded, explicit owner-triggered connectivity probe for configured research providers. It sends one fixed read-only search query per configured adapter and reports only provider ID, reachable/failed/cancelled state, source count, timestamp and allowlisted failure code.
+- The probe does not return source text, API credentials or raw upstream exception messages. A reachable result proves only that the adapter returned a valid bounded source list; it does not establish publisher independence, source quality, factual correctness or semantic entailment.
+- Added authenticated POST /api/jerry/research/providers/check. It requires at least two configured providers, an empty request body, the hosted provider-spend gate and an owner daily provider-operation reservation for each configured adapter. Requests are rate-limited and use the shared emergency-stop execution lease; client disconnect cancels the probe.
+- No provider is automatically activated, no credentials are provisioned, and no spending gate is enabled by this change. Actual connectivity remains unverified until the owner configures server-side secrets and explicitly requests a check with the required gates enabled.
+- Added tests for mixed provider outcomes, source/error redaction, duplicate adapter rejection and cancellation before adapter invocation. CI and Android release verification remain outstanding.
