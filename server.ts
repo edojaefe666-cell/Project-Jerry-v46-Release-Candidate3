@@ -3779,7 +3779,7 @@ async function startServer() {
         return records;
       });
       res.status(200).json({
-        executionDraftId: body.executionDraft.id,
+        executionDraftId: (body.executionDraft as ExecutionGoal).id,
         tasks: persisted,
         count: persisted.length,
         persistence: 'complete',
