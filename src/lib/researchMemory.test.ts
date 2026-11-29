@@ -180,3 +180,21 @@ test('research memory identity changes when provider availability changes', () =
   });
   assert.notEqual(healthy, degraded);
 });
+
+test('rejects incomplete or overlapping provider outcome partitions', () => {
+  assert.throws(() => buildResearchMemoryEntry({
+    id: 'research-incomplete-provider-outcome', topic: 'Market demand', createdAt: '2026-11-29T20:00:00.000Z', claims,
+    retrievalSummary: {
+      providersAttempted: ['provider-alpha', 'provider-beta'],
+      providersSucceeded: ['provider-alpha'], providerFailures: [],
+    },
+  }), /summary is malformed/);
+  assert.throws(() => buildResearchMemoryEntry({
+    id: 'research-overlap-provider-outcome', topic: 'Market demand', createdAt: '2026-11-29T20:00:00.000Z', claims,
+    retrievalSummary: {
+      providersAttempted: ['provider-alpha'],
+      providersSucceeded: ['provider-alpha'],
+      providerFailures: [{ providerId: 'provider-alpha', reason: 'provider_request_failed' }],
+    },
+  }), /summary is malformed/);
+});
