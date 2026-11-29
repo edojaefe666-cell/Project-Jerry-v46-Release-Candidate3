@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS jerry_task_execution_evidence_integrity_checks (
   content_bytes integer NOT NULL CHECK (content_bytes BETWEEN 1 AND 65536),
   integrity_matches boolean NOT NULL,
   checked_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (integrity_matches = (claimed_sha256 = computed_sha256)),
+  CHECK (integrity_matches = (claimed_sha256 = computed_sha256))
 );
 CREATE INDEX IF NOT EXISTS jerry_task_execution_evidence_integrity_owner_idx
   ON jerry_task_execution_evidence_integrity_checks(owner_uid, checked_at DESC);
