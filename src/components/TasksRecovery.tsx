@@ -779,32 +779,9 @@ export function TasksRecovery({
                       </div>
                     )}
                     {task.status === 'awaiting_approval' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateTaskStatus(
-                              task.id,
-                              'running',
-                              'Authorized by owner; running under idempotency guard.'
-                            )
-                          }
-                          aria-label={`Approve ${task.title}`}
-                          className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          Approve &amp; Run
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateTaskStatus(task.id, 'rejected', 'Rejected by owner at authorization gate.')
-                          }
-                          aria-label={`Reject ${task.title}`}
-                          className="px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-300 hover:bg-rose-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          Reject
-                        </button>
-                      </>
+                      <p className="max-w-xs text-xs text-amber-800">
+                        Server-side task approval is required. This screen cannot approve, reject, or start the task.
+                      </p>
                     )}
 
                     {(task.status === 'queued' || task.status === 'running') && (
@@ -827,17 +804,9 @@ export function TasksRecovery({
                     )}
 
                     {task.status === 'interrupted' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateTaskStatus(task.id, 'running', 'Resumed execution from checkpoint.')
-                        }
-                        aria-label={`Resume ${task.title}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        Resume
-                      </button>
+                      <p className="max-w-xs text-xs text-slate-600">
+                        Resume is unavailable until a server-backed execution adapter and recovery authorization are configured.
+                      </p>
                     )}
 
                     {task.status === 'running' && (
