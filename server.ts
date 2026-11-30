@@ -78,6 +78,7 @@ import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
 import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
+import { evaluateBusinessFeasibility } from './src/lib/businessFeasibilityEngine.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
@@ -3274,6 +3275,21 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'The validation finding could not be safely saved.' });
+    }
+  });
+
+  // Stateless owner-supplied business case calculator. No market claims or financial actions.
+  app.post('/api/jerry/business-feasibility', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    try {
+      const result = evaluateBusinessFeasibility(req.body as Parameters<typeof evaluateBusinessFeasibility>[0]);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ status: 'modelled', feasibility: result, financialExecutionAuthorized: false });
+    } catch (error) {
+      res.status(400).json({
+        status: 'invalid_assumptions',
+        error: error instanceof Error ? error.message : 'Business feasibility assumptions are invalid.',
+        financialExecutionAuthorized: false,
+      });
     }
   });
 
