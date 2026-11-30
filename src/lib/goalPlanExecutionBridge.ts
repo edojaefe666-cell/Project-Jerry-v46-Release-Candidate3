@@ -90,8 +90,15 @@ export function createExecutionDraftFromGoalPlan(
         for (const subtask of task.subtasks) {
           for (const step of subtask.actionSteps) {
             const context = [phase.title, milestone.title, task.title, subtask.title].join(' → ');
-            const fullText = [context, step.title, step.instructions, ...step.tools, ...step.resources].join(' ');
-            const classification = classifyTask(fullText);
+            const actionText = [step.title, step.instructions, ...step.tools, ...step.resources].join(' ');
+            // Classify the action itself. Parent labels such as "Research" must
+            // never downgrade an unknown command into an autonomous safe category.
+            const classification = classifyTask(actionText);
+            const contextualRisk = HIGH_IMPACT.find((item) => item.pattern.test(context));
+            if (contextualRisk) {
+              classification.kind = contextualRisk.kind;
+              classification.requiresApproval = true;
+            }
             rows.push({
               title: step.title,
               description: [
