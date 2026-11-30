@@ -151,7 +151,8 @@ export function buildLiveResearchReview(input: {
       }];
     });
     const verified = verifyResearchClaim({ claim: record.claim, evidence });
-    return { ...verified, contextualEvidence };
+    const countedUrls = new Set([...verified.supportingSourceUrls, ...verified.contradictingSourceUrls]);
+    return { ...verified, contextualEvidence: contextualEvidence.filter(item => countedUrls.has(item.sourceUrl)) };
   });
   const memoryEntry = buildResearchMemoryEntry({
     id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims, retrievalSummary: input.retrievalSummary }),
