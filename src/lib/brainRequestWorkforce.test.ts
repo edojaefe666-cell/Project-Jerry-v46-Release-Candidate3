@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prepareBrainRequest } from "./brainRequest";
+import { prepareBrainRequest, prepareTenantBrainRequest } from "./brainRequest";
 
 test("Brain request includes the workforce shortlist and preserves fail-closed routing", () => {
   const request = prepareBrainRequest({ message: "Find a legitimate business opportunity" });
@@ -30,4 +30,39 @@ test("Brain request exposes no caller-controlled agent injection path", () => {
   assert.equal(request.workforcePlan.eligibleAgentCount, 0);
   assert.equal(request.workforcePlan.status, "no_verified_agent");
   assert.equal(request.workforcePlan.dispatchAllowed, false);
+});
+
+test("tenant Brain preparation reads only through the supplied tenant-scoped repository", async () => {
+  const tenantId = "00000000-0000-4000-8000-000000000001" as never;
+  let requestedTenant: unknown;
+  const request = await prepareTenantBrainRequest(
+    { message: "Implement a software feature" },
+    tenantId,
+    {
+      async listAvailable(receivedTenant) {
+        requestedTenant = receivedTenant;
+        return [];
+      },
+    },
+  );
+  assert.equal(requestedTenant, tenantId);
+  assert.equal(request.workforcePlan.eligibleAgentCount, 0);
+  assert.equal(request.workforcePlan.dispatchAllowed, false);
+});
+
+test("tenant Brain preparation rejects cross-tenant agent records", async () => {
+  const tenantId = "00000000-0000-4000-8000-000000000001" as never;
+  const request = prepareTenantBrainRequest(
+    { message: "Implement a software feature" },
+    tenantId,
+    {
+      async listAvailable() {
+        return [{
+          entityType: "agent",
+          tenantId: "00000000-0000-4000-8000-000000000002",
+        } as never];
+      },
+    },
+  );
+  await assert.rejects(request, /failed closed/i);
 });
