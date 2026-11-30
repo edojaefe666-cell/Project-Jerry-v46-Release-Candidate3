@@ -218,7 +218,8 @@ export async function runMarketValidationSpecialist(
     sourceCount: research.sourceCount,
     evidenceStatus: 'live_search_leads_not_independently_verified',
     limitations: [
-      'Each requested market receives a separate bounded search (up to five results); at most 25 unique source leads are retained. This is broader coverage, not an exhaustive global survey.',\n      'Live search results are source leads, not independently verified facts or a substitute for primary customer interviews.',
+      'Each requested market receives a separate bounded search (up to five results); at most 25 unique source leads are retained. This is broader coverage, not an exhaustive global survey.',
+      'Live search results are source leads, not independently verified facts or a substitute for primary customer interviews.',
       'Keyword-based category assignment is a triage aid and may miss relevant sources or classify broad pages imperfectly.',
       'Market-specific source matching uses market-name mentions only; it is not proof of geographic relevance or exhaustive coverage.',
       'No market size, demand level, competitor count, market share, legal conclusion or price benchmark is inferred from search-result counts.',
