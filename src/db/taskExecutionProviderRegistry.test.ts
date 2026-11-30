@@ -70,7 +70,7 @@ test('provider registry rejects duplicate, malformed, and empty registrations', 
   }), /seven days/);
   assert.throws(() => registry.register({
     name: 'weak-contract', actions: ['x'], provider: fakeProvider,
-    idempotency: {...idempotency, sameKeyDifferentPayloadRejected: false as true},
+    idempotency: {...idempotency, sameKeyDifferentPayloadRejected: false as unknown as true},
   }), /seven days/);
   assert.throws(() => registry.register({
     name: 'bad-evidence', actions: ['x'], provider: fakeProvider, idempotency,
