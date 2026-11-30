@@ -470,16 +470,13 @@ export async function recoverExpiredTaskExecutions(
       owner_uid: string;
       approval_id: string;
       approval_reservation_id: string;
+      approval_scope_sha256: string;
       task_id: string;
       stop_epoch: string;
-      approval_consumed_at: Date | null;
-      approval_reservation_matches: boolean;
     }>(
       `SELECT execution.execution_id,execution.tenant_id,execution.owner_uid,
               execution.approval_id,execution.approval_reservation_id,
-              execution.task_id,execution.stop_epoch::text,
-              approval.consumed_at AS approval_consumed_at,
-              (approval.reservation_id=execution.approval_reservation_id) AS approval_reservation_matches
+              execution.approval_scope_sha256,execution.task_id,execution.stop_epoch::text
        FROM jerry_task_executions execution
        LEFT JOIN jerry_security_approvals approval
          ON approval.id=execution.approval_id AND approval.owner_uid=execution.owner_uid
@@ -531,7 +528,7 @@ export async function recoverExpiredTaskExecutions(
         approvalRow.consumed_at !== null ||
         new Date(approvalRow.created_at).getTime() <= Date.now() - 15 * 60_000 ||
         approvalRow.reservation_id !== row.approval_reservation_id ||
-        approvalRow.scope_hash === null;
+        approvalRow.scope_hash !== row.approval_scope_sha256;
       if (!stillInvalid) {
         throw new Error('Admitted execution authorization changed during recovery; transaction must be retried.');
       }
@@ -544,6 +541,16 @@ export async function recoverExpiredTaskExecutions(
       );
       const rawTask = taskRow.rows[0]?.task_json;
       const task = typeof rawTask === 'string' ? JSON.parse(rawTask) : rawTask;
+      if (approvalRow && approvalRow.consumed_at === null &&
+          approvalRow.reservation_id === row.approval_reservation_id) {
+        const released = await releaseSharedApprovalReservationInTransaction(
+          client,row.approval_id,row.owner_uid,row.approval_reservation_id,
+        );
+        if (!released) {
+          throw new Error('Invalid admitted execution could not release its exact unconsumed approval reservation.');
+        }
+      }
+
       if (task && task.status === 'queued' && task.authorizationId === row.approval_id) {
         const now = new Date();
         const nextTask = {
