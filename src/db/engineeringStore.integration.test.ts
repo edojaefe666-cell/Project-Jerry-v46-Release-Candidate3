@@ -67,6 +67,17 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     assert.equal(workspaceObject.relativePath, 'docs/overview.txt');
     const retrievedWorkspaceObject = await getDurableEngineeringWorkspaceObject(ownerUid, ownerEmail, project.id, workspaceObject.id);
     assert.equal(retrievedWorkspaceObject?.objectKey, workspaceObject.objectKey);
+    await assert.rejects(
+      recordDurableEngineeringWorkspaceObject(ownerUid, ownerEmail, project.id, {
+        relativePath: '../outside.txt', objectKey: workspacePrefix + randomUUID(),
+        contentType: 'text/plain', byteSize: workspaceBytes.length, sha256: workspaceSha256,
+      }),
+      /metadata is invalid/i,
+    );
+    await assert.rejects(
+      getDurableEngineeringWorkspaceObject(otherUid, otherEmail, project.id, workspaceObject.id),
+      /project not found/i,
+    );
     const checkpointDraft = await buildDurableEngineeringCheckpoint(ownerUid, ownerEmail, project.id, 'Initial test snapshot');
     assert.equal(checkpointDraft.manifest.objects.length, 1);
     assert.equal(checkpointDraft.totalBytes, workspaceBytes.length);
