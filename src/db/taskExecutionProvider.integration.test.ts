@@ -177,17 +177,25 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       'SELECT status,version,task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
       [success.taskId,success.tenantId],
     );
-    assert.equal(startedTask.rows[0].status,'executing',
-      'Execution start must atomically advance the canonical task state.');
-    assert.equal(startedTask.rows[0].task_json.status,'executing');
+    assert.equal(startedTask.rows[0].status,'verifying',
+      'A provider receipt must advance the canonical task to independent verification.');
+    assert.equal(startedTask.rows[0].task_json.status,'verifying');
     assert.equal(startedTask.rows[0].task_json.startedAt !== null,true);
     const startTransitionAudit=await pool.query(
       `SELECT from_status,to_status FROM jerry_task_transition_audit
        WHERE task_id=$1 AND task_version=$2 AND action='task.transition'`,
-      [success.taskId,startedTask.rows[0].version],
+      [success.taskId,startedTask.rows[0].version - 1],
     );
     assert.deepEqual(startTransitionAudit.rows.map(row=>[row.from_status,row.to_status]),[
       ['queued','executing'],
+    ]);
+    const outcomeTransitionAudit=await pool.query(
+      `SELECT from_status,to_status FROM jerry_task_transition_audit
+       WHERE task_id=$1 AND task_version=$2 AND action='task.execution_outcome'`,
+      [success.taskId,startedTask.rows[0].version],
+    );
+    assert.deepEqual(outcomeTransitionAudit.rows.map(row=>[row.from_status,row.to_status]),[
+      ['executing','verifying'],
     ]);
     const successEvents=await pool.query(
       'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
