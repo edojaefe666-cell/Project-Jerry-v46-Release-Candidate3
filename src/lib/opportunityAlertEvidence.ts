@@ -8,7 +8,11 @@ import type { MemoryEntry, OpportunityAlert } from './types.ts';
  */
 export function buildOpportunityAlertEvidenceEntries(
   alerts: readonly OpportunityAlert[],
+  ownerUid: string,
 ): MemoryEntry[] {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 256) {
+    throw new Error('An authenticated owner is required for opportunity evidence memory.');
+  }
   if (!Array.isArray(alerts) || alerts.length > 20) {
     throw new Error('Opportunity evidence batch must contain at most 20 alerts.');
   }
@@ -67,7 +71,7 @@ export function buildOpportunityAlertEvidenceEntries(
         'This record does not authorize investment, spending, borrowing, outreach, or any external action.',
       ],
     };
-    const id = `opportunity-evidence-${createHash('sha256').update(alert.id).digest('hex')}`;
+    const id = `opportunity-evidence-${createHash('sha256').update(`${ownerUid}:${alert.id}`).digest('hex')}`;
     return {
       id,
       category: 'lesson',
