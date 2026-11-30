@@ -317,11 +317,21 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredClaimRow.rows[0].lease_token_sha256,null);
     assert.ok(expiredClaimRow.rows[0].finished_at);
     const releasedApproval=await pool.query(
-      'SELECT reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
       [expiredClaim.claim.approvalId,expiredClaim.ownerUid],
     );
     assert.equal(releasedApproval.rows[0].reservation_id,null,
       'A claim that never began must release its exact unconsumed owner approval reservation.');
+    assert.equal(releasedApproval.rows[0].consumed_at,null,
+      'A pre-start cancellation must not consume the owner approval.');
+    const releaseAudit=await pool.query(
+      `SELECT 1 FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='approval.reservation_released'
+         AND details->>'id'=$2 AND details->>'reservationId'=$3`,
+      [expiredClaim.ownerUid,expiredClaim.claim.approvalId,expiredClaim.claim.approvalReservationId],
+    );
+    assert.equal(releaseAudit.rowCount,1,
+      'The approval release audit event must commit with expired-claim cancellation.');
 
     const expiredBeforeDispatch=await admitAndClaim('recovery-executing-before-dispatch');
     assert.equal(await beginTaskExecution(pool,expiredBeforeDispatch.claim,{
@@ -341,6 +351,21 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(beforeDispatchRow.rows[0].status,'cancelled');
     assert.ok(beforeDispatchRow.rows[0].finished_at);
+    const consumedApproval=await pool.query(
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredBeforeDispatch.claim.approvalId,expiredBeforeDispatch.ownerUid],
+    );
+    assert.equal(consumedApproval.rows[0].reservation_id,null);
+    assert.ok(consumedApproval.rows[0].consumed_at,
+      'An approval consumed at execution start must remain consumed after pre-dispatch recovery.');
+    const consumedReleaseAudit=await pool.query(
+      `SELECT 1 FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='approval.reservation_released'
+         AND details->>'id'=$2`,
+      [expiredBeforeDispatch.ownerUid,expiredBeforeDispatch.claim.approvalId],
+    );
+    assert.equal(consumedReleaseAudit.rowCount,0,
+      'Recovery must never release an approval already consumed at execution start.');
 
     const expiredAfterDispatch=await admitAndClaim('recovery-executing-after-dispatch');
     assert.equal(await beginTaskExecution(pool,expiredAfterDispatch.claim,{
