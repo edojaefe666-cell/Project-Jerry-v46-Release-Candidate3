@@ -61,9 +61,6 @@ function canonicalJson(value: unknown): string {
 function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
-function stableReservationId(ownerUid: string, tenantId: string, idempotencyKey: string): string {
-  return 'jerry-task-' + sha256([ownerUid, tenantId, idempotencyKey].join('|')).slice(0, 48);
-}
 
 export function assertTaskExecutionActionMatches(task: Task, action: string): void {
   const allowed = task.kind === 'financial'
@@ -175,7 +172,11 @@ export async function admitTaskExecution(input: {
     approvalId: input.approvalId,
   });
   assertTaskExecutionActionMatches(initialTask, input.action);
-  const reservationId = stableReservationId(ownerUid, input.tenantId, idempotencyKey);
+  // A reservation belongs to this admission attempt, not merely to the
+  // logical idempotency key. Concurrent attempts therefore cannot release one
+  // another's reservation if only one wins the durable execution insert.
+  // Successful retries find the existing execution before reserving again.
+  const reservationId = 'jerry-task-attempt-' + randomUUID();
   const approval = await reserveTaskExecutionApproval({
     approvalId: input.approvalId,
     reservationId,
