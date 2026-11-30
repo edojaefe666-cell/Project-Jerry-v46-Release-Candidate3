@@ -1,4 +1,5 @@
 import { runResearchIntelligence, type ResearchIntelligenceInput, type ResearchIntelligenceReport } from './researchIntelligenceSpecialist.ts';
+import { convertMarketPriceToUsd, type UsdPriceComparison } from './marketCurrency.ts';
 
 export type MarketValidationCategory = 'customer_demand' | 'competitors' | 'pricing' | 'regulatory';
 export interface MarketValidationAssumptions {
@@ -14,6 +15,8 @@ export interface MarketValidationInput {
   sector: string;
   targetCustomers?: string;
   assumptions?: MarketValidationAssumptions;
+  priceObservations?: Array<{ amount: number; currency: string; label: string; sourceUrl: string; usdPerUnit: number; rateDate: string; fxSourceUrl: string }>;
+  fxAsOfDate?: string;
 }
 export interface MarketValidationSection {
   category: MarketValidationCategory;
@@ -26,6 +29,7 @@ export interface MarketValidationReport {
   currency: 'USD';
   geography: string;
   marketComparisons: Array<{ market: string; coverage: 'source_leads_found' | 'limited_source_leads' | 'no_source_leads'; sourceUrls: string[]; note: string }>;
+  convertedPriceObservations: UsdPriceComparison[];
   query: string;
   sections: MarketValidationSection[];
   assumptionComparison: Array<{
@@ -65,6 +69,17 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
   if (new Set(compareMarkets.map((market) => market.toLowerCase())).size !== compareMarkets.length) {
     throw new Error('Comparison markets must be unique.');
   }
+  if (input.priceObservations !== undefined && (!Array.isArray(input.priceObservations) || input.priceObservations.length > 20)) {
+    throw new Error('Price observations must contain at most 20 entries.');
+  }
+  if (input.priceObservations?.length && !input.fxAsOfDate) throw new Error('An FX comparison date is required when converting observed prices.');
+  const convertedPriceObservations = (input.priceObservations ?? []).map((item) =>
+    convertMarketPriceToUsd(
+      { amount: item.amount, currency: item.currency, label: item.label, sourceUrl: item.sourceUrl },
+      { usdPerUnit: item.usdPerUnit, rateDate: item.rateDate, sourceUrl: item.fxSourceUrl },
+      input.fxAsOfDate!,
+    ),
+  );
   const assumptions = input.assumptions ?? {};
   if (!assumptions || typeof assumptions !== 'object' || Array.isArray(assumptions)) throw new Error('Owner assumptions must be an object.');
   if (assumptions.targetPriceUsd !== undefined &&
@@ -142,6 +157,7 @@ export async function runMarketValidationSpecialist(
     currency: 'USD',
     geography: input.targetMarket,
     marketComparisons,
+    convertedPriceObservations,
     query: research.query,
     sections,
     assumptionComparison,
