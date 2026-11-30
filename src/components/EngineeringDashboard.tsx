@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Bot, CheckCircle2, Clock3, GitBranch, Plus, RefreshCw, ShieldAlert, ShieldCheck, Workflow } from 'lucide-react';
-import { apiJson } from '../lib/apiClient';
+import { apiFetch, apiJson } from '../lib/apiClient';
 
 type Agent = { role: string; label: string; capability: string; executionMode: string; connected: boolean };
 type Project = { id: string; name: string; kind: 'new' | 'existing'; description: string; status: string; createdAt: string; updatedAt: string };
@@ -131,6 +131,30 @@ export function EngineeringDashboard() {
     finally { setBusy(false); }
   };
 
+  const uploadWorkspaceFile = async (file?: File) => {
+    if (!file || !selectedId) return;
+    if (file.size < 1 || file.size > 512 * 1024) {
+      setError('Workspace files must be between 1 byte and 512 KB.');
+      return;
+    }
+    setBusy(true); setError('');
+    try {
+      const response = await apiFetch('/api/engineering/projects/' + encodeURIComponent(selectedId) + '/files', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'x-jerry-relative-path': file.name,
+          'x-jerry-file-type': file.type || 'application/octet-stream',
+        },
+        body: file,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : 'Workspace upload failed.');
+      await refresh(selectedId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Workspace upload failed.'); }
+    finally { setBusy(false); }
+  };
+
   const createCheckpoint = async () => {
     if (!detail) return; setBusy(true); setError('');
     try {
@@ -235,6 +259,11 @@ export function EngineeringDashboard() {
             <select value={taskRole} onChange={event => setTaskRole(event.target.value)} className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white">{agents.map(agent => <option key={agent.role} value={agent.role}>{agent.label}</option>)}</select>
             <button disabled={busy || executionBlocked !== false} className="w-full rounded-xl border border-cyan-400/30 px-4 py-2.5 text-sm font-semibold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40">Add to queue</button>
           </form>}
+          {detail && <section className="space-y-2 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
+            <h3 className="font-semibold text-white">Workspace files</h3>
+            <p className="text-xs leading-5 text-slate-400">Upload source files into Jerry's private project workspace. Each file is limited to 512 KB.</p>
+            <input type="file" onChange={event => { void uploadWorkspaceFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} disabled={busy || executionBlocked !== false} className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-950 disabled:opacity-40" />
+          </section>}
         </div>
       </div>
 
