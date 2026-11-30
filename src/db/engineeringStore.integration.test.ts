@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool, db } from './index.ts';
-import { eq } from 'drizzle-orm';
-import { engineeringWorkItems } from './schema.ts';
+import { eq, inArray } from 'drizzle-orm';
+import { engineeringWorkItems, users } from './schema.ts';
 import {
   createDurableEngineeringProject,
   listDurableEngineeringProjects,
@@ -100,7 +100,9 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     assert.ok(audit.some(item => item.event === 'work_item.dependencies_changed'));
     assert.ok(audit.some(item => item.event === 'work_item.state_changed'));
   } finally {
-    // The test database is disposable; leave unrelated owner rows untouched.
+    // Remove only the two randomly named test owners. The engineering schema
+    // cascades their project, work-item, dependency and audit test records.
+    await db.delete(users).where(inArray(users.uid, [ownerUid, otherUid]));
     await pool.end();
   }
 });
