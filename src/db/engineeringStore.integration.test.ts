@@ -14,6 +14,8 @@ import {
   listDurableEngineeringAudit,
   requiresDurableEngineeringApproval,
 } from './engineeringStore.ts';
+import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './engineeringApprovalStore.ts';
+import { decideSharedApproval } from './approvalStore.ts';
 
 const enabled = process.env.JERRY_ENGINEERING_TEST_DATABASE === '1';
 const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
@@ -67,6 +69,31 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     assert.equal(first.status, 'queued');
     assert.equal(approval.status, 'awaiting_approval');
     assert.equal(approval.approvalRequired, true);
+
+    const releaseTask = await createDurableEngineeringWorkItem(ownerUid, ownerEmail, project.id, {
+      title: 'Publish production release',
+      description: 'Prepare the release and wait for explicit owner authorization.',
+      agentRole: 'devops',
+    });
+    const scopedApproval = await requestEngineeringTaskApproval(ownerUid, ownerEmail, releaseTask.id);
+    assert.equal(scopedApproval.action, 'high_impact_change');
+    assert.equal(scopedApproval.scope?.workItemId, releaseTask.id);
+    assert.equal(scopedApproval.scope?.projectId, project.id);
+    assert.ok(await decideSharedApproval(scopedApproval.id, 'approved', ownerUid));
+    await assert.rejects(
+      releaseEngineeringTaskWithApproval(otherUid, otherEmail, releaseTask.id, scopedApproval.id),
+      /not awaiting this exact owner approval/i,
+    );
+    await assert.rejects(
+      releaseEngineeringTaskWithApproval(ownerUid, ownerEmail, approval.id, scopedApproval.id),
+      /not awaiting this exact owner approval/i,
+    );
+    const released = await releaseEngineeringTaskWithApproval(ownerUid, ownerEmail, releaseTask.id, scopedApproval.id);
+    assert.equal(released.status, 'queued');
+    await assert.rejects(
+      releaseEngineeringTaskWithApproval(ownerUid, ownerEmail, releaseTask.id, scopedApproval.id),
+      /not awaiting this exact owner approval/i,
+    );
 
     await setDurableWorkDependencies(ownerUid, ownerEmail, approval.id, [first.id]);
     const items = await listDurableEngineeringWorkItems(ownerUid, ownerEmail, project.id);
