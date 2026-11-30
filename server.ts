@@ -41,6 +41,7 @@ import { generateWithModelFallback, providerConfigurationFromEnvironment } from 
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { runResearchIntelligence } from './src/lib/researchIntelligenceSpecialist.ts';
+import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
@@ -1785,12 +1786,18 @@ async function startServer() {
         query: body.query,
         signal: execution.signal,
       });
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const memoryEntry = createResearchMemoryEntry(report, randomUUID());
+      const archived = await withSharedExecutionLease(() =>
+        saveMemoryEntryForUser(ownerUid, ownerEmail, memoryEntry));
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         specialist: 'researcher',
         capabilityId: 'research_intelligence.01',
         capabilityStatus: 'implemented_pending_verification',
         executionMode: 'read_only',
         report,
+        memory: { archived: true, id: archived.id, category: archived.category, createdAt: archived.createdAt },
         dispatchAllowed: false,
       }));
     } catch (error) {
