@@ -967,8 +967,9 @@ export function OverviewHub({
                     onClick={() => onApproveTask(task.id)}
                     className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Authorize &amp; Execute
+                    Open Approval Center
                   </button>
+                  <p className="text-[11px] text-slate-500">Opening the Approval Center does not approve or start this task. No task status changes until a server-backed owner decision is recorded.</p>
                 </div>
               </div>
             ))}
