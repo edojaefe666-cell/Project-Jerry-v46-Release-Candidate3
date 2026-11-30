@@ -41,7 +41,8 @@ import { generateWithModelFallback, providerConfigurationFromEnvironment } from 
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
-import { prepareBrainRequest } from './src/lib/brainRequest.ts';
+import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
+import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
