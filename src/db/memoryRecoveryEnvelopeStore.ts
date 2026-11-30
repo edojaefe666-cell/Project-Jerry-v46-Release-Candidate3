@@ -100,8 +100,15 @@ export async function getOwnerMemoryRecoveryEnvelopeForUser(
 }
 
 
-/** Identifies only PostgreSQL unique-constraint conflicts; transient failures remain distinguishable. */
+/** Identifies PostgreSQL unique conflicts even when the database driver wraps the cause. */
 export function isOwnerMemoryRecoveryEnvelopeConflict(error: unknown): boolean {
-  return Boolean(error && typeof error === 'object' &&
-    'code' in error && (error as { code?: unknown }).code === '23505');
+  const seen = new Set<object>();
+  let candidate: unknown = error;
+  for (let depth = 0; depth < 5 && candidate && typeof candidate === 'object' && !seen.has(candidate); depth += 1) {
+    seen.add(candidate);
+    const details = candidate as { code?: unknown; cause?: unknown };
+    if (details.code === '23505') return true;
+    candidate = details.cause;
+  }
+  return false;
 }
