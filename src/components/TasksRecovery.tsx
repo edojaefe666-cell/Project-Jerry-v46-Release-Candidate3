@@ -103,6 +103,7 @@ export function TasksRecovery({
   onUpdateTaskStatus,
   onExecuteTaskForIncome,
   onRunDailyProfitAutopilot,
+  onServerState,
 }: TasksRecoveryProps) {
   const [filter, setFilter] = useState<'all' | TaskExecutionStatus>('all');
   const [title, setTitle] = useState('');
@@ -437,7 +438,7 @@ export function TasksRecovery({
       return;
     }
     setFeedback(
-      `Queued income task "${preset.title}" ($${preset.expectedRevenueUsd} expected revenue). Click Execute & Generate Income to run it.`
+      `Queued income task "${preset.title}" (${preset.expectedRevenueUsd} potential revenue only). This is only an estimate; no task has run and no revenue has been earned.`
     );
   };
 
