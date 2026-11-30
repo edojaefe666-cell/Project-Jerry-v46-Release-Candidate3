@@ -233,3 +233,31 @@ test('matches recurring conflicts when model-generated assertion IDs change', ()
   assert.equal(report.conflictChanges[0].currentLeftAssertionId, 'new-alpha-id');
   assert.equal(report.conflictChanges[0].currentRightAssertionId, 'new-beta-id');
 });
+
+
+test('matches source versions by canonical URL without treating fragments as new sources', () => {
+  const previous = makeReview('review-url-old', [oldSources[0]], [oldClaims[0]], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-url-new', [{
+    ...oldSources[0],
+    url: 'https://alpha.example/report#updated-section',
+    content: oldSources[0].content,
+  }], [oldClaims[0]], '2026-11-25T00:00:00.000Z');
+  const report = JSON.parse(buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }).content);
+  assert.equal(report.sourceChanges.length, 1);
+  assert.equal(report.sourceChanges[0].status, 'unchanged');
+  assert.equal(report.sourceChanges[0].url, oldSources[0].url);
+});
+
+test('rejects duplicate canonical source URLs that differ only by fragment', () => {
+  const duplicateSources = [
+    oldSources[0],
+    { ...oldSources[0], url: oldSources[0].url + '#section-two' },
+  ];
+  const previous = makeReview('review-url-duplicate', duplicateSources, [oldClaims[0]], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-url-next', [oldSources[0]], [oldClaims[0]], '2026-11-25T00:00:00.000Z');
+  assert.throws(() => buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }), /duplicate canonical source URLs/);
+});
