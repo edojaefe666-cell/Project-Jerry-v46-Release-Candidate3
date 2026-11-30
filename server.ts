@@ -22,7 +22,7 @@ import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObje
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
 import {
-  createSharedApproval, createTaskExecutionApproval, listSharedApprovals, decideSharedApproval,
+  createSharedApproval, createTaskExecutionApproval, listSharedApprovals, decideSharedApproval, revokeSharedApproval,
   reserveSharedApproval, finalizeSharedApprovalReservation, releaseSharedApprovalReservation,
   createSharedContact, listSharedContacts, setSharedContactStatus,
   listSharedSecurityAudit, verifySharedSecurityAudit, auditSharedSecurityEvent,
@@ -1374,6 +1374,18 @@ async function startServer() {
       res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
     }
     res.json({ approval });
+  });
+
+  app.post('/api/security/approvals/:id/revoke', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const approval = await revokeSharedApproval(req.params.id,req.user!.uid);
+      if (!approval) {
+        res.status(409).json({ error: 'Approval is missing, already consumed, already revoked, or belongs to another owner.' }); return;
+      }
+      res.json({ approval });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Approval revocation failed.' });
+    }
   });
 
   app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
