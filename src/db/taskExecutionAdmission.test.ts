@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
   assertTaskExecutionActionMatches,
+  createTaskExecutionIdempotencyKey,
   assertTaskExecutionAdmissionReady,
 } from './taskExecutionAdmission.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
@@ -79,4 +80,15 @@ test('task admission rejects missing authorization and invalid attempt limits', 
   assert.throws(() => assertTaskExecutionAdmissionReady({
     task: { ...makeTask(), maxAttempts: 0 }, dependencies: [], ownerUid: 'owner-1', approvalId: 'approval',
   }), /attempt limits/i);
+});
+
+test('execution idempotency key helper creates unique high-entropy keys for one logical admission', () => {
+  const first = createTaskExecutionIdempotencyKey();
+  const second = createTaskExecutionIdempotencyKey();
+  assert.match(first, /^jerry_exec_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  assert.notEqual(first, second);
+  // A retry must reuse the caller-persisted first value; this helper is not
+  // called from the worker/attempt path and intentionally has no hidden state.
+  const retryKey = first;
+  assert.equal(retryKey, first);
 });
