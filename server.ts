@@ -91,7 +91,7 @@ import {
   consumeDeviceApprovalChallengeAndApproveForUser,
 } from './src/db/deviceApprovalChallengeStore.ts';
 import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
-import { buildAutonomousTaskApprovalScopeHash } from './src/lib/taskApproval.ts';
+import { assertAutonomousTaskApprovalEligible, buildAutonomousTaskApprovalScopeHash } from './src/lib/taskApproval.ts';
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
@@ -3108,12 +3108,7 @@ async function startServer() {
         if (requestedPayload.kind === 'autonomous_task') {
           const task = current.tasks.find((item) => item.id === requestedPayload.subjectId);
           if (!task) throw new Error('Approval subject not found in the authenticated workspace.');
-          if (task.status !== 'awaiting_approval' || !task.requiresApproval) {
-            throw new Error('Only tasks explicitly waiting for owner approval may receive a task approval request.');
-          }
-          if (!Number.isFinite(task.financialImpactUsd) || task.financialImpactUsd !== 0) {
-            throw new Error('This task has a financial commitment. It requires a separate exact-scope approval with recipient, amount and purpose; generic task approval is blocked.');
-          }
+          assertAutonomousTaskApprovalEligible(task);
           payload = {
             ...requestedPayload,
             title: task.title,
@@ -3183,11 +3178,7 @@ async function startServer() {
         if (target.decision !== 'pending') throw new Error(`Approval already resolved as ${target.decision}.`);
         if (target.kind === 'autonomous_task') {
           const task = current.tasks.find((item) => item.id === target.subjectId);
-          if (!task || task.status !== 'awaiting_approval' || !task.requiresApproval ||
-              !target.scopeHash || buildAutonomousTaskApprovalScopeHash(task) !== target.scopeHash ||
-              task.financialImpactUsd !== 0) {
-            throw new Error('Task approval scope is stale or no longer eligible. No task status was changed; create a new reviewed request.');
-          }
+          assertAutonomousTaskApprovalEligible(task, target.scopeHash);
         }
         const decidedAt = new Date().toISOString();
         const updatedApprovals = approvals.map((item) => item.id === approvalId ? { ...item, decision: decision as 'approved' | 'rejected', decidedAt } : item);
