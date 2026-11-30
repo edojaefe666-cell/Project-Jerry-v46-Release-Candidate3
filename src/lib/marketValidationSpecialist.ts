@@ -10,6 +10,7 @@ export interface MarketValidationAssumptions {
 export interface MarketValidationInput {
   businessDescription: string;
   targetMarket?: string;
+  compareMarkets?: string[];
   sector: string;
   targetCustomers?: string;
   assumptions?: MarketValidationAssumptions;
@@ -24,6 +25,7 @@ export interface MarketValidationReport {
   status: 'completed' | 'no_sources';
   currency: 'USD';
   geography: string;
+  marketComparisons: Array<{ market: string; coverage: 'source_leads_found' | 'limited_source_leads' | 'no_source_leads'; sourceUrls: string[]; note: string }>;
   query: string;
   sections: MarketValidationSection[];
   assumptionComparison: Array<{
@@ -55,7 +57,7 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
   const businessDescription = clean(input.businessDescription, 'Business description', 1000, true)!;
   const targetMarket = clean(input.targetMarket, 'Target market', 160) ?? 'Worldwide';
   const sector = clean(input.sector, 'Sector', 120, true)!;
-  const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);
+  const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);\n  if (input.compareMarkets !== undefined && (!Array.isArray(input.compareMarkets) || input.compareMarkets.length < 1 || input.compareMarkets.length > 5)) throw new Error('Compare markets must contain 1–5 markets.');\n  const compareMarkets = input.compareMarkets?.map((market, index) => clean(market, `Comparison market ${index + 1}`, 100, true)!) ?? [targetMarket];\n  if (new Set(compareMarkets.map((market) => market.toLowerCase())).size !== compareMarkets.length) throw new Error('Comparison markets must be unique.');
   const assumptions = input.assumptions ?? {};
   if (!assumptions || typeof assumptions !== 'object' || Array.isArray(assumptions)) throw new Error('Owner assumptions must be an object.');
   if (assumptions.targetPriceUsd !== undefined &&
@@ -69,7 +71,7 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
     ...(assumptions.regulatoryPosition !== undefined ? { regulatoryPosition: clean(assumptions.regulatoryPosition, 'Regulatory assumption', 1000, true)! } : {}),
     ...(assumptions.targetPriceUsd !== undefined ? { targetPriceUsd: assumptions.targetPriceUsd } : {}),
   };
-  return { businessDescription, targetMarket, sector, ...(targetCustomers ? { targetCustomers } : {}), assumptions: normalized };
+  return { businessDescription, targetMarket, sector, compareMarkets, ...(targetCustomers ? { targetCustomers } : {}), assumptions: normalized };
 }
 function categorize(source: ResearchIntelligenceReport['sources'][number]): MarketValidationCategory[] {
   const text = `${source.title} ${source.content}`;
@@ -83,7 +85,7 @@ export async function runMarketValidationSpecialist(
   const input = validateMarketValidationInput(rawInput);
   const query = [
     `Research the business: ${input.businessDescription}`,
-    `sector: ${input.sector}; target geography/market: ${input.targetMarket}`,
+    `sector: ${input.sector}; primary target geography/market: ${input.targetMarket}; compare these markets: ${input.compareMarkets!.join(', ')}`,
     input.targetCustomers ? `target customers: ${input.targetCustomers}` : '',
     'Find current evidence and primary sources for customer demand and buying behaviour, direct and indirect competitors and their offerings, publicly listed prices and pricing models, and applicable laws, licences, taxes, standards and regulators in the specified target market. Always include a separate Nigeria-specific regulatory check as an additional jurisdiction, even when the commercial target market is elsewhere. Return source pages and dates, identify each price currency, and do not invent statistics.',
   ].filter(Boolean).join(' ');
@@ -117,9 +119,9 @@ export async function runMarketValidationSpecialist(
     };
   });
   return {
-    status: research.sourceCount ? 'completed' : 'no_sources',
+    status: research.sourceCount ? 'completed' : 'no_sources',\n    currency: 'USD',\n    geography: input.targetMarket,\n    marketComparisons: input.compareMarkets!.map((market) => {\n      const matching = research.sources.filter((source) => new RegExp(`\\\\b${market.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\    status: research.sourceCount ? 'completed' : 'no_sources',
     currency: 'USD',
-    geography: input.targetMarket,
+    geography: input.targetMarket,')}\\\\b`, 'i').test(`${source.title} ${source.content}`));\n      return { market, coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const, sourceUrls: matching.map((source) => source.url), note: matching.length ? 'Market name appears in retrieved source text; geographic relevance still requires manual source review.' : 'No source text explicitly named this market; this is not proof of no demand or competition.' };\n    }),
     query: research.query,
     sections,
     assumptionComparison,
