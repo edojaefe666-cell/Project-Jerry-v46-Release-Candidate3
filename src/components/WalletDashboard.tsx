@@ -65,7 +65,7 @@ export function WalletDashboard({
   dailyProfitThresholdUsd,
   weeklyProfitMinimumUsd = 5000,
   monthlyProfitMinimumUsd = 20000,
-  profitReserveUsd = 1450,
+  profitReserveUsd = 0,
   lastWalletSyncAt,
   onSubmitTransaction,
   onResolveTransaction,
