@@ -130,12 +130,14 @@ export function searchWorkforceCapabilities(query: string): WorkforceCapability[
 export function agentsForWorkforceCapability(
   capabilityId: string,
   agents: readonly Agent[],
-  minimumMode: ExecutionMode = "advisory"
+  minimumMode: ExecutionMode = "advisory",
+  verifiedAgentCapabilities: ReadonlySet<string> = new Set(),
 ): Agent[] {
   const capability = getWorkforceCapability(capabilityId);
-  if (!capability || capability.status !== "implemented_verified") return [];
+  if (!capability || !["implemented_pending_verification", "implemented_verified"].includes(capability.status)) return [];
   const rank: Record<ExecutionMode, number> = { advisory: 0, prepare: 1, preauthorized: 2 };
   return agents.filter(agent =>
+    verifiedAgentCapabilities.has(`${agent.id}:${capabilityId}`) &&
     agent.status === "available" &&
     capability.requiredTags.every(tag => agent.capabilityTags.includes(tag)) &&
     rank[agent.executionMode] >= rank[minimumMode]
