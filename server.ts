@@ -79,6 +79,7 @@ import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { evaluateBusinessFeasibility } from './src/lib/businessFeasibilityEngine.ts';
+import { attachOpportunityFeasibilityAssessment } from './src/lib/opportunityFeasibility.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
@@ -3291,17 +3292,11 @@ async function startServer() {
       const assessedAt = new Date().toISOString();
       let updatedProposal: OpportunityProjectProposal | undefined;
       await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
-        const proposals = state.opportunityProjectProposals ?? [];
-        const index = proposals.findIndex((proposal) => proposal.id === req.params.id);
-        if (index < 0) throw new Error('Opportunity project proposal was not found.');
-        if (proposals[index].status !== 'proposed') {
-          throw new Error('Feasibility can only be recorded while the proposal awaits owner decision.');
-        }
-        const next = proposals.map((proposal, itemIndex) => itemIndex === index
-          ? { ...proposal, feasibilityAssessment: { assessedAt, result } }
-          : proposal);
-        updatedProposal = next[index];
-        return { ...state, opportunityProjectProposals: next };
+        const proposals = attachOpportunityFeasibilityAssessment(
+          state.opportunityProjectProposals ?? [], req.params.id, result, assessedAt,
+        );
+        updatedProposal = proposals.find((proposal) => proposal.id === req.params.id);
+        return { ...state, opportunityProjectProposals: proposals };
       });
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json({
