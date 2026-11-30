@@ -150,7 +150,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         typeof context.evidenceQuote === 'string' && context.evidenceQuote.length >= 12 && context.evidenceQuote.length <= 1_000 &&
         typeof context.contextBefore === 'string' && context.contextBefore.length <= 400 &&
         typeof context.contextAfter === 'string' && context.contextAfter.length <= 400 &&
-        claim.supportingSourceUrls.includes(context.sourceUrl) || false
+        (claim.supportingSourceUrls.includes(context.sourceUrl) || claim.contradictingSourceUrls.includes(context.sourceUrl))
       ).slice(0, 20).map(context => ({
         sourceUrl: context.sourceUrl,
         evidenceQuote: context.evidenceQuote,
