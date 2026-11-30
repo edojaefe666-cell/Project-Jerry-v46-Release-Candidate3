@@ -3361,9 +3361,13 @@ async function startServer() {
         res.status(423).json({ status: 'cancelled', error: 'Jerry execution is stopped.', financialExecutionAuthorized: false });
         return;
       }
-      const report = await runMarketValidationSpecialist(input, {
-        apiKey: process.env.TAVILY_API_KEY,
-        signal: execution.signal,
+      const report = await withSharedExecutionLease(async () => {
+        if (execution.signal.aborted) throw new Error('Jerry market validation was cancelled before source retrieval.');
+        await reserveConfiguredProviderOperation(req.user!.uid);
+        return runMarketValidationSpecialist(input, {
+          apiKey: process.env.TAVILY_API_KEY,
+          signal: execution.signal,
+        });
       });
       if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
         if (!res.headersSent) res.status(423).json({ status: 'cancelled', error: 'Jerry market research was cancelled before delivery.', financialExecutionAuthorized: false });
