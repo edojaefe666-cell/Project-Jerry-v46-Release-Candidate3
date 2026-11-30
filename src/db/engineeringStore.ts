@@ -248,7 +248,7 @@ export async function recordDurableEngineeringWorkspaceObject(
   const relativePath = input.relativePath.trim();
   const segments = relativePath.split('/');
   if (!relativePath || relativePath.length > 1024 || relativePath.startsWith('/') ||
-      relativePath.includes('\\\\') || /[\\x00-\\x1f\\x7f]/.test(relativePath) ||
+      relativePath.includes('\\') || /[\\x00-\\x1f\\x7f]/.test(relativePath) ||
       segments.some(segment => !segment || segment === '.' || segment === '..') ||
       !Number.isSafeInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > 512 * 1024 ||
       !/^[a-f0-9]{64}$/.test(input.sha256) || !input.objectKey.startsWith(`owners/${hashOwner(uid)}/engineering/${projectId}/workspace/`)) {
