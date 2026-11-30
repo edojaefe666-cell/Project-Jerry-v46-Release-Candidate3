@@ -7,6 +7,18 @@ import { appendSharedSecurityAuditInTransaction, releaseSharedApprovalReservatio
 import { buildTaskExecutionApprovalScope, reserveTaskExecutionApproval } from '../lib/taskExecutionApproval.ts';
 import type { Task, UUID } from '../lib/orchestration/model.ts';
 
+/**
+ * Create a high-entropy key for one logical execution admission.
+ *
+ * Generate it once before the first admission request and persist/reuse that
+ * exact value if the request must be retried. Never generate a new key for a
+ * retry or worker attempt: the durable ledger and provider must see the same
+ * key for the same logical operation. This key is an identifier, not approval.
+ */
+export function createTaskExecutionIdempotencyKey(): string {
+  return `jerry_exec_${randomUUID()}`;
+}
+
 export type AdmittedTaskExecution = {
   executionId: string;
   tenantId: UUID;
