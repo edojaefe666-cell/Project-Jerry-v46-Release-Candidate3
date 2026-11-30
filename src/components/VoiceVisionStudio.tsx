@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Eye, Mic, Volume2, Upload, Loader2, BookmarkPlus } from 'lucide-react';
 import type { OwnerProfile, VisionAnalysisRecord } from '../lib/types';
 import { apiFetch } from '../lib/apiClient';
@@ -14,6 +14,17 @@ interface VoiceVisionStudioProps {
 }
 
 const SAMPLE_DOC_PATH = '/src/assets/images/vision_sample_document_1794533353073.jpg';
+
+type BrowserSpeechRecognitionHandle = {
+  lang: string;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  abort?: () => void;
+  onresult?: ((event: unknown) => void) | null;
+  onerror?: (() => void) | null;
+  onend?: (() => void) | null;
+};
 
 export function VoiceVisionStudio({
   owner,
@@ -40,8 +51,39 @@ export function VoiceVisionStudio({
   const [transcript, setTranscript] = useState('');
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const speechRecognitionRef = useRef<BrowserSpeechRecognitionHandle | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const isMountedRef = useRef(true);
   const [transcribing, setTranscribing] = useState(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      const recognition = speechRecognitionRef.current;
+      if (recognition) {
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        try {
+          if (recognition.abort) recognition.abort();
+          else recognition.stop();
+        } catch { /* The browser may already have stopped capture. */ }
+        speechRecognitionRef.current = null;
+      }
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onerror = null;
+        recorder.onstop = null;
+        try {
+          if (recorder.state !== 'inactive') recorder.stop();
+        } catch { /* The recorder may already be inactive. */ }
+        recorder.stream.getTracks().forEach((track) => track.stop());
+        mediaRecorderRef.current = null;
+      }
+    };
+  }, []);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -109,47 +151,83 @@ export function VoiceVisionStudio({
   };
 
   const handleListenBrowserMic = async () => {
-    if (listening || transcribing) return;
+    if (transcribing) return;
+
+    if (listening) {
+      const recorder = mediaRecorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        setVoiceNote('Stopping microphone capture and preparing transcription...');
+        recorder.stop();
+        return;
+      }
+      const recognition = speechRecognitionRef.current;
+      if (recognition) {
+        setVoiceNote('Stopping microphone capture...');
+        try {
+          recognition.stop();
+        } catch {
+          speechRecognitionRef.current = null;
+          setListening(false);
+          setVoiceNote('Microphone capture stopped.');
+        }
+        return;
+      }
+      setListening(false);
+      return;
+    }
 
     const SpeechRecognitionCtor =
       (window as unknown as Record<string, unknown>).SpeechRecognition ||
       (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
 
-    if (SpeechRecognitionCtor) {
+    if (typeof SpeechRecognitionCtor === 'function') {
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const recognition = new (SpeechRecognitionCtor as any)();
+        const Recognition = SpeechRecognitionCtor as new () => BrowserSpeechRecognitionHandle;
+        const recognition = new Recognition();
         recognition.lang = 'en-US';
         recognition.interimResults = false;
+        speechRecognitionRef.current = recognition;
         setListening(true);
-        setVoiceNote('Listening for voice command...');
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        recognition.onresult = (event: any) => {
-          const text = event.results?.[0]?.[0]?.transcript ?? '';
+        setVoiceNote('Listening for one spoken command. Tap Stop Listening to end capture.');
+        recognition.onresult = (event: unknown) => {
+          const speechEvent = event as { results?: ArrayLike<ArrayLike<{ transcript?: string }>> };
+          const text = speechEvent.results?.[0]?.[0]?.transcript ?? '';
           setTranscript(text);
-          setSpeechText(`Acknowledged: "${text}". Ready to incorporate into our active plan.`);
-          setListening(false);
-          setVoiceNote('Voice command captured.');
+          setSpeechText('Acknowledged: "' + text + '". Ready to incorporate into our active plan.');
+          setVoiceNote('Voice command captured. Microphone will turn off when capture ends.');
         };
         recognition.onerror = () => {
-          setListening(false);
-          setVoiceNote('Microphone capture cancelled or unavailable.');
+          speechRecognitionRef.current = null;
+          if (isMountedRef.current) {
+            setListening(false);
+            setVoiceNote('Microphone capture cancelled or unavailable.');
+          }
         };
-        recognition.onend = () => setListening(false);
+        recognition.onend = () => {
+          speechRecognitionRef.current = null;
+          if (isMountedRef.current) setListening(false);
+        };
         recognition.start();
         return;
       } catch {
+        speechRecognitionRef.current = null;
         setListening(false);
       }
     }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setVoiceNote('Voice recognition is unavailable in this browser; type your spoken command below or use Gemini Voice playback.');
+      setVoiceNote('Voice recognition is unavailable in this browser; type your command or use configured speech playback.');
       return;
     }
 
+    let acquiredStream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      acquiredStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!isMountedRef.current) {
+        acquiredStream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const stream = acquiredStream;
       const recorder = new MediaRecorder(stream);
       audioChunksRef.current = [];
       mediaRecorderRef.current = recorder;
@@ -159,12 +237,15 @@ export function VoiceVisionStudio({
       recorder.onerror = () => {
         stream.getTracks().forEach((track) => track.stop());
         mediaRecorderRef.current = null;
-        setListening(false);
-        setVoiceNote('Microphone recording failed.');
+        if (isMountedRef.current) {
+          setListening(false);
+          setVoiceNote('Microphone recording failed.');
+        }
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop());
         mediaRecorderRef.current = null;
+        if (!isMountedRef.current) return;
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size === 0) {
           setListening(false);
@@ -173,7 +254,7 @@ export function VoiceVisionStudio({
         }
         setListening(false);
         setTranscribing(true);
-        setVoiceNote('Transcribing voice command with Jerry...');
+        setVoiceNote('Transcribing the owner-started voice command...');
         try {
           const bytes = new Uint8Array(await blob.arrayBuffer());
           let binary = '';
@@ -189,22 +270,28 @@ export function VoiceVisionStudio({
           });
           const data = (await response.json()) as { transcript?: string; error?: string };
           if (!response.ok || !data.transcript?.trim()) throw new Error(data.error || 'No transcript returned.');
-          const text = data.transcript.trim();
-          setTranscript(text);
-          setSpeechText(`Acknowledged: "${text}". Ready to incorporate into our active plan.`);
-          setVoiceNote('Voice command transcribed by Jerry.');
+          if (!isMountedRef.current) return;
+          const transcriptText = data.transcript.trim();
+          setTranscript(transcriptText);
+          setSpeechText('Acknowledged: "' + transcriptText + '". Ready to incorporate into our active plan.');
+          setVoiceNote('Voice command transcribed. Microphone is off.');
         } catch (err) {
-          setVoiceNote(err instanceof Error ? err.message : 'Jerry transcription failed.');
+          if (isMountedRef.current) {
+            setVoiceNote(err instanceof Error ? err.message : 'Jerry transcription failed.');
+          }
         } finally {
-          setTranscribing(false);
+          if (isMountedRef.current) setTranscribing(false);
         }
       };
       recorder.start();
       setListening(true);
-      setVoiceNote('Recording voice command. Click again to stop and transcribe.');
+      setVoiceNote('Recording a voice command. Tap Stop & Transcribe to end capture; leaving this screen stops the microphone.');
     } catch {
-      setListening(false);
-      setVoiceNote('Microphone permission was denied or recording could not start.');
+      acquiredStream?.getTracks().forEach((track) => track.stop());
+      if (isMountedRef.current) {
+        setListening(false);
+        setVoiceNote('Microphone permission was denied or recording could not start.');
+      }
     }
   };
 
@@ -328,7 +415,7 @@ export function VoiceVisionStudio({
         <div className="space-y-3">
           <div>
             <label htmlFor="voice-persona-select" className="block text-xs font-medium text-slate-700 mb-1">
-              Jerry Voice Persona
+              Preferred Voice Style
             </label>
             <select
               id="voice-persona-select"
@@ -336,7 +423,7 @@ export function VoiceVisionStudio({
               onChange={(e) => onUpdateVoice(e.target.value as OwnerProfile['preferredVoice'])}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900"
             >
-              <option value="Puck">Puck — Male, 32 yrs, American (Clear &amp; Strategic)</option>
+              <option value="Puck">Puck — Adult male-sounding, around 30 (warm and conversational)</option>
               <option value="Charon">Charon — Adult Male, Calm Baritone</option>
               <option value="Fenrir">Fenrir — Adult Male, Direct &amp; Decisive</option>
               <option value="Kore">Kore — Female, Crisp &amp; Executive</option>
@@ -352,12 +439,13 @@ export function VoiceVisionStudio({
               type="text"
               value={
                 owner.voiceProfile ??
-                'Male, 32 years old, American — clear, energetic, confident executive strategist'
+                'Male-sounding adult voice, approximately 30; warm, friendly, relaxed, empathetic and lightly jovial, with clear natural conversational pacing.'
               }
               onChange={(e) => onUpdateVoiceProfile(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
+          <p className="text-xs text-slate-500">Saved preference only. A voice is reported active only after a configured provider returns audio and playback is confirmed.</p>
         </div>
 
         <div className="space-y-3 pt-2 border-t border-slate-200">
@@ -366,13 +454,16 @@ export function VoiceVisionStudio({
             <button
               type="button"
               onClick={handleListenBrowserMic}
+              aria-pressed={listening}
+              aria-label={listening ? 'Stop microphone capture' : 'Start microphone capture'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer"
             >
               <Mic className="w-3.5 h-3.5 text-blue-700" />
-              {transcribing ? 'Transcribing...' : listening ? (mediaRecorderRef.current ? 'Stop & Transcribe' : 'Listening...') : 'Capture Spoken Command'}
+              {transcribing ? 'Transcribing...' : listening ? (mediaRecorderRef.current ? 'Stop & Transcribe' : 'Stop Listening') : 'Capture Spoken Command'}
             </button>
           </div>
-          {voiceNote && <p className="text-xs text-slate-600">{voiceNote}</p>}
+          <p className="text-xs text-slate-500">Microphone is off until you press Capture. Each session is owner-started and can be stopped here; leaving this screen stops capture.</p>
+          {voiceNote && <p className="text-xs text-slate-600" aria-live="polite">{voiceNote}</p>}
           {transcript && (
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800">
               Captured Transcript: &ldquo;{transcript}&rdquo;

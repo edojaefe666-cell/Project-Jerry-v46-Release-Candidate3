@@ -71,6 +71,7 @@ import { VoiceVisionStudio } from './components/VoiceVisionStudio';
 import { JerryPhonePanel } from './components/JerryPhonePanel';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
+import { JerryPresenceBanner, JerryWorkspaceCompanion } from './components/JerryWorkspaceCompanion';
 
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Hub', icon: LayoutDashboard },
@@ -231,7 +232,7 @@ export default function App() {
             voiceName: state.owner.preferredVoice,
             voiceStyle:
               state.owner.voiceProfile ??
-              'Male, 32 years old, American — clear, energetic, confident executive strategist',
+              'Male-sounding adult voice, approximately 30; warm, friendly, relaxed, empathetic and lightly jovial, with clear natural conversational pacing.',
           }),
         });
         if (res.ok) {
@@ -1082,9 +1083,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="jerry-workspace-shell min-h-screen bg-slate-50 text-slate-900 flex">
       {/* Desktop Sidebar (256px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200">
+      <aside className="jerry-sidebar hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200">
         <div className="px-5 py-5 border-b border-slate-200 flex items-center gap-3">
           <OwnerAvatar src={state.owner.avatarUrl} name={state.owner.name} size="md" />
           <div className="min-w-0">
@@ -1147,7 +1148,7 @@ export default function App() {
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-64 max-w-[80vw] bg-white h-full border-r border-slate-200 flex flex-col z-10">
+          <aside className="jerry-sidebar relative w-64 max-w-[80vw] bg-white h-full border-r border-slate-200 flex flex-col z-10">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <OwnerAvatar src={state.owner.avatarUrl} name={state.owner.name} size="sm" />
@@ -1193,7 +1194,7 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract: Breadcrumb Left — Primary Action Right */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-4 shrink-0">
+        <header className="jerry-topbar bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1240,7 +1241,10 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
+        <main className="jerry-main flex-1 p-4 sm:p-6 lg:p-8 w-full min-w-0">
+          <div className="jerry-workspace-grid">
+            <div className="jerry-content-column min-w-0">
+              <JerryPresenceBanner backendReady={backendReady} onNavigate={setActiveTab} />
           {authError && (
             <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
               {authError}
@@ -1509,6 +1513,17 @@ export default function App() {
               )}
             </>
           )}
+            </div>
+            <JerryWorkspaceCompanion
+              state={state}
+              authenticated={Boolean(user && idToken)}
+              workspaceLoaded={loaded}
+              backendReady={backendReady}
+              onAppendMessages={handleAppendMessages}
+              onSpeakText={handleSpeakText}
+              onNavigate={setActiveTab}
+            />
+          </div>
         </main>
       </div>
     </div>

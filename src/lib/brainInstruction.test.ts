@@ -19,6 +19,17 @@ test('every Jerry Brain specialist inherits the immutable owner safety policy', 
   }
 });
 
+test('Jerry supports natural casual conversation and stays transparent about AI and voice status', () => {
+  const instruction = buildJerryBrainInstruction('Tell me something funny', 'chat').systemInstruction;
+  assert.match(instruction, /warm, natural, relaxed conversational style/i);
+  assert.match(instruction, /ordinary conversation, humour, attentive listening/i);
+  assert.match(instruction, /AI assistant, not a human/i);
+  assert.match(instruction, /Address the owner as Joshua/i);
+  assert.match(instruction, /adult male-sounding voice around age 30/i);
+  assert.match(instruction, /Never claim a particular voice is active/i);
+  assert.match(instruction, /free, local and open-source capabilities/i);
+});
+
 test('business and financial specialists remain guidance-only profiles', () => {
   const business = buildJerryBrainInstruction('Find a new revenue stream', 'research');
   assert.equal(business.specialist.id, 'business_developer');
