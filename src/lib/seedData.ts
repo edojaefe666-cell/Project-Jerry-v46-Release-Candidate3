@@ -147,7 +147,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
     name: 'Edoja Efe',
     title: 'Principal Owner & Partner',
     avatarUrl: '/src/assets/images/owner_portrait_1794533353141.jpg',
-    autonomyThresholdUsd: 250,
+    autonomyThresholdUsd: 0,
     dailyProfitThresholdUsd: 1000,
     weeklyProfitMinimumUsd: 5000,
     monthlyProfitMinimumUsd: 20000,
