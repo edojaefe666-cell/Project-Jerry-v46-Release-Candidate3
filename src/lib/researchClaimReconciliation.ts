@@ -89,6 +89,14 @@ function quoteContainsNumericValue(quote: string, value: number): boolean {
   return (quote.match(/-?\d+(?:\.\d+)?/g) ?? []).some(token => Number(token) === value);
 }
 
+function quoteContainsUnit(quote: string, declaredUnit: string): boolean {
+  const unit = canonicalUnit(declaredUnit);
+  if (unit === 'percent') return /(?:%|\b(?:percent(?:age)?|pct)\b(?!\s+points?\b))/i.test(quote);
+  if (unit === 'percentage point') return /(?:\bpercentage\s+points?\b|\bpp\b)/i.test(quote);
+  if (unit === 'usd') return /(?:\$|\busd\b|\bus dollars?\b)/i.test(quote);
+  const escaped = unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  return new RegExp('(?:^|[^a-z0-9])' + escaped + '(?:$|[^a-z0-9])', 'i').test(quote);
+}
 function materiallyDifferent(a: number, b: number): boolean {
   const scale = Math.max(1, Math.abs(a), Math.abs(b));
   return Math.abs(a - b) > scale * 1e-9;
@@ -129,6 +137,7 @@ export function reconcileResearchAssertions(
       ['increase', 'decrease', 'unchanged', 'level'].includes(assertion.direction) &&
       typeof assertion.unit === 'string' && canonicalUnit(assertion.unit).length > 0 &&
       canonicalUnit(assertion.unit).length <= 40 &&
+      typeof assertion.evidenceQuote === 'string' && quoteContainsUnit(assertion.evidenceQuote, assertion.unit) &&
       typeof assertion.period === 'string' && normalizedKey(assertion.period).length > 0 &&
       normalizedKey(assertion.period).length <= 120 &&
       typeof assertion.population === 'string' && normalizedKey(assertion.population).length > 0 &&
