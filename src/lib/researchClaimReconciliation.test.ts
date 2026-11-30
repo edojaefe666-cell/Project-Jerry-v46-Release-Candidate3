@@ -9,6 +9,7 @@ const sources = [
   { url: 'https://epsilon.example/report', content: 'Sales increased by 14 percentage during Q3 among surveyed retailers.' },
   { url: 'https://zeta.example/report', content: 'Sales increased by 3 percentage points during Q3 among surveyed retailers.' },
   { url: 'https://eta.example/report', content: 'Sales increased by 12,000 units during Q3 among surveyed retailers.' },
+  { url: 'https://theta.example/report', content: 'The report was published on 2026-11-30.' },
 ];
 
 const result = reconcileResearchAssertions([
@@ -23,10 +24,11 @@ const result = reconcileResearchAssertions([
   { id: 'a9', sourceUrl: sources[0].url, evidenceQuote: sources[0].content, metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers', numericValue: 999 },
   { id: 'a10', sourceUrl: sources[0].url, evidenceQuote: sources[0].content, metricKey: 'retail sales', direction: 'increase', unit: 'USD', period: 'Q3', population: 'surveyed retailers', numericValue: 12 },
   { id: 'a11', sourceUrl: sources[6].url, evidenceQuote: sources[6].content, metricKey: 'retail sales', direction: 'increase', unit: 'units', period: 'Q3', population: 'surveyed retailers', numericValue: 12 },
+  { id: 'a12', sourceUrl: sources[7].url, evidenceQuote: sources[7].content, metricKey: 'publication date', direction: 'level', unit: 'date', period: 'publication', population: 'report', numericValue: 11 },
 ], sources);
 
 assert.deepEqual(result.acceptedAssertionIds, ['a1', 'a2', 'a3', 'a6', 'a7']);
-assert.deepEqual(result.rejectedAssertionIds, ['a4', 'a5', 'a8', 'a9', 'a10', 'a11']);
+assert.deepEqual(result.rejectedAssertionIds, ['a4', 'a5', 'a8', 'a9', 'a10', 'a11', 'a12']);
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a2')?.status, 'contradiction_candidate');
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a3')?.status, 'not_comparable');
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a6')?.status, 'value_disagreement_candidate');
