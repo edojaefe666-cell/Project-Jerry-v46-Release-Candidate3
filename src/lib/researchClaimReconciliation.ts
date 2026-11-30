@@ -193,7 +193,7 @@ export function reconcileResearchAssertions(
       const leftHost = publisherHost(left.sourceUrl), rightHost = publisherHost(right.sourceUrl);
       if (!leftHost || !rightHost || samePublisherFamily(leftHost, rightHost)) {
         comparisons.push({
-          leftAssertionId: left.id, rightAssertionId: right.id, status: 'not_comparable',
+          leftAssertionId: left.id, rightAssertionId: right.id, identityFingerprint, status: 'not_comparable',
           reason: 'The assertions do not come from distinct publisher host families.',
         });
         continue;
