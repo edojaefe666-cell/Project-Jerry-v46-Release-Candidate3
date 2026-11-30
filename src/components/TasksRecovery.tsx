@@ -114,7 +114,8 @@ export function TasksRecovery({
   const [expectedRevenue, setExpectedRevenue] = useState('0');
   const [approvalId, setApprovalId] = useState('');
   const [backgroundEligible, setBackgroundEligible] = useState(true);
-  const [feedback, setFeedback] = useState<string | null>(null);\n  const [taskApprovals, setTaskApprovals] = useState<ApprovalRequest[]>([]);\n  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [taskApprovals, setTaskApprovals] = useState<ApprovalRequest[]>([]);\n  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [runningDailyRoutine, setRunningDailyRoutine] = useState(false);
   const [canonicalDryRun, setCanonicalDryRun] = useState<CanonicalDryRun | null>(null);
