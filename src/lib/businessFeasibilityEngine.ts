@@ -63,8 +63,7 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
       !finiteNonNegative(input.expectedMonthlyUnits, MAX_MONTHLY_UNITS) || !finiteNonNegative(input.availableCapital) ||
       (input.paymentFeeRate !== undefined && (!Number.isFinite(input.paymentFeeRate) || input.paymentFeeRate < 0 || input.paymentFeeRate > 1)) ||
       (input.effectiveTaxRate !== undefined && (!Number.isFinite(input.effectiveTaxRate) || input.effectiveTaxRate < 0 || input.effectiveTaxRate > 1)) ||
-      (input.paymentFeeRate !== undefined && !Number.isFinite(input.paymentFeeRate)) ||
-      (input.effectiveTaxRate !== undefined && !Number.isFinite(input.effectiveTaxRate))) {
+) {
     throw new Error('Business feasibility assumptions are invalid.');
   }
   const multipliers = input.scenarioMultipliers ?? DEFAULT_MULTIPLIERS;
