@@ -62,8 +62,6 @@ function canonicalUnit(value: string): string {
     'usd': 'usd',
     'us dollar': 'usd',
     'us dollars': 'usd',
-    'dollar': 'usd',
-    'dollars': 'usd',
   };
   return aliases[unit] ?? unit;
 }
