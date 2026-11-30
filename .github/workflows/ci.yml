@@ -75,6 +75,11 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: node --import tsx --test src/db/taskRepository.integration.test.ts
+      - name: Read-only Research Intelligence and source-memory verification gate
+        env:
+          NODE_ENV: test
+          JERRY_CAPABILITY_VERIFIER_SECRET: ci-only-research-capability-verifier-secret-32-bytes
+        run: node --import tsx --test src/lib/researchIntelligenceSpecialist.test.ts src/lib/researchIntelligenceVerificationSuite.test.ts src/lib/researchMemoryArchive.test.ts
       - name: Dedicated PostgreSQL tenant-isolated agent registry gate
         env:
           NODE_ENV: test
