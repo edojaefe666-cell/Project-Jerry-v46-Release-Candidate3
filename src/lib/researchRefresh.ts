@@ -172,6 +172,7 @@ export function buildResearchRefreshComparison(input: {
         claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
         identityFingerprint: old.identityFingerprint ?? null,
         status: 'recurring_candidate' as const, previousStatus: old.status, currentStatus: current.status,
+        currentLeftAssertionId: current.leftAssertionId, currentRightAssertionId: current.rightAssertionId,
         previousReason: old.reason, currentReason: current.reason,
       };
       const currentClaim = refreshed.claims.find(item => normalizeClaim(item.claim) === normalizeClaim(old.claim));
