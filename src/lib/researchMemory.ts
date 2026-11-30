@@ -150,7 +150,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         acceptedAssertionIds: claim.reconciliation.acceptedAssertionIds.filter(id => typeof id === 'string').slice(0, 100),
         rejectedAssertionIds: claim.reconciliation.rejectedAssertionIds.filter(id => typeof id === 'string').slice(0, 100),
         comparisons: claim.reconciliation.comparisons.filter(item =>
-          item && ['contradiction_candidate','directionally_consistent','not_comparable'].includes(item.status) &&
+          item && ['contradiction_candidate','value_disagreement_candidate','directionally_consistent','not_comparable'].includes(item.status) &&
           typeof item.leftAssertionId === 'string' && typeof item.rightAssertionId === 'string' &&
           typeof item.reason === 'string'
         ).slice(0, 495).map(item => ({
