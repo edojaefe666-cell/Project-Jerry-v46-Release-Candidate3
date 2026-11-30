@@ -846,7 +846,8 @@ export default function App() {
     if (state.lastDailyProfitRunDate === todayIso) {
       return `Today's daily profit execution plan (${todayIso}) has already been generated.`;
     }
-    const dailyRevenueUsd = 1125;
+    // A generated plan is not revenue. Keep all financial projections at zero
+    // until a source-backed opportunity estimate is explicitly calculated.
     const response = await apiFetch('/api/jerry/execute-task', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -863,10 +864,10 @@ export default function App() {
     commitState((prev) => ({
       ...prev,
       lastDailyProfitRunDate: todayIso,
-      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: dailyRevenueUsd, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Completed ${todayIso}: generated projected $${dailyRevenueUsd.toLocaleString()} opportunity plan; settlement requires separate verified Bitcoin receipt.`, updatedAt: nowIso } : t),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected opportunity: $${dailyRevenueUsd.toLocaleString()}. No wallet or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
+      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: 0, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Generated an operational plan on ${todayIso}; no revenue estimate or settlement was verified.`, updatedAt: nowIso } : t),
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily operational plan generated.'} No revenue was estimated or recorded; no wallet or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
     }));
-    return `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected $${dailyRevenueUsd.toLocaleString()} opportunity; no financial settlement was recorded.`;
+    return `${data.deliverableOutput ?? 'Daily operational plan generated.'} No revenue was estimated or recorded; financial settlement requires separate verified evidence.`;
   };
 
   const handleDiscoverDailyWays = async (focusHint = ''): Promise<string> => {
