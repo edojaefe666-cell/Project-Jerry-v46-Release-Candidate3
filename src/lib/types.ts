@@ -5,6 +5,8 @@ export type WorkspaceTab =
   | 'tasks'
   | 'business'
   | 'wallet'
+  | 'wealth'
+  | 'phone'
   | 'voice_vision'
   | 'self_growth'
   | 'memory'
@@ -88,6 +90,8 @@ export interface Goal {
   category: 'Revenue' | 'Product' | 'Automation' | 'Investment';
   status: 'proposed' | 'authorized' | 'in_progress' | 'completed';
   origin: 'jerry_recommended' | 'collaborative' | 'owner_assigned';
+  /** Proposal provenance; goal creation is planning only. */
+  sourceProposalId?: string;
   evaluation: GoalEvaluation;
   phases: ProjectPhaseNode[]; // Levels 3-8
   createdAt: string;
@@ -508,6 +512,35 @@ export interface DailySummaryReport {
   financialDataStatus: 'unavailable_not_loaded_from_verified_ledger' | 'verified_from_ledger';
 }
 
+export interface OpportunityProjectProposal {
+  id: string;
+  opportunityId: string;
+  title: string;
+  objective: string;
+  strategy: string;
+  validationPlan: string[];
+  resourceRequirements: string[];
+  risksAndAssumptions: string[];
+  evidenceStatus: string;
+  sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  /** Owner-entered research notes; a URL is a reference, not proof of independent verification. */
+  validationFindings?: Array<{
+    id: string;
+    observation: string;
+    sourceTitle: string;
+    sourceUri: string;
+    evidenceStatus: 'owner_supplied_reference_not_independently_verified';
+    recordedAt: string;
+  }>;
+  status: 'proposed' | 'accepted' | 'declined';
+  /** Owner decision metadata; acceptance does not authorize execution or spending. */
+  decisionAt?: string;
+  ownerDecisionNote?: string;
+  /** Links the accepted proposal to its single generated goal draft. */
+  goalId?: string;
+  createdAt: string;
+}
+
 export interface JerryState {
   owner: OwnerProfile;
   profitReserveUsd: number;
@@ -523,6 +556,8 @@ export interface JerryState {
   activeCycleStep: CycleStageId;
   interestTopics: string[];
   opportunityAlerts: OpportunityAlert[];
+  /** Owner-reviewed business opportunity project drafts; never execution authority. */
+  opportunityProjectProposals?: OpportunityProjectProposal[];
   ventures: BusinessVenture[];
   salesReports: SalesPerformanceEntry[];
   goals: Goal[];

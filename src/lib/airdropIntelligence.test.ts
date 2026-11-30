@@ -7,4 +7,18 @@ test('flags country exclusion and suspicious signals',()=>{const a=assessAirdrop
 test('requires explicit owner approval for each program',()=>{assert.throws(()=>createParticipationApproval({ownerApproved:false,programId:'alpha',allowedTaskIds:['read'],maxOffchainCost:0,currency:'USD',expiresAt:'2099-01-01T00:00:00Z',walletActionsApproved:false}),/Explicit owner permission/);});
 test('allows only approved, free, non-wallet tasks',()=>{const approval=createParticipationApproval({ownerApproved:true,programId:'alpha',allowedTaskIds:['read','tx'],maxOffchainCost:0,currency:'USD',expiresAt:'2099-01-01T00:00:00Z',walletActionsApproved:false});assert.equal(authorizeAirdropTask(base,'read',approval).id,'read');assert.throws(()=>authorizeAirdropTask(base,'tx',approval),/blocked/);});
 test('rejects tasks outside approval, expired approval and excessive cost',()=>{const a=createParticipationApproval({ownerApproved:true,programId:'alpha',allowedTaskIds:['read'],maxOffchainCost:0,currency:'USD',expiresAt:'2099-01-01T00:00:00Z',walletActionsApproved:false});assert.throws(()=>authorizeAirdropTask(base,'tx',a),/outside/);assert.throws(()=>authorizeAirdropTask(base,'read',{...a,expiresAt:'2000-01-01T00:00:00Z'}),/expired/);});
+test('enforces the aggregate approved off-chain cost cap across all allowed tasks',()=>{
+ const program={...base,tasks:[
+  {id:'read',title:'Read docs',kind:'research' as const,required:true,estimatedMinutes:5,estimatedCost:0.6,currency:'USD'},
+  {id:'community',title:'Community task',kind:'community' as const,required:true,estimatedMinutes:5,estimatedCost:0.6,currency:'USD'}
+ ]};
+ const approval=createParticipationApproval({ownerApproved:true,programId:'alpha',allowedTaskIds:['read','community'],maxOffchainCost:1,currency:'USD',expiresAt:'2099-01-01T00:00:00Z',walletActionsApproved:false});
+ assert.throws(()=>authorizeAirdropTask(program,'read',approval),/Total approved task cost/);
+});
+test('rejects malformed expiry and mismatched task currencies at authorization time',()=>{
+ const approval=createParticipationApproval({ownerApproved:true,programId:'alpha',allowedTaskIds:['read'],maxOffchainCost:1,currency:'USD',expiresAt:'2099-01-01T00:00:00Z',walletActionsApproved:false});
+ assert.throws(()=>authorizeAirdropTask(base,'read',{...approval,expiresAt:'not-a-date'}),/invalid expiry/);
+ const euroProgram={...base,tasks:[{...base.tasks[0],currency:'EUR'}]};
+ assert.throws(()=>authorizeAirdropTask(euroProgram,'read',approval),/approval currency/);
+});
 test('ranks eligible and higher-confidence programs first',()=>{const lower={...base,id:'beta',name:'Beta',eligibleCountries:['France'],sourceConfidence:90};const out=rankAirdrops([lower,base],'Nigeria');assert.equal(out[0].programId,'alpha');});

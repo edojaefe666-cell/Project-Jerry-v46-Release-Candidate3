@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withSharedExecutionLease } from './executionControl.ts';
 
 export type SharedHighImpactAction =
   | 'outgoing_payment' | 'bitcoin_transfer' | 'purchase' | 'subscription'
@@ -180,6 +181,56 @@ export async function createSharedApproval(input: {
   });
 }
 
+/**
+ * Atomically create one owner-scoped Jerry self-development proposal.
+ * A transaction-scoped advisory lock serializes concurrent submissions for
+ * the same owner/proposal ID; the uniqueness check and insert share a txn.
+ */
+export async function createSelfDevelopmentApproval(input: {
+  ownerUid: string;
+  proposalId: string;
+  summary: string;
+  amountUsd: number;
+  scope: Record<string, unknown>;
+}): Promise<SharedApproval> {
+  const ownerUid = input.ownerUid.trim();
+  const proposalId = input.proposalId.trim();
+  const summary = input.summary.trim();
+  if (!ownerUid || ownerUid.length > 256 || !proposalId || proposalId.length > 128 ||
+      !summary || summary.length > 1000) {
+    throw new Error('Owner, proposal ID and bounded summary are required.');
+  }
+  validate('financial_commitment', input.amountUsd, input.scope);
+  if (input.scope.kind !== 'jerry_self_development' || input.scope.proposalId !== proposalId) {
+    throw new Error('Self-development approval scope must bind the exact proposal ID.');
+  }
+  const id = randomUUID();
+  return transaction(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [
+      `jerry-self-development-proposal:${ownerUid}`, proposalId,
+    ]);
+    const existing = await client.query(
+      `SELECT id FROM jerry_security_approvals
+        WHERE owner_uid=$1 AND action='financial_commitment'
+          AND scope_json->>'kind'='jerry_self_development'
+          AND scope_json->>'proposalId'=$2
+        LIMIT 1`,
+      [ownerUid, proposalId],
+    );
+    if (existing.rows.length) throw new Error('A proposal with this owner-scoped ID already exists; use a new proposal ID.');
+    const result = await client.query(
+      `INSERT INTO jerry_security_approvals(id,owner_uid,action,summary,amount_usd,scope_json,scope_hash,status,created_at)
+       VALUES($1,$2,'financial_commitment',$3,$4,$5::jsonb,$6,'pending',now()) RETURNING *`,
+      [id, ownerUid, summary, input.amountUsd, JSON.stringify(canonicalize(input.scope)), scopeHash(input.scope)],
+    );
+    await audit(client, ownerUid, ownerUid, 'approval.created', {
+      id, action: 'financial_commitment', amountUsd: input.amountUsd,
+      kind: 'jerry_self_development', proposalId,
+    });
+    return mapRow(result.rows[0])!;
+  });
+}
+
 export async function listSharedApprovals(ownerUid: string, status?: SharedApproval['status']): Promise<SharedApproval[]> {
   await ensureSchema();
   const result = status
@@ -211,7 +262,7 @@ export async function reserveSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, reservationId: string,
   expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
-  return transaction(async (client) => {
+  return withSharedExecutionLease(async () => transaction(async (client) => {
     const control = await client.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
     if (control.rows[0]?.stopped !== false) throw new Error('Shared emergency stop is active or unavailable.');
     const cutoff = new Date(Date.now() - TTL_MS);
@@ -226,7 +277,7 @@ export async function reserveSharedApproval(
     if (!result.rows[0]) return null;
     await audit(client, ownerUid, ownerUid, 'approval.reserved', { id, action, reservationId });
     return mapRow(result.rows[0]);
-  });
+  }));
 }
 
 export async function finalizeSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<SharedApproval | null> {
@@ -256,7 +307,7 @@ export async function releaseSharedApprovalReservation(id: string, ownerUid: str
 export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
-  return transaction(async (client) => {
+  return withSharedExecutionLease(async () => transaction(async (client) => {
     const cutoff = new Date(Date.now() - TTL_MS);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now()
@@ -267,7 +318,7 @@ export async function consumeSharedApproval(
     if (!result.rows[0]) return null;
     await audit(client, ownerUid, ownerUid, 'approval.consumed', { id, action, consumedAt: result.rows[0].consumed_at });
     return mapRow(result.rows[0]);
-  });
+  }));
 }
 
 
@@ -416,4 +467,36 @@ export async function setSharedContactStatus(id:string,status:'active'|'revoked'
     await appendSharedSecurityAudit(client,ownerUid,ownerUid,'approved_contact.status_changed',{id,status});
     return r.rows[0];
   });
+}
+
+/**
+ * Consume an exact reserved approval inside a caller-owned transaction.
+ * The caller must already hold the shared execution-control lease and must
+ * roll back the transaction if its corresponding execution transition fails.
+ */
+export async function consumeReservedApprovalInTransaction(
+  client: PoolClient,
+  input: {
+    id: string;
+    ownerUid: string;
+    action: SharedHighImpactAction;
+    reservationId: string;
+    scopeHash: string;
+  },
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE jerry_security_approvals
+     SET consumed_at=clock_timestamp(),reservation_id=NULL,reserved_at=NULL
+     WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved'
+       AND consumed_at IS NULL AND reservation_id=$4 AND scope_hash=$5
+       AND created_at >= clock_timestamp()-interval '15 minutes'
+     RETURNING id`,
+    [input.id,input.ownerUid,input.action,input.reservationId,input.scopeHash],
+  );
+  if (result.rowCount !== 1) return false;
+  await audit(client,input.ownerUid,input.ownerUid,'approval.consumed',{
+    id: input.id, reservationId: input.reservationId, consumedAt: new Date().toISOString(),
+    executionStart: true,
+  });
+  return true;
 }

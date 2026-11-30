@@ -51,6 +51,9 @@ jobs:
       - name: Test connected Android release configuration guard
         run: node --test scripts/verify-android-connected-release.test.mjs
 
+      - name: Validate Android emulator smoke-test shell syntax
+        run: bash -n scripts/android-emulator-smoke.sh
+
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
       - name: Verify connected release configuration and prepare signing keystore
@@ -126,7 +129,7 @@ jobs:
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
       - name: Publish Android build candidates and SHA-256 checksums
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: jerry-android-candidates-${{ github.sha }}
@@ -138,6 +141,14 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # The Android 10 system image needs a 7.4 GB userdata file. Free
+      # Gradle's downloaded caches after the APK artifact is safely uploaded,
+      # so the hosted runner has enough disk to create the emulator partition.
+      - name: Free build caches for Android emulator
+        run: |
+          rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/wrapper/dists" "$HOME/.gradle/daemon"
+          df -h "$HOME"
+
       - name: Smoke test Jerry on an Android 10 emulator
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
@@ -148,8 +159,14 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          # The hosted runner has ~6.5 GB free; the emulator's default
+          # userdata partition needs ~7.4 GB and aborts before ADB starts.
+          # Keep the Android 10 test image within the available disk budget.
+          disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2 -wipe-data
           emulator-boot-timeout: 900
-          disable-animations: true
+          # Do not ask the emulator action to mutate global animation settings: on
+          # this constrained API 29 image that ADB call can break the pipe after boot.
+          disable-animations: false
           script: bash scripts/android-emulator-smoke.sh
 
