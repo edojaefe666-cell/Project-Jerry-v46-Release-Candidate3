@@ -115,6 +115,11 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
       /fresh owner approval/i,
     );
 
+    const retryApproval = await requestEngineeringTaskApproval(ownerUid, ownerEmail, approval.id);
+    assert.ok(await decideSharedApproval(retryApproval.id, 'approved', ownerUid));
+    const reauthorized = await releaseEngineeringTaskWithApproval(ownerUid, ownerEmail, approval.id, retryApproval.id);
+    assert.equal(reauthorized.status, 'queued');
+
     const paused = await setDurableWorkStatus(ownerUid, ownerEmail, first.id, 'paused');
     assert.equal(paused.status, 'paused');
     const queued = await setDurableWorkStatus(ownerUid, ownerEmail, first.id, 'queued');
