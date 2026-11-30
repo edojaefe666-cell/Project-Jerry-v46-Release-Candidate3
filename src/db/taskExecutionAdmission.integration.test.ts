@@ -40,6 +40,80 @@ function makePurchaseTask(tenantId: UUID): Task {
   };
 }
 
+test('concurrent admission attempts cannot release the winning attempt approval reservation', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Execution admission integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  const pool = createPool();
+  const ownerUid = 'task-admission-race-' + randomUUID();
+  try {
+    const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid') as UUID;
+    const task = makePurchaseTask(tenantId);
+    const payload = {
+      amountUsd: 25,
+      recipient: 'race-test-vendor@example.invalid',
+      purpose: 'Verify concurrent admission reservation ownership',
+      item: 'race test materials',
+    };
+    await new PostgresTaskRepository(pool).create(task);
+    const scope = buildTaskExecutionApprovalScope({ task, ownerUid, action: 'purchase', payload });
+    const pending = await createTaskExecutionApproval({
+      action: 'purchase', summary: 'Concurrent admission reservation ownership test',
+      amountUsd: 25, scope, ownerUid, taskId: task.id, tenantId,
+    });
+    const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
+    assert.ok(approved);
+    const idempotencyKey = 'concurrent-admission-' + randomUUID();
+    const input = {
+      taskId: task.id, tenantId, ownerUid, action: 'purchase' as const,
+      payload, approvalId: pending.id, idempotencyKey, database: pool,
+    };
+
+    const attempts = await Promise.allSettled([
+      admitTaskExecution(input),
+      admitTaskExecution(input),
+    ]);
+    const fulfilled = attempts.filter(
+      (item): item is PromiseFulfilledResult<Awaited<ReturnType<typeof admitTaskExecution>>> =>
+        item.status === 'fulfilled',
+    );
+    assert.ok(fulfilled.length >= 1, 'At least one concurrent admission attempt must succeed.');
+    const winner = fulfilled.find(item => !item.value.reused)?.value ?? fulfilled[0].value;
+    const rows = await pool.query(
+      `SELECT execution_id,approval_reservation_id,status
+       FROM jerry_task_executions
+       WHERE tenant_id=$1 AND idempotency_key=$2`,
+      [tenantId,idempotencyKey],
+    );
+    assert.equal(rows.rowCount,1,'One logical idempotency key must create exactly one durable execution.');
+    assert.equal(rows.rows[0].execution_id,winner.executionId);
+    assert.equal(rows.rows[0].status,'admitted');
+
+    const approvalRow = await pool.query(
+      `SELECT reservation_id,consumed_at,status
+       FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2`,
+      [pending.id,ownerUid],
+    );
+    assert.equal(approvalRow.rows[0].status,'approved');
+    assert.equal(approvalRow.rows[0].consumed_at,null);
+    assert.equal(approvalRow.rows[0].reservation_id,rows.rows[0].approval_reservation_id,
+      'The losing concurrent request must not release the winner reservation.');
+
+    const replay = await admitTaskExecution(input);
+    assert.equal(replay.executionId,winner.executionId);
+    assert.equal(replay.reused,true);
+    const reservationAfterReplay = await pool.query(
+      'SELECT reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [pending.id,ownerUid],
+    );
+    assert.equal(reservationAfterReplay.rows[0].reservation_id,rows.rows[0].approval_reservation_id);
+  } finally {
+    await pool.end();
+  }
+});
+
 test('task execution admission requires exact approval, persists once and supports safe idempotent replay', {
   skip: !enabled
     ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
