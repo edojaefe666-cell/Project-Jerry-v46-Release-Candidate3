@@ -458,14 +458,14 @@ export default function App() {
   const handleExecuteLearnedDiscovery = async (discoveryId: string): Promise<string> => {
     const target = (state.dailyDiscoveries ?? []).find((d) => d.id === discoveryId);
     if (!target) return 'Discovery method not found.';
-    const { updatedDiscovery, earnedUsd } = executeLearnedDiscovery(target);
+    const { updatedDiscovery, estimatedDailyProfitPotentialUsd } = executeLearnedDiscovery(target);
     const nowIso = new Date().toISOString();
     commitState((prev) => ({
       ...prev,
       dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => d.id === discoveryId ? updatedDiscovery : d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed Learned Way: ${target.title}`, content: `${target.whyEasierAndFaster} Shortcut executed: ${target.executionShortcut} Estimated daily profit potential: +$${earnedUsd.toLocaleString()} USD. No wallet settlement was recorded.`, outcome: 'success', tags: ['new-way-execution', 'estimated-profit', 'daily-learning'], createdAt: nowIso }, ...prev.memories],
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed Learned Way: ${target.title} (potential only)`, content: `${target.whyEasierAndFaster} Shortcut executed: ${target.executionShortcut} Estimated daily profit potential: +${estimatedDailyProfitPotentialUsd.toLocaleString()} USD. Verified realized revenue is unchanged; no wallet settlement was recorded.`, outcome: 'success', tags: ['new-way-execution', 'estimated-profit', 'daily-learning'], createdAt: nowIso }, ...prev.memories],
     }));
-    return `Executed "${target.title}" (estimated +$${earnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
+    return `Executed "${target.title}" (estimated +${estimatedDailyProfitPotentialUsd.toLocaleString()}/day potential; verified realized revenue unchanged; no settlement recorded).`;
   };
 
   const handleExecuteDifferentDailyMix = async (): Promise<string> => {
