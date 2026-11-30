@@ -198,3 +198,30 @@ test('rejects incomplete or overlapping provider outcome partitions', () => {
     },
   }), /summary is malformed/);
 });
+
+test('persists numeric value-disagreement candidates without resolving them', () => {
+  const entry = buildResearchMemoryEntry({
+    id: 'research-numeric-conflict',
+    topic: 'Quarterly sales',
+    createdAt: '2026-11-30T12:00:00.000Z',
+    claims: [{
+      ...claims[0],
+      reconciliation: {
+        acceptedAssertionIds: ['assertion-a', 'assertion-b'],
+        rejectedAssertionIds: [],
+        comparisons: [{
+          leftAssertionId: 'assertion-a',
+          rightAssertionId: 'assertion-b',
+          status: 'value_disagreement_candidate',
+          reason: 'Reported values differ for the same declared scope.',
+        }],
+        unresolvedCount: 1,
+        disclaimer: 'Candidate only; requires human review.',
+      },
+    }],
+  });
+  const stored = JSON.parse(entry.content);
+  assert.equal(stored.claims[0].reconciliation.comparisons[0].status, 'value_disagreement_candidate');
+  assert.equal(stored.claims[0].reconciliation.unresolvedCount, 1);
+  assert.match(stored.claims[0].reconciliation.disclaimer, /human review/);
+});
