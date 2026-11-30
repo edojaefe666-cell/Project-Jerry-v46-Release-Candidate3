@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { INITIAL_JERRY_STATE } from './seedData';
+
+test('fresh Jerry workspace contains no fabricated financial activity', () => {
+  const state = INITIAL_JERRY_STATE;
+
+  assert.equal(state.profitReserveUsd, 0);
+  assert.deepEqual(state.dailyProfitHistory, []);
+  assert.deepEqual(state.salesReports, []);
+  assert.deepEqual(state.incomeStreams, []);
+  assert.deepEqual(state.walletAssets, []);
+  assert.deepEqual(state.externalWallets, []);
+  assert.deepEqual(state.transactions, []);
+  assert.deepEqual(state.paymentRecords ?? [], []);
+});
+
+test('fresh Jerry workspace contains no fabricated completed work or earnings claims', () => {
+  const state = INITIAL_JERRY_STATE;
+
+  assert.deepEqual(state.tasks, []);
+  assert.deepEqual(state.proactiveDiscussions, []);
+  assert.deepEqual(state.messages, []);
+  assert.deepEqual(state.ventures, []);
+  assert.deepEqual(state.opportunities, []);
+  assert.deepEqual(state.opportunityAlerts, []);
+});
