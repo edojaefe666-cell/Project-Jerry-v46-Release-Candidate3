@@ -35,5 +35,15 @@ assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightA
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a7')?.status, 'not_comparable');
 assert.ok(result.unresolvedCount >= 1);
 assert.match(result.disclaimer, /no dimensional conversion/);
+
+const regeneratedIds = reconcileResearchAssertions([
+  { id: 'new-left', sourceUrl: sources[0].url, evidenceQuote: sources[0].content, metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers', numericValue: 12 },
+  { id: 'new-right', sourceUrl: sources[1].url, evidenceQuote: sources[1].content, metricKey: 'retail sales', direction: 'decrease', unit: '%', period: 'Q3', population: 'surveyed retailers', numericValue: 4 },
+], sources);
+assert.equal(
+  result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a2')?.identityFingerprint,
+  regeneratedIds.comparisons[0]?.identityFingerprint,
+);
+assert.match(regeneratedIds.comparisons[0]?.identityFingerprint ?? '', /^[a-f0-9]{64}$/);
 assert.throws(() => reconcileResearchAssertions([], sources), /1–100 assertions/);
 console.log('researchClaimReconciliation tests passed');
