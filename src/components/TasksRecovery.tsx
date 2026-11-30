@@ -344,8 +344,8 @@ export function TasksRecovery({
     const recovered = onRecoverInterrupted();
     setFeedback(
       recovered > 0
-        ? `Resumed ${recovered} interrupted task${recovered === 1 ? '' : 's'} cleanly from saved checkpoints without duplicate actions.`
-        : 'No interrupted tasks needed recovery.'
+        ? `Recovered ${recovered} interrupted task${recovered === 1 ? '' : 's'} from server-verified checkpoints.`
+        : 'Recovery is currently blocked: no verified server-side recovery worker is connected. No task was resumed.'
     );
   };
 
