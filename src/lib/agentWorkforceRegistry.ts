@@ -108,7 +108,7 @@ export const WORKFORCE_CAPABILITIES: readonly WorkforceCapability[] = Object.fre
       name,
       actionClass,
       requiredTags: Object.freeze([domainId]),
-      status: "planned" as const
+      status: (domainId === "research_intelligence" && localNumber === 1 ? "implemented_pending_verification" : "planned") as CapabilityStatus
     });
   })
 );
