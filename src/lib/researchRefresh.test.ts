@@ -170,3 +170,44 @@ test('compares evidence coverage without treating provider count as publisher in
   assert.equal(report.evidenceCoverageTrend.change.distinctPublisherDomains, 0);
   assert.match(report.evidenceCoverageTrend.limitations.join(' '), /not independent publishers/i);
 });
+
+
+function withConflictComparisons(entry: ReturnType<typeof makeReview>, perClaim: number): ReturnType<typeof makeReview> {
+  const record = JSON.parse(entry.content);
+  record.claims = record.claims.map((item: Record<string, unknown>, claimIndex: number) => ({
+    ...item,
+    reconciliation: {
+      comparisons: Array.from({ length: perClaim }, (_, index) => ({
+        leftAssertionId: `left-${claimIndex}-${index}`,
+        rightAssertionId: `right-${claimIndex}-${index}`,
+        status: 'contradiction_candidate',
+        reason: 'Synthetic bounded-test candidate.',
+      })),
+    },
+  }));
+  return { ...entry, content: JSON.stringify(record) };
+}
+
+test('rejects oversized per-claim and aggregate conflict histories before comparison', () => {
+  const refreshed = makeReview('refresh-small', oldSources, [oldClaims[0]], '2026-11-25T00:00:00.000Z');
+  const singleClaim = withConflictComparisons(
+    makeReview('review-single-heavy', oldSources, [oldClaims[0]], '2026-11-10T00:00:00.000Z'),
+    496,
+  );
+  assert.throws(() => buildResearchRefreshComparison({
+    previous: singleClaim, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }), /too many conflict candidates/);
+
+  const threeClaims = [
+    claim('Demand is increasing.', 'conflicted'),
+    claim('Revenue is declining.', 'conflicted'),
+    claim('Costs are unchanged.', 'conflicted'),
+  ];
+  const aggregate = withConflictComparisons(
+    makeReview('review-aggregate-heavy', oldSources, threeClaims, '2026-11-10T00:00:00.000Z'),
+    400,
+  );
+  assert.throws(() => buildResearchRefreshComparison({
+    previous: aggregate, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }), /review has too many conflict candidates/);
+});
