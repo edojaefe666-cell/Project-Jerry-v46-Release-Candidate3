@@ -414,6 +414,47 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(heartbeatRow.rows[0].status,'reconciliation_required');
     assert.equal(heartbeatRow.rows[0].finished_at,null);
     assert.equal(heartbeatRow.rows[0].lease_token_sha256,null);
+
+    // A provider that ignores lease-loss cancellation must not pin the worker.
+    // The expired lease is recovered by a later poll and the old worker cannot
+    // write a terminal result using its stale lease/fencing credentials.
+    const staleWorker=await admitAndClaim('noncooperative-provider-lease-loss');
+    let staleProviderCalls=0;
+    const staleWorkerOutcome=await runClaimedTaskExecution({
+      pool,claim:staleWorker.claim,
+      workerId:'fake-provider-worker-noncooperative-lease-loss',
+      providerName:'deterministic-test-provider',
+      leaseDurationMs:1_000,
+      provider:{
+        execute:async()=>{
+          staleProviderCalls += 1;
+          await pool.query(
+            "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
+            [staleWorker.executionId],
+          );
+          return new Promise<never>(()=>{});
+        },
+      },
+    });
+    assert.equal(staleProviderCalls,1);
+    assert.equal(staleWorkerOutcome.status,'reconciliation_required');
+    const beforeRecovery=await pool.query(
+      'SELECT status,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [staleWorker.executionId],
+    );
+    assert.equal(beforeRecovery.rows[0].status,'executing',
+      'A worker without a valid lease must not write an outcome.');
+    assert.equal(beforeRecovery.rows[0].lease_token_sha256,staleWorker.claim.leaseToken
+      ? createHash('sha256').update(staleWorker.claim.leaseToken).digest('hex') : null);
+    const staleRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(staleRecovery.reconciliationRequired,1);
+    const afterRecovery=await pool.query(
+      'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [staleWorker.executionId],
+    );
+    assert.equal(afterRecovery.rows[0].status,'reconciliation_required');
+    assert.equal(afterRecovery.rows[0].finished_at,null);
+    assert.equal(afterRecovery.rows[0].lease_token_sha256,null);
   } finally {
     await updateSharedExecutionControl({
       stopped:initialControl.stopped,actorUid:controlActorUid,
