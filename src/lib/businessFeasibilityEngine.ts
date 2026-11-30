@@ -44,8 +44,10 @@ export interface BusinessFeasibility {
   limitations: string[];
 }
 const DEFAULT_MULTIPLIERS = { downside: 0.6, base: 1, upside: 1.4 };
-function finiteNonNegative(value: number): boolean {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const MAX_MONEY_INPUT = 1_000_000_000_000;
+const MAX_MONTHLY_UNITS = 1_000_000;
+function finiteNonNegative(value: number, maximum = MAX_MONEY_INPUT): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= maximum;
 }
 function round(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -58,10 +60,11 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
   if (!input || typeof input.currency !== 'string' || !/^[A-Z]{3}$/.test(input.currency) ||
       !finiteNonNegative(input.startupCost) || !finiteNonNegative(input.monthlyFixedCosts) ||
       !finiteNonNegative(input.pricePerUnit) || !finiteNonNegative(input.variableCostPerUnit) ||
-      !finiteNonNegative(input.expectedMonthlyUnits) || !finiteNonNegative(input.availableCapital) ||
+      !finiteNonNegative(input.expectedMonthlyUnits, MAX_MONTHLY_UNITS) || !finiteNonNegative(input.availableCapital) ||
       (input.paymentFeeRate !== undefined && (!Number.isFinite(input.paymentFeeRate) || input.paymentFeeRate < 0 || input.paymentFeeRate > 1)) ||
       (input.effectiveTaxRate !== undefined && (!Number.isFinite(input.effectiveTaxRate) || input.effectiveTaxRate < 0 || input.effectiveTaxRate > 1)) ||
-      input.expectedMonthlyUnits > 1_000_000_000) {
+      (input.paymentFeeRate !== undefined && !Number.isFinite(input.paymentFeeRate)) ||
+      (input.effectiveTaxRate !== undefined && !Number.isFinite(input.effectiveTaxRate))) {
     throw new Error('Business feasibility assumptions are invalid.');
   }
   const multipliers = input.scenarioMultipliers ?? DEFAULT_MULTIPLIERS;
@@ -84,6 +87,10 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
     const monthlyOperatingProfit = monthlyGrossProfit - input.monthlyFixedCosts;
     const estimatedTax = Math.max(0, monthlyOperatingProfit) * effectiveTaxRate;
     const estimatedNetOperatingProfit = monthlyOperatingProfit - estimatedTax;
+    if (![monthlyUnits, monthlyRevenue, monthlyVariableCosts, monthlyPaymentFees, monthlyGrossProfit,
+      monthlyOperatingProfit, estimatedTax, estimatedNetOperatingProfit].every(Number.isFinite)) {
+      throw new Error('Business scenario arithmetic exceeded supported numeric limits.');
+    }
     return {
       name,
       monthlyUnits: round(monthlyUnits),
@@ -100,6 +107,9 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
   });
   const base = scenarios.find((scenario) => scenario.name === 'base')!;
   const capitalShortfall = Math.max(0, input.startupCost - input.availableCapital);
+  if (![contribution, margin, capitalShortfall].every(Number.isFinite)) {
+    throw new Error('Business feasibility arithmetic exceeded supported numeric limits.');
+  }
   return {
     currency: input.currency,
     assumptions: { ...input, scenarioMultipliers: { ...multipliers } },
