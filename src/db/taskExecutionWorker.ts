@@ -349,18 +349,9 @@ export async function beginTaskExecution(
       return false;
     }
 
-    const approvalConsumed = await consumeReservedApprovalInTransaction(client, {
-      id: claim.approvalId,
-      ownerUid: claim.ownerUid,
-      action: claim.action as SharedHighImpactAction,
-      reservationId: claim.approvalReservationId,
-      scopeHash: claim.approvalScopeSha256,
-    });
-    if (!approvalConsumed) {
-      await client.query('ROLLBACK');
-      return false;
-    }
-
+    // Lock/update the execution row before the approval row. Recovery uses
+    // the same execution -> approval lock order when cancelling an expired
+    // claim, preventing a cross-transaction deadlock.
     const started = await client.query<{ tenant_id: string; attempt_count: number }>(
       `UPDATE jerry_task_executions
        SET status='executing',updated_at=clock_timestamp()
@@ -378,6 +369,18 @@ export async function beginTaskExecution(
       ],
     );
     if (started.rowCount !== 1 || started.rows[0].attempt_count !== claim.attemptNumber) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const approvalConsumed = await consumeReservedApprovalInTransaction(client, {
+      id: claim.approvalId,
+      ownerUid: claim.ownerUid,
+      action: claim.action as SharedHighImpactAction,
+      reservationId: claim.approvalReservationId,
+      scopeHash: claim.approvalScopeSha256,
+    });
+    if (!approvalConsumed) {
       await client.query('ROLLBACK');
       return false;
     }
