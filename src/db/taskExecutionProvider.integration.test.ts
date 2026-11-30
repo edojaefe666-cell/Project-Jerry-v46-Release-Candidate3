@@ -310,6 +310,11 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.ok(revokedApproval);
     assert.equal(revokedApproval.status,'rejected');
     assert.equal(revokedApproval.consumedAt,undefined);
+    const revokedTask=await new PostgresTaskRepository(pool).get(
+      revoked.claim.taskId as UUID,revoked.claim.tenantId as UUID,
+    );
+    assert.equal(revokedTask?.status,'rejected',
+      'Revoking an unconsumed approval must reject its linked queued task atomically.');
     let revokedProviderCalls=0;
     const revokedOutcome=await runClaimedTaskExecution({
       pool,claim:revoked.claim,workerId:'fake-provider-worker-revoked-approval',
