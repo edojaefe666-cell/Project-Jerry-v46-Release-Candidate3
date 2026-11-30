@@ -3278,6 +3278,52 @@ async function startServer() {
     }
   });
 
+  // Attach a deterministic owner-input feasibility assessment to an owner-reviewed proposal.
+  // The proposal must originate from a reviewed alert; this route never authorizes execution.
+  app.post('/api/jerry/opportunity-projects/:id/feasibility', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const email = req.user!.email;
+    if (typeof email !== 'string' || !email.trim()) {
+      res.status(503).json({ error: 'A verified owner email is required.' });
+      return;
+    }
+    try {
+      const result = evaluateBusinessFeasibility(req.body as Parameters<typeof evaluateBusinessFeasibility>[0]);
+      const assessedAt = new Date().toISOString();
+      let updatedProposal: OpportunityProjectProposal | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const proposals = state.opportunityProjectProposals ?? [];
+        const index = proposals.findIndex((proposal) => proposal.id === req.params.id);
+        if (index < 0) throw new Error('Opportunity project proposal was not found.');
+        if (proposals[index].status !== 'proposed') {
+          throw new Error('Feasibility can only be recorded while the proposal awaits owner decision.');
+        }
+        const next = proposals.map((proposal, itemIndex) => itemIndex === index
+          ? { ...proposal, feasibilityAssessment: { assessedAt, result } }
+          : proposal);
+        updatedProposal = next[index];
+        return { ...state, opportunityProjectProposals: next };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        proposal: updatedProposal,
+        assessment: result.assessment,
+        evidenceStatus: result.evidenceStatus,
+        financialExecutionAuthorized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity project proposal was not found.' });
+        return;
+      }
+      if (/invalid|only while|assumptions/i.test(message)) {
+        res.status(400).json({ error: message, financialExecutionAuthorized: false });
+        return;
+      }
+      res.status(503).json({ error: 'The feasibility assessment could not be safely saved.' });
+    }
+  });
+
   // Stateless owner-supplied business case calculator. No market claims or financial actions.
   app.post('/api/jerry/business-feasibility', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
