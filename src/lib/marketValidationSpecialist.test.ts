@@ -34,6 +34,8 @@ test('market validation searches globally specified target market and compares U
   assert.equal(report.sections.find((s) => s.category === 'pricing')?.coverage, 'limited_source_leads');
   assert.equal(report.sections.find((s) => s.category === 'regulatory')?.coverage, 'limited_source_leads');
   assert.equal(report.assumptionComparison.length, 4);
+  assert.ok(report.assumptionComparison.every((item) => item.evidenceConfidence === 'low' || item.evidenceConfidence === 'moderate'));
+  assert.ok(report.assumptionComparison.every((item) => item.evidenceScore >= 0 && item.conflictCount >= 0));
   assert.equal(report.marketComparisons.length, 2);
   assert.equal(report.marketComparisons[0].coverage, 'limited_source_leads');
   assert.equal(report.marketComparisons[1].coverage, 'limited_source_leads');
