@@ -226,3 +226,43 @@ test('persists numeric value-disagreement candidates without resolving them', ()
   assert.equal(stored.claims[0].reconciliation.unresolvedCount, 1);
   assert.match(stored.claims[0].reconciliation.disclaimer, /human review/);
 });
+
+
+test('research memory identity changes when stable conflict lineage changes', () => {
+  const withConflict: FactVerificationResult = {
+    ...claims[0],
+    reconciliation: {
+      acceptedAssertionIds: ['left', 'right'],
+      rejectedAssertionIds: [],
+      comparisons: [{
+        leftAssertionId: 'left',
+        rightAssertionId: 'right',
+        identityFingerprint: 'a'.repeat(64),
+        status: 'contradiction_candidate',
+        reason: 'Opposing directions require review.',
+      }],
+      unresolvedCount: 1,
+      disclaimer: 'Structured assertion triage only.',
+    },
+  };
+  const base = {
+    topic: 'market demand',
+    createdAt: '2026-11-29T20:00:00.000Z',
+    sources: [{ url: 'https://alpha.example/report', publishedDate: '2026-11-20', content: 'Alpha evidence' }],
+  };
+  const first = createResearchMemoryId({ ...base, claims: [withConflict] });
+  const changed = createResearchMemoryId({
+    ...base,
+    claims: [{
+      ...withConflict,
+      reconciliation: {
+        ...withConflict.reconciliation!,
+        comparisons: [{
+          ...withConflict.reconciliation!.comparisons[0],
+          identityFingerprint: 'b'.repeat(64),
+        }],
+      },
+    }],
+  });
+  assert.notEqual(first, changed);
+});
