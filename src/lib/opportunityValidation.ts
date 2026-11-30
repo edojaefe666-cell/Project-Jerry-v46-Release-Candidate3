@@ -102,7 +102,7 @@ export function summarizeOpportunityEvidence(
       throw new Error('Opportunity evidence record is invalid.');
     }
     const category = finding.category ?? 'uncategorized';
-    if (!(category in byCategory)) throw new Error('Opportunity evidence category is invalid.');
+    if (!Object.prototype.hasOwnProperty.call(byCategory, category)) throw new Error('Opportunity evidence category is invalid.');
     byCategory[category as keyof typeof byCategory] += 1;
     try {
       const url = new URL(finding.sourceUri);
