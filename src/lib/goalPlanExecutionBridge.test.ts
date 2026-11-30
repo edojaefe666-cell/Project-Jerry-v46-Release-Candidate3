@@ -168,3 +168,22 @@ test('financial synonyms, external side effects and unclassified operations fail
   assert.equal(unknown.status, 'awaiting_approval');
   assert.match(unknown.approvalReason ?? '', /not classified as a known low-risk autonomous activity/);
 });
+
+
+test('a research-labelled parent phase cannot make an unknown command autonomous', () => {
+  const plan = sourcePlan();
+  plan.phases[0].milestones[0].tasks[0].subtasks[0].actionSteps.push({
+    title: 'Run a remote shell command',
+    tools: ['SSH terminal'],
+    resources: ['Local test environment'],
+    instructions: 'Inspect the host.',
+    dependencies: ['Draft market summary'],
+    deadline: '2026-12-20',
+    completionCheck: 'Command execution scope is reviewed.',
+  });
+  const draft = createExecutionDraftFromGoalPlan(plan, options());
+  const unknown = draft.tasks.find((task) => task.title === 'Run a remote shell command')!;
+  assert.equal(unknown.kind, 'operations');
+  assert.equal(unknown.requiresApproval, true);
+  assert.equal(unknown.status, 'awaiting_approval');
+});
