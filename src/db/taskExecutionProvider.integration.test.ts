@@ -374,6 +374,85 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredApprovalState.rows[0].consumed_at,null);
     assert.equal(expiredApprovalState.rows[0].reservation_id,null);
 
+    // An admitted execution can remain unclaimed for longer than the
+    // approval TTL. Recovery must cancel its ledger row, return the task to
+    // waiting_for_approval, clear the stale authorization, and release only
+    // the exact unconsumed reservation.
+    const expiredAdmitted=await admitAndClaim('expired-owner-approval-before-claim');
+    await pool.query(
+      `UPDATE jerry_task_executions
+       SET status='admitted',lease_token_sha256=NULL,lease_expires_at=NULL
+       WHERE execution_id=$1 AND status='claimed'`,
+      [expiredAdmitted.executionId],
+    );
+    await pool.query(
+      "UPDATE jerry_security_approvals SET created_at=clock_timestamp()-interval '16 minutes' WHERE id=$1 AND owner_uid=$2",
+      [expiredAdmitted.claim.approvalId,expiredAdmitted.ownerUid],
+    );
+    const expiredAdmittedRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(expiredAdmittedRecovery.invalidAdmittedCancelled,1);
+    const expiredAdmittedExecution=await pool.query(
+      'SELECT status,failure_code,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [expiredAdmitted.executionId],
+    );
+    assert.equal(expiredAdmittedExecution.rows[0].status,'cancelled');
+    assert.equal(expiredAdmittedExecution.rows[0].failure_code,'owner_approval_invalid_before_claim');
+    assert.ok(expiredAdmittedExecution.rows[0].finished_at);
+    const expiredAdmittedTask=await new PostgresTaskRepository(pool).get(
+      expiredAdmitted.claim.taskId as UUID,expiredAdmitted.claim.tenantId as UUID,
+    );
+    assert.equal(expiredAdmittedTask?.status,'waiting_for_approval');
+    assert.equal(expiredAdmittedTask?.authorizationId,null);
+    const expiredAdmittedApproval=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredAdmitted.claim.approvalId,expiredAdmitted.ownerUid],
+    );
+    assert.equal(expiredAdmittedApproval.rows[0].consumed_at,null);
+    assert.equal(expiredAdmittedApproval.rows[0].reservation_id,null);
+    const expiredTaskAudit=await pool.query(
+      `SELECT 1 FROM jerry_task_transition_audit
+       WHERE tenant_id=$1 AND task_id=$2 AND action='task.execution_approval_expired'
+         AND from_status='queued' AND to_status='waiting_for_approval'`,
+      [expiredAdmitted.claim.tenantId,expiredAdmitted.claim.taskId],
+    );
+    assert.equal(expiredTaskAudit.rowCount,1);
+    const repeatedExpiredRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(repeatedExpiredRecovery.invalidAdmittedCancelled,0,
+      'A second recovery pass must not duplicate task transitions or cancellation.');
+
+    // Race owner revocation against the admitted-row sweeper. Whichever
+    // transaction wins, a follow-up pass must converge to a cancelled
+    // execution, rejected task, and released unconsumed reservation.
+    const concurrentRevoke=await admitAndClaim('concurrent-revoke-admitted-execution');
+    await pool.query(
+      `UPDATE jerry_task_executions
+       SET status='admitted',lease_token_sha256=NULL,lease_expires_at=NULL
+       WHERE execution_id=$1 AND status='claimed'`,
+      [concurrentRevoke.executionId],
+    );
+    await Promise.all([
+      revokeSharedApproval(concurrentRevoke.claim.approvalId,concurrentRevoke.ownerUid),
+      recoverExpiredTaskExecutions(pool),
+    ]);
+    const converge=await recoverExpiredTaskExecutions(pool);
+    assert.ok(converge.invalidAdmittedCancelled <= 1);
+    const concurrentExecution=await pool.query(
+      'SELECT status FROM jerry_task_executions WHERE execution_id=$1',
+      [concurrentRevoke.executionId],
+    );
+    assert.equal(concurrentExecution.rows[0].status,'cancelled');
+    const concurrentTask=await new PostgresTaskRepository(pool).get(
+      concurrentRevoke.claim.taskId as UUID,concurrentRevoke.claim.tenantId as UUID,
+    );
+    assert.equal(concurrentTask?.status,'rejected');
+    const concurrentApproval=await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [concurrentRevoke.claim.approvalId,concurrentRevoke.ownerUid],
+    );
+    assert.equal(concurrentApproval.rows[0].status,'rejected');
+    assert.equal(concurrentApproval.rows[0].consumed_at,null);
+    assert.equal(concurrentApproval.rows[0].reservation_id,null);
+
     const superseded=await admitAndClaim('superseded-owner-approval-scope');
     await pool.query(
       "UPDATE jerry_security_approvals SET scope_hash=$1 WHERE id=$2 AND owner_uid=$3",
