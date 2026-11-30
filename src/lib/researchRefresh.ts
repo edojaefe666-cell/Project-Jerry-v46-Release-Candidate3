@@ -291,7 +291,7 @@ export function buildResearchRefreshComparison(input: {
     conflictChanges,
     evidenceCoverageTrend,
     limitations: [
-      'Conflict lineage matches normalized claim text and the sorted assertion-ID pair; regenerated IDs or materially reworded claims can break matching.',
+      'Conflict lineage matches normalized claim text and a stable source-scope fingerprint when available; legacy records without fingerprints fall back to sorted assertion IDs, and materially reworded claims can break matching.',
       'A prior conflict absent from the refreshed review is not_observed_in_refresh, never resolved. Recurring candidates remain unresolved.',
       'This comparison does not prove source authenticity, semantic entailment, or which assertion is true.',
       'This comparison records changes between two stored snapshots; it does not independently verify source content or claim truth.',
