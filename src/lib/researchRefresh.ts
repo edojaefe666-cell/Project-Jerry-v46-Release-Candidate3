@@ -9,7 +9,17 @@ type SourceVersion = {
   publishedAt: string | null;
   contentSha256: string;
 };
-type ClaimVersion = { claim: string; assessment: Assessment; confidence: 'low' | 'moderate' | 'high' };
+type ClaimVersion = {
+  claim: string;
+  assessment: Assessment;
+  confidence: 'low' | 'moderate' | 'high';
+  conflictCandidates: Array<{
+    leftAssertionId: string;
+    rightAssertionId: string;
+    status: 'contradiction_candidate' | 'value_disagreement_candidate';
+    reason: string;
+  }>;
+};
 
 function parseReview(entry: MemoryEntry, label: string): {
   id: string;
@@ -88,6 +98,49 @@ export function buildResearchRefreshComparison(input: {
   }
   if (normalizeClaim(previous.topic) !== normalizeClaim(refreshed.topic)) throw new Error('Research refresh topic must match the previous review.');
 
+  const conflictKey = (claim: string, pair: ClaimVersion['conflictCandidates'][number]) =>
+    [normalizeClaim(claim), ...[pair.leftAssertionId, pair.rightAssertionId].sort()].join('::');
+  const collectConflicts = (claims: ClaimVersion[]) => {
+    const conflicts = new Map<string, { claim: string; leftAssertionId: string; rightAssertionId: string;
+      status: ClaimVersion['conflictCandidates'][number]['status']; reason: string }>();
+    for (const claim of claims) {
+      for (const pair of claim.conflictCandidates) {
+        const key = conflictKey(claim.claim, pair);
+        if (conflicts.has(key)) throw new Error('A review contains duplicate conflict identities; comparison would be ambiguous.');
+        conflicts.set(key, { claim: claim.claim, ...pair });
+      }
+    }
+    return conflicts;
+  };
+  const oldConflicts = collectConflicts(previous.claims);
+  const newConflicts = collectConflicts(refreshed.claims);
+  const conflictChanges = [
+    ...[...oldConflicts.entries()].map(([key, old]) => {
+      const current = newConflicts.get(key);
+      if (current) return {
+        claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
+        status: 'recurring_candidate' as const, previousStatus: old.status, currentStatus: current.status,
+        previousReason: old.reason, currentReason: current.reason,
+      };
+      const currentClaim = refreshed.claims.find(item => normalizeClaim(item.claim) === normalizeClaim(old.claim));
+      const samePair = currentClaim?.conflictCandidates.find(pair =>
+        [pair.leftAssertionId, pair.rightAssertionId].sort().join('::') ===
+        [old.leftAssertionId, old.rightAssertionId].sort().join('::'));
+      return {
+        claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
+        status: samePair ? 'candidate_status_changed' as const : 'not_observed_in_refresh' as const,
+        previousStatus: old.status, currentStatus: samePair?.status ?? null,
+        previousReason: old.reason, currentReason: samePair?.reason ?? null,
+      };
+    }),
+    ...[...newConflicts.entries()].filter(([key]) => !oldConflicts.has(key)).map(([, current]) => ({
+      claim: current.claim, leftAssertionId: current.leftAssertionId, rightAssertionId: current.rightAssertionId,
+      status: 'new_candidate' as const, previousStatus: null, currentStatus: current.status,
+      previousReason: null, currentReason: current.reason,
+    })),
+  ].sort((a, b) => a.claim.localeCompare(b.claim) ||
+    a.leftAssertionId.localeCompare(b.leftAssertionId) || a.rightAssertionId.localeCompare(b.rightAssertionId));
+
   const oldSources = new Map(previous.sourceManifest.map(source => [source.url, source]));
   const newSources = new Map(refreshed.sourceManifest.map(source => [source.url, source]));
   const sourceChanges = [
@@ -147,7 +200,7 @@ export function buildResearchRefreshComparison(input: {
     id, category: 'lesson', area: 'knowledge_experience',
     title: `Research refresh: ${refreshed.topic}`.slice(0, 240),
     content: JSON.stringify(report),
-    outcome: claimChanges.some(change => change.status === 'assessment_changed') ||
+    outcome: conflictChanges.length > 0 || claimChanges.some(change => change.status === 'assessment_changed') ||
       sourceChanges.some(change => change.status === 'changed' || change.status === 'missing' || change.status === 'new')
       ? 'correction' : 'insight',
     tags: ['research', 'evidence-review', 'research-refresh', 'phase-6'],
