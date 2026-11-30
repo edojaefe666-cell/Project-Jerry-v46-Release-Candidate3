@@ -8,6 +8,20 @@ import type { TaskExecutionProvider } from './taskExecutionProvider.ts';
 const fakeProvider: TaskExecutionProvider = {
   async execute() { return { externalReference: 'test-only' }; },
 };
+const idempotency = {
+  mode: 'native' as const,
+  keyScope: 'provider_account_and_action' as const,
+  retentionSeconds: 604_800,
+  sameKeySamePayloadReturnsOriginalResult: true as const,
+  sameKeyDifferentPayloadRejected: true as const,
+};
+const verification = {
+  status: 'verified' as const,
+  evidenceRef: 'test-evidence://provider-contract-suite',
+  contractTestSha256: 'b'.repeat(64),
+  verifiedAt: '2026-11-30T12:00:00.000Z',
+  verifiedBy: 'test-reviewer',
+};
 
 test('dispatcher performs no claim when no provider action is registered', async () => {
   const registry = createTaskExecutionProviderRegistry();
@@ -22,8 +36,8 @@ test('dispatcher performs no claim when no provider action is registered', async
 
 test('dispatcher refuses ambiguous provider action ownership before claiming', async () => {
   const registry = createTaskExecutionProviderRegistry();
-  registry.register({ name: 'provider-a', actions: ['test_action'], provider: fakeProvider });
-  registry.register({ name: 'provider-b', actions: ['test_action'], provider: fakeProvider });
+  registry.register({ name: 'provider-a', actions: ['test_action'], provider: fakeProvider, idempotency, verification });
+  registry.register({ name: 'provider-b', actions: ['test_action'], provider: fakeProvider, idempotency, verification });
   const pool = {
     query() { throw new Error('Ambiguous actions must not touch the database.'); },
     connect() { throw new Error('Ambiguous actions must not claim work.'); },
@@ -81,4 +95,22 @@ test('worker runtime requires an explicit bounded identity when enabled', () => 
     workerId: 'worker-a',
     leaseDurationMs: 45000,
   });
+});
+
+
+test('dispatcher does not claim actions from an unverified provider', async () => {
+  const registry = createTaskExecutionProviderRegistry();
+  registry.register({
+    name: 'unverified-provider',
+    actions: ['test_action'],
+    provider: fakeProvider,
+    idempotency,
+  });
+  const pool = {
+    query() { throw new Error('Unverified provider must not touch the database.'); },
+    connect() { throw new Error('Unverified provider must not claim work.'); },
+  } as unknown as Pool;
+  assert.deepEqual(await dispatchNextRegisteredTaskExecution({
+    pool, registry, workerId: 'unit-test-worker',
+  }), { status: 'idle', reason: 'no_provider_actions_registered' });
 });
