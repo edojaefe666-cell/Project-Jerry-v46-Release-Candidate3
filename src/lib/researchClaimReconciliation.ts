@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Conservative cross-source assertion reconciliation.
  *
@@ -34,6 +36,8 @@ export interface AssertionPairReview {
   rightAssertionId: string;
   status: AssertionPairStatus;
   reason: string;
+  /** Stable across regenerated model assertion IDs when source pair and declared scope remain unchanged. */
+  identityFingerprint?: string;
 }
 
 export interface ResearchReconciliationResult {
@@ -163,13 +167,25 @@ export function reconcileResearchAssertions(
   for (let i = 0; i < accepted.length; i++) {
     for (let j = i + 1; j < accepted.length; j++) {
       const left = accepted[i], right = accepted[j];
+      const sourcePair = [left.sourceUrl, right.sourceUrl].map(value => {
+        const url = new URL(value);
+        url.hash = '';
+        return url.toString();
+      }).sort();
+      const identityFingerprint = createHash('sha256').update([
+        normalizedKey(left.metricKey),
+        canonicalUnit(left.unit),
+        normalizedKey(left.period),
+        normalizedKey(left.population),
+        ...sourcePair,
+      ].join('\n')).digest('hex');
       const sameScope = normalizedKey(left.metricKey) === normalizedKey(right.metricKey) &&
         canonicalUnit(left.unit) === canonicalUnit(right.unit) &&
         normalizedKey(left.period) === normalizedKey(right.period) &&
         normalizedKey(left.population) === normalizedKey(right.population);
       if (!sameScope) {
         comparisons.push({
-          leftAssertionId: left.id, rightAssertionId: right.id, status: 'not_comparable',
+          leftAssertionId: left.id, rightAssertionId: right.id, identityFingerprint, status: 'not_comparable',
           reason: 'Metric, canonical unit, period, or population differs; no conversion or scope equivalence is inferred.',
         });
         continue;
@@ -186,18 +202,18 @@ export function reconcileResearchAssertions(
         (left.direction === 'decrease' && right.direction === 'increase');
       if (opposing) {
         comparisons.push({
-          leftAssertionId: left.id, rightAssertionId: right.id, status: 'contradiction_candidate',
+          leftAssertionId: left.id, rightAssertionId: right.id, identityFingerprint, status: 'contradiction_candidate',
           reason: 'Opposing directions share the same declared metric, canonical unit, period, and population; inspect both quotations and source context.',
         });
       } else if (left.numericValue !== undefined && right.numericValue !== undefined &&
           materiallyDifferent(left.numericValue, right.numericValue)) {
         comparisons.push({
-          leftAssertionId: left.id, rightAssertionId: right.id, status: 'value_disagreement_candidate',
+          leftAssertionId: left.id, rightAssertionId: right.id, identityFingerprint, status: 'value_disagreement_candidate',
           reason: 'Reported numeric values differ within the declared matching scope; definitions, methodology, rounding, and source context require human review.',
         });
       } else {
         comparisons.push({
-          leftAssertionId: left.id, rightAssertionId: right.id, status: 'directionally_consistent',
+          leftAssertionId: left.id, rightAssertionId: right.id, identityFingerprint, status: 'directionally_consistent',
           reason: 'Directions are not explicitly opposed and no material numeric disagreement was supplied within the declared matching scope.',
         });
       }
