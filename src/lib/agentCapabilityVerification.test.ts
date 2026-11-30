@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createCapabilityVerificationRecord, isCapabilityVerificationCurrent } from './agentCapabilityVerification.ts';
+import { createCapabilityVerificationRecord, isCapabilityVerificationCurrent, signCapabilityVerificationEvidence } from './agentCapabilityVerification.ts';
 import type { ISODateTime, UUID } from './orchestration/model.ts';
 
 const tenantId = randomUUID() as UUID;
 const agentId = randomUUID() as UUID;
+const secret = 'test-only-capability-verifier-secret-32-bytes-minimum';
+const sign = (evidence: typeof base) => signCapabilityVerificationEvidence(evidence, secret);
 const base = {
   tenantId, agentId, capabilityId: 'research_intelligence.01',
   verifierId: 'jerry-ci:capability-harness', verifierVersion: '1.0.0',
@@ -16,20 +18,20 @@ const base = {
 };
 
 test('verification is evidence-bound, tenant/agent/capability scoped and expires', () => {
-  const record = createCapabilityVerificationRecord(base, randomUUID() as UUID);
+  const record = createCapabilityVerificationRecord(base, randomUUID() as UUID, sign(base), secret);
   assert.equal(record.status, 'verified');
   assert.match(record.evidenceDigest, /^[a-f0-9]{64}$/);
-  assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId), true);
-  assert.equal(isCapabilityVerificationCurrent({ ...record, testOutputDigest: 'c'.repeat(64) }, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId), false);
-  assert.equal(isCapabilityVerificationCurrent(record, '2026-12-01T10:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId), false);
+  assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId, secret), true);
+  assert.equal(isCapabilityVerificationCurrent({ ...record, testOutputDigest: 'c'.repeat(64) }, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId, secret), false);
+  assert.equal(isCapabilityVerificationCurrent(record, '2026-12-01T10:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId, secret), false);
   assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, randomUUID() as UUID, agentId, base.capabilityId), false);
   assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, 'research_intelligence.02'), false);
 });
 
 test('failed runs never become verified and malformed evidence is rejected', () => {
-  const failed = createCapabilityVerificationRecord({ ...base, outcome: 'failed' }, randomUUID() as UUID);
+  const failed = createCapabilityVerificationRecord({ ...base, outcome: 'failed' }, randomUUID() as UUID, sign({ ...base, outcome: 'failed' }), secret);
   assert.equal(failed.status, 'failed');
   assert.equal(isCapabilityVerificationCurrent(failed, base.verifiedAt, tenantId, agentId, base.capabilityId), false);
-  assert.throws(() => createCapabilityVerificationRecord({ ...base, testOutputDigest: 'not-a-digest' }, randomUUID() as UUID), /invalid/);
-  assert.throws(() => createCapabilityVerificationRecord({ ...base, expiresAt: base.verifiedAt }, randomUUID() as UUID), /invalid/);
+  assert.throws(() => createCapabilityVerificationRecord({ ...base, testOutputDigest: 'not-a-digest' }, randomUUID() as UUID, 'x'.repeat(64), secret), /invalid/);
+  assert.throws(() => createCapabilityVerificationRecord({ ...base, expiresAt: base.verifiedAt }, randomUUID() as UUID, 'x'.repeat(64), secret), /invalid/);
 });
