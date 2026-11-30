@@ -46,6 +46,10 @@ export interface BusinessFeasibility {
 const DEFAULT_MULTIPLIERS = { downside: 0.6, base: 1, upside: 1.4 };
 const MAX_MONEY_INPUT = 1_000_000_000_000;
 const MAX_MONTHLY_UNITS = 1_000_000;
+const MAX_SAFE_CURRENCY_VALUE = Number.MAX_SAFE_INTEGER / 100;
+function safeCurrency(value: number): boolean {
+  return Number.isFinite(value) && Math.abs(value) <= MAX_SAFE_CURRENCY_VALUE;
+}
 function finiteNonNegative(value: number, maximum = MAX_MONEY_INPUT): boolean {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= maximum;
 }
@@ -85,9 +89,13 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
     const monthlyOperatingProfit = monthlyGrossProfit - input.monthlyFixedCosts;
     const estimatedTax = Math.max(0, monthlyOperatingProfit) * effectiveTaxRate;
     const estimatedNetOperatingProfit = monthlyOperatingProfit - estimatedTax;
-    if (![monthlyUnits, monthlyRevenue, monthlyVariableCosts, monthlyPaymentFees, monthlyGrossProfit,
-      monthlyOperatingProfit, estimatedTax, estimatedNetOperatingProfit].every(Number.isFinite)) {
-      throw new Error('Business scenario arithmetic exceeded supported numeric limits.');
+    const startupPaybackMonths = estimatedNetOperatingProfit > 0
+      ? input.startupCost / estimatedNetOperatingProfit : null;
+    if (!Number.isFinite(monthlyUnits) ||
+        ![monthlyRevenue, monthlyVariableCosts, monthlyPaymentFees, monthlyGrossProfit,
+          monthlyOperatingProfit, estimatedTax, estimatedNetOperatingProfit].every(safeCurrency) ||
+        (startupPaybackMonths !== null && !Number.isFinite(startupPaybackMonths))) {
+      throw new Error('Business scenario arithmetic exceeded supported numeric limits or cent precision.');
     }
     return {
       name,
@@ -99,13 +107,16 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
       monthlyPaymentFees: round(monthlyPaymentFees),
       estimatedTax: round(estimatedTax),
       estimatedNetOperatingProfit: round(estimatedNetOperatingProfit),
-      startupPaybackMonths: estimatedNetOperatingProfit > 0
-        ? round(input.startupCost / estimatedNetOperatingProfit) : null,
+      startupPaybackMonths: startupPaybackMonths === null ? null : round(startupPaybackMonths),
     };
   });
   const base = scenarios.find((scenario) => scenario.name === 'base')!;
   const capitalShortfall = Math.max(0, input.startupCost - input.availableCapital);
-  if (![contribution, margin, capitalShortfall].every(Number.isFinite)) {
+  const initialCapitalCoverage = input.startupCost === 0 ? 1 : input.availableCapital / input.startupCost;
+  const breakEvenRevenue = breakEvenUnits === null ? null : breakEvenUnits * input.pricePerUnit;
+  if (![contribution, margin, capitalShortfall, initialCapitalCoverage].every(Number.isFinite) ||
+      (breakEvenUnits !== null && !Number.isSafeInteger(breakEvenUnits)) ||
+      (breakEvenRevenue !== null && !safeCurrency(breakEvenRevenue))) {
     throw new Error('Business feasibility arithmetic exceeded supported numeric limits.');
   }
   return {
@@ -116,12 +127,12 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
       contributionPerUnit: round(contribution),
       contributionMargin: round(margin * 100),
       breakEvenUnits,
-      breakEvenRevenue: breakEvenUnits === null ? null : round(breakEvenUnits * input.pricePerUnit),
+      breakEvenRevenue: breakEvenRevenue === null ? null : round(breakEvenRevenue),
     },
     capitalAssessment: {
       startupCostWithinAvailableCapital: capitalShortfall === 0,
       capitalShortfall: round(capitalShortfall),
-      initialCapitalCoverage: input.startupCost === 0 ? 1 : round(input.availableCapital / input.startupCost),
+      initialCapitalCoverage: round(initialCapitalCoverage),
     },
     assessment: contribution <= 0 ? 'insufficient_unit_economics'
       : base.monthlyOperatingProfit > 0 ? 'potentially_viable_under_base_assumptions'
