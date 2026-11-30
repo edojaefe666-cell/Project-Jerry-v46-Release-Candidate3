@@ -84,6 +84,16 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: node --import tsx --test src/db/agentRepository.integration.test.ts
+      - name: Dedicated PostgreSQL capability verification evidence gate
+        env:
+          NODE_ENV: test
+          JERRY_AGENT_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+          JERRY_CAPABILITY_VERIFIER_SECRET: integration-only-capability-verifier-secret-32-bytes
+        run: node --import tsx --test src/db/agentCapabilityVerificationRepository.integration.test.ts
       - name: Dedicated PostgreSQL durable task execution ledger gate
         env:
           NODE_ENV: test
