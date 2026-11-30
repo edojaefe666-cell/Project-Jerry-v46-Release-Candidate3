@@ -141,7 +141,7 @@ test('worker configuration rejects malformed lease bounds and unsafe worker iden
     JERRY_TASK_WORKER_LEASE_MS: '300000',
   }), {
     enabled: true,
-    workerId: '  worker-safe  ',
+    workerId: 'worker-safe',
     leaseDurationMs: 300000,
   });
 });
