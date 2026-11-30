@@ -31,8 +31,9 @@ test("capability identifiers are unique and every capability maps to a known dom
   }
 });
 
-test("all catalogue-only capabilities remain planned and cannot be routed as live work", () => {
-  assert.ok(WORKFORCE_CAPABILITIES.every(capability => capability.status === "planned"));
+test("only the first implemented research capability is pending verification; all others remain planned", () => {
+  assert.equal(WORKFORCE_CAPABILITIES.filter(capability => capability.status === "implemented_pending_verification").length, 1);
+  assert.ok(WORKFORCE_CAPABILITIES.filter(capability => capability.id !== "research_intelligence.01").every(capability => capability.status === "planned"));
   const capability = getWorkforceCapability("business_intelligence.01");
   assert.ok(capability);
   const candidate = {
