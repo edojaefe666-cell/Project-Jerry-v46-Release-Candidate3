@@ -30,6 +30,14 @@ export interface ResearchContextEvidence {
 }
 
 export interface FactVerificationResult {
+  /** Cross-source triage metadata; candidates remain unresolved pending human review. */
+  reconciliation?: {
+    acceptedAssertionIds: string[];
+    rejectedAssertionIds: string[];
+    comparisons: Array<{ leftAssertionId: string; rightAssertionId: string; status: 'contradiction_candidate' | 'directionally_consistent' | 'not_comparable'; reason: string }>;
+    unresolvedCount: number;
+    disclaimer: string;
+  };
   /** Bounded verbatim context around unique source quotations; provenance for review, never an additional vote. */
   contextualEvidence: ResearchContextEvidence[];
   claim: string;
