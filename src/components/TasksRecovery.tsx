@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   RefreshCw,
   CheckCircle2,
@@ -12,7 +12,7 @@ import {
   History,
 } from 'lucide-react';
 import { buildDailyProfitPlan } from '../lib/jerryEngine';
-import type { AutonomousTask, Goal, TaskExecutionStatus } from '../lib/types';
+import type { ApprovalRequest, AutonomousTask, Goal, JerryState, TaskExecutionStatus } from '../lib/types';
 import { apiFetch } from '../lib/apiClient';
 
 type OwnerExecutionHistory = {
@@ -58,6 +58,7 @@ interface TasksRecoveryProps {
   onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => void;
   onExecuteTaskForIncome: (taskId: string, expectedRevenueUsd: number, approvalId?: string) => Promise<string>;
   onRunDailyProfitAutopilot: () => Promise<string>;
+  onServerState: (state: JerryState) => void;
 }
 
 const FILTER_OPTIONS: Array<{ id: 'all' | TaskExecutionStatus; label: string }> = [
@@ -112,7 +113,7 @@ export function TasksRecovery({
   const [expectedRevenue, setExpectedRevenue] = useState('0');
   const [approvalId, setApprovalId] = useState('');
   const [backgroundEligible, setBackgroundEligible] = useState(true);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);\n  const [taskApprovals, setTaskApprovals] = useState<ApprovalRequest[]>([]);\n  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [runningDailyRoutine, setRunningDailyRoutine] = useState(false);
   const [canonicalDryRun, setCanonicalDryRun] = useState<CanonicalDryRun | null>(null);
@@ -132,6 +133,63 @@ export function TasksRecovery({
   const [trustedSignatureDrafts,setTrustedSignatureDrafts] = useState<Record<string,string>>({});
   const [submittingTrustedReceiptId,setSubmittingTrustedReceiptId] = useState<string|null>(null);
   const [lookingUpTrustedReceiptId,setLookingUpTrustedReceiptId] = useState<string|null>(null);
+
+  const loadTaskApprovals = async () => {
+    try {
+      const response = await apiFetch('/api/approvals');
+      const data = await response.json() as { approvals?: ApprovalRequest[]; error?: string };
+      if (!response.ok || !Array.isArray(data.approvals)) throw new Error(data.error || 'Unable to load task approvals.');
+      setTaskApprovals(data.approvals.filter(item => item.kind === 'autonomous_task'));
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to load task approvals.');
+    }
+  };
+  useEffect(() => { void loadTaskApprovals(); }, []);
+
+  const requestTaskApproval = async (task: AutonomousTask) => {
+    if (approvalBusyId || task.status !== 'awaiting_approval' || !task.requiresApproval || task.financialImpactUsd !== 0) return;
+    setApprovalBusyId(task.id);
+    try {
+      const response = await apiFetch('/api/approvals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'autonomous_task',
+          subjectId: task.id,
+          title: task.title,
+          reason: 'Request owner review of this exact zero-cost task.',
+        }),
+      });
+      const data = await response.json() as { approval?: ApprovalRequest; state?: JerryState; error?: string };
+      if (!response.ok || !data.approval?.scopeHash || !data.state) throw new Error(data.error || 'Server did not create a scope-bound task approval.');
+      onServerState(data.state);
+      await loadTaskApprovals();
+      setFeedback('Task approval request recorded by the server. No task has started.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to request task approval.');
+    } finally { setApprovalBusyId(null); }
+  };
+
+  const decideTaskApproval = async (approval: ApprovalRequest, decision: 'approved' | 'rejected') => {
+    if (approvalBusyId || approval.decision !== 'pending' || !approval.scopeHash) return;
+    setApprovalBusyId(approval.id);
+    try {
+      const response = await apiFetch('/api/approvals/' + encodeURIComponent(approval.id) + '/decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await response.json() as { approval?: ApprovalRequest; state?: JerryState; error?: string };
+      if (!response.ok || !data.approval || !data.state) throw new Error(data.error || 'Server rejected the task approval decision.');
+      onServerState(data.state);
+      await loadTaskApprovals();
+      setFeedback(decision === 'approved'
+        ? 'Owner approval recorded. The task is queued only; execution remains disabled until a verified adapter is connected.'
+        : 'Task rejection recorded by the server. No task was executed.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to record task approval decision.');
+    } finally { setApprovalBusyId(null); }
+  };
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -772,35 +830,22 @@ export function TasksRecovery({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {(task.expectedRevenueUsd ?? 0) > 0 && (
-                      <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
-                        <label className="block text-[10px] font-semibold uppercase tracking-wider text-amber-300">Approved financial commitment ID</label>
-                        <input value={approvalId} onChange={e => setApprovalId(e.target.value)} placeholder="Paste approval ID from Approval Center" className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200" />
-                      </div>
-                    )}
-                    {task.status === 'awaiting_approval' && (
-                      <p className="max-w-xs text-xs text-amber-800">
-                        Server-side task approval is required. This screen cannot approve, reject, or start the task.
-                      </p>
-                    )}
-
+                    {task.status === 'awaiting_approval' && (() => {
+                      const approval = taskApprovals.find(item => item.subjectId === task.id && item.decision === 'pending');
+                      if (task.financialImpactUsd !== 0) {
+                        return <p className="max-w-xs text-xs text-amber-800">This task has a financial commitment. It cannot use generic task approval; an exact amount, recipient and purpose authorization is required.</p>;
+                      }
+                      if (!approval) {
+                        return <button type="button" disabled={approvalBusyId === task.id} onClick={() => void requestTaskApproval(task)} className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{approvalBusyId === task.id ? 'Requesting…' : 'Request owner approval'}</button>;
+                      }
+                      return <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-amber-800">Owner decision pending · scope-bound</span>
+                        <button type="button" disabled={approvalBusyId === approval.id} onClick={() => void decideTaskApproval(approval, 'rejected')} className="rounded-md border border-rose-300 px-3 py-1.5 text-xs text-rose-700 disabled:opacity-50">Reject</button>
+                        <button type="button" disabled={approvalBusyId === approval.id} onClick={() => void decideTaskApproval(approval, 'approved')} className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Approve task</button>
+                      </div>;
+                    })()}
                     {(task.status === 'queued' || task.status === 'running') && (
-                      <button
-                        type="button"
-                        disabled={isExecuting}
-                        onClick={() => void handleRunTask(task)}
-                        aria-label={`Execute ${task.title}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        {isExecuting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5" />
-                        )}
-                        {(task.expectedRevenueUsd ?? 0) > 0
-                          ? `Execute & Generate $${task.expectedRevenueUsd}`
-                          : 'Execute Task'}
-                      </button>
+                      <p className="max-w-xs text-xs text-blue-800">Approval is not execution. This task remains queued until a verified execution adapter is configured and separately enabled.</p>
                     )}
 
                     {task.status === 'interrupted' && (
@@ -809,23 +854,7 @@ export function TasksRecovery({
                       </p>
                     )}
 
-                    {task.status === 'running' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateTaskStatus(
-                            task.id,
-                            'interrupted',
-                            'Paused cleanly at checkpoint due to simulated background restriction.'
-                          )
-                        }
-                        aria-label={`Interrupt ${task.title}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <PauseOctagon className="w-3.5 h-3.5" />
-                        Simulate Interruption
-                      </button>
-                    )}
+                    {task.status === 'running' && <p className="max-w-xs text-xs text-slate-600">Task state is server-owned; pause and recovery controls are unavailable without the verified execution worker.</p>}
                   </div>
                 </div>
               );
