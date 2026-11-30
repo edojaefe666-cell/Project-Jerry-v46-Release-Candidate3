@@ -100,7 +100,7 @@ export const WORKFORCE_CAPABILITIES: readonly WorkforceCapability[] = Object.fre
     const ordinal = index + 1;
     const domainId = domainForOrdinal(ordinal);
     const domain = domainRows.find(([id]) => id === domainId)!;
-    const localNumber = ordinal - capabilityRows.slice(0, index).filter((_, priorIndex) => domainForOrdinal(priorIndex + 1) === domainId).length;
+    const localNumber = capabilityRows.slice(0, index).filter((_, priorIndex) => domainForOrdinal(priorIndex + 1) === domainId).length + 1;
     return Object.freeze({
       id: `${domainId}.${String(localNumber).padStart(2, "0")}`,
       domainId,
