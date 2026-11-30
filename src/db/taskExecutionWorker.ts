@@ -751,6 +751,74 @@ export async function recoverExpiredTaskExecutions(
           }
         }
       }
+
+      // Recovery must update the canonical task and its audit in the same
+      // transaction as the execution ledger. A claimed-but-not-started task
+      // returns to approval; an executing task is interrupted before dispatch
+      // or quarantined for owner recovery after dispatch.
+      const taskRow = await client.query<{ task_json: Task | string; version: number; status: string }>(
+        `SELECT task_json,version,status
+         FROM jerry_tasks
+         WHERE task_id=(SELECT task_id FROM jerry_task_executions WHERE execution_id=$1 AND tenant_id=$2)
+           AND tenant_id=$2
+         FOR UPDATE`,
+        [row.execution_id,row.tenant_id],
+      );
+      if (taskRow.rowCount !== 1) {
+        throw new Error('Expired execution has no canonical task; recovery transaction rolled back.');
+      }
+      const currentTask = typeof taskRow.rows[0].task_json === 'string'
+        ? JSON.parse(taskRow.rows[0].task_json) as Task
+        : taskRow.rows[0].task_json;
+      const expectedTaskStatus = row.status === 'claimed' ? 'queued' : 'executing';
+      if (!currentTask || currentTask.entityType !== 'task' ||
+          currentTask.tenantId !== row.tenant_id ||
+          currentTask.status !== expectedTaskStatus ||
+          currentTask.version !== Number(taskRow.rows[0].version)) {
+        throw new Error('Canonical task state conflicts with expired execution recovery; transaction rolled back.');
+      }
+      const nextTaskStatus: Task['status'] = row.status === 'claimed'
+        ? 'waiting_for_approval'
+        : dispatched ? 'recovery_required' : 'interrupted';
+      const transitionAt = new Date().toISOString();
+      const nextTask: Task = {
+        ...currentTask,
+        status: nextTaskStatus,
+        ...(row.status === 'claimed' ? { authorizationId: null } : {}),
+        version: currentTask.version + 1,
+        updatedAt: transitionAt as Task['updatedAt'],
+        failure: {
+          code: failureCode,
+          message: dispatched
+            ? 'Provider dispatch may have been accepted; owner reconciliation is required.'
+            : row.status === 'claimed'
+              ? 'Worker claim expired before execution began; owner approval is required again.'
+              : 'Worker lease expired before provider dispatch.',
+          retryable: false,
+          occurredAt: transitionAt,
+        },
+      };
+      const taskChanged = await client.query(
+        `UPDATE jerry_tasks
+         SET status=$3,version=$4,task_json=$5::jsonb,updated_at=$6
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$7 AND status=$8`,
+        [currentTask.id,row.tenant_id,nextTaskStatus,nextTask.version,JSON.stringify(nextTask),
+         transitionAt,currentTask.version,expectedTaskStatus],
+      );
+      if (taskChanged.rowCount !== 1) {
+        throw new Error('Canonical task changed during expired execution recovery; transaction rolled back.');
+      }
+      await client.query(
+        `INSERT INTO jerry_task_transition_audit
+         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+         VALUES($1,$2,$3,'jerry-lease-recovery','task.execution_recovered',$4,$5,$6,$7)`,
+        [row.tenant_id,currentTask.id,nextTask.version,expectedTaskStatus,nextTaskStatus,transitionAt,
+         dispatched
+           ? 'Provider dispatch began before lease expiry; owner reconciliation is required'
+           : row.status === 'claimed'
+             ? 'Worker claim expired before execution start; approval reservation released'
+             : 'Worker lease expired before provider dispatch; task interrupted safely'],
+      );
     }
     await client.query('COMMIT');
   } catch (error) {
