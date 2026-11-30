@@ -22,6 +22,12 @@ test('fresh Jerry workspace contains no fabricated completed work or earnings cl
   assert.deepEqual(state.tasks, []);
   assert.deepEqual(state.proactiveDiscussions, []);
   assert.deepEqual(state.messages, []);
+  assert.deepEqual(state.humanInsights, []);
+  assert.deepEqual(state.internetMastery, []);
+  assert.deepEqual(state.visionHistory, []);
+  assert.deepEqual(state.memories, []);
+  assert.deepEqual(state.selfUpgrades, []);
+  assert.ok((state.phoneIntegrations ?? []).every((integration) => integration.enabled === false));
   assert.deepEqual(state.ventures, []);
   assert.deepEqual(state.salesReports, []);
   assert.deepEqual(state.goals, []);
