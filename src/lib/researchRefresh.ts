@@ -17,6 +17,7 @@ type ClaimVersion = {
   conflictCandidates: Array<{
     leftAssertionId: string;
     rightAssertionId: string;
+    identityFingerprint?: string;
     status: 'contradiction_candidate' | 'value_disagreement_candidate';
     reason: string;
   }>;
@@ -85,11 +86,16 @@ function parseReview(entry: MemoryEntry, label: string): {
     const conflictCandidates = comparisons.flatMap((item): ConflictCandidate[] => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const pair = item as Record<string, unknown>;
+      if (pair.identityFingerprint !== undefined &&
+          (typeof pair.identityFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(pair.identityFingerprint))) {
+        throw new Error(`${label} claim ${index + 1} has a malformed conflict identity fingerprint.`);
+      }
       if (!['contradiction_candidate', 'value_disagreement_candidate'].includes(String(pair.status)) ||
           typeof pair.leftAssertionId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(pair.leftAssertionId) ||
           typeof pair.rightAssertionId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(pair.rightAssertionId) ||
           pair.leftAssertionId === pair.rightAssertionId || typeof pair.reason !== 'string' || !pair.reason.trim()) return [];
       return [{ leftAssertionId: pair.leftAssertionId, rightAssertionId: pair.rightAssertionId,
+        ...(typeof pair.identityFingerprint === 'string' ? { identityFingerprint: pair.identityFingerprint } : {}),
         status: pair.status as ConflictCandidate['status'], reason: pair.reason.slice(0, 500) }];
     });
     conflictCandidateCount += conflictCandidates.length;
@@ -144,7 +150,7 @@ export function buildResearchRefreshComparison(input: {
   if (normalizeClaim(previous.topic) !== normalizeClaim(refreshed.topic)) throw new Error('Research refresh topic must match the previous review.');
 
   const conflictKey = (claim: string, pair: ClaimVersion['conflictCandidates'][number]) =>
-    [normalizeClaim(claim), ...[pair.leftAssertionId, pair.rightAssertionId].sort()].join('::');
+    [normalizeClaim(claim), pair.identityFingerprint ?? [pair.leftAssertionId, pair.rightAssertionId].sort().join('::')].join('::');
   const collectConflicts = (claims: ClaimVersion[]) => {
     const conflicts = new Map<string, { claim: string; leftAssertionId: string; rightAssertionId: string;
       status: ClaimVersion['conflictCandidates'][number]['status']; reason: string }>();
@@ -164,6 +170,7 @@ export function buildResearchRefreshComparison(input: {
       const current = newConflicts.get(key);
       if (current) return {
         claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
+        identityFingerprint: old.identityFingerprint ?? null,
         status: 'recurring_candidate' as const, previousStatus: old.status, currentStatus: current.status,
         previousReason: old.reason, currentReason: current.reason,
       };
@@ -173,6 +180,7 @@ export function buildResearchRefreshComparison(input: {
         [old.leftAssertionId, old.rightAssertionId].sort().join('::'));
       return {
         claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
+        identityFingerprint: old.identityFingerprint ?? null,
         status: samePair ? 'candidate_status_changed' as const : 'not_observed_in_refresh' as const,
         previousStatus: old.status, currentStatus: samePair?.status ?? null,
         previousReason: old.reason, currentReason: samePair?.reason ?? null,
@@ -180,6 +188,7 @@ export function buildResearchRefreshComparison(input: {
     }),
     ...[...newConflicts.entries()].filter(([key]) => !oldConflicts.has(key)).map(([, current]) => ({
       claim: current.claim, leftAssertionId: current.leftAssertionId, rightAssertionId: current.rightAssertionId,
+      identityFingerprint: current.identityFingerprint ?? null,
       status: 'new_candidate' as const, previousStatus: null, currentStatus: current.status,
       previousReason: null, currentReason: current.reason,
     })),
