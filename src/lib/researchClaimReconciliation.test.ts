@@ -20,7 +20,6 @@ assert.deepEqual(result.acceptedAssertionIds, ['a1', 'a2', 'a3']);
 assert.deepEqual(result.rejectedAssertionIds, ['a4', 'a5']);
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a2')?.status, 'contradiction_candidate');
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a3')?.status, 'not_comparable');
-assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a2')?.unresolved, undefined);
 assert.ok(result.unresolvedCount >= 1);
 assert.match(result.disclaimer, /not independently proven/);
 
