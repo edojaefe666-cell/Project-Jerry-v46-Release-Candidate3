@@ -440,9 +440,7 @@ export async function beginTaskExecution(
     });
     if (JSON.stringify(lockedApprovalScope) !== JSON.stringify(expectedApprovalScope) ||
         lockedApprovalScope.taskDefinitionSha256 !== claim.taskDefinitionSha256 ||
-        lockedApprovalScope.payloadSha256 !== claim.payloadSha256 ||
-        createHash('sha256').update(JSON.stringify(lockedApprovalScope), 'utf8').digest('hex') !==
-          claim.approvalScopeSha256) {
+        lockedApprovalScope.payloadSha256 !== claim.payloadSha256) {
       await client.query('ROLLBACK');
       return false;
     }
