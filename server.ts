@@ -35,6 +35,10 @@ import {
   setDurableWorkDependencies,
   setDurableWorkStatus,
   listDurableEngineeringAudit,
+  recordDurableEngineeringWorkspaceObject,
+  buildDurableEngineeringCheckpoint,
+  recordDurableEngineeringCheckpoint,
+  listDurableEngineeringCheckpoints,
 } from './src/db/engineeringStore.ts';
 import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './src/db/engineeringApprovalStore.ts';
 import { db } from './src/db/index.ts';
@@ -1479,12 +1483,13 @@ async function startServer() {
       const projects = await listDurableEngineeringProjects(req.user!.uid, email);
       const project = projects.find(item => item.id === req.params.projectId);
       if (!project) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
-      const [items, audit] = await Promise.all([
+      const [items, audit, checkpoints] = await Promise.all([
         listDurableEngineeringWorkItems(req.user!.uid, email, project.id),
         listDurableEngineeringAudit(req.user!.uid, email, project.id),
+        listDurableEngineeringCheckpoints(req.user!.uid, email, project.id),
       ]);
       const workItems = items.map(item => ({ ...item, dependsOn: item.dependencies }));
-      res.json({ project, workItems, checkpoints: [], audit, checkpointStorageAvailable: false });
+      res.json({ project, workItems, checkpoints, audit, checkpointStorageAvailable: true });
     } catch (error) {
       res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to read durable engineering project.' });
     }
@@ -1535,6 +1540,50 @@ async function startServer() {
     }
   });
 
+  app.post('/api/engineering/projects/:projectId/files', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled,
+    express.raw({ type: 'application/octet-stream', limit: '512kb' }), async (req: AuthRequest, res) => {
+      let uploadedObjectKey: string | null = null;
+      try {
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({ error: 'A non-empty workspace file body is required.' }); return;
+        }
+        const contentType = String(req.header('x-jerry-file-type') ?? '').trim().toLowerCase();
+        const allowedTypes = new Set([
+          'application/octet-stream', 'application/json', 'application/pdf', 'application/zip',
+          'text/plain', 'text/markdown', 'text/javascript', 'text/css', 'application/typescript',
+          'application/xml',
+        ]);
+        if (!allowedTypes.has(contentType)) {
+          res.status(415).json({ error: 'This engineering workspace file type is not supported.' }); return;
+        }
+        const relativePath = String(req.header('x-jerry-relative-path') ?? '');
+        const objectKey = `owners/${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex')}/engineering/${req.params.projectId}/workspace/${randomUUID()}`;
+        const signed = createNeonStoragePresignedUrl({
+          method: 'PUT', bucket: storageBucket, objectKey, contentType, expiresInSeconds: 120,
+        });
+        const uploaded = await fetch(signed.url, {
+          method: 'PUT', headers: signed.headers, body: new Uint8Array(req.body),
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (!uploaded.ok) { res.status(502).json({ error: 'Private workspace storage rejected the upload.' }); return; }
+        uploadedObjectKey = objectKey;
+        const sha256 = createHash('sha256').update(req.body).digest('hex');
+        const object = await recordDurableEngineeringWorkspaceObject(
+          req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.projectId,
+          { relativePath, objectKey, contentType, byteSize: req.body.length, sha256 },
+        );
+        res.status(201).json({ object });
+      } catch (error) {
+        if (uploadedObjectKey) {
+          try {
+            const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: uploadedObjectKey, expiresInSeconds: 120 });
+            await fetch(cleanup.url, { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
+          } catch { /* keep storage credentials and signed URLs private */ }
+        }
+        res.status(400).json({ error: error instanceof Error ? error.message : 'Workspace file upload failed.' });
+      }
+    });
+
   app.put('/api/engineering/tasks/:workItemId/dependencies', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
       const body = req.body as { dependsOn?: unknown };
@@ -1570,8 +1619,37 @@ async function startServer() {
     }
   });
 
-  app.post('/api/engineering/projects/:projectId/checkpoints', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (_req: AuthRequest, res) => {
-    res.status(503).json({ error: 'Durable workspace checkpoint storage is not yet connected. No checkpoint was created.' });
+  app.post('/api/engineering/projects/:projectId/checkpoints', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    let manifestObjectKey: string | null = null;
+    try {
+      const body = req.body as { label?: unknown };
+      const draft = await buildDurableEngineeringCheckpoint(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.projectId, String(body?.label ?? ''),
+      );
+      const manifestText = JSON.stringify(draft.manifest);
+      manifestObjectKey = `${draft.objectPrefix}manifest.json`;
+      const signed = createNeonStoragePresignedUrl({
+        method: 'PUT', bucket: storageBucket, objectKey: manifestObjectKey,
+        contentType: 'application/json', expiresInSeconds: 120,
+      });
+      const uploaded = await fetch(signed.url, {
+        method: 'PUT', headers: signed.headers, body: manifestText,
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!uploaded.ok) { res.status(502).json({ error: 'Private storage rejected the checkpoint manifest.' }); return; }
+      const checkpoint = await recordDurableEngineeringCheckpoint(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.projectId, draft,
+      );
+      res.status(201).json({ checkpoint, objectCount: draft.manifest.objects.length });
+    } catch (error) {
+      if (manifestObjectKey) {
+        try {
+          const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: manifestObjectKey, expiresInSeconds: 120 });
+          await fetch(cleanup.url, { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
+        } catch { /* preserve fail-closed metadata semantics */ }
+      }
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Checkpoint creation failed; no checkpoint was recorded.' });
+    }
   });
 
 
