@@ -50,11 +50,49 @@ jobs:
           NODE_ENV: test
           JERRY_JOURNAL_TEST_DATABASE: "1"
           JERRY_PROVIDER_LEDGER_TEST_DATABASE: "1"
+          JERRY_PAYSTACK_ORDER_TEST_DATABASE: "1"
+          JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: node --import tsx --test src/db/journal.integration.test.ts
+      - name: Dedicated PostgreSQL Jerry phone acceptance gate
+        env:
+          NODE_ENV: test
+          JERRY_PHONE_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/jerryPhoneCallAcceptance.integration.test.ts
+      - name: Dedicated PostgreSQL durable task repository gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskRepository.integration.test.ts
+      - name: Dedicated PostgreSQL durable task execution ledger gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskExecutionLedger.integration.test.ts
+      - name: Dedicated PostgreSQL provider execution worker recovery gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskExecutionProvider.integration.test.ts
       - name: Dedicated PostgreSQL tenant-isolation gate
         env:
           NODE_ENV: test
@@ -71,6 +109,7 @@ jobs:
           JERRY_TENANT_TEST_DATABASE: "1"
           JERRY_JOURNAL_TEST_DATABASE: "1"
           JERRY_PROVIDER_LEDGER_TEST_DATABASE: "1"
+          JERRY_PAYSTACK_ORDER_TEST_DATABASE: "1"
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test

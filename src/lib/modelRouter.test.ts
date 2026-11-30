@@ -25,6 +25,10 @@ test('excludes providers without server credentials', () => {
 test('excludes local endpoints unless enabled and safely configured', () => {
   assert.deepEqual(resolveModelRoute('chat', { local: { enabled: true, baseUrl: 'javascript:alert(1)' } }), []);
   assert.deepEqual(resolveModelRoute('chat', { local: { enabled: true, baseUrl: 'https://user:pass@example.com' } }), []);
+  assert.deepEqual(resolveModelRoute('chat', { local: { enabled: true, baseUrl: 'https://models.example.com' } }), []);
+  assert.deepEqual(resolveModelRoute('chat', { local: { enabled: true, baseUrl: 'http://192.168.1.20:11434' } }), []);
+  assert.deepEqual(resolveModelRoute('chat', { local: { enabled: true, baseUrl: 'http://localhost:11434' } }).map((route) => route.provider), ['local']);
+  assert.deepEqual(resolveModelRoute('chat', { local: { enabled: true, baseUrl: 'http://[::1]:11434' } }).map((route) => route.provider), ['local']);
   });
 
 test('never returns provider credential material', () => {

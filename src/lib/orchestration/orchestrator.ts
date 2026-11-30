@@ -3,6 +3,7 @@ import type { TaskStatus, Task, Authorization, Approval, Verification, UUID } fr
 export type DependencyType = "finish_to_start" | "start_to_start" | "finish_to_finish" | "approval_required" | "evidence_required";
 export interface TaskDependency { taskId: UUID; dependsOnTaskId: UUID; type: DependencyType; requiredEvidenceIds?: UUID[]; }
 export interface TransitionContext {
+  tenantId: UUID;
   actorId: string;
   actorKind?: "owner" | "system" | "engine" | "agent" | "integration" | "service";
   ownerApprovalRequired?: boolean;
@@ -50,8 +51,8 @@ export function assertTransitionGuards(task: Task, to: TaskStatus, context: Tran
   if ((to === "authorized" || to === "queued" || to === "executing") && context.authorizationValid !== true) {
     throw new OrchestratorError("AUTHORIZATION_REQUIRED", "A current positive authorization decision is required.");
   }
-  if (to === "authorized" && context.ownerApprovalRequired && context.approvalValid !== true) {
-    throw new OrchestratorError("APPROVAL_REQUIRED", "Required owner approval is missing or invalid.");
+  if ((to === "authorized" || to === "queued" || to === "executing") && context.ownerApprovalRequired && context.approvalValid !== true) {
+    throw new OrchestratorError("APPROVAL_REQUIRED", "Required owner approval is missing, expired or invalid at this execution boundary.");
   }
   if ((to === "queued" || to === "executing") && context.dependenciesSatisfied !== true) {
     throw new OrchestratorError("DEPENDENCIES_UNSATISFIED", "All required dependencies must be satisfied before queue admission.");
@@ -176,7 +177,7 @@ export function classifyVerification(v: Verification): "PASS" | "FAIL" | "INCOMP
 }
 
 export interface TaskRepository {
-  get(taskId: UUID): Promise<Task | null>;
+  get(taskId: UUID, tenantId: UUID): Promise<Task | null>;
   /** Must atomically persist the new task version and its audit/outbox record. */
   commitTransition(task: Task, expectedVersion: number, auditRecord: { taskId: UUID; actorId: string; action: string; from: TaskStatus; to: TaskStatus; at: string; reason?: string }): Promise<boolean>;
 }
@@ -184,7 +185,7 @@ export class OrchestratorService {
   private readonly tasks: TaskRepository;
   constructor(tasks: TaskRepository) { this.tasks = tasks; }
   async transition(taskId: UUID, to: TaskStatus, context: TransitionContext): Promise<TransitionResult> {
-    const task = await this.tasks.get(taskId);
+    const task = await this.tasks.get(taskId, context.tenantId);
     if (!task) throw new OrchestratorError("TASK_NOT_FOUND", `Task ${taskId} does not exist.`);
     assertTransitionGuards(task, to, context);
     const now = (context.now ?? new Date()).toISOString();

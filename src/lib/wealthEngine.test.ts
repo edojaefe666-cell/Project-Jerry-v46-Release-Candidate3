@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_JERRY_STATE } from './seedData';
-import { buildWealthOperatingReport, JERRY_DAILY_REVENUE_TARGET_USD } from './wealthEngine';
+import { assessSelfDevelopmentFund, buildWealthOperatingReport, JERRY_DAILY_REVENUE_TARGET_USD } from './wealthEngine';
 import type { WalletTransaction } from './types';
 import type { ProductiveAsset } from './wealthEngine';
 
@@ -115,4 +115,110 @@ test('reinvestment recommendations are proposals only and never authorize financ
   assert.equal(recommendation.requiresOwnerApproval, true);
   assert.equal(report.safeguards.financialExecutionAuthorized, false);
   assert.equal(report.safeguards.reinvestmentRequiresOwnerApproval, true);
+});
+
+
+test('wealth plan prioritises verified low-risk opportunities for no-cost validation only', () => {
+  const state = {
+    ...INITIAL_JERRY_STATE,
+    opportunities: [
+      {
+        id: 'estimated-only', title: 'Unverified high-return idea', sector: 'Software',
+        startupCostUsd: 0, marketDemand: 'High' as const, competition: 'Low' as const,
+        estimatedMonthlyReturn: '$5,000', riskLevel: 'Low' as const,
+        evidenceType: 'Model Estimate' as const, verifiedFacts: [],
+        estimatesAndAssumptions: ['Return is speculative'], legalAndEthicalNotes: '',
+        saferAlternative: '', status: 'recommended' as const,
+      },
+      {
+        id: 'verified-low-risk', title: 'Invoice workflow service', sector: 'Business software',
+        startupCostUsd: 250, marketDemand: 'High' as const, competition: 'Moderate' as const,
+        estimatedMonthlyReturn: '$1,200', riskLevel: 'Low' as const,
+        evidenceType: 'Verified Market Data' as const,
+        verifiedFacts: ['Official procurement notice confirms recurring invoice workflow demand'],
+        estimatesAndAssumptions: ['Revenue estimate requires customer validation'],
+        legalAndEthicalNotes: 'Comply with data protection requirements',
+        saferAlternative: 'Manual service pilot', status: 'investigating' as const,
+      },
+      {
+        id: 'elevated-risk', title: 'High-risk arbitrage', sector: 'Finance',
+        startupCostUsd: 0, marketDemand: 'High' as const, competition: 'Low' as const,
+        estimatedMonthlyReturn: 'Unknown', riskLevel: 'Elevated' as const,
+        evidenceType: 'Verified Market Data' as const, verifiedFacts: ['Verified market notice'],
+        estimatesAndAssumptions: [], legalAndEthicalNotes: '', saferAlternative: '',
+        status: 'recommended' as const,
+      },
+    ],
+  };
+  const report = buildWealthOperatingReport(state, [], now);
+  const recommendation = report.recommendations.find((item) => item.id === 'validate-opportunity-verified-low-risk');
+
+  assert.ok(recommendation);
+  assert.equal(recommendation.estimatedCostUsd, 0);
+  assert.equal(recommendation.requiresOwnerApproval, false);
+  assert.match(recommendation.nextAction, /Do not contact customers, publish, purchase or commit funds/);
+  assert.deepEqual(recommendation.evidence, ['Official procurement notice confirms recurring invoice workflow demand']);
+});
+
+test('self-development fund fails closed when financial records are unreconciled', async () => {
+  const result = assessSelfDevelopmentFund({
+    reconciled: false,
+    settledBusinessReceiptsUsd: 5000,
+    refundsAndChargebacksUsd: 0,
+    providerAndBankFeesUsd: 100,
+    operatingExpensesUsd: 1000,
+    taxObligationsUsd: 500,
+    protectedWorkingCapitalAndReservesUsd: 1000,
+    existingCommitmentsUsd: 200,
+  });
+  assert.equal(result.availableToProposeUsd, 0);
+  assert.equal(result.status, 'unavailable_unreconciled');
+  assert.equal(result.financialExecutionAuthorized, false);
+});
+
+test('self-development fund deducts refunds, fees, expenses, taxes, reserves and commitments', async () => {
+  const result = assessSelfDevelopmentFund({
+    reconciled: true,
+    settledBusinessReceiptsUsd: 10000,
+    refundsAndChargebacksUsd: 500,
+    providerAndBankFeesUsd: 200,
+    operatingExpensesUsd: 2500,
+    taxObligationsUsd: 800,
+    protectedWorkingCapitalAndReservesUsd: 2000,
+    existingCommitmentsUsd: 500,
+  });
+  assert.equal(result.availableToProposeUsd, 3500);
+  assert.equal(result.components.deductionsUsd, 6500);
+  assert.equal(result.requiresExplicitOwnerApproval, true);
+});
+
+test('owner proposal cap limits but never authorizes self-development spending', async () => {
+  const result = assessSelfDevelopmentFund({
+    reconciled: true,
+    settledBusinessReceiptsUsd: 10000,
+    refundsAndChargebacksUsd: 0,
+    providerAndBankFeesUsd: 0,
+    operatingExpensesUsd: 1000,
+    taxObligationsUsd: 0,
+    protectedWorkingCapitalAndReservesUsd: 1000,
+    existingCommitmentsUsd: 0,
+    ownerConfiguredProposalCapUsd: 1000,
+  });
+  assert.equal(result.availableToProposeUsd, 1000);
+  assert.equal(result.financialExecutionAuthorized, false);
+});
+
+test('invalid or negative financial inputs fail closed', async () => {
+  const result = assessSelfDevelopmentFund({
+    reconciled: true,
+    settledBusinessReceiptsUsd: 10000,
+    refundsAndChargebacksUsd: -1,
+    providerAndBankFeesUsd: 0,
+    operatingExpensesUsd: 0,
+    taxObligationsUsd: 0,
+    protectedWorkingCapitalAndReservesUsd: 0,
+    existingCommitmentsUsd: 0,
+  });
+  assert.equal(result.availableToProposeUsd, 0);
+  assert.equal(result.status, 'unavailable_unreconciled');
 });

@@ -4,8 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
-  finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
+  finalizeSharedApprovalReservation, getSharedApproval, consumeSharedApproval, restoreSharedSecuritySnapshot,
 } from './approvalStore.ts';
+import { reserveTaskExecutionApproval } from '../lib/taskExecutionApproval.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
   skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
@@ -31,6 +32,24 @@ test('shared PostgreSQL approval reservation is single-winner across independent
     });
     approvalId = approval.id;
     assert.equal((await decideSharedApproval(approval.id, 'approved', ownerUid))?.status, 'approved');
+    const directApproval = await createSharedApproval({
+      action: 'high_impact_change', summary: 'Stop-gated direct consumption test', ownerUid,
+    });
+    assert.equal((await decideSharedApproval(directApproval.id, 'approved', ownerUid))?.status, 'approved');
+
+    // The stop latch must serialize with both reservation and direct consumption.
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='approval stop-gate test',updated_by='test-fixture',updated_at=now() WHERE id=1");
+    await assert.rejects(
+      reserveSharedApproval(approval.id, 'high_impact_change', ownerUid, idA),
+      /emergency stop/i,
+    );
+    await assert.rejects(
+      consumeSharedApproval(directApproval.id, 'high_impact_change', ownerUid),
+      /emergency stop/i,
+    );
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=false,epoch=epoch+1,reason='approval test resumed',updated_by='test-fixture',updated_at=now() WHERE id=1");
 
     const winners = await Promise.all([
       reserveSharedApproval(approval.id, 'high_impact_change', ownerUid, idA),
@@ -94,6 +113,87 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
     await pool.query('DELETE FROM jerry_security_legacy_audit_archive WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
+    await pool.end();
+  }
+});
+
+
+test('task-scoped approval reservation enforces the exact canonical scope in PostgreSQL', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Requires disposable PostgreSQL test database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Task approval integration requires a disposable PostgreSQL database.');
+  const pool = createPool();
+  const ownerUid = `task-approval-${randomUUID()}`;
+  const reservationId = randomUUID();
+  let approvalId = '';
+  const control = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
+  if (typeof control.rows[0]?.stopped !== 'boolean') throw new Error('Shared execution control fixture is missing.');
+  const originalStopped = control.rows[0].stopped as boolean;
+  const expectedScope = {
+    kind: 'jerry_task_execution',
+    ownerUid,
+    taskId: randomUUID(),
+    tenantId: randomUUID(),
+    taskDefinitionSha256: 'a'.repeat(64),
+    action: 'confidential_external_share',
+    payloadSha256: 'b'.repeat(64),
+    allowedScopes: ['email.send'],
+    maxUsdMinor: null,
+  };
+  try {
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=false,epoch=epoch+1,reason='task approval test fixture enabled',updated_by='test-fixture',updated_at=now() WHERE id=1");
+    const created = await createSharedApproval({
+      action: 'confidential_external_share',
+      summary: 'Exact task execution approval integration test',
+      ownerUid,
+      scope: expectedScope,
+    });
+    approvalId = created.id;
+    assert.equal((await decideSharedApproval(created.id, 'approved', ownerUid))?.status, 'approved');
+
+    const reserved = await reserveTaskExecutionApproval({
+      approvalId: created.id, reservationId, ownerUid,
+      action: 'confidential_external_share', expectedScope,
+    });
+    assert.equal(reserved?.reservationId, reservationId);
+    assert.equal(reserved?.scopeHash, created.scopeHash);
+
+    const changedPayloadScope = { ...expectedScope, payloadSha256: 'c'.repeat(64) };
+    assert.equal(await reserveTaskExecutionApproval({
+      approvalId: created.id, reservationId: randomUUID(), ownerUid,
+      action: 'confidential_external_share', expectedScope: changedPayloadScope,
+    }), null, 'A different payload digest must not reserve this approval.');
+    assert.equal(await reserveTaskExecutionApproval({
+      approvalId: created.id, reservationId: randomUUID(), ownerUid: 'different-owner',
+      action: 'confidential_external_share', expectedScope,
+    }), null, 'A different owner must not reserve this approval.');
+
+    const recovered = await reserveTaskExecutionApproval({
+      approvalId: created.id, reservationId, ownerUid,
+      action: 'confidential_external_share', expectedScope,
+    });
+    assert.equal(recovered?.reservationId, reservationId,
+      'The exact reservation ID must be recoverable without changing its scope.');
+    const consumed = await finalizeSharedApprovalReservation(created.id, ownerUid, reservationId);
+    assert.ok(consumed?.consumedAt);
+    assert.equal(await reserveTaskExecutionApproval({
+      approvalId: created.id, reservationId, ownerUid,
+      action: 'confidential_external_share', expectedScope,
+    }), null, 'A consumed task approval must never be reserved again.');
+  } finally {
+    if (approvalId) {
+      await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [ownerUid]);
+      await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
+    }
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=$1,epoch=epoch+1,reason='task approval test fixture cleanup',updated_by='test-fixture',updated_at=now() WHERE id=1",
+      [originalStopped],
+    );
     await pool.end();
   }
 });

@@ -1,4 +1,4 @@
-import type { JerryState, ProductiveAsset } from './types';
+import type { BusinessOpportunity, JerryState, ProductiveAsset } from './types';
 export type { ProductiveAsset, ProductiveAssetKind } from './types';
 import {
   calculateUnifiedPortfolio,
@@ -145,6 +145,40 @@ export function buildWealthOperatingReport(
       });
     }
   }
+  // Connect evidence-backed business opportunities to the wealth plan. This is
+  // research prioritisation only: no customer contact, purchase, launch or spend.
+  const researchCandidates = (state.opportunities ?? [])
+    .filter((opportunity) =>
+      (opportunity.status === 'investigating' || opportunity.status === 'recommended') &&
+      opportunity.evidenceType === 'Verified Market Data' &&
+      opportunity.verifiedFacts.length > 0 &&
+      opportunity.riskLevel !== 'Elevated'
+    )
+    .sort((left, right) => {
+      const demandRank = (value: BusinessOpportunity['marketDemand']) =>
+        value === 'High' ? 0 : value === 'Moderate' ? 1 : 2;
+      const riskRank = (value: BusinessOpportunity['riskLevel']) =>
+        value === 'Low' ? 0 : value === 'Moderate' ? 1 : 2;
+      return demandRank(left.marketDemand) - demandRank(right.marketDemand) ||
+        riskRank(left.riskLevel) - riskRank(right.riskLevel) ||
+        left.startupCostUsd - right.startupCostUsd ||
+        left.title.localeCompare(right.title);
+    });
+  const priorityOpportunity = researchCandidates[0];
+  if (priorityOpportunity) {
+    recommendations.push({
+      id: `validate-opportunity-${priorityOpportunity.id}`,
+      priority: priorityOpportunity.marketDemand === 'High' ? 'high' : 'medium',
+      area: 'revenue',
+      title: `Validate the opportunity: ${priorityOpportunity.title}`,
+      rationale: 'This opportunity has recorded verified market facts, non-elevated risk and a demand signal; its return remains an estimate until customers actually pay.',
+      nextAction: 'Prepare a no-cost validation brief: verify the source facts, define one target customer, compare alternatives, calculate unit economics and write a testable offer. Do not contact customers, publish, purchase or commit funds without the relevant owner approval.',
+      estimatedCostUsd: 0,
+      requiresOwnerApproval: false,
+      evidence: priorityOpportunity.verifiedFacts.slice(0, 5),
+    });
+  }
+
   if (productiveAssets.length === 0) {
     recommendations.push({
       id: 'build-first-productive-asset',
@@ -234,5 +268,82 @@ export function buildWealthOperatingReport(
       estimatesExcludedFromVerifiedTotals: true,
       projectedRevenueExcludedFromActualRevenue: true,
     },
+  };
+}
+
+/**
+ * A reconciled, owner-scoped financial snapshot used only to estimate a
+ * proposal ceiling. It is not authorization to spend or evidence of custody.
+ */
+export interface SelfDevelopmentFundSnapshot {
+  reconciled: boolean;
+  settledBusinessReceiptsUsd: number;
+  refundsAndChargebacksUsd: number;
+  providerAndBankFeesUsd: number;
+  operatingExpensesUsd: number;
+  taxObligationsUsd: number;
+  protectedWorkingCapitalAndReservesUsd: number;
+  existingCommitmentsUsd: number;
+  /** Optional owner-configured cap; it never grants execution authority. */
+  ownerConfiguredProposalCapUsd?: number;
+}
+
+export interface SelfDevelopmentFundAssessment {
+  status: 'unavailable_unreconciled' | 'available_for_proposal';
+  currency: 'USD';
+  availableToProposeUsd: number;
+  components: {
+    settledBusinessReceiptsUsd: number;
+    deductionsUsd: number;
+  };
+  financialExecutionAuthorized: false;
+  requiresExplicitOwnerApproval: true;
+  explanation: string;
+}
+
+/**
+ * Computes a conservative proposal ceiling from a fully reconciled snapshot.
+ * Unknown, negative or unreconciled inputs fail closed to zero. The result is
+ * never a spend authorization and is not derived from gross revenue alone.
+ */
+export function assessSelfDevelopmentFund(
+  snapshot: SelfDevelopmentFundSnapshot,
+): SelfDevelopmentFundAssessment {
+  const zero = {
+    status: 'unavailable_unreconciled' as const,
+    currency: 'USD' as const,
+    availableToProposeUsd: 0,
+    components: { settledBusinessReceiptsUsd: 0, deductionsUsd: 0 },
+    financialExecutionAuthorized: false as const,
+    requiresExplicitOwnerApproval: true as const,
+    explanation: 'A complete reconciled financial snapshot is required; no upgrade budget is currently available for proposal.',
+  };
+  const values = [
+    snapshot.settledBusinessReceiptsUsd,
+    snapshot.refundsAndChargebacksUsd,
+    snapshot.providerAndBankFeesUsd,
+    snapshot.operatingExpensesUsd,
+    snapshot.taxObligationsUsd,
+    snapshot.protectedWorkingCapitalAndReservesUsd,
+    snapshot.existingCommitmentsUsd,
+  ];
+  if (!snapshot.reconciled || values.some((value) => !Number.isFinite(value) || value < 0)) return zero;
+  if (snapshot.ownerConfiguredProposalCapUsd !== undefined
+    && (!Number.isFinite(snapshot.ownerConfiguredProposalCapUsd) || snapshot.ownerConfiguredProposalCapUsd < 0)) return zero;
+
+  const deductions = values.slice(1).reduce((sum, value) => sum + value, 0);
+  const reconciledSurplus = Math.max(0, snapshot.settledBusinessReceiptsUsd - deductions);
+  const available = Math.min(reconciledSurplus, snapshot.ownerConfiguredProposalCapUsd ?? reconciledSurplus);
+  return {
+    status: 'available_for_proposal',
+    currency: 'USD',
+    availableToProposeUsd: roundUsd(available),
+    components: {
+      settledBusinessReceiptsUsd: roundUsd(snapshot.settledBusinessReceiptsUsd),
+      deductionsUsd: roundUsd(deductions),
+    },
+    financialExecutionAuthorized: false,
+    requiresExplicitOwnerApproval: true,
+    explanation: 'This is a proposal ceiling only. Every financial commitment still requires a fresh, explicit, scoped owner approval.',
   };
 }
