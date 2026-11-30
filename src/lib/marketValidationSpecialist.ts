@@ -102,7 +102,7 @@ function categorize(source: ResearchIntelligenceReport['sources'][number]): Mark
   return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(sourceText)));
 }
 function explicitlyMentionsMarket(source: ResearchIntelligenceReport['sources'][number], market: string): boolean {
-  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const normalizedMarket = normalize(market);
   if (!normalizedMarket) return false;
   const normalizedText = ` ${normalize(`${source.title} ${source.content}`)} `;
