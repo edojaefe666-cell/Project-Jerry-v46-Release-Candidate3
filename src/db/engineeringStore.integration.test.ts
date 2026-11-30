@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createPool } from './index.ts';
+import { createPool, db } from './index.ts';
+import { eq } from 'drizzle-orm';
+import { engineeringWorkItems } from './schema.ts';
 import {
   createDurableEngineeringProject,
   listDurableEngineeringProjects,
@@ -76,6 +78,14 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     await assert.rejects(
       setDurableWorkStatus(ownerUid, ownerEmail, approval.id, 'queued'),
       /separate owner approval/i,
+    );
+    // Simulate a worker interruption after a previously approval-gated task.
+    // The owner dashboard must not turn that interrupted task back into work.
+    await db.update(engineeringWorkItems).set({ status: 'interrupted' })
+      .where(eq(engineeringWorkItems.id, approval.id));
+    await assert.rejects(
+      setDurableWorkStatus(ownerUid, ownerEmail, approval.id, 'queued'),
+      /fresh owner approval/i,
     );
 
     const paused = await setDurableWorkStatus(ownerUid, ownerEmail, first.id, 'paused');
