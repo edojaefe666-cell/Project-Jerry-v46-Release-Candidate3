@@ -1,12 +1,16 @@
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  bigint,
+  foreignKey,
+  primaryKey,
   doublePrecision,
   integer,
   index,
   jsonb,
   pgTable,
   serial,
+  unique,
   uniqueIndex,
   text,
   timestamp,
@@ -109,7 +113,7 @@ export const storageObjects = pgTable('storage_objects', {
   objectKey: text('object_key').notNull().unique(),
   contentType: text('content_type').notNull(),
   fileName: text('file_name').notNull().default('file'),
-  byteSize: integer('byte_size').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   ownerCreatedIndex: index('storage_objects_user_created_idx').on(table.userId, table.createdAt),
@@ -338,4 +342,131 @@ export const storageObjectsRelations = relations(storageObjects, ({ one }) => ({
 
 export const deviceRegistrationsRelations = relations(deviceRegistrations, ({ one }) => ({
   owner: one(users, { fields: [deviceRegistrations.userId], references: [users.id] }),
+}));
+
+
+// Durable Jerry engineering orchestration. Workspace bytes are stored in the
+// private object-storage bucket; PostgreSQL holds owner-scoped metadata.
+export const engineeringProjects = pgTable('engineering_projects', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  name: text('name').notNull(),
+  kind: text('kind').notNull(),
+  description: text('description').notNull(),
+  status: text('status').notNull().default('active'),
+  workspacePrefix: text('workspace_prefix').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerIdUnique: unique('engineering_projects_owner_id_unique').on(table.userId, table.id),
+  ownerUpdatedIndex: index('engineering_projects_owner_updated_idx').on(table.userId, table.updatedAt),
+}));
+
+export const engineeringWorkItems = pgTable('engineering_work_items', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  projectId: text('project_id').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull(),
+  agentRole: text('agent_role').notNull(),
+  status: text('status').notNull().default('queued'),
+  approvalRequired: boolean('approval_required').notNull().default(false),
+  approvalId: text('approval_id'),
+  verification: text('verification'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerProjectFk: foreignKey({
+    columns: [table.userId, table.projectId],
+    foreignColumns: [engineeringProjects.userId, engineeringProjects.id],
+    name: 'engineering_work_items_owner_project_fk',
+  }).onDelete('cascade'),
+  projectIdUnique: uniqueIndex('engineering_work_items_project_id_unique').on(table.projectId, table.id),
+  ownerProjectCreatedIndex: index('engineering_work_items_owner_project_created_idx').on(table.userId, table.projectId, table.createdAt),
+  ownerStatusIndex: index('engineering_work_items_owner_status_idx').on(table.userId, table.status, table.updatedAt),
+}));
+
+export const engineeringWorkDependencies = pgTable('engineering_work_dependencies', {
+  userId: integer('user_id').notNull(),
+  projectId: text('project_id').notNull(),
+  workItemId: text('work_item_id').notNull(),
+  dependsOnId: text('depends_on_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  primary: primaryKey({ columns: [table.workItemId, table.dependsOnId], name: 'engineering_work_dependencies_pkey' }),
+  ownerProjectFk: foreignKey({
+    columns: [table.userId, table.projectId],
+    foreignColumns: [engineeringProjects.userId, engineeringProjects.id],
+    name: 'engineering_work_dependencies_owner_project_fk',
+  }).onDelete('cascade'),
+  workItemFk: foreignKey({
+    columns: [table.projectId, table.workItemId],
+    foreignColumns: [engineeringWorkItems.projectId, engineeringWorkItems.id],
+    name: 'engineering_work_dependencies_work_item_fk',
+  }).onDelete('cascade'),
+  dependencyFk: foreignKey({
+    columns: [table.projectId, table.dependsOnId],
+    foreignColumns: [engineeringWorkItems.projectId, engineeringWorkItems.id],
+    name: 'engineering_work_dependencies_dependency_fk',
+  }).onDelete('cascade'),
+  dependencyIndex: index('engineering_work_dependencies_dependency_idx').on(table.projectId, table.dependsOnId),
+}));
+
+export const engineeringCheckpoints = pgTable('engineering_checkpoints', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').notNull(),
+  projectId: text('project_id').notNull(),
+  label: text('label').notNull(),
+  gitHead: text('git_head'),
+  manifestJson: jsonb('manifest_json').notNull(),
+  manifestSha256: text('manifest_sha256').notNull(),
+  totalBytes: bigint('total_bytes', { mode: 'number' }).notNull(),
+  objectPrefix: text('object_prefix').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerProjectFk: foreignKey({
+    columns: [table.userId, table.projectId],
+    foreignColumns: [engineeringProjects.userId, engineeringProjects.id],
+    name: 'engineering_checkpoints_owner_project_fk',
+  }).onDelete('cascade'),
+  projectIdUnique: uniqueIndex('engineering_checkpoints_project_id_unique').on(table.projectId, table.id),
+  ownerProjectCreatedIndex: index('engineering_checkpoints_owner_project_created_idx').on(table.userId, table.projectId, table.createdAt),
+}));
+
+export const engineeringWorkspaceObjects = pgTable('engineering_workspace_objects', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').notNull(),
+  projectId: text('project_id').notNull(),
+  relativePath: text('relative_path').notNull(),
+  objectKey: text('object_key').notNull().unique(),
+  contentType: text('content_type').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+  sha256: text('sha256').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerProjectFk: foreignKey({
+    columns: [table.userId, table.projectId],
+    foreignColumns: [engineeringProjects.userId, engineeringProjects.id],
+    name: 'engineering_workspace_objects_owner_project_fk',
+  }).onDelete('cascade'),
+  projectPathUnique: uniqueIndex('engineering_workspace_objects_project_path_unique').on(table.projectId, table.relativePath),
+  ownerProjectIndex: index('engineering_workspace_objects_owner_project_idx').on(table.userId, table.projectId),
+}));
+
+export const engineeringAudit = pgTable('engineering_audit', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  projectId: text('project_id'),
+  actor: text('actor').notNull(),
+  event: text('event').notNull(),
+  detailsJson: jsonb('details_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerProjectFk: foreignKey({
+    columns: [table.userId, table.projectId],
+    foreignColumns: [engineeringProjects.userId, engineeringProjects.id],
+    name: 'engineering_audit_owner_project_fk',
+  }).onDelete('cascade'),
+  ownerProjectCreatedIndex: index('engineering_audit_owner_project_created_idx').on(table.userId, table.projectId, table.createdAt),
 }));

@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Bot, CheckCircle2, Clock3, GitBranch, Plus, RefreshCw, ShieldAlert, ShieldCheck, Workflow } from 'lucide-react';
-import { apiJson } from '../lib/apiClient';
+import { apiFetch, apiJson } from '../lib/apiClient';
 
 type Agent = { role: string; label: string; capability: string; executionMode: string; connected: boolean };
 type Project = { id: string; name: string; kind: 'new' | 'existing'; description: string; status: string; createdAt: string; updatedAt: string };
 type WorkItem = { id: string; projectId: string; title: string; description: string; agentRole: string; status: string; approvalRequired: boolean; approvalId: string | null; verification: string | null; createdAt: string; updatedAt: string; dependsOn: string[] };
-type Checkpoint = { id: string; label: string; gitHead: string | null; createdAt: string };
+type Checkpoint = { id: string; label: string; gitHead: string | null; totalBytes: number; createdAt: string };
+type WorkspaceObject = { id: string; relativePath: string; contentType: string; byteSize: number; updatedAt: string };
 type AuditEntry = { id: string; event: string; details: string; createdAt: string };
-type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; audit: AuditEntry[] };
+type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; workspaceObjects: WorkspaceObject[]; audit: AuditEntry[]; checkpointStorageAvailable: boolean };
+type OwnerApproval = { id: string; status: 'pending' | 'approved' | 'rejected'; consumedAt?: string };
 
 const statusStyle: Record<string, string> = {
   queued: 'border-sky-500/30 bg-sky-500/10 text-sky-200',
@@ -28,6 +30,7 @@ const dateText = (value: string) => {
 export function EngineeringDashboard() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [approvals, setApprovals] = useState<OwnerApproval[]>([]);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [executionBlocked, setExecutionBlocked] = useState<boolean | null>(null);
@@ -48,10 +51,12 @@ export function EngineeringDashboard() {
         apiJson<{ projects: Project[] }>('/api/engineering/projects'),
         apiJson<{ agents: Agent[] }>('/api/engineering/agents'),
         apiJson<{ executionBlocked?: boolean }>('/api/security/emergency-stop'),
+        apiJson<{ approvals: OwnerApproval[] }>('/api/security/approvals'),
       ]);
       setProjects(results[0].projects ?? []);
       setAgents(results[1].agents ?? []);
       setExecutionBlocked(Boolean(results[2].executionBlocked));
+      setApprovals(results[3].approvals ?? []);
       const nextId = preferredId || selectedId || results[0].projects?.[0]?.id || '';
       setSelectedId(nextId);
       if (nextId) setDetail(await apiJson<ProjectDetail>('/api/engineering/projects/' + encodeURIComponent(nextId)));
@@ -106,6 +111,66 @@ export function EngineeringDashboard() {
     finally { setBusy(false); }
   };
 
+  const requestTaskApproval = async (item: WorkItem) => {
+    setBusy(true); setError('');
+    try {
+      await apiJson('/api/engineering/tasks/' + encodeURIComponent(item.id) + '/approval', { method: 'POST' });
+      await refresh(selectedId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Owner approval request failed.'); }
+    finally { setBusy(false); }
+  };
+
+  const releaseApprovedTask = async (item: WorkItem) => {
+    if (!item.approvalId) return;
+    setBusy(true); setError('');
+    try {
+      await apiJson('/api/engineering/tasks/' + encodeURIComponent(item.id) + '/release', {
+        method: 'POST', body: JSON.stringify({ approvalId: item.approvalId }),
+      });
+      await refresh(selectedId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Approved task release failed.'); }
+    finally { setBusy(false); }
+  };
+
+  const downloadWorkspaceFile = async (file: WorkspaceObject) => {
+    if (!selectedId) return;
+    setBusy(true); setError('');
+    try {
+      const result = await apiJson<{ url: string }>('/api/engineering/projects/' + encodeURIComponent(selectedId) +
+        '/files/' + encodeURIComponent(file.id) + '/download');
+      const link = document.createElement('a');
+      link.href = result.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Workspace download failed.'); }
+    finally { setBusy(false); }
+  };
+
+  const uploadWorkspaceFile = async (file?: File) => {
+    if (!file || !selectedId) return;
+    if (file.size < 1 || file.size > 512 * 1024) {
+      setError('Workspace files must be between 1 byte and 512 KB.');
+      return;
+    }
+    setBusy(true); setError('');
+    try {
+      const response = await apiFetch('/api/engineering/projects/' + encodeURIComponent(selectedId) + '/files', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'x-jerry-relative-path': file.name,
+          'x-jerry-file-type': file.type || 'application/octet-stream',
+        },
+        body: file,
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : 'Workspace upload failed.');
+      await refresh(selectedId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Workspace upload failed.'); }
+    finally { setBusy(false); }
+  };
+
   const createCheckpoint = async () => {
     if (!detail) return; setBusy(true); setError('');
     try {
@@ -155,12 +220,26 @@ export function EngineeringDashboard() {
           {projects.length > 0 && <select aria-label="Select engineering project" value={selectedId} onChange={event => { setSelectedId(event.target.value); void refresh(event.target.value); }} className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white">{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select>}
           {!detail && !loading && <p className="rounded-xl border border-dashed border-white/15 p-5 text-sm text-slate-400">No engineering project yet. Create one to begin tracking real work.</p>}
           {detail && <>
-            <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold text-white">{detail.project.name}</h4><p className="mt-1 text-xs text-slate-400">{detail.project.kind === 'new' ? 'New build' : 'Existing system'} · Updated {dateText(detail.project.updatedAt)}</p></div><button onClick={() => void createCheckpoint()} disabled={busy || executionBlocked !== false} className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"><GitBranch size={14} /> Create checkpoint</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold text-white">{detail.project.name}</h4><p className="mt-1 text-xs text-slate-400">{detail.project.kind === 'new' ? 'New build' : 'Existing system'} · Updated {dateText(detail.project.updatedAt)}</p></div><button type="button" onClick={() => void createCheckpoint()} disabled={busy || executionBlocked !== false || !detail.checkpointStorageAvailable} className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"><GitBranch size={14} /> Create checkpoint</button></div>
             <div className="space-y-2">
               {detail.workItems.map(item => <article key={item.id} className="rounded-xl border border-white/10 bg-slate-950/70 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h5 className="break-words text-sm font-semibold text-white">{item.title}</h5><p className="mt-1 text-xs text-slate-400">{item.agentRole.replaceAll('_', ' ')} · {item.dependsOn.length} dependencies</p></div><span className={'rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ' + (statusStyle[item.status] ?? statusStyle.queued)}>{item.status.replaceAll('_', ' ')}</span></div>
                 <p className="mt-2 text-xs leading-5 text-slate-300">{item.description}</p>
-                {item.approvalRequired && <p className="mt-2 flex items-center gap-1 text-xs text-orange-200"><ShieldAlert size={13} /> Owner approval required</p>}
+                {item.approvalRequired && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-orange-200"><ShieldAlert size={13} /> Owner approval required
+                  {(() => {
+                    const approval = approvals.find(value => value.id === item.approvalId);
+                    if (item.status === 'awaiting_approval' && approval?.status === 'approved' && !approval.consumedAt) {
+                      return <button onClick={() => void releaseApprovedTask(item)} disabled={busy || executionBlocked !== false} className="rounded-lg border border-emerald-400/30 px-2.5 py-1.5 text-emerald-200 disabled:opacity-40">Release approved task</button>;
+                    }
+                    if (item.status === 'awaiting_approval' && approval?.status === 'pending') {
+                      return <span className="text-slate-400">Decision pending in Security Approvals</span>;
+                    }
+                    if (['awaiting_approval', 'paused', 'interrupted'].includes(item.status)) {
+                      return <button onClick={() => void requestTaskApproval(item)} disabled={busy} className="rounded-lg border border-orange-400/30 px-2.5 py-1.5 text-orange-200 disabled:opacity-40">{item.approvalId ? 'Request fresh approval' : 'Request owner approval'}</button>;
+                    }
+                    return null;
+                  })()}
+                </div>}
                 {item.verification && <p className="mt-2 text-xs text-emerald-200">Evidence: {item.verification}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {item.status === 'queued' && <button onClick={() => void changeStatus(item, 'paused')} disabled={busy || executionBlocked !== false} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-300 disabled:opacity-40">Pause</button>}
@@ -169,6 +248,14 @@ export function EngineeringDashboard() {
                 </div>
               </article>)}
               {detail.workItems.length === 0 && <p className="rounded-xl border border-dashed border-white/15 p-4 text-sm text-slate-400">No work items recorded for this project yet.</p>}
+            </div>
+            <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/50 p-3">
+              <div className="flex items-center justify-between"><h5 className="text-sm font-semibold text-white">Saved checkpoints</h5><span className="text-xs text-slate-400">{detail.checkpoints.length}</span></div>
+              {detail.checkpoints.map(checkpoint => <div key={checkpoint.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2 text-xs">
+                <span className="text-slate-200">{checkpoint.label}</span>
+                <span className="text-slate-500">{dateText(checkpoint.createdAt)} · {Math.round((checkpoint.totalBytes ?? 0) / 1024)} KB</span>
+              </div>)}
+              {detail.checkpoints.length === 0 && <p className="text-xs text-slate-500">No saved checkpoints yet.</p>}
             </div>
           </>}
         </section>
@@ -188,6 +275,21 @@ export function EngineeringDashboard() {
             <select value={taskRole} onChange={event => setTaskRole(event.target.value)} className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white">{agents.map(agent => <option key={agent.role} value={agent.role}>{agent.label}</option>)}</select>
             <button disabled={busy || executionBlocked !== false} className="w-full rounded-xl border border-cyan-400/30 px-4 py-2.5 text-sm font-semibold text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40">Add to queue</button>
           </form>}
+          {detail && <section className="space-y-2 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
+            <h3 className="font-semibold text-white">Workspace files</h3>
+            <p className="text-xs leading-5 text-slate-400">Upload source files into Jerry's private project workspace. Each file is limited to 512 KB.</p>
+            {!detail.checkpointStorageAvailable && <p className="text-xs text-amber-200">Private storage credentials are not configured on the backend. Uploads and checkpoints remain disabled.</p>}
+            <input type="file" onChange={event => { void uploadWorkspaceFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} disabled={busy || executionBlocked !== false || !detail.checkpointStorageAvailable} className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-950 disabled:opacity-40" />
+            <div className="space-y-1 border-t border-white/5 pt-2">
+              {detail.workspaceObjects.map(file => <div key={file.id} className="flex items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate text-slate-200">{file.relativePath}</span>
+                <span className="flex shrink-0 items-center gap-2 text-slate-500">{Math.round(file.byteSize / 1024)} KB
+                  <button type="button" onClick={() => void downloadWorkspaceFile(file)} disabled={busy} className="rounded border border-white/10 px-2 py-1 text-cyan-200 disabled:opacity-40">Download</button>
+                </span>
+              </div>)}
+              {detail.workspaceObjects.length === 0 && <p className="text-xs text-slate-500">No workspace files uploaded yet.</p>}
+            </div>
+          </section>}
         </div>
       </div>
 

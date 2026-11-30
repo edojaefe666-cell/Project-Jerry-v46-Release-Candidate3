@@ -41,6 +41,12 @@ function canonicalize(value: unknown): unknown {
 function scopeHash(scope?: Record<string, unknown>): string | undefined {
   return scope ? sha256(JSON.stringify(canonicalize(scope))) : undefined;
 }
+
+export function hashSharedApprovalScope(scope: Record<string, unknown>): string {
+  const value = scopeHash(scope);
+  if (!value) throw new Error('An exact approval scope is required.');
+  return value;
+}
 function validate(action: SharedHighImpactAction, amountUsd: number | undefined, scope?: Record<string, unknown>): void {
   const financial: SharedHighImpactAction[] = ['outgoing_payment','bitcoin_transfer','purchase','subscription','contract','financial_commitment'];
   if (!financial.includes(action)) return;
