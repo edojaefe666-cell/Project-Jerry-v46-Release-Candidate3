@@ -84,19 +84,27 @@ function parseReview(entry: MemoryEntry, label: string): {
     const comparisons = reconciliation && Array.isArray(reconciliation.comparisons) ? reconciliation.comparisons : [];
     if (comparisons.length > 495) throw new Error(`${label} claim ${index + 1} has too many conflict candidates.`);
     const conflictCandidates = comparisons.flatMap((item): ConflictCandidate[] => {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
-      const pair = item as Record<string, unknown>;
-      if (pair.identityFingerprint !== undefined &&
-          (typeof pair.identityFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(pair.identityFingerprint))) {
-        throw new Error(`${label} claim ${index + 1} has a malformed conflict identity fingerprint.`);
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error(`${label} claim ${index + 1} contains a malformed conflict comparison.`);
       }
+      const pair = item as Record<string, unknown>;
+      if (pair.status === 'directionally_consistent' || pair.status === 'not_comparable') return [];
       if (!['contradiction_candidate', 'value_disagreement_candidate'].includes(String(pair.status)) ||
           typeof pair.leftAssertionId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(pair.leftAssertionId) ||
           typeof pair.rightAssertionId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(pair.rightAssertionId) ||
-          pair.leftAssertionId === pair.rightAssertionId || typeof pair.reason !== 'string' || !pair.reason.trim()) return [];
-      return [{ leftAssertionId: pair.leftAssertionId, rightAssertionId: pair.rightAssertionId,
+          pair.leftAssertionId === pair.rightAssertionId ||
+          (pair.identityFingerprint !== undefined &&
+            (typeof pair.identityFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(pair.identityFingerprint))) ||
+          typeof pair.reason !== 'string' || !pair.reason.trim() || pair.reason.length > 500) {
+        throw new Error(`${label} claim ${index + 1} contains malformed conflict metadata.`);
+      }
+      return [{
+        leftAssertionId: pair.leftAssertionId,
+        rightAssertionId: pair.rightAssertionId,
         ...(typeof pair.identityFingerprint === 'string' ? { identityFingerprint: pair.identityFingerprint } : {}),
-        status: pair.status as ConflictCandidate['status'], reason: pair.reason.slice(0, 500) }];
+        status: pair.status as ConflictCandidate['status'],
+        reason: pair.reason,
+      }];
     });
     conflictCandidateCount += conflictCandidates.length;
     if (conflictCandidateCount > 1_000) throw new Error(`${label} review has too many conflict candidates.`);
