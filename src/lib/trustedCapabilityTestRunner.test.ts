@@ -31,6 +31,25 @@ test('trusted runner signs failed suite results instead of trusting a caller out
   assert.equal(run.evidence.outcome, 'failed');
 });
 
+
+test('trusted runner refuses false, empty, or malformed success reports', async () => {
+  const invalidResults: unknown[] = [
+    false,
+    undefined,
+    null,
+    { passed: false, assertions: 4 },
+    { passed: true, assertions: 0 },
+    { passed: true },
+    [],
+  ];
+  for (const result of invalidResults) {
+    await assert.rejects(() => runTrustedCapabilitySuite({
+      suite: { ...suite, run: async () => result },
+      tenantId, agentId, now, verifierSecret: secret,
+    }), /did not return an explicit passing assertion report/);
+  }
+});
+
 test('trusted runner rejects missing secrets and malformed suite metadata', async () => {
   await assert.rejects(() => runTrustedCapabilitySuite({
     suite, tenantId, agentId, now, verifierSecret: 'short',
