@@ -1873,6 +1873,7 @@ async function startServer() {
         { message: body.prompt },
         tenantId,
         new PostgresAgentRepository(),
+        new PostgresAgentCapabilityVerificationRepository(),
       );
       const brainPrompt = preparedBrain.systemInstruction + '\n\n' + preparedBrain.prompt;
       const result = await generateWithModelFallback({
