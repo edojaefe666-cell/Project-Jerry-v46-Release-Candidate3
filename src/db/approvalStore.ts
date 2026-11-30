@@ -695,6 +695,7 @@ export async function consumeReservedApprovalInTransaction(
     action: SharedHighImpactAction;
     reservationId: string;
     scopeHash: string;
+    expectedScope: Record<string, unknown>;
   },
 ): Promise<boolean> {
   const result = await client.query(
@@ -702,9 +703,11 @@ export async function consumeReservedApprovalInTransaction(
      SET consumed_at=clock_timestamp(),reservation_id=NULL,reserved_at=NULL
      WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved'
        AND consumed_at IS NULL AND reservation_id=$4 AND scope_hash=$5
+       AND scope_json=$6::jsonb
        AND created_at >= clock_timestamp()-interval '15 minutes'
      RETURNING id`,
-    [input.id,input.ownerUid,input.action,input.reservationId,input.scopeHash],
+    [input.id,input.ownerUid,input.action,input.reservationId,input.scopeHash,
+      JSON.stringify(canonicalize(input.expectedScope))],
   );
   if (result.rowCount !== 1) return false;
   await audit(client,input.ownerUid,input.ownerUid,'approval.consumed',{
