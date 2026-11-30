@@ -19,7 +19,7 @@ function makeAgent(tenantId: UUID, agentKey: string): Agent {
     version: 1, tenantId, businessId: null, correlationId: randomUUID() as UUID,
     causationId: null, archivedAt: null, metadata: {},
     engineId: randomUUID() as UUID,
-    agentKey, name: 'Research specialist', status: 'available',
+    agentKey, name: 'Research specialist', status: 'paused',
     capabilityTags: ['research_intelligence'], executionMode: 'advisory',
     maxConcurrentTasks: 1,
   };
@@ -43,8 +43,10 @@ test('PostgreSQL agent repository persists owner agents and prevents cross-tenan
     assert.deepEqual(registered, agent);
     assert.deepEqual(await repository.get(agent.id, tenantId), agent);
     assert.equal(await repository.get(agent.id, otherTenantId), null);
-    assert.deepEqual(await repository.listAvailable(tenantId), [agent]);
+    assert.deepEqual(await repository.listAvailable(tenantId), []);
     assert.deepEqual(await repository.listAvailable(otherTenantId), []);
+    await assert.rejects(repository.register({ ...agent, status: 'available' }), /registration payload is invalid/);
+    await assert.rejects(repository.register({ ...agent, executionMode: 'preauthorized' }), /registration payload is invalid/);
     await assert.rejects(repository.register(agent), /duplicate key|unique constraint/i);
     await assert.rejects(repository.listAvailable(tenantId, 0), /limit must be/i);
   } finally {
