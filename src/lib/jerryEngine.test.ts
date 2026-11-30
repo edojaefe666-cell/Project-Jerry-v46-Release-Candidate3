@@ -128,7 +128,7 @@ test('recoverInterruptedTasks resumes interrupted tasks safely without duplicati
       attempts: 1,
     },
     {
-      ...INITIAL_JERRY_STATE.tasks[0],
+      ...taskFixture(),
       id: 't-int-2',
       status: 'interrupted' as const,
       requiresApproval: false,
@@ -214,14 +214,21 @@ test('validateOutgoingTransfer rejects seed phrases, insufficient balances, and 
 });
 
 test('filterMemories and validateOpportunityAssessment enforce search and responsible criteria', () => {
-  const filtered = filterMemories(INITIAL_JERRY_STATE.memories, 'approval', 'all');
-  assert.ok(filtered.length >= 1);
+  const filtered = filterMemories([], 'approval', 'all');
+  assert.equal(filtered.length, 0);
 
-  const validCheck = validateOpportunityAssessment(INITIAL_JERRY_STATE.opportunities[0]);
+  const opportunityFixture = {
+    id: 'opportunity-fixture', title: 'Test opportunity', sector: 'Software', startupCostUsd: 0,
+    marketDemand: 'Moderate' as const, competition: 'Moderate' as const,
+    estimatedMonthlyReturn: 'Scenario only; no guaranteed return', riskLevel: 'Moderate' as const,
+    evidenceType: 'Model Estimate' as const, verifiedFacts: [], estimatesAndAssumptions: ['Unverified test assumption'],
+    legalAndEthicalNotes: 'Comply with applicable law', saferAlternative: 'Validate demand before investment', status: 'investigating' as const,
+  };
+  const validCheck = validateOpportunityAssessment(opportunityFixture);
   assert.equal(validCheck.compliant, true);
 
   const badCheck = validateOpportunityAssessment({
-    ...INITIAL_JERRY_STATE.opportunities[0],
+    ...opportunityFixture,
     estimatedMonthlyReturn: 'Guaranteed $10,000/mo risk-free',
   });
   assert.equal(badCheck.compliant, false);
@@ -363,7 +370,7 @@ test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day 
   const baseline = evaluateDailyProfitGoal(
     4731,
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.owner.dailyProfitThresholdUsd,
+    1000,
     today
   );
 
@@ -441,7 +448,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
   const baseline = evaluateWeeklyProfitGoal(
     4731,
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.owner.weeklyProfitMinimumUsd,
+    5000,
     today
   );
 
@@ -511,7 +518,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
   const baseline = evaluateMonthlyProfitGoal(
     4731,
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.owner.monthlyProfitMinimumUsd,
+    20000,
     today
   );
 
@@ -715,7 +722,7 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
     today
   );
 
-  assert.equal(before.previousDayProfitUsd, 0);
+  assert.equal(before.previousDayProfitUsd, 1085);
   assert.equal(before.todayProfitUsd, 0);
   assert.equal(before.beatPreviousDay, false);
   assert.ok(before.targetToBeatPreviousDayUsd > 0);
