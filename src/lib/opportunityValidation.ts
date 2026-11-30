@@ -4,6 +4,7 @@ export interface OpportunityValidationFindingInput {
   observation: string;
   sourceTitle: string;
   sourceUri: string;
+  category?: 'customer_demand' | 'competitor' | 'pricing' | 'regulatory' | 'operations' | 'other';
 }
 
 export function addOpportunityValidationFinding(
@@ -21,7 +22,8 @@ export function addOpportunityValidationFinding(
   }
   if (typeof input.observation !== 'string' || !input.observation.trim() || input.observation.length > 3000 ||
       typeof input.sourceTitle !== 'string' || !input.sourceTitle.trim() || input.sourceTitle.length > 240 ||
-      typeof input.sourceUri !== 'string' || input.sourceUri.length > 2048) {
+      typeof input.sourceUri !== 'string' || input.sourceUri.length > 2048 ||
+      (input.category !== undefined && !['customer_demand', 'competitor', 'pricing', 'regulatory', 'operations', 'other'].includes(input.category))) {
     throw new Error('Validation finding fields are invalid.');
   }
   let url: URL;
@@ -46,6 +48,7 @@ export function addOpportunityValidationFinding(
       observation: input.observation.trim(),
       sourceTitle: input.sourceTitle.trim(),
       sourceUri: url.toString(),
+      ...(input.category ? { category: input.category } : {}),
       evidenceStatus: 'owner_supplied_reference_not_independently_verified' as const,
       recordedAt,
     }].slice(-maximumFindings),
@@ -71,4 +74,54 @@ export function decideOpportunityProjectProposal(
   return proposals.map((proposal, itemIndex) =>
     itemIndex === index ? { ...proposal, status: decision } : proposal
   );
+}
+
+export interface OpportunityEvidenceSummary {
+  totalFindings: number;
+  byCategory: Record<'customer_demand' | 'competitor' | 'pricing' | 'regulatory' | 'operations' | 'other' | 'uncategorized', number>;
+  distinctSourceCount: number;
+  evidenceStatus: 'owner_supplied_references_not_independently_verified';
+  interpretation: string[];
+}
+
+/** Counts evidence records only; it does not infer demand, market share or saturation. */
+export function summarizeOpportunityEvidence(
+  findings: NonNullable<OpportunityProjectProposal['validationFindings']>,
+): OpportunityEvidenceSummary {
+  if (!Array.isArray(findings) || findings.length > 500) {
+    throw new Error('Opportunity evidence summary input is invalid.');
+  }
+  const byCategory: OpportunityEvidenceSummary['byCategory'] = {
+    customer_demand: 0, competitor: 0, pricing: 0, regulatory: 0,
+    operations: 0, other: 0, uncategorized: 0,
+  };
+  const sources = new Set<string>();
+  for (const finding of findings) {
+    if (!finding || typeof finding.sourceUri !== 'string' ||
+        !['owner_supplied_reference_not_independently_verified'].includes(finding.evidenceStatus)) {
+      throw new Error('Opportunity evidence record is invalid.');
+    }
+    const category = finding.category ?? 'uncategorized';
+    if (!(category in byCategory)) throw new Error('Opportunity evidence category is invalid.');
+    byCategory[category as keyof typeof byCategory] += 1;
+    try {
+      const url = new URL(finding.sourceUri);
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error();
+      sources.add(url.origin + url.pathname);
+    } catch {
+      throw new Error('Opportunity evidence contains an invalid HTTPS source URL.');
+    }
+  }
+  return {
+    totalFindings: findings.length,
+    byCategory,
+    distinctSourceCount: sources.size,
+    evidenceStatus: 'owner_supplied_references_not_independently_verified',
+    interpretation: [
+      'Counts describe submitted notes and unique source URLs, not independently confirmed facts.',
+      'A competitor finding is not a market-share measurement and does not prove saturation.',
+      'Customer-demand notes do not establish willingness to pay or repeat purchase.',
+      'Review source quality, publication date, geographic fit and contradictory evidence before decisions.',
+    ],
+  };
 }
