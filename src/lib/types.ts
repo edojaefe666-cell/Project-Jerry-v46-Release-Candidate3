@@ -528,6 +528,11 @@ export interface OpportunityProjectProposal {
     assessedAt: string;
     result: import('./businessFeasibilityEngine.ts').BusinessFeasibility;
   };
+  /** Advisory ranking generated from server-retrieved market evidence and stored owner assumptions. */
+  rankingAssessment?: {
+    assessedAt: string;
+    result: import('./globalOpportunityRanking.ts').GlobalOpportunityRankingResult;
+  };
   validationFindings?: Array<{
     id: string;
     observation: string;
