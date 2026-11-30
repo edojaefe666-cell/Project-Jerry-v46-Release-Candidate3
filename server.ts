@@ -1712,7 +1712,8 @@ async function startServer() {
       const evidenceLineage = [...byIdentity.values()].flatMap(group =>
         group.slice(1).map((record, index) => compareOpportunityAlertEvidence(
           { ...group[index], alertId: record.alertId }, record,
-        )));
+        ))).sort((a, b) => Date.parse(b.currentRecordedAt ?? b.previousRecordedAt) -
+          Date.parse(a.currentRecordedAt ?? a.previousRecordedAt));
       const lastEntry = visibleEntries[visibleEntries.length - 1];
       const nextCursor = hasMore && lastEntry
         ? encodeMemoryPageCursor({ createdAt: lastEntry.createdAt, id: lastEntry.id })
