@@ -55,8 +55,10 @@ export function PrivateFileVault() {
       setMessage('Choose a file smaller than 8 MB.');
       return;
     }
-    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain'].includes(selectedFile.type)) {
-      setMessage('Supported formats: JPEG, PNG, WebP, PDF and plain text.');
+    const lowerName = selectedFile.name.toLowerCase();
+    const inferredType = lowerName.endsWith('.pdf') ? 'application/pdf' : lowerName.endsWith('.txt') ? 'text/plain' : lowerName.endsWith('.md') ? 'text/markdown' : lowerName.endsWith('.epub') ? 'application/epub+zip' : lowerName.endsWith('.docx') ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : selectedFile.type;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(inferredType)) {
+      setMessage('Supported formats: JPEG, PNG, WebP, PDF, TXT, Markdown, EPUB and DOCX.');
       return;
     }
     setBusy(true);
@@ -66,7 +68,7 @@ export function PrivateFileVault() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
-          'X-Jerry-File-Type': selectedFile.type,
+          'X-Jerry-File-Type': inferredType,
           'X-Jerry-File-Name': selectedFile.name,
         },
         body: selectedFile,
@@ -138,7 +140,7 @@ export function PrivateFileVault() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input
           type="file"
-          accept="image/jpeg,image/png,image/webp,application/pdf,text/plain"
+          accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,text/markdown,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.txt,.md,.epub,.docx"
           onChange={handleChooseFile}
           aria-label="Choose a private file"
           className="min-w-0 flex-1 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-xs file:font-medium file:text-slate-700"

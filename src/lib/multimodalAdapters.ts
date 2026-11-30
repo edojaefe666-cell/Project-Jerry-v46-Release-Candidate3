@@ -118,15 +118,24 @@ export async function analyzeImageWithModelFallback(options: VisionAnalysisOptio
 }
 
 export interface SpeechSynthesisOptions {
-  text: string; voice?: string; style?: string; configuration: ProviderConfiguration;
+  text: string; voice?: string; style?: string; language?: string; configuration: ProviderConfiguration;
   googleModel?: string; openaiModel?: string; timeoutMs?: number; fetchImpl?: typeof fetch; signal?: AbortSignal; ownerUid?: string;
 }
 export interface AudioTranscriptionOptions {
-  audioBase64: string; mimeType: string; configuration: ProviderConfiguration;
+  audioBase64: string; mimeType: string; language?: string; configuration: ProviderConfiguration;
   googleModel?: string; openaiModel?: string; timeoutMs?: number; fetchImpl?: typeof fetch; signal?: AbortSignal; ownerUid?: string;
 }
 export interface AudioResult { audioBase64: string; mimeType: string; provider: ModelProvider; model: string }
 export interface TranscriptionResult { transcript: string; provider: ModelProvider; model: string }
+
+function validateLanguageHint(language?: string): string | undefined {
+  if (language === undefined) return undefined;
+  const value = language.trim();
+  if (!value || value.length > 35 || !/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(value)) {
+    throw new Error('Language must be a valid short language or locale tag, such as ar, ha, yo, ig, sw or ar-EG.');
+  }
+  return value;
+}
 
 function validAudioPayload(value: string, maximum = 20_000_000): boolean {
   return /^[A-Za-z0-9+/]+={0,2}$/.test(value) && value.length > 0 && value.length <= maximum;
@@ -136,6 +145,7 @@ function validAudioPayload(value: string, maximum = 20_000_000): boolean {
 export async function synthesizeSpeechWithModelFallback(options: SpeechSynthesisOptions): Promise<AudioResult> {
   const text = options.text.trim();
   if (!text || text.length > 8_000) throw new Error('Speech text must contain 1–8000 characters.');
+  const language = validateLanguageHint(options.language);
   const routes = resolveModelRoute('speech', options.configuration);
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = Math.min(60_000, Math.max(1_000, options.timeoutMs ?? 30_000));
@@ -156,7 +166,7 @@ export async function synthesizeSpeechWithModelFallback(options: SpeechSynthesis
           return await fetchUnderOwnerLease(options.ownerUid, async () => {
             const response = await fetchImpl('https://api.openai.com/v1/audio/speech', {
               method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-              body: JSON.stringify({ model, input: text, voice: ['alloy','ash','ballad','coral','echo','fable','onyx','nova','sage','shimmer','verse','marin','cedar'].includes(options.voice || '') ? options.voice : 'onyx', instructions: options.style || 'Speak clearly in a calm, warm, confident tone.', response_format: 'mp3' }),
+              body: JSON.stringify({ model, input: text, voice: ['alloy','ash','ballad','coral','echo','fable','onyx','nova','sage','shimmer','verse','marin','cedar'].includes(options.voice || '') ? options.voice : 'onyx', instructions: [language ? `Speak in ${language}.` : '', options.style || 'Speak clearly in a calm, warm, confident tone.'].filter(Boolean).join(' '), response_format: 'mp3' }),
               signal: request.signal,
             });
             if (request.signal.aborted) {
@@ -184,7 +194,7 @@ export async function synthesizeSpeechWithModelFallback(options: SpeechSynthesis
         const model = options.googleModel || 'gemini-2.5-flash-preview-tts';
         const body = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           { 'content-type': 'application/json', 'x-goog-api-key': key },
-          { contents: [{ parts: [{ text: `Speak in this style: ${options.style || 'calm, warm, confident'}. Text: ${text}` }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice || 'Charon' } } } } },
+          { contents: [{ parts: [{ text: `Speak in ${language || 'the language of the supplied text'}. Style: ${options.style || 'calm, warm, confident'}. Text: ${text}` }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice || 'Charon' } } } } },
           timeoutMs, fetchImpl, options.signal, options.ownerUid);
         const part = body.candidates?.[0]?.content?.parts?.find((p: any) => typeof p.inlineData?.data === 'string');
         if (!part?.inlineData?.data || !validAudioPayload(part.inlineData.data)) throw new Error('Provider returned no valid audio.');
@@ -198,6 +208,7 @@ export async function synthesizeSpeechWithModelFallback(options: SpeechSynthesis
 /** Transcribes uploaded audio using configured Google or OpenAI providers. */
 export async function transcribeAudioWithModelFallback(options: AudioTranscriptionOptions): Promise<TranscriptionResult> {
   if (!validAudioPayload(options.audioBase64, 10_000_000)) throw new Error('Invalid or oversized audio payload.');
+  const language = validateLanguageHint(options.language);
   if (!/^audio\/(webm|wav|mpeg|mp4|ogg|mp3|m4a|x-m4a|flac)$/i.test(options.mimeType)) throw new Error('Unsupported audio media type.');
   const routes = resolveModelRoute('transcription', options.configuration);
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -216,7 +227,7 @@ export async function transcribeAudioWithModelFallback(options: AudioTranscripti
         const model = options.googleModel || route.model;
         const body = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
           { 'content-type': 'application/json', 'x-goog-api-key': key },
-          { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: options.mimeType, data: options.audioBase64 } }, { text: 'Transcribe the spoken audio accurately. Return only the transcript.' }] }] },
+          { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: options.mimeType, data: options.audioBase64 } }, { text: `Transcribe the spoken audio accurately${language ? ` in ${language}` : ' in the spoken language'}. Preserve the original script and return only the transcript.` }] }] },
           timeoutMs, fetchImpl, options.signal, options.ownerUid);
         const transcript = body.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('').trim();
         if (typeof transcript !== 'string' || !transcript) throw new Error('Provider returned no transcript.');
@@ -232,6 +243,7 @@ export async function transcribeAudioWithModelFallback(options: AudioTranscripti
         const extension = options.mimeType.includes('webm') ? 'webm' : options.mimeType.includes('wav') ? 'wav' : options.mimeType.includes('ogg') ? 'ogg' : options.mimeType.includes('mp4') || options.mimeType.includes('m4a') ? 'm4a' : 'mp3';
         const form = new FormData();
         form.append('model', model);
+        if (language && /^[A-Za-z]{2}$/.test(language)) form.append('language', language.toLowerCase());
         form.append('file', new Blob([bytes], { type: options.mimeType }), `recording.${extension}`);
         const request = createRequestAbort(options.signal, timeoutMs);
         try {

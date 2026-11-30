@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
+import { createSelfUpgradeIntegrity, isSelfUpgradeApprovalReady } from './src/lib/selfUpgradeIntegrity.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
@@ -44,6 +45,9 @@ import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
 import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
 import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
+import { createExecutionDraftFromGoalPlan } from './src/lib/goalPlanExecutionBridge.ts';
+import { buildCanonicalTasksFromExecutionDraft } from './src/lib/goalPlanTaskRecords.ts';
+import type { ExecutionGoal } from './src/lib/goalExecutionControlPlane.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -80,9 +84,13 @@ import { buildOpportunityGoal, linkOpportunityGoal } from './src/lib/opportunity
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
+import { extractBookDocument } from './src/lib/bookDocumentExtraction.ts';
+import { buildBookChunkAnalysisPrompt, bookChunkAnalysisSystemInstruction, parseBookChunkAnalysis } from './src/lib/bookLearningAnalysis.ts';
+import { createBookCodeUpgradeFingerprint, enrichBookLessonMemoryEntry, finalizeBookLearning, splitBookTextIntoChunks, type BookChunkAnalysis, type BookSource } from './src/lib/bookLearning.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import {
   getWorkspaceForUser,
   saveDailySummaryForUser,
@@ -336,7 +344,7 @@ async function startServer() {
   const storageOwnerPrefix = (ownerUid: string): string =>
     `owners/${createHash('sha256').update(ownerUid, 'utf8').digest('hex')}/uploads/`;
   const allowedStorageContentTypes = new Set([
-    'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain',
+    'image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ]);
   const sanitizeStorageFileName = (value: unknown): string => {
     const candidate = typeof value === 'string' ? value : 'file';
@@ -1257,6 +1265,8 @@ async function startServer() {
   const goalPlanRateLimit = createSharedOwnerRateLimiter('goal-plan', 10, 60_000);
   const opportunityRateLimit = createSharedOwnerRateLimiter('opportunity', 10, 60_000);
   const voiceRateLimit = createSharedOwnerRateLimiter('voice', 20, 60_000);
+  const bookLearningRateLimit = createSharedOwnerRateLimiter('book-learning', 150, 60 * 60_000);
+  const bookTextCache = new Map<string, { text: string; book: BookSource }>();
 
   const encryptSecurityBackup = (payload: unknown, passphrase: string): string => {
     const salt = randomBytes(16);
@@ -1633,9 +1643,9 @@ async function startServer() {
         return;
       }
       const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 50;
-      const entries = await searchMemoryForUser(uid, email, {
+      const entries = (await searchMemoryForUser(uid, email, {
         query, category, area: area as import('./src/lib/types.ts').JerryMemoryArea | undefined, limit: limitRaw,
-      });
+      })).filter(entry => !entry.tags.includes('book-chunk-analysis') && !entry.tags.includes('book-learning-progress'));
       res.json({ entries, count: entries.length });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Memory search failed.' });
@@ -1650,6 +1660,457 @@ async function startServer() {
       res.status(200).json({ entry, persisted: true });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Memory persistence failed.' });
+    }
+  });
+
+  // Owner-only book learning: retrieve an existing private-vault file, extract
+  // selectable PDF/TXT/Markdown text, analyse every bounded chunk via Jerry's
+  // provider-neutral router, deduplicate against shared knowledge, then persist
+  // lessons and review-only upgrade proposals in the existing three-area memory.
+  // Resumable book learning processes exactly one bounded source chunk per
+  // authenticated request. Chunk analyses and progress are persisted in shared
+  // owner memory, so mobile disconnects, app restarts and worker restarts can resume.
+  app.post('/api/book-learning/process', requireAuth, requireExecutionEnabled, bookLearningRateLimit, async (req: AuthRequest, res) => {
+    const body = req.body as { fileId?: unknown; title?: unknown; author?: unknown };
+    if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.fileId !== 'string' ||
+        !/^[0-9a-f-]{36}$/i.test(body.fileId)) {
+      res.status(400).json({ error: 'Choose a valid file from Jerry Private File Vault.' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    const execution = await registerSharedExecution();
+    let progressRecord: MemoryEntry | null = null;
+    let processedChunkIds: string[] = [];
+    let book: BookSource | null = null;
+    const cancelOnDisconnect = () => {
+      if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Book learning chunk client disconnected');
+    };
+    res.once('close', cancelOnDisconnect);
+    try {
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry emergency stop interrupted book learning.', status: 'cancelled' });
+        return;
+      }
+      const metadata = await getStorageObjectByIdForUser(uid, email, body.fileId);
+      if (!metadata) {
+        res.status(404).json({ error: 'The selected private file was not found in this owner workspace.' });
+        return;
+      }
+      if (!['application/pdf', 'text/plain', 'text/markdown', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(metadata.contentType) &&
+          !/\.(pdf|txt|md|epub|docx)$/i.test(metadata.fileName)) {
+        res.status(415).json({ error: 'Book learning supports selectable-text PDF, TXT, Markdown, EPUB and DOCX files. Scanned-PDF OCR is not yet available.' });
+        return;
+      }
+
+      const cacheKey = `${uid}:${metadata.id}`;
+      let cached = bookTextCache.get(cacheKey);
+      if (!cached) {
+        const signed = createNeonStoragePresignedUrl({
+          method: 'GET', bucket: storageBucket, objectKey: metadata.objectKey, expiresInSeconds: 120,
+        });
+        const downloaded = await fetch(signed.url, { signal: AbortSignal.any([execution.signal, AbortSignal.timeout(30_000)]) });
+        if (!downloaded.ok) throw new Error('Jerry could not retrieve the selected private book file.');
+        const bytes = new Uint8Array(await downloaded.arrayBuffer());
+        if (bytes.byteLength !== metadata.byteSize) throw new Error('Private book file size did not match its stored metadata.');
+        const extracted = extractBookDocument({ bytes, fileName: metadata.fileName, contentType: metadata.contentType });
+        if (extracted.warnings.length) {
+          res.status(422).json({
+            error: 'PDF extraction skipped one or more content streams. Jerry will not claim complete book coverage; use a text-exported copy.',
+            warnings: extracted.warnings, extractedCharacters: extracted.text.length,
+          });
+          return;
+        }
+        if (extracted.text.length > 1_400_000) {
+          res.status(413).json({ error: 'This book is larger than the current safe analysis limit of 1.4 million extracted characters.' });
+          return;
+        }
+        const requestedTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 240) : '';
+        const requestedAuthor = typeof body.author === 'string' ? body.author.trim().slice(0, 160) : '';
+        book = {
+          id: metadata.id,
+          title: requestedTitle || metadata.fileName.replace(/\.(pdf|txt|md|epub|docx)$/i, '').slice(0, 240),
+          ...(requestedAuthor ? { author: requestedAuthor } : {}),
+          fileName: metadata.fileName, language: 'auto-detect',
+        };
+        cached = { text: extracted.text, book };
+        bookTextCache.set(cacheKey, cached);
+        while (bookTextCache.size > 3) bookTextCache.delete(bookTextCache.keys().next().value as string);
+      } else {
+        book = cached.book;
+      }
+      const sourceChunks = splitBookTextIntoChunks(book.id, cached.text);
+      if (sourceChunks.length > 120) {
+        res.status(413).json({ error: 'This book requires more than 120 model-analysis chunks. Use a shorter or chapter-sized file.' });
+        return;
+      }
+
+      const progressId = `book-progress-${createHash('sha256').update(`${uid}:${metadata.id}`).digest('hex').slice(0, 48)}`;
+      const progressEntries = await searchMemoryForUser(uid, email, {
+        area: 'mission_projects', category: 'workflow', query: `book-id:${metadata.id}`, limit: 100,
+      });
+      progressRecord = progressEntries.find(entry => entry.id === progressId) ?? null;
+      let savedProgress: Record<string, unknown> = {};
+      if (progressRecord) {
+        savedProgress = JSON.parse(progressRecord.content) as Record<string, unknown>;
+        if (savedProgress.schemaVersion !== 1 || savedProgress.bookId !== metadata.id ||
+            savedProgress.totalChunks !== sourceChunks.length) {
+          throw new Error('Saved book progress does not match the selected source file. No existing learning data was overwritten.');
+        }
+        if (savedProgress.status === 'completed') {
+          res.json({
+            status: 'completed', book: { title: String(savedProgress.bookTitle ?? book.title) },
+            totalChunks: sourceChunks.length, processedChunks: sourceChunks.length,
+            sourceCoverage: 'complete', newLessons: 0, enrichedLessons: 0,
+            matchedLessons: [], proposals: [], alreadyLearned: true, codeChangesApplied: false,
+          });
+          return;
+        }
+        if (typeof savedProgress.bookTitle === 'string' && savedProgress.bookTitle.trim()) {
+          book = { ...book, title: savedProgress.bookTitle };
+          cached = { ...cached, book };
+          bookTextCache.set(cacheKey, cached);
+        }
+        if (typeof savedProgress.author === 'string' && savedProgress.author.trim()) {
+          book = { ...book, author: savedProgress.author };
+          cached = { ...cached, book };
+          bookTextCache.set(cacheKey, cached);
+        }
+      } else {
+        progressRecord = {
+          id: progressId, category: 'workflow', area: 'mission_projects',
+          title: `Book learning progress: ${book.title.slice(0, 180)}`,
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, author: book.author ?? null,
+            status: 'processing', totalChunks: sourceChunks.length, processedChunks: 0,
+            processedChunkIds: [], sourceCoverage: 'incomplete', startedAt: new Date().toISOString() }),
+          outcome: 'insight', tags: ['book-learning-progress', `book-id:${book.id}`],
+          createdAt: new Date().toISOString(),
+        };
+        await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+      }
+
+      const currentProgress = JSON.parse(progressRecord!.content) as Record<string, unknown>;
+      if (currentProgress.status !== 'processing') {
+        progressRecord = {
+          ...progressRecord!,
+          content: JSON.stringify({ ...currentProgress, status: 'processing', updatedAt: new Date().toISOString() }),
+        };
+        await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+      }
+
+      const chunkEntries = await searchMemoryForUser(uid, email, {
+        area: 'mission_projects', category: 'workflow', query: `book-id:${book.id}`, limit: 200,
+      });
+      const analysisByIndex = new Map<number, BookChunkAnalysis>();
+      for (const entry of chunkEntries) {
+        if (!entry.tags.includes('book-chunk-analysis') || !entry.tags.includes(`book-id:${book.id}`)) continue;
+        const envelope = JSON.parse(entry.content) as {
+          schemaVersion?: number; bookId?: string; chunkId?: string; index?: number;
+          compression?: string; analysisGzip?: string;
+        };
+        if (envelope.schemaVersion !== 1 || envelope.bookId !== book.id ||
+            !Number.isSafeInteger(envelope.index) || typeof envelope.analysisGzip !== 'string' ||
+            envelope.compression !== 'gzip+base64') {
+          throw new Error('A saved book chunk analysis failed its integrity checks.');
+        }
+        const decoded = gunzipSync(Buffer.from(envelope.analysisGzip, 'base64'), { maxOutputLength: 256 * 1024 }).toString('utf8');
+        const analysis = JSON.parse(decoded) as BookChunkAnalysis;
+        const sourceChunk = sourceChunks[envelope.index!];
+        if (!sourceChunk || sourceChunk.id !== envelope.chunkId ||
+            !Array.isArray(analysis.lessons) || !Array.isArray(analysis.upgradeSuggestions)) {
+          throw new Error('A saved book chunk analysis does not match the source chunk sequence.');
+        }
+        analysisByIndex.set(envelope.index!, analysis);
+      }
+      processedChunkIds = sourceChunks.filter(chunk => analysisByIndex.has(chunk.index)).map(chunk => chunk.id);
+      const nextChunk = sourceChunks.find(chunk => !analysisByIndex.has(chunk.index));
+      if (nextChunk) {
+        if (execution.signal.aborted || isEmergencyStopActive()) {
+          res.status(423).json({ error: 'Jerry emergency stop interrupted book learning.', status: 'cancelled' });
+          return;
+        }
+        const generated = await generateWithModelFallback({
+          task: 'research',
+          systemInstruction: bookChunkAnalysisSystemInstruction(),
+          prompt: buildBookChunkAnalysisPrompt(book, nextChunk),
+          configuration: providerConfigurationFromEnvironment(process.env),
+          ownerUid: uid, signal: execution.signal, timeoutMs: 45_000,
+        });
+        const analysis = parseBookChunkAnalysis(generated.text);
+        const analysisGzip = gzipSync(Buffer.from(JSON.stringify(analysis), 'utf8')).toString('base64');
+        const chunkEntry: MemoryEntry = {
+          id: `book-chunk-${createHash('sha256').update(`${uid}:${book.id}:${nextChunk.index}`).digest('hex').slice(0, 48)}`,
+          category: 'workflow', area: 'mission_projects',
+          title: `Book chunk analysis ${nextChunk.index + 1}: ${book.title}`.slice(0, 240),
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, chunkId: nextChunk.id,
+            index: nextChunk.index, compression: 'gzip+base64', analysisGzip }),
+          outcome: 'insight',
+          tags: ['book-chunk-analysis', `book-id:${book.id}`, `chunk-index:${nextChunk.index}`],
+          createdAt: new Date().toISOString(),
+        };
+        if (chunkEntry.content.length > 19_500) throw new Error('The validated chunk analysis is too large to persist safely.');
+        processedChunkIds = [...processedChunkIds, nextChunk.id];
+        progressRecord = {
+          ...progressRecord!,
+          content: JSON.stringify({ schemaVersion: 1, bookId: book.id, bookTitle: book.title, author: book.author ?? null,
+            status: 'processing', totalChunks: sourceChunks.length, processedChunks: processedChunkIds.length,
+            processedChunkIds, sourceCoverage: 'incomplete', updatedAt: new Date().toISOString() }),
+        };
+        await withSharedExecutionLease(async () => {
+          if (execution.signal.aborted || isEmergencyStopActive()) throw new Error('Jerry emergency stop blocked book chunk persistence.');
+          await saveMemoryEntryForUser(uid, email, chunkEntry);
+          await saveMemoryEntryForUser(uid, email, progressRecord!);
+        });
+        await deliverWithSharedExecutionLease(execution, res, () => res.json({
+          status: 'processing', book: { title: book!.title }, totalChunks: sourceChunks.length,
+          processedChunks: processedChunkIds.length, sourceCoverage: 'incomplete',
+          nextChunk: nextChunk.index + 1, codeChangesApplied: false,
+        }));
+        return;
+      }
+
+      if (analysisByIndex.size !== sourceChunks.length) {
+        throw new Error('Jerry cannot finalize book learning until every unique chunk analysis is persisted.');
+      }
+      const analyses = sourceChunks.map(chunk => analysisByIndex.get(chunk.index)!);
+      const existingLessons: MemoryEntry[] = [];
+      let lessonCursor: { createdAt: string; id: string } | undefined;
+      let lessonHistoryComplete = false;
+      for (let page = 0; page < 51; page += 1) {
+        const batch = await searchMemoryForUser(uid, email, {
+          area: 'knowledge_experience', category: 'lesson', limit: 1000, before: lessonCursor,
+        });
+        existingLessons.push(...batch);
+        if (batch.length < 1000) { lessonHistoryComplete = true; break; }
+        const last = batch[batch.length - 1];
+        lessonCursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!lessonHistoryComplete) throw new Error('Jerry has more than 50,000 saved knowledge lessons. Book learning stopped rather than deduplicating against an incomplete memory history.');
+      const existingProposalEntries: MemoryEntry[] = [];
+      let proposalCursor: { createdAt: string; id: string } | undefined;
+      let proposalHistoryComplete = false;
+      for (let page = 0; page < 21; page += 1) {
+        const batch = await searchMemoryForUser(uid, email, {
+          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+          limit: 1000, before: proposalCursor,
+        });
+        existingProposalEntries.push(...batch);
+        if (batch.length < 1000) { proposalHistoryComplete = true; break; }
+        const last = batch[batch.length - 1];
+        proposalCursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!proposalHistoryComplete) throw new Error('Jerry has more than 20,000 saved book-upgrade proposals. Book learning stopped rather than skipping duplicate checks.');
+      const existingProposalFingerprints: string[] = [];
+      for (const entry of existingProposalEntries) {
+        try {
+          const saved = JSON.parse(entry.content) as { proposal?: Record<string, unknown> };
+          if (saved.proposal && typeof saved.proposal === 'object') existingProposalFingerprints.push(createBookCodeUpgradeFingerprint(saved.proposal as any));
+        } catch { /* unrelated workflow memory remains untouched */ }
+      }
+      const result = finalizeBookLearning({
+        book, analyses, processedChunkIds, totalChunks: sourceChunks.length, existingLessons,
+        existingUpgradeFingerprints: existingProposalFingerprints,
+        createId: (kind, index) => `book-${kind}-${createHash('sha256').update(`${uid}:${metadata.id}:${kind}:${index}`).digest('hex').slice(0, 48)}`,
+        createdAt: new Date().toISOString(),
+      });
+      const proposalRecords = result.codeUpgradeProposals.map(proposal => {
+        const digest = createHash('sha256').update(JSON.stringify(proposal), 'utf8').digest('hex');
+        const id = `book-proposal-${createHash('sha256').update(`${uid}:${proposal.id}`).digest('hex').slice(0, 48)}`;
+        return {
+          id, digest,
+          entry: {
+            id, category: 'workflow' as const, area: 'mission_projects' as const,
+            title: `Book code upgrade proposal: ${proposal.title}`.slice(0, 240),
+            content: JSON.stringify({ schemaVersion: 1, status: 'pending_owner_approval', digest, sourceBookTitle: book!.title, proposal }),
+            outcome: 'insight' as const,
+            tags: ['book-code-upgrade', 'owner-review-required', `book-id:${book!.id}`],
+            createdAt: new Date().toISOString(),
+          },
+        };
+      });
+      const persisted = await withSharedExecutionLease(async () => {
+        if (execution.signal.aborted || isEmergencyStopActive()) throw new Error('Jerry emergency stop blocked book lesson persistence.');
+        const newLessonEntries = [...result.newLessonEntries];
+        const enrichedExisting = new Map<string, MemoryEntry>();
+        for (const match of result.matchedLessons) {
+          if (match.disposition !== 'merge_into_existing') continue;
+          try {
+            if (match.matchedMemoryId.startsWith('new:')) {
+              const index = Number(match.matchedMemoryId.slice(4));
+              if (Number.isSafeInteger(index) && newLessonEntries[index]) newLessonEntries[index] = enrichBookLessonMemoryEntry(newLessonEntries[index], book!, match.candidate);
+            } else {
+              const existing = existingLessons.find(entry => entry.id === match.matchedMemoryId);
+              if (existing) enrichedExisting.set(existing.id, enrichBookLessonMemoryEntry(existing, book!, match.candidate));
+            }
+          } catch { /* preserve original lesson if bounded enrichment cannot be safely appended */ }
+        }
+        const lessons = [];
+        for (const entry of newLessonEntries) lessons.push(await saveMemoryEntryForUser(uid, email, entry));
+        for (const entry of enrichedExisting.values()) lessons.push(await saveMemoryEntryForUser(uid, email, entry));
+        const enrichedLessons = enrichedExisting.size + newLessonEntries.filter((entry, index) => entry !== result.newLessonEntries[index]).length;
+        const proposals = [];
+        for (const record of proposalRecords) proposals.push(await saveMemoryEntryForUser(uid, email, record.entry));
+        progressRecord = {
+          ...progressRecord!,
+          content: JSON.stringify({ schemaVersion: 1, bookId: book!.id, bookTitle: book!.title, status: 'completed',
+            totalChunks: result.totalChunks, processedChunks: result.processedChunkIds.length,
+            processedChunkIds: result.processedChunkIds, sourceCoverage: 'complete', completedAt: new Date().toISOString() }),
+        };
+        await saveMemoryEntryForUser(uid, email, progressRecord);
+        return { lessons, proposals, enrichedLessons };
+      });
+      bookTextCache.delete(cacheKey);
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        status: 'completed', book, sourceFormat: metadata.contentType, extractedCharacters: cached!.text.length,
+        totalChunks: result.totalChunks, processedChunks: result.processedChunkIds.length,
+        sourceCoverage: result.sourceCoverage, newLessons: result.newLessonEntries.length,
+        enrichedLessons: persisted.enrichedLessons,
+        matchedLessons: result.matchedLessons.map(match => ({
+          title: match.candidate.title, matchedMemoryId: match.matchedMemoryId,
+          disposition: match.disposition, similarity: match.similarity,
+        })),
+        proposals: persisted.proposals.map((entry, index) => ({
+          id: entry.id, digest: proposalRecords[index].digest,
+          proposal: result.codeUpgradeProposals[index], status: 'pending_owner_approval',
+        })),
+        persisted: true, codeChangesApplied: false,
+      }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Book learning failed.';
+      if (progressRecord) {
+        try {
+          const previous = JSON.parse(progressRecord.content) as Record<string, unknown>;
+          progressRecord = {
+            ...progressRecord,
+            content: JSON.stringify({ ...previous, status: 'interrupted', processedChunks: processedChunkIds.length,
+              processedChunkIds, sourceCoverage: 'incomplete', failureReason: message.slice(0, 180),
+              updatedAt: new Date().toISOString() }),
+          };
+          await withSharedExecutionLease(() => saveMemoryEntryForUser(uid, email, progressRecord!));
+        } catch { /* emergency stop or database outage must not be bypassed to write progress */ }
+      }
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        if (!res.headersSent) res.status(423).json({ error: 'Jerry emergency stop interrupted book learning.', status: 'cancelled' });
+        return;
+      }
+      res.status(/provider|model|quota|configured/i.test(message) ? 503 : 422).json({
+        error: message.slice(0, 240), sourceCoverage: 'incomplete', persisted: false, resumable: true,
+      });
+    } finally {
+      res.off('close', cancelOnDisconnect);
+      execution.release();
+    }
+  });
+
+  app.get('/api/book-learning/progress', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const entries = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+        area: 'mission_projects', category: 'workflow', query: 'book-learning-progress', limit: 20,
+      });
+      const progress = entries.flatMap(entry => {
+        try {
+          const record = JSON.parse(entry.content) as Record<string, unknown>;
+          if (record.schemaVersion !== 1 || typeof record.bookId !== 'string') return [];
+          const updatedAt = record.updatedAt ?? record.completedAt ?? record.startedAt;
+          const stale = record.status === 'processing' && typeof updatedAt === 'string' &&
+            Date.now() - Date.parse(updatedAt) > 120_000;
+          return [{ id: entry.id, bookId: record.bookId, bookTitle: record.bookTitle,
+            status: stale ? 'interrupted' : record.status, totalChunks: record.totalChunks, processedChunks: record.processedChunks,
+            sourceCoverage: record.status === 'completed' ? 'complete' : 'incomplete', updatedAt }];
+        } catch { return []; }
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ progress });
+    } catch { res.status(503).json({ error: 'Book reading progress is unavailable.' }); }
+  });
+
+  app.get('/api/book-learning/proposals', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const entries: MemoryEntry[] = [];
+      let cursor: { createdAt: string; id: string } | undefined;
+      let historyComplete = false;
+      for (let page = 0; page < 21; page += 1) {
+        const batch = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+          area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+          limit: 1000, before: cursor,
+        });
+        entries.push(...batch);
+        if (batch.length < 1000) { historyComplete = true; break; }
+        const last = batch[batch.length - 1];
+        cursor = { createdAt: last.createdAt, id: last.id };
+      }
+      if (!historyComplete) {
+        res.status(503).json({ error: 'Book proposal history exceeds the safe review limit. No partial proposal list was returned.' });
+        return;
+      }
+      const proposals = entries.flatMap(entry => {
+        try {
+          const saved = JSON.parse(entry.content) as { schemaVersion?: number; status?: string; digest?: string; sourceBookTitle?: string; proposal?: unknown };
+          if (saved.schemaVersion !== 1 || !saved.proposal || typeof saved.proposal !== 'object') return [];
+          return [{ id: entry.id, title: entry.title, status: saved.status, digest: saved.digest, sourceBookTitle: saved.sourceBookTitle, proposal: saved.proposal }];
+        } catch { return []; }
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ proposals });
+    } catch {
+      res.status(503).json({ error: 'Book upgrade proposals are unavailable.' });
+    }
+  });
+
+  app.post('/api/book-learning/proposals/:id/decision', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const decisionBody = req.body as { decision?: unknown; digest?: unknown };
+    if (!decisionBody || typeof decisionBody !== 'object' || Array.isArray(decisionBody)) {
+      res.status(400).json({ error: 'A valid owner decision and proposal digest are required.' });
+      return;
+    }
+    const { decision, digest } = decisionBody;
+    if (!['approve', 'reject'].includes(String(decision)) || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) {
+      res.status(400).json({ error: 'A valid owner decision and proposal digest are required.' });
+      return;
+    }
+    try {
+      const result = await withSharedExecutionLease(async () => {
+        let entry: MemoryEntry | undefined;
+        let cursor: { createdAt: string; id: string } | undefined;
+        let historyComplete = false;
+        for (let page = 0; page < 21; page += 1) {
+          const batch = await searchMemoryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', {
+            area: 'mission_projects', category: 'workflow', query: 'book-code-upgrade',
+            limit: 1000, before: cursor,
+          });
+          entry = batch.find(item => item.id === req.params.id);
+          if (entry) break;
+          if (batch.length < 1000) { historyComplete = true; break; }
+          const last = batch[batch.length - 1];
+          cursor = { createdAt: last.createdAt, id: last.id };
+        }
+        if (!entry && !historyComplete) {
+          return { status: 503, body: { error: 'Proposal history exceeds the safe review limit. No decision was recorded.' } };
+        }
+        if (!entry) return { status: 404, body: { error: 'Book upgrade proposal was not found.' } };
+        const saved = JSON.parse(entry.content) as { schemaVersion: number; status: string; digest: string; proposal: Record<string, unknown> };
+        const currentDigest = createHash('sha256').update(JSON.stringify(saved.proposal), 'utf8').digest('hex');
+        if (saved.schemaVersion !== 1 || saved.digest !== digest || currentDigest !== digest) {
+          return { status: 409, body: { error: 'Proposal changed after review. Refresh before deciding.' } };
+        }
+        if (saved.status !== 'pending_owner_approval') {
+          return { status: 409, body: { error: 'This proposal has already received an owner decision.' } };
+        }
+        const status = decision === 'approve' ? 'owner_approved_for_code_review' : 'owner_rejected';
+        const updated = { ...entry, content: JSON.stringify({ ...saved, status, decidedAt: new Date().toISOString() }),
+          tags: [...new Set([...entry.tags, status])].slice(0, 30) };
+        const persisted = await saveMemoryEntryForUser(req.user!.uid, req.user!.email ?? 'owner@jerry.workspace', updated);
+        return { status: 200, body: { proposal: persisted, status, codeChangesApplied: false, nextStep: decision === 'approve'
+          ? 'Owner approval recorded for a separate isolated code-review and test workflow. No code was changed.'
+          : 'Proposal rejected. No code was changed.' } };
+      });
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      if (isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry emergency stop blocked the owner decision.' });
+        return;
+      }
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Owner proposal decision could not be saved.' });
     }
   });
 
@@ -1978,8 +2439,8 @@ async function startServer() {
         if (target.kind === 'self_upgrade' && decision === 'approved') {
           const proposal = (current.selfUpgrades ?? []).find((item) => item.id === target.subjectId);
           if (!proposal) throw new Error('Self-upgrade proposal not found.');
-          if (!proposal.securityAuditPassed || proposal.testStatus !== 'passed') {
-            throw new Error('Self-upgrade cannot be approved before security and test verification pass.');
+          if (!isSelfUpgradeApprovalReady(proposal)) {
+            throw new Error('Self-upgrade cannot be approved: security, isolated tests and exact source/test digest verification must all pass. Re-verify the unchanged proposal.');
           }
         }
         const selfUpgrades = (current.selfUpgrades ?? []).map((upgrade) => target.kind === 'self_upgrade' && upgrade.id === target.subjectId ? { ...upgrade, approvalStatus: decision === 'approved' ? 'approved' as const : 'rejected' as const } : upgrade);
@@ -2515,12 +2976,12 @@ async function startServer() {
       // Search each persistent area independently, then interleave results.
       // This guarantees that a large owner-profile history cannot crowd project
       // knowledge or lessons out of the bounded Brain context window.
-      const memoryGroups = await Promise.all(BRAIN_MEMORY_AREAS.map((area) =>
-        searchMemoryForUser(
+      const memoryGroups = await Promise.all(BRAIN_MEMORY_AREAS.map(async (area) =>
+        (await searchMemoryForUser(
           req.user!.uid,
           req.user!.email ?? 'owner@jerry.workspace',
           { query: message.trim(), area, limit: 4 },
-        ),
+        )).filter(entry => !entry.tags.includes('book-chunk-analysis') && !entry.tags.includes('book-learning-progress')),
       ));
       const relevantMemories = mergeBrainMemoryAreas(memoryGroups, 8);
       const brainRequest = prepareBrainRequest({
@@ -2598,7 +3059,7 @@ async function startServer() {
       const result = await generateWithModelFallback({
         task: 'planning',
         systemInstruction: 'You are Jerry Goal Engine. Return only valid JSON. Build a complete eight-level plan: Level 1 Goal; Level 2 Strategy; Level 3 Project Phases (at least two); Level 4 Milestones; Level 5 Tasks; Level 6 Subtasks; Level 7 Action Steps; Level 8 Execution Details (tools, resources, instructions, dependencies, deadline, completionCheck). Be commercially realistic. Treat available capital as a hard planning ceiling, not permission to spend. Never claim market research was performed unless evidence is supplied. Label all projections as estimates, never guarantees. Do not authorize or execute purchases, outreach, contracts or financial commitments.',
-        prompt: `Objective: ${objective.trim()}\nAvailable capital ceiling (USD): ${capital}\nOwner time available (hours/week): ${hours}\nReturn a JSON object with title, strategy, category (Revenue, Product, Automation, or Investment), requiredSkills, technologyStack, marketDemandSummary, profitabilityPotential, and phases. Each phase must contain milestones; milestones contain tasks; tasks contain subtasks; subtasks contain actionSteps; each action step contains title, tools, resources, instructions, dependencies, deadline (YYYY-MM-DD), and completionCheck.`,
+        prompt: `Objective: ${objective.trim()}\nAvailable capital ceiling (USD): ${capital}\nOwner time available (hours/week): ${hours}\nReturn a JSON object with title, strategy, category (Revenue, Product, Automation, or Investment), requiredSkills, technologyStack, marketDemandSummary, profitabilityPotential, and phases. Each phase must contain milestones; milestones contain tasks; tasks contain subtasks; subtasks contain actionSteps; each action step contains title, tools, resources, instructions, dependencies, deadline (YYYY-MM-DD), and completionCheck. Dependencies must be exact titles of other action steps in this plan; use an empty array when there is no dependency. Do not reference vague or external prerequisites.`,
         configuration: providerConfigurationFromEnvironment(process.env),
         ownerUid: req.user!.uid,
         signal: execution.signal,
@@ -2609,6 +3070,7 @@ async function startServer() {
       }
       const raw = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
       const parsed = validateGeneratedGoalPlan(JSON.parse(raw));
+      const executionDraft = createExecutionDraftFromGoalPlan(parsed);
       const id = `goal-${Date.now()}`;
       const allowed = new Set(['Revenue', 'Product', 'Automation', 'Investment']);
       const category = allowed.has(parsed.category ?? '') ? parsed.category as Goal['category'] : 'Revenue';
@@ -2663,7 +3125,7 @@ async function startServer() {
         },
         phases,
       };
-      await deliverWithSharedExecutionLease(execution, res, () => res.json({ goal, modelUsed: `${result.provider}:${result.model}`, evidenceStatus: 'model_generated_not_independently_verified' }));
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({ goal, executionDraft, modelUsed: `${result.provider}:${result.model}`, evidenceStatus: 'model_generated_not_independently_verified' }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
         if (!res.headersSent && !res.writableEnded && !res.destroyed) {
@@ -3325,6 +3787,7 @@ async function startServer() {
         summary: `Self-programmed ${chosenLang} module drafted for ${targetModule}. Must pass verification tests and explicit owner permission before deployment.`,
         code,
         testCode,
+        ...createSelfUpgradeIntegrity(code, testCode),
         securityAuditPassed: audit.passed,
         securityAuditNotes: audit.notes,
         testStatus: 'pending',
@@ -3342,8 +3805,18 @@ async function startServer() {
     if (!hasProvider) {
       const fallbackExecution = await registerSharedExecution();
       try {
+        const proposal = buildPolyglotFallback();
+        const saved = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+          req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+          `self-upgrade-create:${proposal.id}`, `self-upgrade-create:${proposal.id}`,
+          async (current) => {
+            const existing = current.selfUpgrades?.find((item) => item.id === proposal.id);
+            const next = existing ? current : { ...current, selfUpgrades: [proposal, ...(current.selfUpgrades ?? [])] };
+            return { state: next, response: { proposal: existing ?? proposal } };
+          },
+        ));
         await deliverWithSharedExecutionLease(fallbackExecution, res, () => res.json({
-          proposal: buildPolyglotFallback(),
+          proposal: saved.response.proposal,
           modelUsed: 'Jerry Polyglot Engine (offline template; no AI provider configured)',
           evidenceStatus: 'template_not_model_generated',
         }));
@@ -3409,6 +3882,7 @@ async function startServer() {
           ? parsed.summary.trim().slice(0, 2000) : `Generated ${chosenLang} proposal for ${targetModule}; independent verification required.`,
         code: generatedCode,
         testCode,
+        ...createSelfUpgradeIntegrity(generatedCode, testCode),
         securityAuditPassed: audit.passed,
         securityAuditNotes: audit.notes,
         testStatus: 'pending',
@@ -3417,8 +3891,17 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       };
 
+      const saved = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+        `self-upgrade-create:${proposal.id}`, `self-upgrade-create:${proposal.id}`,
+        async (current) => {
+          const existing = current.selfUpgrades?.find((item) => item.id === proposal.id);
+          const next = existing ? current : { ...current, selfUpgrades: [proposal, ...(current.selfUpgrades ?? [])] };
+          return { state: next, response: { proposal: existing ?? proposal } };
+        },
+      ));
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
-        proposal,
+        proposal: saved.response.proposal,
         modelUsed: generated.model,
         evidenceStatus: 'model_generated_unverified_proposal',
       }));
@@ -3496,6 +3979,8 @@ async function startServer() {
         // Never trust browser-supplied security or test results.
         securityAuditPassed: codeAudit.passed,
         securityAuditNotes: codeAudit.notes,
+        ...createSelfUpgradeIntegrity(String(proposal.code), String(proposal.testCode)),
+        verifiedAt: undefined,
         testStatus: 'pending',
         testReport: 'Awaiting server-side verification; runtime tests have not been executed.',
         approvalStatus: 'awaiting_permission',
@@ -3525,6 +4010,7 @@ async function startServer() {
       const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, `self-upgrade-verify:${upgradeId}`, async (current) => {
         const proposal = current.selfUpgrades?.find((item) => item.id === upgradeId);
         if (!proposal) throw new Error('Self-upgrade proposal not found.');
+        const integrity = createSelfUpgradeIntegrity(proposal.code, proposal.testCode);
         const audit = auditSelfProgrammedCode(proposal.code);
         let securityAuditPassed = audit.passed;
         let securityAuditNotes = audit.notes;
@@ -3543,7 +4029,7 @@ async function startServer() {
         } else {
           testStatus = 'failed';
         }
-        const updated = { ...proposal, securityAuditPassed, securityAuditNotes, testStatus, testReport, approvalStatus: 'awaiting_permission' as const };
+        const updated = { ...proposal, ...integrity, verifiedAt: testStatus === 'passed' ? new Date().toISOString() : undefined, securityAuditPassed, securityAuditNotes, testStatus, testReport, approvalStatus: 'awaiting_permission' as const };
         const state = { ...current, selfUpgrades: (current.selfUpgrades ?? []).map((item) => item.id === upgradeId ? updated : item) };
         return { state, response: { proposal: updated, state } };
       }));
@@ -3737,6 +4223,72 @@ async function startServer() {
       }
       console.error('Jerry task creation failed:', error);
       res.status(500).json({ error: 'Unable to persist Jerry task.' });
+    }
+  });
+
+  // Persist a proposed execution draft as canonical tenant-scoped tasks.
+  // Idempotent task keys make a retry safe if a multi-record write is interrupted.
+  // This endpoint never authorizes, queues, dispatches or executes any task.
+  app.post('/api/jerry/execution-drafts/persist', requireAuth, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    if (Object.keys(body).some((key) => key !== 'executionDraft') ||
+        !body.executionDraft || typeof body.executionDraft !== 'object' || Array.isArray(body.executionDraft)) {
+      res.status(400).json({ error: 'Provide one proposed executionDraft object.' });
+      return;
+    }
+    let execution: Awaited<ReturnType<typeof registerSharedExecution>> | undefined;
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const tenantId = await getTaskTenantForOwner(uid, email);
+      const tasks = buildCanonicalTasksFromExecutionDraft(body.executionDraft as ExecutionGoal, {
+        tenantId,
+        ownerActorId: tenantId,
+      });
+      execution = await registerSharedExecution();
+      if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+        res.status(423).json({ error: 'Jerry emergency stop blocks execution-draft persistence.', status: 'cancelled' });
+        return;
+      }
+      const persisted = await withSharedExecutionLease(async () => {
+        const records: Task[] = [];
+        for (const task of tasks) {
+          if (execution!.signal.aborted) throw new Error('Execution-draft persistence was interrupted.');
+          records.push(await taskRepository.create(task));
+        }
+        return records;
+      });
+      res.status(200).json({
+        executionDraftId: (body.executionDraft as ExecutionGoal).id,
+        tasks: persisted,
+        count: persisted.length,
+        persistence: 'complete',
+        executionStatus: 'not_started',
+        authorizationStatus: 'not_authorized',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (execution?.signal.aborted || isEmergencyStopActive()) {
+        if (!res.headersSent) res.status(423).json({ error: 'Jerry emergency stop interrupted draft persistence.', status: 'cancelled' });
+        return;
+      }
+      if (/idempotency key was reused/i.test(message)) {
+        res.status(409).json({ error: 'A task idempotency key conflicts with an existing different task.' });
+        return;
+      }
+      if (/proposed execution draft|canonical UUID|dependencies|approval gate|Draft task|draft task/i.test(message)) {
+        res.status(400).json({ error: message });
+        return;
+      }
+      console.error('Jerry execution-draft persistence failed:', error);
+      res.status(500).json({
+        error: 'Execution-draft persistence did not finish. Retry the same draft safely; already-created task records are idempotent.',
+        persistence: 'incomplete',
+      });
+    } finally {
+      execution?.release();
     }
   });
 

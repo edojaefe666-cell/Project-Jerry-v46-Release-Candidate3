@@ -746,6 +746,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       ],
     },
   ],
+  executionGoals: [],
   tasks: [
     {
       id: 'task-daily-100',

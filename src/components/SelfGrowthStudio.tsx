@@ -5,7 +5,6 @@ import {
   FlaskConical,
   ShieldCheck,
   ShieldAlert,
-  CheckCircle2,
   XCircle,
   Loader2,
   Sparkles,
@@ -15,7 +14,6 @@ import {
 } from 'lucide-react';
 import {
   ALL_PROGRAMMING_LANGUAGES,
-  canDeploySelfUpgrade,
   evaluateDailyGrowthProgression,
   evaluateDailyLearningVelocity,
   evaluateHumanUnderstandingProgress,
@@ -273,27 +271,28 @@ export function SelfGrowthStudio({
   const handleVerifyProposal = async (proposal: SelfUpgradeProposal) => {
     setVerifyingId(proposal.id);
     try {
-      const response = await apiFetch('/api/jerry/verify-upgrade', {
+      const response = await apiFetch(`/api/jerry/self-upgrades/${encodeURIComponent(proposal.id)}/verify`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: proposal.code,
-          testCode: proposal.testCode,
-          language: proposal.language,
-        }),
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `self-upgrade-verify-${proposal.id}-${Date.now()}`,
+        },
+        body: JSON.stringify({}),
       });
-      const data = (await response.json()) as {
-        securityAuditPassed: boolean;
-        securityAuditNotes: string;
-        testStatus: 'passed' | 'failed';
-        testReport: string;
-      };
+      const data = (await response.json()) as { proposal?: SelfUpgradeProposal; error?: string };
+      if (!response.ok || !data.proposal) throw new Error(data.error || 'Self-upgrade verification failed.');
       onUpdateUpgradeProposal(proposal.id, {
-        securityAuditPassed: data.securityAuditPassed,
-        securityAuditNotes: data.securityAuditNotes,
-        testStatus: data.testStatus,
-        testReport: data.testReport,
+        securityAuditPassed: data.proposal.securityAuditPassed,
+        securityAuditNotes: data.proposal.securityAuditNotes,
+        testStatus: data.proposal.testStatus,
+        testReport: data.proposal.testReport,
+        sourceSha256: data.proposal.sourceSha256,
+        testSha256: data.proposal.testSha256,
+        verificationDigest: data.proposal.verificationDigest,
+        verifiedAt: data.proposal.verifiedAt,
       });
+    } catch (error) {
+      setCodeError(error instanceof Error ? error.message : 'Self-upgrade verification failed.');
     } finally {
       setVerifyingId(null);
     }
@@ -832,7 +831,6 @@ export function SelfGrowthStudio({
         {/* Self-Upgrade Proposals Queue */}
         <div className="space-y-4 pt-2">
           {selfUpgrades.map((proposal) => {
-            const deployCheck = canDeploySelfUpgrade(proposal);
             const isVerifying = verifyingId === proposal.id;
             return (
               <article
@@ -850,6 +848,11 @@ export function SelfGrowthStudio({
                     </p>
                     <h3 className="text-base font-semibold text-slate-900 mt-0.5">{proposal.title}</h3>
                     <p className="text-xs text-slate-600 mt-1">{proposal.summary}</p>
+                    <p className="text-[10px] text-slate-500 mt-1 break-all">
+                      {proposal.verificationDigest
+                        ? `Verified source/test fingerprint: ${proposal.verificationDigest}`
+                        : 'Source/test fingerprint recorded; awaiting isolated verification.'}
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -868,21 +871,12 @@ export function SelfGrowthStudio({
                           )}
                           Run Verification Tests
                         </button>
-                        <button
-                          type="button"
-                          disabled={!deployCheck.allowed}
-                          onClick={() =>
-                            onUpdateUpgradeProposal(proposal.id, {
-                              approvalStatus: 'approved_deployed',
-                              deployedAt: new Date().toISOString(),
-                            })
-                          }
-                          title={deployCheck.reason}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                        <span
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Grant Permission &amp; Deploy
-                        </button>
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                          Deployment locked — isolated review pipeline required
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
@@ -900,7 +894,7 @@ export function SelfGrowthStudio({
                     {proposal.approvalStatus === 'approved_deployed' && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                         <Sparkles className="w-3.5 h-3.5" />
-                        Deployed with Owner Permission
+                        Deployment status requires independent verification
                       </span>
                     )}
                   </div>
@@ -909,7 +903,7 @@ export function SelfGrowthStudio({
                 {/* Code & Tests Inspection */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <p className="text-xs font-medium text-slate-700">Generated {proposal.language} Implementation</p>
+                    <p className="text-xs font-medium text-slate-700">Proposed {proposal.language} Implementation</p>
                     <pre className="p-3.5 rounded-lg bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto leading-relaxed">
                       <code>{proposal.code}</code>
                     </pre>

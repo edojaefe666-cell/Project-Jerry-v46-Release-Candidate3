@@ -2,17 +2,20 @@ import { useState, type FormEvent } from 'react';
 import { CheckSquare, Square, Plus, Loader2, ChevronDown, ChevronRight } from 'lucide-react';
 import { computeGoalProgress } from '../lib/jerryEngine';
 import type { Goal } from '../lib/types';
+import type { ExecutionGoal } from '../lib/goalExecutionControlPlane';
 import { apiFetch } from '../lib/apiClient';
 
 interface GoalsPlannerProps {
   goals: Goal[];
-  onAddGoal: (goal: Goal) => void;
+  executionDrafts: ExecutionGoal[];
+  onAddGoal: (goal: Goal, executionDraft?: ExecutionGoal) => void;
   onToggleStep: (goalId: string, actionStepId: string) => void;
   onAuthorizeGoal: (goalId: string) => void;
 }
 
 export function GoalsPlanner({
   goals,
+  executionDrafts,
   onAddGoal,
   onToggleStep,
   onAuthorizeGoal,
@@ -24,6 +27,8 @@ export function GoalsPlanner({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
+  const [persistingDrafts, setPersistingDrafts] = useState<Record<string, boolean>>({});
+  const [persistedDrafts, setPersistedDrafts] = useState<Record<string, number>>({});
 
   const selectedGoal = goals.find((g) => g.id === selectedGoalId) ?? goals[0];
 
@@ -43,17 +48,39 @@ export function GoalsPlanner({
           weeklyHours: Number(weeklyHours) || 10,
         }),
       });
-      const data = (await response.json()) as { goal?: Goal; error?: string };
+      const data = (await response.json()) as { goal?: Goal; executionDraft?: ExecutionGoal; error?: string };
       if (!response.ok || !data.goal) {
         throw new Error(data.error || 'Failed to build eight-level plan.');
       }
-      onAddGoal(data.goal);
+      onAddGoal(data.goal, data.executionDraft);
       setSelectedGoalId(data.goal.id);
       setObjective('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to generate goal.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const persistExecutionDraft = async (draft: ExecutionGoal) => {
+    if (persistingDrafts[draft.id] || persistedDrafts[draft.id] !== undefined) return;
+    setPersistingDrafts((current) => ({ ...current, [draft.id]: true }));
+    setError(null);
+    try {
+      const response = await apiFetch('/api/jerry/execution-drafts/persist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ executionDraft: draft }),
+      });
+      const data = (await response.json()) as { count?: number; error?: string; persistence?: string; executionStatus?: string };
+      if (!response.ok || data.persistence !== 'complete' || typeof data.count !== 'number') {
+        throw new Error(data.error || 'Jerry could not persist this execution draft.');
+      }
+      setPersistedDrafts((current) => ({ ...current, [draft.id]: data.count! }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to persist execution draft.');
+    } finally {
+      setPersistingDrafts((current) => ({ ...current, [draft.id]: false }));
     }
   };
 
@@ -132,6 +159,54 @@ export function GoalsPlanner({
           <p className="mt-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
             {error}
           </p>
+        )}
+
+        {executionDrafts.length > 0 && (
+          <section className="mt-5 border border-amber-200 bg-amber-50/50 rounded-lg p-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-slate-900">Execution drafts</h2>
+              <span className="text-xs font-medium text-amber-800">Proposed · Not authorized</span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1">
+              These drafts preserve dependencies and verification checks. No task is running. Financial, external and deployment tasks require separate owner approval.
+            </p>
+            <div className="mt-3 space-y-3">
+              {executionDrafts.slice(0, 3).map((draft) => (
+                <div key={draft.id} className="rounded-md border border-slate-200 bg-white p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm font-medium text-slate-900">{draft.title}</p>
+                    <span className="text-[11px] text-slate-500 whitespace-nowrap">{draft.tasks.length} action steps</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void persistExecutionDraft(draft)}
+                      disabled={Boolean(persistingDrafts[draft.id]) || persistedDrafts[draft.id] !== undefined}
+                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      {persistingDrafts[draft.id] ? 'Saving tasks…'
+                        : persistedDrafts[draft.id] !== undefined ? `Saved ${persistedDrafts[draft.id]} durable tasks`
+                        : 'Save to Jerry task system'}
+                    </button>
+                    <span className="text-[11px] text-slate-500">Saved tasks remain proposed; nothing is authorized or running.</span>
+                  </div>
+                  <div className="mt-2 space-y-1">
+                    {draft.tasks.slice(0, 5).map((task) => (
+                      <div key={task.id} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 truncate">{task.title}</span>
+                        <span className={task.requiresApproval ? 'text-amber-800 font-medium whitespace-nowrap' : 'text-slate-500 whitespace-nowrap'}>
+                          {task.requiresApproval ? 'Approval required' : 'Queued draft'}
+                        </span>
+                      </div>
+                    ))}
+                    {draft.tasks.length > 5 && (
+                      <p className="text-[11px] text-slate-500">+ {draft.tasks.length - 5} more steps</p>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </section>
 

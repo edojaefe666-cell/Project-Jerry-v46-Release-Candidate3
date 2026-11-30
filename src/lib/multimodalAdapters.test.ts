@@ -229,3 +229,35 @@ test('transcription cancellation aborts active provider and prevents fallback', 
  const pending=transcribeAudioWithModelFallback({audioBase64:'AQIDBA==',mimeType:'audio/webm',signal:controller.signal,configuration:{google:{apiKey:'g-key'},openai:{apiKey:'o-key'}},fetchImpl});
  await new Promise(resolve=>setImmediate(resolve));controller.abort(new Error('owner stop'));await assert.rejects(pending,/owner stop/);assert.equal(calls,1);
 });
+
+
+test('speech synthesis carries an explicit Arabic locale hint to the provider', async () => {
+  let request: any;
+  const result = await synthesizeSpeechWithModelFallback({
+    text: 'مرحبا بك في جيري', language: 'ar', configuration: { openai: { apiKey: 'o-key' } },
+    fetchImpl: async (_input, init) => {
+      request = JSON.parse(String(init?.body));
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    },
+  });
+  assert.match(request.instructions, /Speak in ar/);
+  assert.equal(result.mimeType, 'audio/mpeg');
+});
+
+test('transcription passes African language locale hints and rejects malformed locale tags', async () => {
+  let request: RequestInit | undefined;
+  await transcribeAudioWithModelFallback({
+    audioBase64: 'AQIDBA==', mimeType: 'audio/webm', language: 'yo',
+    configuration: { openai: { apiKey: 'o-key' } },
+    fetchImpl: async (_input, init) => { request = init; return response({ text: 'Báwo ni' }); },
+  });
+  assert.ok(request?.body instanceof FormData);
+  assert.equal((request?.body as FormData).get('language'), 'yo');
+  let called = false;
+  await assert.rejects(() => transcribeAudioWithModelFallback({
+    audioBase64: 'AQIDBA==', mimeType: 'audio/webm', language: 'not a locale',
+    configuration: { openai: { apiKey: 'o-key' } },
+    fetchImpl: async () => { called = true; return response({ text: 'unexpected' }); },
+  }), /Language must be a valid/);
+  assert.equal(called, false);
+});
