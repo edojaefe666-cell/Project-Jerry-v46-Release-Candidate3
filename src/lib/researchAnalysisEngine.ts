@@ -62,7 +62,7 @@ function similarOpposingClaims(a: string, b: string): boolean {
 }
 /** Deterministic triage only: it extracts statements from snippets, not independently verified facts. */
 export function analyzeResearchSources(sources: ResearchSource[]): ResearchAnalysis {
-  if (!Array.isArray(sources) || sources.length > 5) throw new Error('Research analysis accepts at most five sources.');
+  if (!Array.isArray(sources) || sources.length > 25) throw new Error('Research analysis accepts at most 25 sources.');
   const claims: ResearchClaim[] = [];
   const sourceAssessment = [];
   for (const source of sources) {
