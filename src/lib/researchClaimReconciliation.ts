@@ -45,12 +45,12 @@ export interface ResearchReconciliationResult {
 }
 
 function normalizedKey(value: string): string {
-  return value.trim().toLowerCase().replace(/\\s+/g, ' ');
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /** Only unambiguous spelling aliases are collapsed; no dimensional conversion occurs. */
 function canonicalUnit(value: string): string {
-  const unit = normalizedKey(value).replace(/\\s+/g, ' ');
+  const unit = normalizedKey(value).replace(/\s+/g, ' ');
   const aliases: Record<string, string> = {
     '%': 'percent',
     pct: 'percent',
@@ -78,7 +78,7 @@ function safeSourceUrl(value: string): boolean {
 }
 
 function publisherHost(value: string): string | null {
-  try { return new URL(value).hostname.toLowerCase().replace(/^www\\./, ''); }
+  try { return new URL(value).hostname.toLowerCase().replace(/^www\./, ''); }
   catch { return null; }
 }
 
@@ -86,7 +86,7 @@ function samePublisherFamily(a: string, b: string): boolean {
   return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 }
 
-function materiallyDifferent(a: number, b: number): boolean {
+function quoteContainsNumericValue(quote: string, value: number): boolean {\n  // Deliberately conservative: only ordinary decimal tokens are recognized.\n  return (quote.match(/-?\\d+(?:\\.\\d+)?/g) ?? []).some(token => Number(token) === value);\n}\n\nfunction materiallyDifferent(a: number, b: number): boolean {
   const scale = Math.max(1, Math.abs(a), Math.abs(b));
   return Math.abs(a - b) > scale * 1e-9;
 }
