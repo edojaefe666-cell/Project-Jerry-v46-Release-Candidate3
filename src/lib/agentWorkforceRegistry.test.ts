@@ -62,3 +62,20 @@ test("unknown capabilities never produce agent assignments", () => {
   } as unknown as Agent;
   assert.deepEqual(agentsForWorkforceCapability("unknown.99", [candidate]), []);
 });
+
+
+test("only a current verification record for the exact agent and capability enables eligibility", () => {
+  const capability = getWorkforceCapability("research_intelligence.01");
+  assert.ok(capability);
+  const candidate = {
+    id: "00000000-0000-4000-8000-000000000010",
+    status: "available",
+    capabilityTags: ["research_intelligence"],
+    executionMode: "advisory",
+  } as unknown as Agent;
+  const verified = new Set([`${candidate.id}:research_intelligence.01`]);
+  assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate]), []);
+  assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate], "advisory", verified), [candidate]);
+  assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate], "advisory",
+    new Set(["another-agent:research_intelligence.01"])), []);
+});
