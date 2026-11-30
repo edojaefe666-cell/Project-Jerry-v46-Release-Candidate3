@@ -44,3 +44,21 @@ export function buildAutonomousTaskApprovalScopeHash(task: AutonomousTask): stri
   };
   return createHash('sha256').update(JSON.stringify(scope), 'utf8').digest('hex');
 }
+
+
+/** Validate the task at both approval-request and owner-decision boundaries. */
+export function assertAutonomousTaskApprovalEligible(
+  task: AutonomousTask | undefined,
+  expectedScopeHash?: string,
+): asserts task is AutonomousTask {
+  if (!task || task.status !== 'awaiting_approval' || !task.requiresApproval) {
+    throw new Error('Only tasks explicitly waiting for owner approval may receive or use a task approval.');
+  }
+  if (!Number.isFinite(task.financialImpactUsd) || task.financialImpactUsd !== 0) {
+    throw new Error('This task has a financial commitment. It requires a separate exact-scope approval with recipient, amount and purpose; generic task approval is blocked.');
+  }
+  if (expectedScopeHash !== undefined &&
+      (!expectedScopeHash || buildAutonomousTaskApprovalScopeHash(task) !== expectedScopeHash)) {
+    throw new Error('Task approval scope is stale or no longer eligible. No task status was changed; create a new reviewed request.');
+  }
+}
