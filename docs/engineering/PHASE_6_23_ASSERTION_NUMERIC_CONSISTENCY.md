@@ -4,7 +4,7 @@
 Extend cross-source contradiction triage to compare explicitly reported numeric values without silently treating unlike units as equivalent.
 
 ## Implementation
-- Assertions may include a finite, bounded `numericValue` only when the exact source quotation contains that ordinary decimal value.
+- Assertions may include a finite, bounded `numericValue` only when the exact source quotation contains that ordinary decimal token. Grouped thousands and scientific notation are rejected rather than partially parsed.
 - Numeric comparisons require matching declared metric, canonical unit, reporting period, and population, plus distinct publisher host families.
 - Numeric differences are surfaced as `value_disagreement_candidate`; opposing increase/decrease directions are surfaced as `contradiction_candidate`.
 - Unit spelling aliases are deliberately narrow: percent / percentage / pct / %, percentage point(s) / pp, and USD / US dollar(s).
@@ -19,7 +19,7 @@ Metric, period, population, direction, and numeric annotations remain model-prop
 - Same-scope opposing directions.
 - Different periods and different units remain non-comparable.
 - Numeric disagreement across distinct publisher host families.
-- Unsupported numeric values and non-finite values are rejected.
+- Unsupported numeric values, non-finite values, grouped-number truncation (for example, reading `12` from `12,000`), and ambiguous numeric tokens are rejected.
 - A declared unit absent from the exact quote is rejected.
 - Repeated quotations and forged source URLs remain rejected.
 
