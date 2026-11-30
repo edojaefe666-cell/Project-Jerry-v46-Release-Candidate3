@@ -63,6 +63,7 @@ test('categorizes demand and competitor notes without claiming market proof', ()
 
 test('rejects invalid evidence categories and unsafe URLs in evidence summaries', () => {
   assert.throws(() => addOpportunityValidationFinding([proposal], proposal.id, { ...input, category: 'investment' as never }, 'bad-cat', '2026-11-29T01:00:00.000Z'));
+  assert.throws(() => summarizeOpportunityEvidence([{ id: 'bad-cat', observation: 'x', sourceTitle: 'x', sourceUri: 'https://example.com', category: 'toString' as never, evidenceStatus: 'owner_supplied_reference_not_independently_verified', recordedAt: '2026-11-29T01:00:00.000Z' }]));
   assert.throws(() => summarizeOpportunityEvidence([{
     id: 'bad', observation: 'bad', sourceTitle: 'bad', sourceUri: 'http://example.com',
     evidenceStatus: 'owner_supplied_reference_not_independently_verified', recordedAt: '2026-11-29T01:00:00.000Z',
