@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool, db } from './index.ts';
 import { eq, inArray } from 'drizzle-orm';
 import { engineeringWorkItems, users } from './schema.ts';
@@ -16,6 +16,7 @@ import {
 } from './engineeringStore.ts';
 import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './engineeringApprovalStore.ts';
 import { decideSharedApproval } from './approvalStore.ts';
+import { recordDurableEngineeringWorkspaceObject, buildDurableEngineeringCheckpoint, recordDurableEngineeringCheckpoint, listDurableEngineeringCheckpoints } from './engineeringStore.ts';
 
 const enabled = process.env.JERRY_ENGINEERING_TEST_DATABASE === '1';
 const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
@@ -55,6 +56,21 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     });
     assert.equal((await listDurableEngineeringProjects(ownerUid, ownerEmail)).length, 1);
     assert.equal((await listDurableEngineeringProjects(otherUid, otherEmail)).length, 0);
+
+    const workspaceBytes = Buffer.from('Jerry private workspace checkpoint test');
+    const workspaceSha256 = createHash('sha256').update(workspaceBytes).digest('hex');
+    const workspacePrefix = `owners/${createHash('sha256').update(ownerUid, 'utf8').digest('hex')}/engineering/${project.id}/workspace/`;
+    const workspaceObject = await recordDurableEngineeringWorkspaceObject(ownerUid, ownerEmail, project.id, {
+      relativePath: 'docs/overview.txt', objectKey: workspacePrefix + randomUUID(),
+      contentType: 'text/plain', byteSize: workspaceBytes.length, sha256: workspaceSha256,
+    });
+    assert.equal(workspaceObject.relativePath, 'docs/overview.txt');
+    const checkpointDraft = await buildDurableEngineeringCheckpoint(ownerUid, ownerEmail, project.id, 'Initial test snapshot');
+    assert.equal(checkpointDraft.manifest.objects.length, 1);
+    assert.equal(checkpointDraft.totalBytes, workspaceBytes.length);
+    const checkpoint = await recordDurableEngineeringCheckpoint(ownerUid, ownerEmail, project.id, checkpointDraft);
+    assert.equal(checkpoint.manifestSha256, checkpointDraft.manifestSha256);
+    assert.equal((await listDurableEngineeringCheckpoints(ownerUid, ownerEmail, project.id)).length, 1);
 
     const first = await createDurableEngineeringWorkItem(ownerUid, ownerEmail, project.id, {
       title: 'Research the target market',
@@ -131,6 +147,8 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     assert.ok(audit.some(item => item.event === 'project.created'));
     assert.ok(audit.some(item => item.event === 'work_item.dependencies_changed'));
     assert.ok(audit.some(item => item.event === 'work_item.state_changed'));
+    assert.ok(audit.some(item => item.event === 'workspace.object_uploaded'));
+    assert.ok(audit.some(item => item.event === 'checkpoint.created'));
   } finally {
     // Remove only the two randomly named test owners. The engineering schema
     // cascades their project, work-item, dependency and audit test records.
