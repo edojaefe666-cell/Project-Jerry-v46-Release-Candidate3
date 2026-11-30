@@ -62,7 +62,8 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
   const targetMarket = clean(input.targetMarket, 'Target market', 160) ?? 'Worldwide';
   const sector = clean(input.sector, 'Sector', 120, true)!;
   const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);
-  const fxAsOfDate = clean(input.fxAsOfDate, 'FX comparison date', 10);\n  if (fxAsOfDate && !/^\d{4}-\d{2}-\d{2}$/.test(fxAsOfDate)) throw new Error('FX comparison date must use YYYY-MM-DD.');
+  const fxAsOfDate = clean(input.fxAsOfDate, 'FX comparison date', 10);
+  if (fxAsOfDate && !/^\d{4}-\d{2}-\d{2}$/.test(fxAsOfDate)) throw new Error('FX comparison date must use YYYY-MM-DD.');
   if (input.compareMarkets !== undefined && (!Array.isArray(input.compareMarkets) || input.compareMarkets.length < 1 || input.compareMarkets.length > 5)) {
     throw new Error('Compare markets must contain 1–5 markets.');
   }
