@@ -344,6 +344,55 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(revokeAudit.rowCount,1);
 
+    const expiredApproval=await admitAndClaim('expired-owner-approval');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET created_at=clock_timestamp()-interval '16 minutes' WHERE id=$1 AND owner_uid=$2",
+      [expiredApproval.claim.approvalId,expiredApproval.ownerUid],
+    );
+    let expiredApprovalProviderCalls=0;
+    const expiredApprovalOutcome=await runClaimedTaskExecution({
+      pool,claim:expiredApproval.claim,workerId:'fake-provider-worker-expired-approval',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        expiredApprovalProviderCalls += 1;
+        return {externalReference:'must-not-run-for-expired-approval'};
+      }},
+    });
+    assert.equal(expiredApprovalProviderCalls,0,
+      'An approval outside the 15-minute authorization window must not authorize dispatch.');
+    assert.equal(expiredApprovalOutcome.status,'cancelled');
+    const expiredApprovalState=await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredApproval.claim.approvalId,expiredApproval.ownerUid],
+    );
+    assert.equal(expiredApprovalState.rows[0].status,'approved');
+    assert.equal(expiredApprovalState.rows[0].consumed_at,null);
+    assert.equal(expiredApprovalState.rows[0].reservation_id,null);
+
+    const superseded=await admitAndClaim('superseded-owner-approval-scope');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET scope_hash=$1 WHERE id=$2 AND owner_uid=$3",
+      [ '0'.repeat(64),superseded.claim.approvalId,superseded.ownerUid ],
+    );
+    let supersededProviderCalls=0;
+    const supersededOutcome=await runClaimedTaskExecution({
+      pool,claim:superseded.claim,workerId:'fake-provider-worker-superseded-approval',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        supersededProviderCalls += 1;
+        return {externalReference:'must-not-run-for-superseded-approval'};
+      }},
+    });
+    assert.equal(supersededProviderCalls,0,
+      'A superseded approval scope hash must not authorize dispatch.');
+    assert.equal(supersededOutcome.status,'cancelled');
+    const supersededState=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [superseded.claim.approvalId,superseded.ownerUid],
+    );
+    assert.equal(supersededState.rows[0].consumed_at,null);
+    assert.equal(supersededState.rows[0].reservation_id,null);
+
     const expiredClaim=await admitAndClaim('recovery-expired-claim');
     await pool.query(
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
