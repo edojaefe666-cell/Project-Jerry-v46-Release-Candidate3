@@ -98,6 +98,8 @@ export type OpportunityEvidenceChangeKind =
 
 export interface OpportunityEvidenceLineage {
   alertId: string;
+  title: string;
+  topic: string;
   previousMemoryId: string;
   currentMemoryId: string | null;
   previousRecordedAt: string;
@@ -127,6 +129,8 @@ export function compareOpportunityAlertEvidence(
   if (!current) {
     return {
       alertId: previous.alertId,
+      title: previous.title,
+      topic: previous.topic,
       previousMemoryId: previous.memoryId,
       currentMemoryId: null,
       previousRecordedAt: previous.recordedAt,
@@ -150,6 +154,8 @@ export function compareOpportunityAlertEvidence(
   if (!changes.length) changes.push('snapshot_refreshed');
   return {
     alertId: previous.alertId,
+    title: current.title,
+    topic: current.topic,
     previousMemoryId: previous.memoryId,
     currentMemoryId: current.memoryId,
     previousRecordedAt: previous.recordedAt,
