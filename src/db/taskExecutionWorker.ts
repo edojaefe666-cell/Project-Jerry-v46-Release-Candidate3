@@ -591,14 +591,6 @@ export async function recoverExpiredTaskExecutions(
         [randomUUID(),row.execution_id,row.tenant_id,Number(row.stop_epoch),
           JSON.stringify({reason:'owner_approval_invalid_before_claim',automaticRetry:false})],
       );
-      if (row.approval_reservation_matches && row.approval_consumed_at === null) {
-        const released = await releaseSharedApprovalReservationInTransaction(
-          client,row.approval_id,row.owner_uid,row.approval_reservation_id,
-        );
-        if (!released) {
-          throw new Error('Invalid admitted execution could not release its exact unconsumed approval reservation.');
-        }
-      }
       invalidAdmittedCancelled += 1;
     }
 
