@@ -474,6 +474,8 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         counterparty: 'Task Settlement: Enterprise Retainer',
         status: 'confirmed',
         note: 'Within 7-day window',
+        txHash: '5'.repeat(64),
+        isVerifiedOnChain: true,
       },
       {
         id: 'tx-rev-w2',
@@ -487,6 +489,8 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         counterparty: 'Task Settlement: API Rollout',
         status: 'confirmed',
         note: 'Same-day settlement',
+        txHash: '6'.repeat(64),
+        isVerifiedOnChain: true,
       },
       {
         id: 'tx-rev-old',
@@ -544,6 +548,8 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         counterparty: 'Task Settlement: Enterprise Retainer Batch',
         status: 'confirmed',
         note: 'Same month',
+        txHash: '7'.repeat(64),
+        isVerifiedOnChain: true,
       },
       {
         id: 'tx-rev-m2',
@@ -557,6 +563,8 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         counterparty: 'Task Settlement: Annual API Contract',
         status: 'confirmed',
         note: 'Same month',
+        txHash: '8'.repeat(64),
+        isVerifiedOnChain: true,
       },
       {
         id: 'tx-rev-prev-mo',
