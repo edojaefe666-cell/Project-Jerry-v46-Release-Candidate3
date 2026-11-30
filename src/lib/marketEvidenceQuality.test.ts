@@ -40,3 +40,18 @@ test('rejects oversized or invalid inputs', () => {
   assert.throws(() => assessMarketEvidenceQuality(Array.from({ length: 6 }, () => sources[0]), [], now));
   assert.throws(() => assessMarketEvidenceQuality([], [], new Date('invalid')));
 });
+
+
+test('recognises common government and academic namespaces across countries without trusting generic domains', () => {
+  const domains = ['https://agency.gov.uk/a', 'https://ministry.gouv.fr/a', 'https://portal.gob.mx/a',
+    'https://agency.go.jp/a', 'https://university.edu.au/a', 'https://college.ac.in/a',
+    'https://example.gov.com/a', 'https://example.edu.com/a'];
+  const result = assessMarketEvidenceQuality(domains.map((url) => ({
+    title: 'Current public information',
+    url,
+    publishedDate: '2026-11-20T00:00:00.000Z',
+    content: 'Public information and regulatory guidance with a detailed explanation for this market.',
+  })), [], now);
+  assert.ok(result.sources.slice(0, 6).every((source) => source.publisherClass === 'official_or_academic_domain_candidate'));
+  assert.ok(result.sources.slice(6).every((source) => source.publisherClass === 'other_or_unknown'));
+});
