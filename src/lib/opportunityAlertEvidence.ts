@@ -19,12 +19,18 @@ export function buildOpportunityAlertEvidenceEntries(
         alert.title.length > 240 || typeof alert.interestTopic !== 'string' ||
         !alert.interestTopic.trim() || alert.interestTopic.length > 240 ||
         !['Business', 'Investment'].includes(alert.kind) ||
+        typeof alert.summary !== 'string' || alert.summary.length > 6000 ||
+        typeof alert.profitabilityAnalysis !== 'string' || alert.profitabilityAnalysis.length > 6000 ||
+        typeof alert.riskAnalysis !== 'string' || alert.riskAnalysis.length > 6000 ||
+        typeof alert.estimatedCapitalUsd !== 'number' || !Number.isFinite(alert.estimatedCapitalUsd) || alert.estimatedCapitalUsd < 0 ||
         typeof alert.createdAt !== 'string' || Number.isNaN(Date.parse(alert.createdAt)) ||
         (alert.sourceReferences !== undefined && (!Array.isArray(alert.sourceReferences) ||
         alert.sourceReferences.length > 10 ||
         alert.sourceReferences.some((source) => {
           if (!source || typeof source.title !== 'string' || !source.title.trim() ||
-              typeof source.uri !== 'string' || source.uri.length > 2048) return true;
+              typeof source.uri !== 'string' || source.uri.length > 2048 ||
+              typeof source.publishedDate !== 'string' && source.publishedDate !== null ||
+              typeof source.publishedDate === 'string' && source.publishedDate.length > 100) return true;
           try {
             const url = new URL(source.uri);
             return url.protocol !== 'https:' || Boolean(url.username || url.password);
