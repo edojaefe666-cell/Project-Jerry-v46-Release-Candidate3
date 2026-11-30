@@ -110,23 +110,17 @@ function explicitlyMentionsMarket(source: ResearchIntelligenceReport['sources'][
 }
 
 /** Keep provider queries within liveResearch's hard 500-character limit while preserving the regulatory check. */
+/** Keep provider queries within liveResearch's hard 500-character limit while preserving the regulatory check. */
 export function buildMarketValidationQuery(input: MarketValidationInput): string {
   const normalized = validateMarketValidationInput(input);
   const instruction = 'Find evidence for demand, competitors, current prices with currency, and primary laws/licences/tax/regulator sources. Include a separate Nigeria regulatory check. Return source dates; invent no statistics.';
-  const budget = 500 - instruction.length - 5;
-  const fields = [
-    { prefix: 'Business: ', value: normalized.businessDescription, limit: 100 },
-    { prefix: ' Sector: ', value: normalized.sector, limit: 32 },
-    { prefix: ' Markets: ', value: normalized.compareMarkets!.map((market) => market.slice(0, 28)).join(', '), limit: 145 },
-    ...(normalized.targetCustomers ? [{ prefix: ' Customers: ', value: normalized.targetCustomers, limit: 55 }] : []),
-  ];
-  let query = '';
-  for (const field of fields) {
-    const remaining = budget - query.length - field.prefix.length;
-    if (remaining <= 0) break;
-    query += field.prefix + field.value.slice(0, Math.min(field.limit, remaining));
-  }
-  return `${query} ${instruction}`.slice(0, 500);
+  const context = [
+    `Business: ${normalized.businessDescription.slice(0, 100)}`,
+    `Sector: ${normalized.sector.slice(0, 32)}`,
+    `Markets: ${normalized.compareMarkets!.map((market) => market.slice(0, 28)).join(', ')}`,
+    ...(normalized.targetCustomers ? [`Customers: ${normalized.targetCustomers.slice(0, 55)}`] : []),
+  ].join(' ');
+  return `${context.slice(0, Math.max(0, 499 - instruction.length))} ${instruction}`;
 }
 
 /** One bounded live search; source references remain leads, never verified market facts. */
