@@ -55,12 +55,16 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
     const loaded = await verifications.latest(tenantId, agentId, evidence.capabilityId);
     assert.ok(loaded);
     assert.equal(verifications.isCurrent(loaded!, now, tenantId, agentId, evidence.capabilityId), true);
+    const eligibleBeforeRevocation = await verifications.listCurrentForTenant(tenantId, now);
+    assert.ok(eligibleBeforeRevocation.some(item => item.agentId === agentId && item.capabilityId === evidence.capabilityId));
     assert.equal(await verifications.latest(otherTenant, agentId, evidence.capabilityId), null);
+    assert.deepEqual(await verifications.listCurrentForTenant(otherTenant, now), []);
     assert.equal(await verifications.revoke(otherTenant, verificationId, 'wrong tenant', now), false);
     assert.equal(await verifications.revoke(tenantId, verificationId, 'test revocation', now), true);
     const revoked = await verifications.latest(tenantId, agentId, evidence.capabilityId);
     assert.ok(revoked);
     assert.equal(verifications.isCurrent(revoked!, now, tenantId, agentId, evidence.capabilityId), false);
+    assert.deepEqual(await verifications.listCurrentForTenant(tenantId, now), []);
   } finally {
     if (pool && tenantId && agentId) {
       await pool.query('DELETE FROM jerry_agent_capability_verifications WHERE tenant_id=$1 AND agent_id=$2', [tenantId,agentId]);
