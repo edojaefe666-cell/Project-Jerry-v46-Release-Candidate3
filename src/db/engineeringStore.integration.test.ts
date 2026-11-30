@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createPool } from './index.ts';
+import {
+  createDurableEngineeringProject,
+  listDurableEngineeringProjects,
+  createDurableEngineeringWorkItem,
+  listDurableEngineeringWorkItems,
+  setDurableWorkDependencies,
+  setDurableWorkStatus,
+  listDurableEngineeringAudit,
+} from './engineeringStore.ts';
+
+const enabled = process.env.JERRY_ENGINEERING_TEST_DATABASE === '1';
+const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
+
+test('durable engineering store persists owner-scoped projects, work, dependencies and audit', {
+  skip: !enabled
+    ? 'Set JERRY_ENGINEERING_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Engineering store integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  const pool = createPool();
+  const ownerUid = 'engineering-store-test-' + randomUUID();
+  const ownerEmail = ownerUid + '@example.invalid';
+  const otherUid = 'engineering-store-other-' + randomUUID();
+  const otherEmail = otherUid + '@example.invalid';
+
+  try {
+    const project = await createDurableEngineeringProject(ownerUid, ownerEmail, {
+      name: 'Durable engineering test',
+      kind: 'new',
+      description: 'Verify PostgreSQL engineering persistence and isolation.',
+    });
+    assert.equal((await listDurableEngineeringProjects(ownerUid, ownerEmail)).length, 1);
+    assert.equal((await listDurableEngineeringProjects(otherUid, otherEmail)).length, 0);
+
+    const first = await createDurableEngineeringWorkItem(ownerUid, ownerEmail, project.id, {
+      title: 'Research the target market',
+      description: 'Collect cited demand and competitor evidence.',
+      agentRole: 'research',
+    });
+    const approval = await createDurableEngineeringWorkItem(ownerUid, ownerEmail, project.id, {
+      title: 'Transfer funds to supplier',
+      description: 'Prepare a supplier payment for owner review.',
+      agentRole: 'research',
+    });
+    assert.equal(first.status, 'queued');
+    assert.equal(approval.status, 'awaiting_approval');
+    assert.equal(approval.approvalRequired, true);
+
+    await setDurableWorkDependencies(ownerUid, ownerEmail, approval.id, [first.id]);
+    const items = await listDurableEngineeringWorkItems(ownerUid, ownerEmail, project.id);
+    assert.deepEqual(items.find(item => item.id === approval.id)?.dependencies, [first.id]);
+    await assert.rejects(
+      setDurableWorkDependencies(ownerUid, ownerEmail, first.id, [approval.id]),
+      /cycle/i,
+    );
+    await assert.rejects(
+      setDurableWorkStatus(ownerUid, ownerEmail, approval.id, 'queued'),
+      /separate owner approval/i,
+    );
+
+    const paused = await setDurableWorkStatus(ownerUid, ownerEmail, first.id, 'paused');
+    assert.equal(paused.status, 'paused');
+    const queued = await setDurableWorkStatus(ownerUid, ownerEmail, first.id, 'queued');
+    assert.equal(queued.status, 'queued');
+
+    const otherProjects = await listDurableEngineeringProjects(otherUid, otherEmail);
+    assert.equal(otherProjects.some(item => item.id === project.id), false);
+    const audit = await listDurableEngineeringAudit(ownerUid, ownerEmail, project.id);
+    assert.ok(audit.some(item => item.event === 'project.created'));
+    assert.ok(audit.some(item => item.event === 'work_item.dependencies_changed'));
+    assert.ok(audit.some(item => item.event === 'work_item.state_changed'));
+  } finally {
+    await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[ownerUid, otherUid]]);
+    await pool.end();
+  }
+});
