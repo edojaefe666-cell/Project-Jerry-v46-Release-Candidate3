@@ -53,7 +53,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     reason:'Provider worker integration test setup; fake provider only',
   });
 
-  async function admitAndClaim(label: string) {
+  async function admitExecution(label: string) {
     const ownerUid = `provider-worker-${label}-${randomUUID()}`;
     const tenantId = await getTaskTenantForOwner(ownerUid, `${ownerUid}@example.invalid`);
     const owner = await pool.query(
@@ -99,10 +99,18 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
        `provider-exec-${randomUUID()}`,payloadSha256,JSON.stringify(payload),
        String(scope.taskDefinitionSha256),approved.id,reservationId,approved.scopeHash,control.epoch],
     );
+    return {
+      executionId,ownerUid,tenantId,taskId:task.id,
+      approvalId:approved.id,reservationId,
+    };
+  }
+
+  async function admitAndClaim(label: string) {
+    const admitted = await admitExecution(label);
     const claim = await claimNextTaskExecution(pool,{workerId:`fake-provider-worker-${label}`});
     assert.ok(claim);
-    assert.equal(claim.executionId,executionId);
-    return { claim, executionId, ownerUid };
+    assert.equal(claim.executionId,admitted.executionId);
+    return { ...admitted, claim };
   }
 
   try {
@@ -378,16 +386,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     // approval TTL. Recovery must cancel its ledger row, return the task to
     // waiting_for_approval, clear the stale authorization, and release only
     // the exact unconsumed reservation.
-    const expiredAdmitted=await admitAndClaim('expired-owner-approval-before-claim');
-    await pool.query(
-      `UPDATE jerry_task_executions
-       SET status='admitted',lease_token_sha256=NULL,lease_expires_at=NULL
-       WHERE execution_id=$1 AND status='claimed'`,
-      [expiredAdmitted.executionId],
-    );
+    const expiredAdmitted=await admitExecution('expired-owner-approval-before-claim');
     await pool.query(
       "UPDATE jerry_security_approvals SET created_at=clock_timestamp()-interval '16 minutes' WHERE id=$1 AND owner_uid=$2",
-      [expiredAdmitted.claim.approvalId,expiredAdmitted.ownerUid],
+      [expiredAdmitted.approvalId,expiredAdmitted.ownerUid],
     );
     const expiredAdmittedRecovery=await recoverExpiredTaskExecutions(pool);
     assert.equal(expiredAdmittedRecovery.invalidAdmittedCancelled,1);
@@ -398,6 +400,14 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredAdmittedExecution.rows[0].status,'cancelled');
     assert.equal(expiredAdmittedExecution.rows[0].failure_code,'owner_approval_invalid_before_claim');
     assert.ok(expiredAdmittedExecution.rows[0].finished_at);
+    const preClaimCancelEvent=await pool.query(
+      `SELECT attempt_number,fencing_token::text AS fencing_token,event_type
+       FROM jerry_task_execution_events WHERE execution_id=$1 AND event_type='execution_cancelled'`,
+      [expiredAdmitted.executionId],
+    );
+    assert.deepEqual(preClaimCancelEvent.rows,[{
+      attempt_number:0,fencing_token:'0',event_type:'execution_cancelled',
+    }],'A pre-claim cancellation must be recorded without fabricating an attempt or fencing token.');
     const expiredAdmittedTask=await new PostgresTaskRepository(pool).get(
       expiredAdmitted.claim.taskId as UUID,expiredAdmitted.claim.tenantId as UUID,
     );
@@ -413,7 +423,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       `SELECT 1 FROM jerry_task_transition_audit
        WHERE tenant_id=$1 AND task_id=$2 AND action='task.execution_authorization_invalidated'
          AND from_status='queued' AND to_status='waiting_for_approval'`,
-      [expiredAdmitted.claim.tenantId,expiredAdmitted.claim.taskId],
+      [expiredAdmitted.tenantId,expiredAdmitted.taskId],
     );
     assert.equal(expiredTaskAudit.rowCount,1);
     const repeatedExpiredRecovery=await recoverExpiredTaskExecutions(pool);
@@ -423,15 +433,9 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     // Race owner revocation against the admitted-row sweeper. Whichever
     // transaction wins, a follow-up pass must converge to a cancelled
     // execution, rejected task, and released unconsumed reservation.
-    const concurrentRevoke=await admitAndClaim('concurrent-revoke-admitted-execution');
-    await pool.query(
-      `UPDATE jerry_task_executions
-       SET status='admitted',lease_token_sha256=NULL,lease_expires_at=NULL
-       WHERE execution_id=$1 AND status='claimed'`,
-      [concurrentRevoke.executionId],
-    );
+    const concurrentRevoke=await admitExecution('concurrent-revoke-admitted-execution');
     await Promise.all([
-      revokeSharedApproval(concurrentRevoke.claim.approvalId,concurrentRevoke.ownerUid),
+      revokeSharedApproval(concurrentRevoke.approvalId,concurrentRevoke.ownerUid),
       recoverExpiredTaskExecutions(pool),
     ]);
     const converge=await recoverExpiredTaskExecutions(pool);
@@ -447,7 +451,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(concurrentTask?.status,'rejected');
     const concurrentApproval=await pool.query(
       'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
-      [concurrentRevoke.claim.approvalId,concurrentRevoke.ownerUid],
+      [concurrentRevoke.approvalId,concurrentRevoke.ownerUid],
     );
     assert.equal(concurrentApproval.rows[0].status,'rejected');
     assert.equal(concurrentApproval.rows[0].consumed_at,null);
