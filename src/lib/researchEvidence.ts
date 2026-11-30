@@ -34,7 +34,7 @@ export interface FactVerificationResult {
   reconciliation?: {
     acceptedAssertionIds: string[];
     rejectedAssertionIds: string[];
-    comparisons: Array<{ leftAssertionId: string; rightAssertionId: string; status: 'contradiction_candidate' | 'directionally_consistent' | 'not_comparable'; reason: string }>;
+    comparisons: Array<{ leftAssertionId: string; rightAssertionId: string; identityFingerprint?: string; status: 'contradiction_candidate' | 'value_disagreement_candidate' | 'directionally_consistent' | 'not_comparable'; reason: string }>;
     unresolvedCount: number;
     disclaimer: string;
   };
