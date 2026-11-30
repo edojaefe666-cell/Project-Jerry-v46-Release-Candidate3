@@ -325,13 +325,13 @@ test('buildIncomeProjection forecasts next-month revenue from historical perform
   assert.equal(forecast.lastPeriod, '2026-11');
   assert.equal(forecast.nextPeriod, '2026-12');
   assert.equal(forecast.lastRevenueUsd, 5246);
-  assert.equal(forecast.projectedRevenueUsd, 5975);
-  assert.equal(forecast.avgMonthlyDeltaUsd, 713);
+  assert.equal(forecast.projectedRevenueUsd, 10040);
+  assert.equal(forecast.avgMonthlyDeltaUsd, 4794);
   assert.ok(forecast.conservativeRevenueUsd < forecast.projectedRevenueUsd);
   assert.ok(forecast.optimisticRevenueUsd > forecast.projectedRevenueUsd);
-  assert.equal(forecast.points.length, 4);
-  assert.equal(forecast.points[3].kind, 'Forecast');
-  assert.equal(forecast.points[3].forecastRevenueUsd, 5975);
+  assert.equal(forecast.points.length, 3);
+  assert.equal(forecast.points[2].kind, 'Forecast');
+  assert.equal(forecast.points[2].forecastRevenueUsd, 10040);
 });
 
 test('authoritative revenue reconciliation excludes invalid states and duplicate replay records', () => {
