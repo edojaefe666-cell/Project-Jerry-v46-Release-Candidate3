@@ -189,7 +189,8 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
     claims,
   };
   const verifiedCount = claims.filter(claim => claim.assessment === 'corroborated').length;
-  const unresolvedCount = claims.filter(claim => claim.assessment !== 'corroborated' ||\n    (claim.reconciliation?.unresolvedCount ?? 0) > 0).length;
+  const unresolvedCount = claims.filter(claim => claim.assessment !== 'corroborated' ||
+    (claim.reconciliation?.unresolvedCount ?? 0) > 0).length;
   return {
     id,
     category: 'lesson',
