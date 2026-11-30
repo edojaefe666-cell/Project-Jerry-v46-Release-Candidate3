@@ -39,6 +39,7 @@ import {
   buildDurableEngineeringCheckpoint,
   recordDurableEngineeringCheckpoint,
   listDurableEngineeringCheckpoints,
+  listDurableEngineeringWorkspaceObjects,
 } from './src/db/engineeringStore.ts';
 import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './src/db/engineeringApprovalStore.ts';
 import { db } from './src/db/index.ts';
@@ -1483,13 +1484,18 @@ async function startServer() {
       const projects = await listDurableEngineeringProjects(req.user!.uid, email);
       const project = projects.find(item => item.id === req.params.projectId);
       if (!project) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
-      const [items, audit, checkpoints] = await Promise.all([
+      const [items, audit, checkpoints, workspaceObjects] = await Promise.all([
         listDurableEngineeringWorkItems(req.user!.uid, email, project.id),
         listDurableEngineeringAudit(req.user!.uid, email, project.id),
         listDurableEngineeringCheckpoints(req.user!.uid, email, project.id),
+        listDurableEngineeringWorkspaceObjects(req.user!.uid, email, project.id),
       ]);
       const workItems = items.map(item => ({ ...item, dependsOn: item.dependencies }));
-      res.json({ project, workItems, checkpoints, audit, checkpointStorageAvailable: true });
+      const checkpointStorageAvailable = Boolean(
+        process.env.AWS_ACCESS_KEY_ID?.trim() && process.env.AWS_SECRET_ACCESS_KEY?.trim() &&
+        process.env.AWS_ENDPOINT_URL_S3?.trim() && process.env.AWS_REGION?.trim(),
+      );
+      res.json({ project, workItems, checkpoints, workspaceObjects, audit, checkpointStorageAvailable });
     } catch (error) {
       res.status(503).json({ error: error instanceof Error ? error.message : 'Unable to read durable engineering project.' });
     }
