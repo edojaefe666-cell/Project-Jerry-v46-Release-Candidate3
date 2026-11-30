@@ -16,7 +16,7 @@ import {
 } from './engineeringStore.ts';
 import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './engineeringApprovalStore.ts';
 import { decideSharedApproval } from './approvalStore.ts';
-import { recordDurableEngineeringWorkspaceObject, buildDurableEngineeringCheckpoint, recordDurableEngineeringCheckpoint, listDurableEngineeringCheckpoints } from './engineeringStore.ts';
+import { recordDurableEngineeringWorkspaceObject, getDurableEngineeringWorkspaceObject, buildDurableEngineeringCheckpoint, recordDurableEngineeringCheckpoint, listDurableEngineeringCheckpoints } from './engineeringStore.ts';
 
 const enabled = process.env.JERRY_ENGINEERING_TEST_DATABASE === '1';
 const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
@@ -65,6 +65,8 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
       contentType: 'text/plain', byteSize: workspaceBytes.length, sha256: workspaceSha256,
     });
     assert.equal(workspaceObject.relativePath, 'docs/overview.txt');
+    const retrievedWorkspaceObject = await getDurableEngineeringWorkspaceObject(ownerUid, ownerEmail, project.id, workspaceObject.id);
+    assert.equal(retrievedWorkspaceObject?.objectKey, workspaceObject.objectKey);
     const checkpointDraft = await buildDurableEngineeringCheckpoint(ownerUid, ownerEmail, project.id, 'Initial test snapshot');
     assert.equal(checkpointDraft.manifest.objects.length, 1);
     assert.equal(checkpointDraft.totalBytes, workspaceBytes.length);
