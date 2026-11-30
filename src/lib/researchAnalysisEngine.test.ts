@@ -14,7 +14,8 @@ test('classifies claim language and distinguishes estimates, opinions and specul
   const result = analyzeResearchSources(sources);
   assert.equal(result.claims[0].kind, 'factual_statement');
   assert.equal(result.claims[1].kind, 'estimate');
-  assert.equal(result.claims[2].kind, 'opinion');
+  assert.equal(result.claims[2].kind, 'factual_statement');
+  assert.equal(result.claims[3].kind, 'opinion');
   assert.equal(result.claims[0].sourcePriority, 'primary_likely');
 });
 
