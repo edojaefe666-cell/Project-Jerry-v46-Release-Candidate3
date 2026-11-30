@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildOpportunityAlertEvidenceEntries } from './opportunityAlertEvidence.ts';
-import { compareOpportunityAlertEvidence, parseOpportunityAlertEvidenceEntry } from './opportunityAlertEvidenceHistory.ts';
+import { compareOpportunityAlertEvidence, getOpportunityEvidenceIdentityKey, parseOpportunityAlertEvidenceEntry } from './opportunityAlertEvidenceHistory.ts';
 import type { OpportunityAlert } from './types.ts';
 
 const alert = (overrides: Partial<OpportunityAlert> = {}): OpportunityAlert => ({
@@ -92,4 +92,14 @@ test('absence from a refresh is never described as resolved', () => {
   const lineage = compareOpportunityAlertEvidence(record, null);
   assert.deepEqual(lineage.changes, ['not_observed_in_refresh']);
   assert.ok(lineage.limitations.some(item => /does not mean.*resolved/i.test(item)));
+});
+
+
+test('matches legacy random-ID snapshots by normalized opportunity identity', () => {
+  const [entry] = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1');
+  const record = parseOpportunityAlertEvidenceEntry(entry);
+  assert.ok(record);
+  const legacy = { ...record, memoryId: 'legacy-memory-id', alertId: 'legacy-random-uuid' };
+  const current = { ...record, alertId: 'radar-stable-id', topic: ' SME   AUTOMATION ', title: 'INVENTORY workflow-opportunity' };
+  assert.equal(getOpportunityEvidenceIdentityKey(legacy), getOpportunityEvidenceIdentityKey(current));
 });
