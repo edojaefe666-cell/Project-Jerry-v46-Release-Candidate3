@@ -47,7 +47,7 @@ export function createResearchIntelligenceVerificationSuite(): TrustedCapability
           const request = JSON.parse(String(init?.body));
           if (request.max_results !== 5 || request.include_answer !== false ||
               !request.query.includes('Worldwide including Nigeria') ||
-              !request.query.includes('Nigeria-specific rules only if Nigeria is within the target market')) {
+              !request.query.includes('Always include a separate Nigeria-specific regulatory check as an additional jurisdiction')) {
             throw new Error('Market validation exceeded scope or retrieval limits.');
           }
           return new Response(JSON.stringify({ results: [
