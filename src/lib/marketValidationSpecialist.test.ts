@@ -8,6 +8,8 @@ test('market validation searches globally specified target market and compares U
     businessDescription: 'Online appointment booking platform',
     targetMarket: 'Worldwide',
     compareMarkets: ['Nigeria', 'Ghana'],
+    fxAsOfDate: '2026-11-30',
+    priceObservations: [{ amount: 1500, currency: 'NGN', label: 'Monthly plan', sourceUrl: 'https://vendor.example/pricing', usdPerUnit: 0.00065, rateDate: '2026-11-29', fxSourceUrl: 'https://fx.example/rates/2026-11-29' }],
     sector: 'software',
     targetCustomers: 'small clinics',
     assumptions: { customerDemand: 'Strong demand', competitorLandscape: 'Few competitors', targetPriceUsd: 12, regulatoryPosition: 'No licence required' },
@@ -35,6 +37,7 @@ test('market validation searches globally specified target market and compares U
   assert.equal(report.marketComparisons.length, 2);
   assert.equal(report.marketComparisons[0].coverage, 'limited_source_leads');
   assert.equal(report.marketComparisons[1].coverage, 'limited_source_leads');
+  assert.equal(report.convertedPriceObservations[0].estimatedAmountUsd, 0.98);
   assert.equal(report.evidenceStatus, 'live_search_leads_not_independently_verified');
 });
 
