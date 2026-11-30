@@ -398,6 +398,30 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(supersededState.rows[0].consumed_at,null);
     assert.equal(supersededState.rows[0].reservation_id,null);
 
+    const changedScopeJson=await admitAndClaim('superseded-owner-approval-scope-json');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET scope_json=scope_json || '{\"superseded\":true}'::jsonb WHERE id=$1 AND owner_uid=$2",
+      [changedScopeJson.claim.approvalId,changedScopeJson.ownerUid],
+    );
+    let changedScopeProviderCalls=0;
+    const changedScopeOutcome=await runClaimedTaskExecution({
+      pool,claim:changedScopeJson.claim,workerId:'fake-provider-worker-superseded-scope-json',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        changedScopeProviderCalls += 1;
+        return {externalReference:'must-not-run-for-changed-scope-json'};
+      }},
+    });
+    assert.equal(changedScopeProviderCalls,0,
+      'A changed approval scope JSON must not authorize dispatch even if its stored digest is stale.');
+    assert.equal(changedScopeOutcome.status,'cancelled');
+    const changedScopeState=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [changedScopeJson.claim.approvalId,changedScopeJson.ownerUid],
+    );
+    assert.equal(changedScopeState.rows[0].consumed_at,null);
+    assert.equal(changedScopeState.rows[0].reservation_id,null);
+
     const expiredClaim=await admitAndClaim('recovery-expired-claim');
     await pool.query(
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
