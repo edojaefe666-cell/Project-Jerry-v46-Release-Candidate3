@@ -408,16 +408,32 @@ export async function finalizeSharedApprovalReservation(id: string, ownerUid: st
   });
 }
 
+/**
+ * Release an exact, still-unconsumed reservation inside the caller's
+ * transaction. Execution cancellation and approval release must commit or
+ * roll back together; callers must not release before proving their own
+ * guarded state transition succeeded.
+ */
+export async function releaseSharedApprovalReservationInTransaction(
+  client: PoolClient,
+  id: string,
+  ownerUid: string,
+  reservationId: string,
+): Promise<boolean> {
+  await ensureSchema(client);
+  const result = await client.query(
+    `UPDATE jerry_security_approvals SET reservation_id=NULL,reserved_at=NULL
+     WHERE id=$1 AND owner_uid=$2 AND consumed_at IS NULL AND reservation_id=$3
+     RETURNING id`,
+    [id,ownerUid,reservationId],
+  );
+  if (!result.rows[0]) return false;
+  await audit(client,ownerUid,ownerUid,'approval.reservation_released',{id,reservationId});
+  return true;
+}
+
 export async function releaseSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<boolean> {
-  return transaction(async (client) => {
-    const result = await client.query(
-      `UPDATE jerry_security_approvals SET reservation_id=NULL,reserved_at=NULL
-       WHERE id=$1 AND owner_uid=$2 AND consumed_at IS NULL AND reservation_id=$3 RETURNING id`,
-      [id,ownerUid,reservationId]);
-    if (!result.rows[0]) return false;
-    await audit(client, ownerUid, ownerUid, 'approval.reservation_released', { id, reservationId });
-    return true;
-  });
+  return transaction(client => releaseSharedApprovalReservationInTransaction(client,id,ownerUid,reservationId));
 }
 
 export async function consumeSharedApproval(
