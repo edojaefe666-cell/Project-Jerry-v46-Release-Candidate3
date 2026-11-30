@@ -98,6 +98,7 @@ import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
 import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
+import { buildOpportunityAlertEvidenceEntries } from './src/lib/opportunityAlertEvidence.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
@@ -4262,6 +4263,25 @@ async function startServer() {
           status: 'unavailable',
           alerts: [],
           error: 'Research completed but could not be safely saved to the owner workspace. No findings were delivered as persisted records.',
+        });
+        return;
+      }
+      // Preserve the exact retrieved references and model-analysis caveats in
+      // searchable Knowledge & Experience memory. No scores or conclusions are inferred.
+      try {
+        if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+          res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research stopped before evidence-memory persistence.' });
+          return;
+        }
+        const evidenceEntries = buildOpportunityAlertEvidenceEntries(persistedAlerts);
+        for (const entry of evidenceEntries) {
+          await saveMemoryEntryForUser(req.user!.uid, email, entry);
+        }
+      } catch {
+        res.status(503).json({
+          status: 'unavailable',
+          alerts: [],
+          error: 'Research alerts were saved to the workspace, but their searchable evidence-memory records could not be confirmed.',
         });
         return;
       }
