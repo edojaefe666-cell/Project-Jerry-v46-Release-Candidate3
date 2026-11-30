@@ -125,7 +125,8 @@ export async function listDurableEngineeringWorkItems(uid: string, email: string
     .limit(500);
   const deps = await db.select().from(engineeringWorkDependencies)
     .where(and(eq(engineeringWorkDependencies.userId, user.id), eq(engineeringWorkDependencies.projectId, projectId)))
-    .limit(2500);
+    .limit(2501);
+  if (deps.length > 2500) throw new Error('Project dependency listing exceeds its safety limit.');
   return items.map(item => ({
     ...item,
     dependencies: deps.filter(dep => dep.workItemId === item.id).map(dep => dep.dependsOnId),
