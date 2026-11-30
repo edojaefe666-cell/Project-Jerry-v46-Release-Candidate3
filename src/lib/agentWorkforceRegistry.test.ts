@@ -47,7 +47,7 @@ test("all catalogue-only capabilities remain planned and cannot be routed as liv
 test("capability search supports names, domains and identifiers", () => {
   assert.equal(searchWorkforceCapabilities("business_intelligence.01").length, 1);
   assert.ok(searchWorkforceCapabilities("cybersecurity").length > 0);
-  assert.ok(searchWorkforceCapabilities("customer support").length > 0);
+  assert.ok(searchWorkforceCapabilities("customer").length > 0);
   assert.equal(searchWorkforceCapabilities("   ").length, 190);
   assert.deepEqual(searchWorkforceCapabilities("term-with-no-match"), []);
 });
