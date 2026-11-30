@@ -24,7 +24,7 @@ const alert = (overrides: Partial<OpportunityAlert> = {}): OpportunityAlert => (
 });
 
 test('preserves alert evidence and provenance without inventing signal scores', () => {
-  const [entry] = buildOpportunityAlertEvidenceEntries([alert()]);
+  const [entry] = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1');
   const record = JSON.parse(entry.content);
   assert.equal(entry.area, 'knowledge_experience');
   assert.equal(record.alertId, 'alert-2026-001');
@@ -47,12 +47,12 @@ test('uses deterministic owner-memory identity for idempotent repeated persisten
 test('rejects unsafe URLs, duplicate alert identities, and empty source manifests', () => {
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({
     sourceReferences: [{ title: 'Unsafe', uri: 'javascript:alert(1)', publishedDate: null }],
-  })]), /safely recorded/);
-  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert(), alert()]), /safely recorded/);
+  })], 'owner-1'), /safely recorded/);
+  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert(), alert()], 'owner-1'), /safely recorded/);
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ sourceReferences: [] })]), /safely recorded/);
 });
 
 test('bounds the batch and rejects missing source references rather than persisting unsupported alerts', () => {
-  assert.throws(() => buildOpportunityAlertEvidenceEntries(Array.from({ length: 21 }, (_, i) => alert({ id: `alert-${i}` }))), /at most 20/);
-  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ sourceReferences: undefined })]), /safely recorded/);
+  assert.throws(() => buildOpportunityAlertEvidenceEntries(Array.from({ length: 21 }, (_, i) => alert({ id: `alert-${i}` })), 'owner-1'), /at most 20/);
+  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ sourceReferences: undefined })], 'owner-1'), /safely recorded/);
 });
