@@ -75,13 +75,6 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
     throw new Error('Price observations must contain at most 20 entries.');
   }
   if (input.priceObservations?.length && !input.fxAsOfDate) throw new Error('An FX comparison date is required when converting observed prices.');
-  const convertedPriceObservations = (input.priceObservations ?? []).map((item) =>
-    convertMarketPriceToUsd(
-      { amount: item.amount, currency: item.currency, label: item.label, sourceUrl: item.sourceUrl },
-      { usdPerUnit: item.usdPerUnit, rateDate: item.rateDate, sourceUrl: item.fxSourceUrl },
-      input.fxAsOfDate!,
-    ),
-  );
   const assumptions = input.assumptions ?? {};
   if (!assumptions || typeof assumptions !== 'object' || Array.isArray(assumptions)) throw new Error('Owner assumptions must be an object.');
   if (assumptions.targetPriceUsd !== undefined &&
@@ -107,6 +100,13 @@ export async function runMarketValidationSpecialist(
   options: Pick<ResearchIntelligenceInput, 'apiKey' | 'fetchImpl' | 'signal'> = {},
 ): Promise<MarketValidationReport> {
   const input = validateMarketValidationInput(rawInput);
+  const convertedPriceObservations = (input.priceObservations ?? []).map((item) =>
+    convertMarketPriceToUsd(
+      { amount: item.amount, currency: item.currency, label: item.label, sourceUrl: item.sourceUrl },
+      { usdPerUnit: item.usdPerUnit, rateDate: item.rateDate, sourceUrl: item.fxSourceUrl },
+      input.fxAsOfDate!,
+    ),
+  );
   const query = [
     `Research the business: ${input.businessDescription}`,
     `sector: ${input.sector}; primary target geography/market: ${input.targetMarket}; compare these markets: ${input.compareMarkets!.join(', ')}`,
