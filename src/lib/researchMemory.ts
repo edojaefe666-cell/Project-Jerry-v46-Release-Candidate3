@@ -146,6 +146,22 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       independentSourceCount: Math.max(0, Math.min(100, Math.floor(claim.independentSourceCount))),
       staleSourceCount: Math.max(0, Math.min(100, Math.floor(claim.staleSourceCount))),
       reasons: claim.reasons.slice(0, 10).map(reason => String(reason).slice(0, 500)),
+      ...(claim.reconciliation ? { reconciliation: {
+        acceptedAssertionIds: claim.reconciliation.acceptedAssertionIds.filter(id => typeof id === 'string').slice(0, 100),
+        rejectedAssertionIds: claim.reconciliation.rejectedAssertionIds.filter(id => typeof id === 'string').slice(0, 100),
+        comparisons: claim.reconciliation.comparisons.filter(item =>
+          item && ['contradiction_candidate','directionally_consistent','not_comparable'].includes(item.status) &&
+          typeof item.leftAssertionId === 'string' && typeof item.rightAssertionId === 'string' &&
+          typeof item.reason === 'string'
+        ).slice(0, 495).map(item => ({
+          leftAssertionId: item.leftAssertionId.slice(0, 80),
+          rightAssertionId: item.rightAssertionId.slice(0, 80),
+          status: item.status,
+          reason: item.reason.slice(0, 500),
+        })),
+        unresolvedCount: Math.max(0, Math.min(4950, Math.floor(claim.reconciliation.unresolvedCount))),
+        disclaimer: String(claim.reconciliation.disclaimer).slice(0, 1_000),
+      } } : {}),
       contextualEvidence: (claim.contextualEvidence ?? []).filter(context =>
         context && typeof context.sourceUrl === 'string' && context.sourceUrl.length <= 2_048 &&
         typeof context.evidenceQuote === 'string' && context.evidenceQuote.length >= 12 && context.evidenceQuote.length <= 1_000 &&
