@@ -52,6 +52,7 @@ import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCap
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
 import { runTrustedCapabilitySuite } from './src/lib/trustedCapabilityTestRunner.ts';
 import { createResearchIntelligenceVerificationSuite } from './src/lib/researchIntelligenceVerificationSuite.ts';
+import { hasTrustedVerifierBearerToken, isTrustedVerificationUuid } from './src/lib/trustedCapabilityVerificationRequest.ts';
 import { createOwnerRegisteredAgent } from './src/lib/agentOnboarding.ts';
 import { getWorkforceCapability } from './src/lib/agentWorkforceRegistry.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -1676,11 +1677,7 @@ async function startServer() {
       res.status(503).json({ error: 'Trusted capability verifier is not configured.' });
       return;
     }
-    const authorization = req.get('authorization') ?? '';
-    const suppliedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
-    const expectedDigest = createHash('sha256').update(ingestToken).digest();
-    const suppliedDigest = createHash('sha256').update(suppliedToken).digest();
-    if (!suppliedToken || !timingSafeEqual(expectedDigest, suppliedDigest)) {
+    if (!hasTrustedVerifierBearerToken(req.get('authorization'), ingestToken)) {
       res.status(401).json({ error: 'Trusted verifier authentication required.' });
       return;
     }
@@ -1735,19 +1732,13 @@ async function startServer() {
       res.status(503).json({ error: 'Trusted capability verifier is not configured.' });
       return;
     }
-    const authorization = req.get('authorization') ?? '';
-    const suppliedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
-    const expectedDigest = createHash('sha256').update(ingestToken).digest();
-    const suppliedDigest = createHash('sha256').update(suppliedToken).digest();
-    if (!suppliedToken || !timingSafeEqual(expectedDigest, suppliedDigest)) {
+    if (!hasTrustedVerifierBearerToken(req.get('authorization'), ingestToken)) {
       res.status(401).json({ error: 'Trusted verifier authentication required.' });
       return;
     }
     try {
       const body = req.body as { tenantId?: unknown; agentId?: unknown };
-      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-      if (typeof body?.tenantId !== 'string' || !uuidPattern.test(body.tenantId) ||
-          typeof body.agentId !== 'string' || !uuidPattern.test(body.agentId)) {
+      if (!isTrustedVerificationUuid(body?.tenantId) || !isTrustedVerificationUuid(body?.agentId)) {
         res.status(400).json({ error: 'A valid tenantId and agentId are required.' });
         return;
       }
