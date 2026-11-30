@@ -152,10 +152,12 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         comparisons: claim.reconciliation.comparisons.filter(item =>
           item && ['contradiction_candidate','value_disagreement_candidate','directionally_consistent','not_comparable'].includes(item.status) &&
           typeof item.leftAssertionId === 'string' && typeof item.rightAssertionId === 'string' &&
+          (item.identityFingerprint === undefined || (typeof item.identityFingerprint === 'string' && /^[a-f0-9]{64}$/.test(item.identityFingerprint))) &&
           typeof item.reason === 'string'
         ).slice(0, 495).map(item => ({
           leftAssertionId: item.leftAssertionId.slice(0, 80),
           rightAssertionId: item.rightAssertionId.slice(0, 80),
+          ...(item.identityFingerprint ? { identityFingerprint: item.identityFingerprint } : {}),
           status: item.status,
           reason: item.reason.slice(0, 500),
         })),
