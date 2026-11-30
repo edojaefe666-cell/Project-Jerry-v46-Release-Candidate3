@@ -135,7 +135,7 @@ function unzipTextEntries(bytes: Uint8Array): Map<string, string> {
     let decoded: Buffer;
     if (method === 0) decoded = Buffer.from(compressed);
     else if (method === 8) decoded = inflateRawSync(compressed, { maxOutputLength: 16 * 1024 * 1024 });
-    else continue;
+    else throw new Error(`Unsupported book archive compression method ${method}; refusing incomplete source coverage.`);
     if (decoded.length !== uncompressedSize) throw new Error('A book archive entry failed its integrity-size check.');
     totalUncompressed += decoded.length;
     if (/\.(?:xml|xhtml|html|htm|opf)$/i.test(name)) entries.set(name, decoded.toString('utf8'));
