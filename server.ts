@@ -40,6 +40,7 @@ import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStor
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
+import { runResearchIntelligence } from './src/lib/researchIntelligenceSpecialist.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
@@ -1759,6 +1760,50 @@ async function startServer() {
       const message = error instanceof Error ? error.message : 'Jerry agent registration failed.';
       const conflict = /duplicate key|unique constraint/i.test(message);
       res.status(conflict ? 409 : 400).json({ error: conflict ? 'An agent with this key is already registered.' : message });
+    }
+  });
+
+  // Authenticated, read-only entry point for Jerry's first workforce specialist.
+  // Search results are source leads, not verified facts; no external actions occur.
+  app.post('/api/brain/research', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
+    const body = req.body as { query?: unknown };
+    if (typeof body?.query !== 'string' || !body.query.trim() || body.query.length > 500) {
+      res.status(400).json({ error: 'Research query must contain 1–500 characters.' });
+      return;
+    }
+    const execution = await registerSharedExecution();
+    const cancelOnDisconnect = () => {
+      if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Research client disconnected');
+    };
+    res.once('close', cancelOnDisconnect);
+    try {
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry execution is stopped.' });
+        return;
+      }
+      const report = await runResearchIntelligence({
+        query: body.query,
+        signal: execution.signal,
+      });
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        specialist: 'researcher',
+        capabilityId: 'research_intelligence.01',
+        capabilityStatus: 'implemented_pending_verification',
+        executionMode: 'read_only',
+        report,
+        dispatchAllowed: false,
+      }));
+    } catch (error) {
+      if (execution.signal.aborted) {
+        if (!res.headersSent) res.status(423).json({ error: 'Jerry research request cancelled.' });
+        return;
+      }
+      const message = error instanceof Error ? error.message : 'Jerry research failed.';
+      const providerUnavailable = /not configured|HTTP 5\d\d|timed out/i.test(message);
+      if (!res.headersSent) res.status(providerUnavailable ? 503 : 400).json({ error: message });
+    } finally {
+      res.removeListener('close', cancelOnDisconnect);
+      execution.release();
     }
   });
 
