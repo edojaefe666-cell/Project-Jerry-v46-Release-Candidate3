@@ -1683,15 +1683,32 @@ async function startServer() {
         res.status(423).json({ error: 'Jerry execution is stopped.' });
         return;
       }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
+      const preparedBrain = await prepareTenantBrainRequest(
+        { message: body.prompt },
+        tenantId,
+        new PostgresAgentRepository(),
+      );
+      const brainPrompt = preparedBrain.systemInstruction + '\n\n' + preparedBrain.prompt;
       const result = await generateWithModelFallback({
         task: body.task as 'chat' | 'planning' | 'research' | 'coding' | 'vision' | 'speech' | 'transcription',
-        prompt: body.prompt,
+        prompt: brainPrompt,
         preferredProvider: body.preferredProvider as 'google' | 'openai' | 'anthropic' | 'local' | undefined,
         configuration: providerConfigurationFromEnvironment(process.env),
-        ownerUid: req.user!.uid,
+        ownerUid,
         signal: execution.signal,
       });
-      await deliverWithSharedExecutionLease(execution, res, () => res.json({ ...result }));
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        ...result,
+        brain: {
+          specialist: preparedBrain.specialist,
+          workforceStatus: preparedBrain.workforcePlan.status,
+          eligibleAgentCount: preparedBrain.workforcePlan.eligibleAgentCount,
+          dispatchAllowed: preparedBrain.workforcePlan.dispatchAllowed,
+        },
+      }));
     } catch (error) {
       if (execution.signal.aborted) {
         if (!res.headersSent) res.status(423).json({ error: 'Jerry Brain request cancelled.' });
