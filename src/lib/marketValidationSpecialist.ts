@@ -151,7 +151,7 @@ export async function runMarketValidationSpecialist(
     return true;
   }).slice(0, 25);
   const sourceCount = sources.length;
-  const query = queries.join('\\n');
+  const query = queries.join('\n');
   const research: ResearchIntelligenceReport = {
     ...researchRuns[0], query, sources, sourceCount,
     status: sourceCount ? 'sources_found' : 'no_sources',
