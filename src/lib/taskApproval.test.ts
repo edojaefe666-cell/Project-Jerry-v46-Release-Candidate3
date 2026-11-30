@@ -49,3 +49,33 @@ test('task approval scope digest changes when reviewed task purpose or cost chan
   assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, expectedRevenueUsd: 25 } as any), digest);
   assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, requiresApproval: false } as any), digest);
 });
+
+
+test('approval eligibility rejects missing, non-pending, or non-owner-review tasks', async () => {
+  const { assertAutonomousTaskApprovalEligible } = await import('./taskApproval.ts');
+  assert.throws(() => assertAutonomousTaskApprovalEligible(undefined), /Only tasks explicitly waiting/);
+  const base = {
+    id: 'task-1', goalId: 'goal-1', title: 'Research', description: 'Read public sources',
+    category: 'research', status: 'awaiting_approval', idempotencyKey: 'task-1',
+    attempts: 0, lastCheckpoint: '', requiresApproval: true, financialImpactUsd: 0,
+    backgroundEligible: false, updatedAt: '2026-11-30T00:00:00.000Z',
+  } as any;
+  assert.doesNotThrow(() => assertAutonomousTaskApprovalEligible(base));
+  assert.throws(() => assertAutonomousTaskApprovalEligible({ ...base, status: 'queued' }), /Only tasks explicitly waiting/);
+  assert.throws(() => assertAutonomousTaskApprovalEligible({ ...base, requiresApproval: false }), /Only tasks explicitly waiting/);
+});
+
+test('approval eligibility enforces zero financial commitment and unchanged scope at decision time', async () => {
+  const { assertAutonomousTaskApprovalEligible, buildAutonomousTaskApprovalScopeHash } = await import('./taskApproval.ts');
+  const base = {
+    id: 'task-1', goalId: 'goal-1', title: 'Research', description: 'Read public sources',
+    category: 'research', status: 'awaiting_approval', idempotencyKey: 'task-1',
+    attempts: 0, lastCheckpoint: '', requiresApproval: true, financialImpactUsd: 0,
+    backgroundEligible: false, updatedAt: '2026-11-30T00:00:00.000Z',
+  } as any;
+  const approvedScope = buildAutonomousTaskApprovalScopeHash(base);
+  assert.doesNotThrow(() => assertAutonomousTaskApprovalEligible(base, approvedScope));
+  assert.throws(() => assertAutonomousTaskApprovalEligible({ ...base, financialImpactUsd: 0.01 }), /financial commitment/);
+  assert.throws(() => assertAutonomousTaskApprovalEligible({ ...base, description: 'Changed after review' }, approvedScope), /scope is stale/);
+  assert.throws(() => assertAutonomousTaskApprovalEligible(base, 'legacy-unbound-approval'), /scope is stale/);
+});
