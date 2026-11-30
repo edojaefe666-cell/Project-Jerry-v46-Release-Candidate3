@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv, timingSafeEqual } from 'node:crypto';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
@@ -43,6 +43,8 @@ import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
+import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
+import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
 import { createOwnerRegisteredAgent } from './src/lib/agentOnboarding.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -1650,6 +1652,54 @@ async function startServer() {
       res.status(200).json({ entry, persisted: true });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Memory persistence failed.' });
+    }
+  });
+
+  // Private verifier-ingest boundary. Only the trusted test runner may submit
+  // signed evidence; ingestion never changes agent status or grants execution.
+  app.post('/internal/capability-verifications', async (req, res) => {
+    const ingestToken = process.env.JERRY_CAPABILITY_VERIFIER_INGEST_TOKEN ?? '';
+    const verifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET ?? '';
+    if (ingestToken.length < 32 || verifierSecret.length < 32) {
+      res.status(503).json({ error: 'Trusted capability verifier is not configured.' });
+      return;
+    }
+    const authorization = req.get('authorization') ?? '';
+    const suppliedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+    const expectedDigest = createHash('sha256').update(ingestToken).digest();
+    const suppliedDigest = createHash('sha256').update(suppliedToken).digest();
+    if (!suppliedToken || !timingSafeEqual(expectedDigest, suppliedDigest)) {
+      res.status(401).json({ error: 'Trusted verifier authentication required.' });
+      return;
+    }
+    try {
+      const body = req.body as { evidence?: unknown; attestationSignature?: unknown };
+      if (!body || !body.evidence || typeof body.evidence !== 'object' ||
+          typeof body.attestationSignature !== 'string') {
+        res.status(400).json({ error: 'Signed capability evidence is required.' });
+        return;
+      }
+      const evidence = body.evidence as CapabilityVerificationEvidence;
+      const agents = new PostgresAgentRepository();
+      const agent = await agents.get(evidence.agentId, evidence.tenantId);
+      if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory') {
+        res.status(409).json({ error: 'Evidence target must be a registered paused advisory agent.' });
+        return;
+      }
+      const saved = await new PostgresAgentCapabilityVerificationRepository().record(
+        evidence, randomUUID() as UUID, body.attestationSignature,
+      );
+      res.status(201).json({
+        verificationId: saved.id,
+        agentId: saved.agentId,
+        capabilityId: saved.capabilityId,
+        outcome: saved.outcome,
+        status: saved.status,
+        expiresAt: saved.expiresAt,
+        executionAllowed: false,
+      });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Capability evidence rejected.' });
     }
   });
 
