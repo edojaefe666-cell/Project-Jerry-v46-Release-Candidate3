@@ -200,14 +200,28 @@ function unzipTextEntries(bytes: Uint8Array): Map<string, string> {
         dataStart > directoryOffset || dataEnd > directoryOffset || dataEnd > zip.length) {
       throw new Error('The book archive local and central entry headers do not agree.');
     }
-    // Bit 3 permits a data descriptor after the compressed bytes; otherwise
-    // the local sizes and CRC must exactly match the central directory.
-    if (!(flags & 0x0008) &&
-        (localCrc !== expectedCrc || localCompressedSize !== compressedSize ||
-         localUncompressedSize !== uncompressedSize)) {
+    // Bit 3 permits a data descriptor after the compressed bytes. Validate
+    // that descriptor against the central directory and include it in overlap
+    // detection; otherwise require matching local-header integrity metadata.
+    let localRangeEnd = dataEnd;
+    if (flags & 0x0008) {
+      let descriptorOffset = dataEnd;
+      if (descriptorOffset + 12 > directoryOffset) {
+        throw new Error('The book archive data descriptor is truncated.');
+      }
+      if (zip.readUInt32LE(descriptorOffset) === 0x08074b50) descriptorOffset += 4;
+      if (descriptorOffset + 12 > directoryOffset ||
+          zip.readUInt32LE(descriptorOffset) !== expectedCrc ||
+          zip.readUInt32LE(descriptorOffset + 4) !== compressedSize ||
+          zip.readUInt32LE(descriptorOffset + 8) !== uncompressedSize) {
+        throw new Error('The book archive data descriptor does not match its central directory.');
+      }
+      localRangeEnd = descriptorOffset + 12;
+    } else if (localCrc !== expectedCrc || localCompressedSize !== compressedSize ||
+        localUncompressedSize !== uncompressedSize) {
       throw new Error('The book archive local entry integrity metadata does not match.');
     }
-    localRanges.push({ start: localOffset, end: dataEnd });
+    localRanges.push({ start: localOffset, end: localRangeEnd });
     const compressed = zip.subarray(dataStart, dataEnd);
     let decoded: Buffer;
     if (method === 0) decoded = Buffer.from(compressed);
