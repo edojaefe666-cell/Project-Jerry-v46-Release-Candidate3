@@ -6,7 +6,9 @@ import {
   ListChecks,
   Briefcase,
   Wallet,
+  TrendingUp,
   Mic,
+  Phone,
   Database,
   Code2,
   ShieldCheck,
@@ -45,6 +47,7 @@ import type {
   JerryState,
   MemoryEntry,
   OpportunityAlert,
+  ProductiveAsset,
   OwnerProfile,
   SelfUpgradeProposal,
   TaskExecutionStatus,
@@ -62,7 +65,9 @@ import { GoalsPlanner } from './components/GoalsPlanner';
 import { TasksRecovery } from './components/TasksRecovery';
 import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
+import { WealthLedgerDashboard } from './components/WealthLedgerDashboard';
 import { VoiceVisionStudio } from './components/VoiceVisionStudio';
+import { JerryPhonePanel } from './components/JerryPhonePanel';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
 
@@ -73,6 +78,8 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'tasks', label: 'Tasks & Recovery', icon: ListChecks },
   { id: 'business', label: 'Jerry Business', icon: Briefcase },
   { id: 'wallet', label: 'Jerry Wallet', icon: Wallet },
+  { id: 'wealth', label: 'Wealth & Revenue', icon: TrendingUp },
+  { id: 'phone', label: 'Online Phone', icon: Phone },
   { id: 'voice_vision', label: 'Voice & Vision', icon: Mic },
   { id: 'self_growth', label: 'Self-Growth & Code', icon: Code2 },
   { id: 'memory', label: 'Memory & System', icon: Database },
@@ -1298,6 +1305,7 @@ export default function App() {
                   salesReports={state.salesReports}
                   opportunities={state.opportunities}
                   incomeStreams={state.incomeStreams}
+                  productiveAssets={state.productiveAssets ?? []}
                   availableCapitalUsd={
                     state.walletAssets.reduce((sum, a) => sum + a.balance * a.usdPrice, 0) * 0.25
                   }
@@ -1346,8 +1354,18 @@ export default function App() {
                       ventures: [venture, ...prev.ventures],
                     }))
                   }
+                  onAddProductiveAsset={(asset: ProductiveAsset) =>
+                    commitState((prev) => ({
+                      ...prev,
+                      productiveAssets: [asset, ...(prev.productiveAssets ?? [])],
+                    }))
+                  }
                   onPromoteToGoal={handlePromoteToGoal}
                 />
+              )}
+
+              {activeTab === 'wealth' && (
+                <WealthLedgerDashboard idToken={idToken} active={activeTab === 'wealth'} />
               )}
 
               {activeTab === 'wallet' && (
@@ -1369,6 +1387,7 @@ export default function App() {
                 />
               )}
 
+              <div className={activeTab === 'phone' ? '' : 'hidden'}><JerryPhonePanel idToken={idToken} /></div>
               {activeTab === 'voice_vision' && (
                 <VoiceVisionStudio
                   owner={state.owner}

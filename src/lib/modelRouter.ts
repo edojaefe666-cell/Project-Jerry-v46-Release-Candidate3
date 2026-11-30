@@ -38,6 +38,18 @@ const TASK_PREFERENCE: Record<ModelTask, ModelProvider[]> = {
   transcription: ['google', 'openai'],
 };
 
+function isSafeLocalModelBaseUrl(baseUrl: string): boolean {
+  try {
+    const url = new URL(baseUrl);
+    const host = url.hostname.toLowerCase();
+    return (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username && !url.password &&
+      ['localhost', '127.0.0.1', '[::1]', '::1'].includes(host);
+  } catch {
+    return false;
+  }
+}
+
 function configuredModel(
   provider: ModelProvider,
   configuration: ProviderConfiguration
@@ -57,13 +69,7 @@ function configuredModel(
   }
   const value = configuration.local;
   if (!value?.enabled || !value.baseUrl?.trim()) return null;
-  try {
-    const url = new URL(value.baseUrl);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    if (url.username || url.password) return null;
-  } catch {
-    return null;
-  }
+  if (!isSafeLocalModelBaseUrl(value.baseUrl)) return null;
   return value.model?.trim() || defaults.defaultModel;
 }
 

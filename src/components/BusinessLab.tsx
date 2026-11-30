@@ -34,6 +34,7 @@ import type {
   IncomeStream,
   OpportunityAlert,
   SalesPerformanceEntry,
+  ProductiveAsset,
 } from '../lib/types';
 
 interface BusinessLabProps {
@@ -43,6 +44,7 @@ interface BusinessLabProps {
   salesReports: SalesPerformanceEntry[];
   opportunities: BusinessOpportunity[];
   incomeStreams: IncomeStream[];
+  productiveAssets: ProductiveAsset[];
   availableCapitalUsd: number;
   monthlyProfitMinimumUsd?: number;
   weeklyProfitMinimumUsd?: number;
@@ -53,6 +55,7 @@ interface BusinessLabProps {
   onUpdateOpportunityStatus: (id: string, status: BusinessOpportunity['status']) => void;
   onAddIncomeStream: (stream: IncomeStream) => void;
   onAddVenture: (venture: BusinessVenture) => void;
+  onAddProductiveAsset: (asset: ProductiveAsset) => void;
   onPromoteToGoal: (title: string, strategy: string, capitalUsd: number) => Promise<void>;
 }
 
@@ -63,6 +66,7 @@ export function BusinessLab({
   salesReports,
   opportunities,
   incomeStreams,
+  productiveAssets,
   availableCapitalUsd,
   monthlyProfitMinimumUsd = 20000,
   weeklyProfitMinimumUsd = 5000,
@@ -73,9 +77,10 @@ export function BusinessLab({
   onUpdateOpportunityStatus,
   onAddIncomeStream,
   onAddVenture,
+  onAddProductiveAsset,
   onPromoteToGoal,
 }: BusinessLabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'wealth'>('overview');
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
@@ -90,6 +95,11 @@ export function BusinessLab({
   const [ventureProjectedRoi, setVentureProjectedRoi] = useState('420');
   const [ventureChannel, setVentureChannel] = useState('Direct B2B Outbound');
   const [chartMetric, setChartMetric] = useState<'roi' | 'profit'>('roi');
+  const [assetName, setAssetName] = useState('');
+  const [assetKind, setAssetKind] = useState<ProductiveAsset['kind']>('software');
+  const [assetEstimatedValue, setAssetEstimatedValue] = useState('');
+  const [assetMonthlyRevenue, setAssetMonthlyRevenue] = useState('0');
+  const [assetMaintenanceCost, setAssetMaintenanceCost] = useState('0');
 
   const totalRevenue = ventures.reduce((sum, v) => sum + v.monthlyRevenueUsd, 0);
   const totalExpenses = ventures.reduce((sum, v) => sum + v.monthlyExpensesUsd, 0);
@@ -219,6 +229,34 @@ export function BusinessLab({
     setVentureName('');
   };
 
+  const handleAddProductiveAsset = (e: FormEvent) => {
+    e.preventDefault();
+    const name = assetName.trim();
+    if (!name) return;
+    const parseNonNegative = (value: string) => {
+      const number = Number(value);
+      return Number.isFinite(number) && number >= 0 ? number : 0;
+    };
+    const timestamp = new Date().toISOString();
+    onAddProductiveAsset({
+      id: `asset-${Date.now()}`,
+      name,
+      kind: assetKind,
+      status: 'building',
+      verifiedValueUsd: null,
+      estimatedValueUsd: assetEstimatedValue.trim() ? parseNonNegative(assetEstimatedValue) : null,
+      monthlyRevenueUsd: parseNonNegative(assetMonthlyRevenue),
+      monthlyMaintenanceCostUsd: parseNonNegative(assetMaintenanceCost),
+      evidenceNote: 'Owner-entered record; valuation is not independently verified.',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    setAssetName('');
+    setAssetEstimatedValue('');
+    setAssetMonthlyRevenue('0');
+    setAssetMaintenanceCost('0');
+  };
+
   const handleExportSalesCsv = () => {
     const header = 'Period,Venture,Deals Closed,Pipeline USD,Closed Revenue USD,Expenses USD,Net Profit USD\n';
     const rows = salesReports
@@ -256,6 +294,7 @@ export function BusinessLab({
               { id: 'radar', label: `Opportunity Radar (${newAlertsCount})` },
               { id: 'research', label: 'Market Research' },
               { id: 'sales', label: 'Acquisition & Sales' },
+              { id: 'wealth', label: 'Wealth & Assets' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -755,6 +794,69 @@ export function BusinessLab({
                   <Plus className="w-4 h-4" />
                   Add Venture
                 </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {/* Sub-Tab: Productive Assets & Wealth Growth */}
+      {activeSubTab === 'wealth' && (
+        <div className="space-y-6">
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Productive Asset Register</h2>
+              <p className="text-xs text-slate-500 mt-1">Track software, digital products, intellectual property and reusable business systems. Estimates are never counted as verified wealth.</p>
+            </div>
+            {productiveAssets.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500">
+                No productive assets registered yet. Jerry can help identify and build assets from validated customer problems.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {productiveAssets.map((asset) => (
+                  <article key={asset.id} className="rounded-lg border border-slate-200 p-4 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="text-sm font-semibold text-slate-900">{asset.name}</h3>
+                      <span className="text-[11px] rounded-full bg-slate-100 px-2 py-1 text-slate-600">{asset.status}</span>
+                    </div>
+                    <p className="text-xs text-slate-500">{asset.kind.replaceAll('_', ' ')}</p>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div><p className="text-slate-500">Verified value</p><p className="font-semibold text-slate-900">{asset.verifiedValueUsd === null ? 'Not verified' : `${asset.verifiedValueUsd.toLocaleString()}`}</p></div>
+                      <div><p className="text-slate-500">Estimated value</p><p className="font-semibold text-slate-900">{asset.estimatedValueUsd == null ? 'Not estimated' : `${asset.estimatedValueUsd.toLocaleString()}`}</p></div>
+                      <div><p className="text-slate-500">Monthly revenue</p><p className="font-semibold text-slate-900">${asset.monthlyRevenueUsd.toLocaleString()}</p></div>
+                      <div><p className="text-slate-500">Monthly upkeep</p><p className="font-semibold text-slate-900">${asset.monthlyMaintenanceCostUsd.toLocaleString()}</p></div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Register a Productive Asset</h2>
+              <p className="text-xs text-slate-500 mt-1">Adding an asset does not create a valuation or claim that it is earning money.</p>
+            </div>
+            <form onSubmit={handleAddProductiveAsset} className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label className="text-xs text-slate-600 space-y-1">Asset name
+                <input value={assetName} onChange={(e) => setAssetName(e.target.value)} required maxLength={120} placeholder="e.g. Invoice automation SaaS" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900" />
+              </label>
+              <label className="text-xs text-slate-600 space-y-1">Asset type
+                <select value={assetKind} onChange={(e) => setAssetKind(e.target.value as ProductiveAsset['kind'])} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900">
+                  <option value="software">Software</option><option value="digital_product">Digital product</option><option value="intellectual_property">Intellectual property</option><option value="business_system">Business system</option><option value="other">Other</option>
+                </select>
+              </label>
+              <label className="text-xs text-slate-600 space-y-1">Estimated value (USD, optional)
+                <input type="number" min="0" step="0.01" value={assetEstimatedValue} onChange={(e) => setAssetEstimatedValue(e.target.value)} placeholder="Leave blank if unknown" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900" />
+              </label>
+              <label className="text-xs text-slate-600 space-y-1">Monthly revenue (USD)
+                <input type="number" min="0" step="0.01" value={assetMonthlyRevenue} onChange={(e) => setAssetMonthlyRevenue(e.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900" />
+              </label>
+              <label className="text-xs text-slate-600 space-y-1">Monthly maintenance cost (USD)
+                <input type="number" min="0" step="0.01" value={assetMaintenanceCost} onChange={(e) => setAssetMaintenanceCost(e.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900" />
+              </label>
+              <div className="flex items-end">
+                <button type="submit" className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"><Plus className="w-4 h-4" /> Register Asset</button>
               </div>
             </form>
           </section>

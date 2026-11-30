@@ -5,6 +5,8 @@ export type WorkspaceTab =
   | 'tasks'
   | 'business'
   | 'wallet'
+  | 'wealth'
+  | 'phone'
   | 'voice_vision'
   | 'self_growth'
   | 'memory'
@@ -87,6 +89,8 @@ export interface Goal {
   category: 'Revenue' | 'Product' | 'Automation' | 'Investment';
   status: 'proposed' | 'authorized' | 'in_progress' | 'completed';
   origin: 'jerry_recommended' | 'collaborative' | 'owner_assigned';
+  /** Proposal provenance; goal creation is planning only. */
+  sourceProposalId?: string;
   evaluation: GoalEvaluation;
   phases: ProjectPhaseNode[]; // Levels 3-8
   createdAt: string;
@@ -222,6 +226,63 @@ export interface WalletTransaction {
 
 }
 
+export type BusinessPaymentMethod =
+  | 'bank_transfer'
+  | 'card'
+  | 'mobile_money'
+  | 'digital_wallet'
+  | 'cash'
+  | 'crypto'
+  | 'payment_link'
+  | 'ussd'
+  | 'pos'
+  | 'direct_debit'
+  | 'bank_deposit'
+  | 'cheque'
+  | 'voucher'
+  | 'buy_now_pay_later'
+  | 'other';
+
+export type PaymentVerificationSource =
+  | 'provider_webhook'
+  | 'provider_api'
+  | 'bank_statement'
+  | 'on_chain';
+
+export interface BusinessPaymentRecord {
+  id: string;
+  customerReference?: string;
+  invoiceReference?: string;
+  provider: string;
+  paymentMethod: BusinessPaymentMethod;
+  /** ISO 4217 currency code, e.g. NGN, USD, GBP, EUR. */
+  currency: string;
+  amount: number;
+  /** Optional processor fee in the original payment currency. */
+  providerFeeAmount?: number;
+  /** Optional net payout after processor fees in the original payment currency. */
+  netSettledAmount?: number;
+  /** FX rate captured at settlement time; null until independently sourced. */
+  usdExchangeRate?: number | null;
+  /** Authoritative USD equivalent captured at settlement; null if not yet verified/valued. */
+  settledAmountUsd: number | null;
+  status: 'created' | 'pending' | 'settled' | 'failed' | 'refunded' | 'disputed' | 'chargeback';
+  createdAt: string;
+  settledAt?: string;
+  /** Provider/bank/on-chain identity used for idempotency and reconciliation. */
+  providerEventId?: string;
+  settlementReference?: string;
+  verifiedAt?: string;
+  verificationEvidence?: {
+    source: PaymentVerificationSource;
+    reference: string;
+    verifiedAmount?: number;
+    verifiedCurrency?: string;
+    note?: string;
+  };
+  refundAmountUsd?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'jerry';
@@ -296,6 +357,25 @@ export interface OpportunityAlert {
   nextAction: string;
   status: 'new' | 'reviewed' | 'converted_to_goal' | 'dismissed';
   createdAt: string;
+}
+
+export type ProductiveAssetKind = 'software' | 'digital_product' | 'intellectual_property' | 'business_system' | 'other';
+
+export interface ProductiveAsset {
+  id: string;
+  name: string;
+  kind: ProductiveAssetKind;
+  status: 'idea' | 'building' | 'active' | 'earning' | 'retired';
+  /** Independently evidenced value only; null when no defensible valuation exists. */
+  verifiedValueUsd: number | null;
+  /** Estimate is displayed separately and never included in verified wealth. */
+  estimatedValueUsd?: number | null;
+  monthlyRevenueUsd: number;
+  monthlyMaintenanceCostUsd: number;
+  evidenceNote?: string;
+  linkedVentureId?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BusinessVenture {
@@ -431,6 +511,35 @@ export interface DailySummaryReport {
   financialDataStatus: 'unavailable_not_loaded_from_verified_ledger' | 'verified_from_ledger';
 }
 
+export interface OpportunityProjectProposal {
+  id: string;
+  opportunityId: string;
+  title: string;
+  objective: string;
+  strategy: string;
+  validationPlan: string[];
+  resourceRequirements: string[];
+  risksAndAssumptions: string[];
+  evidenceStatus: string;
+  sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  /** Owner-entered research notes; a URL is a reference, not proof of independent verification. */
+  validationFindings?: Array<{
+    id: string;
+    observation: string;
+    sourceTitle: string;
+    sourceUri: string;
+    evidenceStatus: 'owner_supplied_reference_not_independently_verified';
+    recordedAt: string;
+  }>;
+  status: 'proposed' | 'accepted' | 'declined';
+  /** Owner decision metadata; acceptance does not authorize execution or spending. */
+  decisionAt?: string;
+  ownerDecisionNote?: string;
+  /** Links the accepted proposal to its single generated goal draft. */
+  goalId?: string;
+  createdAt: string;
+}
+
 export interface JerryState {
   owner: OwnerProfile;
   profitReserveUsd: number;
@@ -446,6 +555,8 @@ export interface JerryState {
   activeCycleStep: CycleStageId;
   interestTopics: string[];
   opportunityAlerts: OpportunityAlert[];
+  /** Owner-reviewed business opportunity project drafts; never execution authority. */
+  opportunityProjectProposals?: OpportunityProjectProposal[];
   ventures: BusinessVenture[];
   salesReports: SalesPerformanceEntry[];
   goals: Goal[];
@@ -453,9 +564,13 @@ export interface JerryState {
   proactiveDiscussions: ProactiveDiscussion[];
   opportunities: BusinessOpportunity[];
   incomeStreams: IncomeStream[];
+  /** Reusable software, IP, digital products and business systems; optional for legacy workspaces. */
+  productiveAssets?: ProductiveAsset[];
   walletAssets: WalletAsset[];
   externalWallets: ExternalWalletConnection[];
   transactions: WalletTransaction[];
+  /** Provider-neutral customer receipts; optional for backward-compatible workspaces. */
+  paymentRecords?: BusinessPaymentRecord[];
   approvals?: ApprovalRequest[];
 
   messages: ChatMessage[];
