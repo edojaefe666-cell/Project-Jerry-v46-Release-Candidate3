@@ -1671,25 +1671,37 @@ async function startServer() {
   // Results are parsed from the authenticated owner's Knowledge & Experience memory only.
   app.get('/api/jerry/opportunities/history', requireAuth, async (req: AuthRequest, res) => {
     const rawLimit = req.query.limit === undefined ? 50 : Number(req.query.limit);
-    if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) {
-      res.status(400).json({ error: 'Opportunity history limit must be an integer from 1 to 100.' });
+    const cursor = req.query.cursor === undefined ? null : decodeMemoryPageCursor(req.query.cursor);
+    if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 100 ||
+        (req.query.cursor !== undefined && !cursor)) {
+      res.status(400).json({ error: 'Opportunity history requires a limit from 1 to 100 and a valid cursor.' });
       return;
     }
     try {
-      const entries = await searchMemoryForUser(
-        req.user!.uid,
-        req.user!.email ?? 'owner@jerry.workspace',
-        { query: 'opportunity', category: 'lesson', area: 'knowledge_experience', limit: 1000 },
-      );
-      const records = entries.flatMap(entry => {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const [pageEntries, lineageEntries] = await Promise.all([
+        searchMemoryForUser(uid, email, {
+          query: 'opportunity', category: 'lesson', area: 'knowledge_experience',
+          limit: rawLimit + 1, ...(cursor ? { before: cursor } : {}),
+        }),
+        searchMemoryForUser(uid, email, {
+          query: 'opportunity', category: 'lesson', area: 'knowledge_experience', limit: 1000,
+        }),
+      ]);
+      const hasMore = pageEntries.length > rawLimit;
+      const visibleEntries = pageEntries.slice(0, rawLimit);
+      const records = visibleEntries.flatMap(entry => {
         const record = parseOpportunityAlertEvidenceEntry(entry);
         return record ? [record] : [];
       });
-      // Memory search is newest-first; compare snapshots chronologically per alert.
-      const chronological = [...records].sort((a, b) =>
+      // The comparison window is independent from the visible page, so page
+      // boundaries do not erase the adjacent snapshot needed for a lineage.
+      const chronological = lineageEntries.flatMap(entry => {
+        const record = parseOpportunityAlertEvidenceEntry(entry);
+        return record ? [record] : [];
+      }).sort((a, b) =>
         Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || a.memoryId.localeCompare(b.memoryId));
-      // Group legacy random-ID snapshots with the same normalized owner-scoped
-      // topic/title identity so pre-stable-ID history is not silently discarded.
       const byIdentity = new Map<string, typeof chronological>();
       for (const record of chronological) {
         const identity = getOpportunityEvidenceIdentityKey(record);
@@ -1701,13 +1713,19 @@ async function startServer() {
         group.slice(1).map((record, index) => compareOpportunityAlertEvidence(
           { ...group[index], alertId: record.alertId }, record,
         )));
+      const lastEntry = visibleEntries[visibleEntries.length - 1];
+      const nextCursor = hasMore && lastEntry
+        ? encodeMemoryPageCursor({ createdAt: lastEntry.createdAt, id: lastEntry.id })
+        : null;
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
       res.json({
-        records: records.slice(0, rawLimit),
-        evidenceLineage: evidenceLineage.slice(0, rawLimit),
-        count: Math.min(records.length, rawLimit),
-        historyMayBeTruncated: entries.length === 1000,
+        records,
+        evidenceLineage: evidenceLineage.slice(-100),
+        count: records.length,
+        hasMore,
+        nextCursor,
+        historyMayBeTruncated: lineageEntries.length === 1000,
         ownerScoped: true,
         sourceAuthenticityVerified: false,
         signalScoresInferred: false,
