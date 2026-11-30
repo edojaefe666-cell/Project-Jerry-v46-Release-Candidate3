@@ -25,6 +25,8 @@ export interface ResearchContextEvidence {
   evidenceQuote: string;
   contextBefore: string;
   contextAfter: string;
+  /** Nearby language cues for human review; these are not semantic verdicts. */
+  contextFlags: Array<'nearby_negation' | 'qualification' | 'uncertainty' | 'exception_or_contrast'>;
 }
 
 export interface FactVerificationResult {
