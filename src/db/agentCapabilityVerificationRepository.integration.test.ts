@@ -85,11 +85,11 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
 
     assert.equal(await verifications.latest(otherTenant, agentId, evidence.capabilityId), null);
     assert.deepEqual(await verifications.listCurrentForTenant(otherTenant, now), []);
-    assert.equal(await verifications.revoke(otherTenant, verificationId, 'wrong tenant', now), false);
-    assert.equal(await verifications.revoke(tenantId, verificationId, 'test revocation', now), true);
+    assert.equal(await verifications.revoke(otherTenant, failedId, 'wrong tenant', failedAt), false);
+    assert.equal(await verifications.revoke(tenantId, failedId, 'test revocation', failedAt), true);
     const revoked = await verifications.latest(tenantId, agentId, evidence.capabilityId);
     assert.ok(revoked);
-    assert.equal(verifications.isCurrent(revoked!, now, tenantId, agentId, evidence.capabilityId), false);
+    assert.equal(verifications.isCurrent(revoked!, failedAt, tenantId, agentId, evidence.capabilityId), false);
     assert.deepEqual(await verifications.listCurrentForTenant(tenantId, now), []);
   } finally {
     if (pool && tenantId && agentId) {
