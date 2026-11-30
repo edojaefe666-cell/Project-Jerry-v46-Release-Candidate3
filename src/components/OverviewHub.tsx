@@ -219,7 +219,7 @@ export function OverviewHub({
           </div>
           {opportunityHistory.evidenceLineage.length > 0 ? (
             <div className="divide-y divide-slate-100">
-              {opportunityHistory.evidenceLineage.slice(-5).reverse().map((item, index) => (
+              {opportunityHistory.evidenceLineage.slice(0, 5).map((item, index) => (
                 <div key={`${item.alertId}-${item.currentRecordedAt ?? item.previousRecordedAt}-${index}`} className="py-3 space-y-1">
                   <p className="text-xs font-semibold text-slate-900">{item.title}</p><p className="text-[11px] text-slate-500">{item.topic}</p>
                   <p className="text-xs text-slate-700">{item.changes.map(change => change.replaceAll('_', ' ')).join(' · ')}</p>
