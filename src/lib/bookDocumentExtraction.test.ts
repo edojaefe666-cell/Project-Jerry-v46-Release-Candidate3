@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, deflateSync } from 'node:zlib';
 import { extractBookDocument, extractPdfText } from './bookDocumentExtraction.ts';
 
 function crc32(buffer: Buffer): number {
@@ -146,4 +146,25 @@ test('rejects Windows-style traversal paths in ZIP entries', () => {
     bytes, fileName: 'book.docx',
     contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   }), /unsafe entry path/);
+});
+
+
+test('bounds aggregate PDF stream decompression and reports skipped coverage', () => {
+  const chunks: Buffer[] = [Buffer.from('%PDF-1.4\\n', 'latin1')];
+  for (let index = 0; index < 3; index += 1) {
+    const payload = Buffer.from(
+      'BT (A selectable lesson from a bounded PDF stream.) Tj ET\\n' + 'x'.repeat(11 * 1024 * 1024),
+      'latin1',
+    );
+    chunks.push(
+      Buffer.from('<< /Filter /FlateDecode >>\\nstream\\n', 'latin1'),
+      deflateSync(payload),
+      Buffer.from('\\nendstream\\n', 'latin1'),
+    );
+  }
+  chunks.push(Buffer.from('%%EOF', 'latin1'));
+  const result = extractPdfText(Buffer.concat(chunks));
+  assert.match(result.text, /selectable lesson/);
+  assert.ok(result.warnings.some((warning) => /compressed PDF stream could not be decoded/i.test(warning)));
+  assert.ok(result.warnings.some((warning) => /Some PDF streams were skipped/i.test(warning)));
 });
