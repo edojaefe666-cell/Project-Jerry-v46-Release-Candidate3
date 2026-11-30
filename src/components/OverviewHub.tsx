@@ -43,7 +43,7 @@ interface OpportunityEvidenceHistoryResponse {
     alertId: string; title: string; topic: string; previousRecordedAt: string; currentRecordedAt: string | null;
     changes: string[]; addedSourceUrls: string[]; removedSourceUrls: string[]; limitations: string[];
   }>;
-  count: number; historyMayBeTruncated: boolean; ownerScoped: boolean;
+  count: number; hasMore: boolean; nextCursor: string | null; historyMayBeTruncated: boolean; ownerScoped: boolean;
   sourceAuthenticityVerified: boolean; signalScoresInferred: boolean;
 }
 
@@ -82,14 +82,19 @@ export function OverviewHub({
   const [opportunityHistory, setOpportunityHistory] = useState<OpportunityEvidenceHistoryResponse | null>(null);
   const [opportunityHistoryLoading, setOpportunityHistoryLoading] = useState(false);
   const [opportunityHistoryError, setOpportunityHistoryError] = useState<string | null>(null);
-  const loadOpportunityHistory = useCallback(async (signal?: AbortSignal) => {
+  const loadOpportunityHistory = useCallback(async (signal?: AbortSignal, cursor?: string) => {
     setOpportunityHistoryLoading(true);
     setOpportunityHistoryError(null);
     try {
-      const result = await apiJson<OpportunityEvidenceHistoryResponse>('/api/jerry/opportunities/history?limit=50', {
+      const query = new URLSearchParams({ limit: '50', ...(cursor ? { cursor } : {}) });
+      const result = await apiJson<OpportunityEvidenceHistoryResponse>(`/api/jerry/opportunities/history?${query.toString()}`, {
         method: 'GET', cache: 'no-store', signal,
       });
-      setOpportunityHistory(result);
+      setOpportunityHistory(previous => cursor && previous ? {
+        ...result,
+        records: [...previous.records, ...result.records],
+        count: previous.records.length + result.records.length,
+      } : result);
     } catch (error) {
       if (!signal?.aborted) setOpportunityHistoryError(error instanceof Error ? error.message : 'Opportunity history is unavailable.');
     } finally {
@@ -208,7 +213,7 @@ export function OverviewHub({
         {opportunityHistoryError && <p role="status" className="text-xs text-amber-700">{opportunityHistoryError}</p>}
         {opportunityHistory && <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Saved observations</p><p className="text-xl font-semibold text-slate-900">{opportunityHistory.count}</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Saved observations</p><p className="text-xl font-semibold text-slate-900">{opportunityHistory.records.length}</p></div>
             <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Compared refreshes</p><p className="text-xl font-semibold text-slate-900">{opportunityHistory.evidenceLineage.length}</p></div>
             <div className="rounded-lg bg-slate-50 p-3 col-span-2 sm:col-span-1"><p className="text-xs text-slate-500">History coverage</p><p className="text-sm font-semibold text-slate-900">{opportunityHistory.historyMayBeTruncated ? 'May be partial' : 'Retrieved window'}</p></div>
           </div>
@@ -223,7 +228,14 @@ export function OverviewHub({
               ))}
             </div>
           ) : <p className="text-xs text-slate-500">No successive snapshots are available yet. Jerry will compare an opportunity after it appears in another scan.</p>}
-          {opportunityHistory.historyMayBeTruncated && <p className="text-[11px] text-amber-700">The search reached its 1,000-record retrieval ceiling; older history may be omitted.</p>}
+          {opportunityHistory.hasMore && opportunityHistory.nextCursor && (
+            <button type="button" onClick={() => void loadOpportunityHistory(undefined, opportunityHistory.nextCursor ?? undefined)}
+              disabled={opportunityHistoryLoading}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-50">
+              {opportunityHistoryLoading ? 'Loading…' : 'Load older observations'}
+            </button>
+          )}
+          {opportunityHistory.historyMayBeTruncated && <p className="text-[11px] text-amber-700">Lineage comparisons use a 1,000-record window; older comparisons may be omitted. Observation pages remain cursor-paginated.</p>}
           <p className="text-[11px] text-slate-500">Source changes and narrative revisions are historical metadata, not proof of truth, source independence, profitability or market direction. A missing opportunity is not marked resolved.</p>
         </>}
       </section>
