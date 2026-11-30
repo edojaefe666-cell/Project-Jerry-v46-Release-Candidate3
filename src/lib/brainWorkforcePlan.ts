@@ -51,6 +51,7 @@ export function resolveBrainWorkforcePlan(
   message: string,
   specialist: BrainSpecialist,
   trustedAgents: readonly Agent[] = [],
+  verifiedAgentCapabilities: ReadonlySet<string> = new Set(),
 ): BrainWorkforcePlan {
   const domainId = DOMAIN_BY_SPECIALIST[specialist.id];
   const domainCapabilities = WORKFORCE_CAPABILITIES.filter(item => item.domainId === domainId);
@@ -77,12 +78,12 @@ export function resolveBrainWorkforcePlan(
   }
 
   const candidates = shortlist.map(capability => {
-    const eligible = agentsForWorkforceCapability(capability.id, trustedAgents, "advisory");
+    const eligible = agentsForWorkforceCapability(capability.id, trustedAgents, "advisory", verifiedAgentCapabilities);
     return {
       capabilityId: capability.id,
       capabilityName: capability.name,
       domainId: capability.domainId,
-      capabilityStatus: capability.status,
+      capabilityStatus: eligible.length > 0 ? "implemented_verified" : capability.status,
       eligibleAgentIds: eligible.map(agent => agent.id),
     };
   });
