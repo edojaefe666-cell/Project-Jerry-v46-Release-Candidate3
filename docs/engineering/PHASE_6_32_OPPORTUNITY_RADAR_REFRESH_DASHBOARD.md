@@ -20,7 +20,7 @@ If history retrieval fails, the scan response explicitly reports that lineage wa
 
 ## Owner-facing dashboard
 
-The Android/web Overview Hub now loads `GET /api/jerry/opportunities/history?limit=50` using the authenticated API client. It displays saved observation count, compared refresh count, recent source additions/removals, narrative/assumption/evidence-status changes, and a partial-history warning when the 1,000-record retrieval ceiling is reached. The owner can refresh the history panel manually.
+The Android/web Overview Hub now loads `GET /api/jerry/opportunities/history?limit=50` using the authenticated API client. It displays saved observation count, compared refresh count, recent source additions/removals, narrative/assumption/evidence-status changes, and a partial-history warning when the 1,000-record retrieval ceiling is reached. The owner can refresh the history panel manually and page through observations with the existing stable owner-memory cursor. Lineage comparisons are calculated over a separate bounded 1,000-record window and ordered newest-first; the response discloses when that comparison window is full.
 
 The panel is read-only. It does not authorize task execution, spending, investment, outreach, borrowing, or any external action.
 
@@ -32,7 +32,7 @@ The panel is read-only. It does not authorize task execution, spending, investme
 - Narrative comparisons detect text changes, not semantic meaning.
 - No signal direction, strength, confidence, probability, or profitability is inferred.
 - Missing opportunities are not labelled resolved.
-- History remains bounded by the current owner memory search limit of 1,000 records; pagination remains future work.
+- Observation history is cursor-paginated using the existing descending (createdAt, id) memory cursor. Longitudinal lineage remains bounded to the newest 1,000 matching records; deeper lineage pagination is future work.
 
 ## Verification status
 
