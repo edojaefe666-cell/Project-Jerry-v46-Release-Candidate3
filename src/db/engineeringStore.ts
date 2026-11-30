@@ -277,6 +277,23 @@ export async function recordDurableEngineeringWorkspaceObject(
   });
 }
 
+export async function listDurableEngineeringWorkspaceObjects(uid: string, email: string, projectId: string) {
+  const user = await owner(uid, email);
+  const project = await db.select({ id: engineeringProjects.id }).from(engineeringProjects)
+    .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+  if (!project[0]) throw new Error('Engineering project not found.');
+  return db.select({
+    id: engineeringWorkspaceObjects.id,
+    relativePath: engineeringWorkspaceObjects.relativePath,
+    contentType: engineeringWorkspaceObjects.contentType,
+    byteSize: engineeringWorkspaceObjects.byteSize,
+    sha256: engineeringWorkspaceObjects.sha256,
+    updatedAt: engineeringWorkspaceObjects.updatedAt,
+  }).from(engineeringWorkspaceObjects)
+    .where(and(eq(engineeringWorkspaceObjects.userId, user.id), eq(engineeringWorkspaceObjects.projectId, projectId)))
+    .orderBy(desc(engineeringWorkspaceObjects.relativePath)).limit(500);
+}
+
 export interface DurableEngineeringCheckpointDraft {
   id: string;
   label: string;
