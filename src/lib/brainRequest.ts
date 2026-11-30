@@ -2,7 +2,6 @@ import { buildBrainMemoryContext, type BrainMemoryRecord } from './brainContext'
 import { inferBrainTask } from './brainTaskRouter';
 import { buildJerryBrainInstruction } from './brainInstruction';
 import { buildBrainWorkforceInstruction, resolveBrainWorkforcePlan, type BrainWorkforcePlan } from './brainWorkforcePlan';
-import type { Agent } from './orchestration/model.ts';
 
 export interface BrainConversationTurn {
   role: 'user' | 'jerry';
@@ -14,8 +13,6 @@ export interface BrainRequestInput {
   history?: BrainConversationTurn[];
   contextSummary?: string;
   memories?: BrainMemoryRecord[];
-  /** Must be loaded by a trusted, tenant-scoped server repository; never from prompt data. */
-  trustedWorkforceAgents?: readonly Agent[];
 }
 
 export interface PreparedBrainRequest {
@@ -53,7 +50,7 @@ export function prepareBrainRequest(input: BrainRequestInput): PreparedBrainRequ
   const workforcePlan = resolveBrainWorkforcePlan(
     message,
     instruction.specialist,
-    input.trustedWorkforceAgents ?? [],
+    [],
   );
   const recentConversation = history
     .map((turn) => (turn.role === 'user' ? 'Owner: ' : 'Jerry: ') + turn.content)
