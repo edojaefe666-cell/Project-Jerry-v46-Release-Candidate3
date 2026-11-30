@@ -11,7 +11,7 @@ import {
   runClaimedTaskExecution,
 } from './taskExecutionProvider.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
-import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
+import { createSharedApproval, decideSharedApproval, revokeSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
 const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
@@ -301,6 +301,48 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       stopped:false,actorUid:ignoresStop.ownerUid,
       reason:'Integration test owner resumed after non-cooperative provider quarantine',
     });
+
+    // Owner revocation after claim but before execution start must win the
+    // approval-row race: no provider adapter may be invoked, and the claim is
+    // cancelled with its exact reservation released.
+    const revoked=await admitAndClaim('owner-revokes-claimed-approval');
+    const revokedApproval=await revokeSharedApproval(revoked.claim.approvalId,revoked.ownerUid);
+    assert.ok(revokedApproval);
+    assert.equal(revokedApproval.status,'rejected');
+    assert.equal(revokedApproval.consumedAt,undefined);
+    let revokedProviderCalls=0;
+    const revokedOutcome=await runClaimedTaskExecution({
+      pool,claim:revoked.claim,workerId:'fake-provider-worker-revoked-approval',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        revokedProviderCalls += 1;
+        return {externalReference:'must-not-be-created-after-revocation'};
+      }},
+    });
+    assert.equal(revokedProviderCalls,0,
+      'A revoked approval must never authorize provider dispatch.');
+    assert.equal(revokedOutcome.status,'cancelled');
+    const revokedExecution=await pool.query(
+      'SELECT status,lease_token_sha256,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [revoked.executionId],
+    );
+    assert.equal(revokedExecution.rows[0].status,'cancelled');
+    assert.equal(revokedExecution.rows[0].lease_token_sha256,null);
+    assert.ok(revokedExecution.rows[0].finished_at);
+    const revokedReservation=await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [revoked.claim.approvalId,revoked.ownerUid],
+    );
+    assert.equal(revokedReservation.rows[0].status,'rejected');
+    assert.equal(revokedReservation.rows[0].consumed_at,null);
+    assert.equal(revokedReservation.rows[0].reservation_id,null,
+      'The pre-start cancellation must release the revoked approval reservation.');
+    const revokeAudit=await pool.query(
+      `SELECT 1 FROM jerry_security_approval_audit
+       WHERE owner_uid=$1 AND event='approval.revoked' AND details->>'id'=$2`,
+      [revoked.ownerUid,revoked.claim.approvalId],
+    );
+    assert.equal(revokeAudit.rowCount,1);
 
     const expiredClaim=await admitAndClaim('recovery-expired-claim');
     await pool.query(
