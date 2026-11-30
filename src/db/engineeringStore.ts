@@ -78,7 +78,8 @@ export async function listDurableEngineeringProjects(uid: string, email: string)
     updatedAt: engineeringProjects.updatedAt,
   }).from(engineeringProjects)
     .where(eq(engineeringProjects.userId, user.id))
-    .orderBy(desc(engineeringProjects.updatedAt));
+    .orderBy(desc(engineeringProjects.updatedAt))
+    .limit(100);
 }
 
 export async function createDurableEngineeringWorkItem(
@@ -120,9 +121,11 @@ export async function listDurableEngineeringWorkItems(uid: string, email: string
   if (!project[0]) throw new Error('Engineering project not found.');
   const items = await db.select().from(engineeringWorkItems)
     .where(and(eq(engineeringWorkItems.userId, user.id), eq(engineeringWorkItems.projectId, projectId)))
-    .orderBy(desc(engineeringWorkItems.createdAt));
+    .orderBy(desc(engineeringWorkItems.createdAt))
+    .limit(500);
   const deps = await db.select().from(engineeringWorkDependencies)
-    .where(and(eq(engineeringWorkDependencies.userId, user.id), eq(engineeringWorkDependencies.projectId, projectId)));
+    .where(and(eq(engineeringWorkDependencies.userId, user.id), eq(engineeringWorkDependencies.projectId, projectId)))
+    .limit(2500);
   return items.map(item => ({
     ...item,
     dependencies: deps.filter(dep => dep.workItemId === item.id).map(dep => dep.dependsOnId),
@@ -133,8 +136,10 @@ export async function setDurableWorkDependencies(
   uid: string, email: string, workItemId: string, dependencyIds: string[],
 ) {
   const user = await owner(uid, email);
-  if (!Array.isArray(dependencyIds) || new Set(dependencyIds).size !== dependencyIds.length) {
-    throw new Error('Dependencies must be an array without duplicates.');
+  if (!Array.isArray(dependencyIds) || dependencyIds.length > 100 ||
+      new Set(dependencyIds).size !== dependencyIds.length ||
+      dependencyIds.some(id => typeof id !== 'string' || id.length < 1 || id.length > 128)) {
+    throw new Error('Dependencies must be an array of at most 100 valid, unique work-item IDs.');
   }
   return db.transaction(async (tx) => {
     const itemRows = await tx.select().from(engineeringWorkItems)
