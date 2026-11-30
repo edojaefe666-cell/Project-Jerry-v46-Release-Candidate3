@@ -16,9 +16,11 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MainActivitySmokeTest {
-    @Test
+    @Test(timeout = 120_000)
     fun bundledJerryUiRendersOnAndroidApi29() {
+        android.util.Log.i("JerrySmokeTest", "Launching Jerry MainActivity")
         val scenario = ActivityScenario.launch(MainActivity::class.java)
+        android.util.Log.i("JerrySmokeTest", "ActivityScenario launch returned")
         val rendered = StringBuilder()
         val diagnostics = StringBuilder()
         val completed = CountDownLatch(1)
@@ -26,11 +28,13 @@ class MainActivitySmokeTest {
         var probe: Runnable? = null
 
         try {
+            android.util.Log.i("JerrySmokeTest", "Inspecting Jerry WebView")
             scenario.onActivity { activity ->
                 val content = activity.findViewById<ViewGroup>(android.R.id.content)
                 val webView = content.getChildAt(0) as? WebView
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
+                android.util.Log.i("JerrySmokeTest", "WebView located; waiting for bundled UI")
                 val deadline = SystemClock.uptimeMillis() + 45_000
                 probe = object : Runnable {
                     override fun run() {

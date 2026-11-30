@@ -28,3 +28,18 @@ test('business and financial specialists remain guidance-only profiles', () => {
   assert.equal(finance.specialist.id, 'financial_analyst');
   assert.match(finance.systemInstruction, /Analysis only/i);
 });
+
+
+test('integrates complementary specialist profiles for cross-domain work', () => {
+  const result = buildJerryBrainInstruction(
+    'Find a business opportunity, research the market, create a business plan and assess security risks',
+    'research',
+  );
+  assert.equal(result.specialist.id, 'security_analyst');
+  assert.ok(result.specialistTeam.some((member) => member.id === 'business_developer'));
+  assert.ok(result.specialistTeam.length > 1);
+  assert.match(result.systemInstruction, /Evidence Researcher/);
+  assert.match(result.systemInstruction, /Business and Planning Strategist/);
+  assert.match(result.systemInstruction, /Never disable or bypass Jerry emergency stop/);
+  assert.ok(result.specialistTeam.length <= 5);
+});

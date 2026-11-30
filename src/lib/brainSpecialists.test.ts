@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBrainSpecialistInstruction, selectBrainSpecialist } from './brainSpecialists';
+import { buildBrainSpecialistInstruction, selectBrainSpecialist, selectBrainSpecialistTeam } from './brainSpecialists';
 import { inferBrainTask } from './brainTaskRouter';
 
 test('selects a specialist matched to the task domain', () => {
@@ -65,4 +65,26 @@ test('financial specialist explicitly prohibits financial execution', () => {
 test('security specialist preserves emergency stop and access controls', () => {
   const instruction = buildBrainSpecialistInstruction(selectBrainSpecialist('Review authentication and emergency stop', 'chat'));
   assert.match(instruction, /Never disable or bypass Jerry emergency stop/i);
+});
+
+
+test('coordinates a bounded specialist team for cross-domain requests', () => {
+  const team = selectBrainSpecialistTeam(
+    'Find a business opportunity, research the market, build a business plan, check security and estimate revenue',
+    'research',
+  );
+  assert.equal(team[0].id, 'security_analyst');
+  assert.ok(team.some((member) => member.id === 'business_developer'));
+  assert.ok(team.some((member) => member.id === 'researcher'));
+  assert.ok(team.some((member) => member.id === 'strategist'));
+  assert.ok(team.some((member) => member.id === 'security_analyst'));
+  assert.ok(team.length <= 5);
+  assert.equal(new Set(team.map((member) => member.id)).size, team.length);
+});
+
+test('specialist coordination preserves security precedence and financial boundaries', () => {
+  const team = selectBrainSpecialistTeam('Audit security and emergency stop before any transfer or payment', 'chat');
+  assert.equal(team[0].id, 'security_analyst');
+  assert.ok(team.some((member) => member.id === 'financial_analyst'));
+  assert.ok(team.length <= 4);
 });

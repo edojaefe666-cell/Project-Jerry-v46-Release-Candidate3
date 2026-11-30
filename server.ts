@@ -42,6 +42,8 @@ import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareBrainRequest } from './src/lib/brainRequest.ts';
+import { mergeBrainMemoryAreas, BRAIN_MEMORY_AREAS } from './src/lib/brainMemoryRetrieval.ts';
+import { validateGeneratedGoalPlan } from './src/lib/goalPlanValidation.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -2510,11 +2512,17 @@ async function startServer() {
     res.once('close', cancelOnDisconnect);
 
     try {
-      const relevantMemories = await searchMemoryForUser(
-        req.user!.uid,
-        req.user!.email ?? 'owner@jerry.workspace',
-        { query: message.trim(), limit: 8 },
-      );
+      // Search each persistent area independently, then interleave results.
+      // This guarantees that a large owner-profile history cannot crowd project
+      // knowledge or lessons out of the bounded Brain context window.
+      const memoryGroups = await Promise.all(BRAIN_MEMORY_AREAS.map((area) =>
+        searchMemoryForUser(
+          req.user!.uid,
+          req.user!.email ?? 'owner@jerry.workspace',
+          { query: message.trim(), area, limit: 4 },
+        ),
+      ));
+      const relevantMemories = mergeBrainMemoryAreas(memoryGroups, 8);
       const brainRequest = prepareBrainRequest({
         message: message.trim(),
         history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
@@ -2561,7 +2569,7 @@ async function startServer() {
 
   // Jerry Goal Engine: Generate an owner-reviewed 8-level plan using configured providers.
   app.post('/api/jerry/plan-goal', requireAuth, requireExecutionEnabled, goalPlanRateLimit, async (req: AuthRequest, res) => {
-    const { objective, availableCapitalUsd = 1000, weeklyHours = 10 } = req.body as {
+    const { objective, availableCapitalUsd = 0, weeklyHours = 10 } = req.body as {
       objective?: string;
       availableCapitalUsd?: number;
       weeklyHours?: number;
@@ -2600,19 +2608,7 @@ async function startServer() {
         return;
       }
       const raw = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-      const parsed = JSON.parse(raw) as {
-        title?: string; strategy?: string; category?: string; requiredSkills?: string;
-        technologyStack?: string; marketDemandSummary?: string; profitabilityPotential?: string;
-        phases?: Array<{ title?: string; milestones?: Array<{ title?: string; targetDate?: string;
-          tasks?: Array<{ title?: string; subtasks?: Array<{ title?: string; actionSteps?: Array<{
-            title?: string; tools?: string[]; resources?: string[]; instructions?: string;
-            dependencies?: string[]; deadline?: string; completionCheck?: string;
-          }> }> }> }> }>;
-      };
-      if (!Array.isArray(parsed.phases) || parsed.phases.length < 2) {
-        res.status(502).json({ error: 'The selected model did not return a complete eight-level plan. Please retry.' });
-        return;
-      }
+      const parsed = validateGeneratedGoalPlan(JSON.parse(raw));
       const id = `goal-${Date.now()}`;
       const allowed = new Set(['Revenue', 'Product', 'Automation', 'Investment']);
       const category = allowed.has(parsed.category ?? '') ? parsed.category as Goal['category'] : 'Revenue';

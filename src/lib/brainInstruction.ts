@@ -1,8 +1,8 @@
-import { buildBrainSpecialistInstruction, selectBrainSpecialist, type BrainSpecialist } from './brainSpecialists';
+import { buildBrainSpecialistInstruction, selectBrainSpecialistTeam, type BrainSpecialist } from './brainSpecialists';
 import type { ModelTask } from './modelRouter';
 
 /**
- * Builds the immutable Jerry policy plus one task-specific specialist profile.
+ * Builds immutable Jerry policy plus a bounded complementary specialist team.
  * Specialist text is additive guidance and can never replace owner/system policy.
  */
 export const JERRY_BRAIN_BASE_INSTRUCTION = [
@@ -19,14 +19,18 @@ export const JERRY_BRAIN_BASE_INSTRUCTION = [
 export interface JerryBrainInstruction {
   task: ModelTask;
   specialist: BrainSpecialist;
+  specialistTeam: BrainSpecialist[];
   systemInstruction: string;
 }
 
 export function buildJerryBrainInstruction(message: string, task: ModelTask): JerryBrainInstruction {
-  const specialist = selectBrainSpecialist(message, task);
+  const specialistTeam = selectBrainSpecialistTeam(message, task);
+  const specialist = specialistTeam[0];
   return {
     task,
     specialist,
-    systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\n\n' + buildBrainSpecialistInstruction(specialist),
+    specialistTeam,
+    systemInstruction: JERRY_BRAIN_BASE_INSTRUCTION + '\n\n' +
+      specialistTeam.map(buildBrainSpecialistInstruction).join('\n\n'),
   };
 }
