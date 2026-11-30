@@ -339,7 +339,7 @@ export async function recordDurableEngineeringCheckpoint(
   const invalidObject = draft.manifest.objects.some(item => {
     const segments = item.relativePath.split('/');
     return !item.relativePath || item.relativePath.length > 1024 || item.relativePath.startsWith('/') ||
-      item.relativePath.includes('\\\\') || /[\\x00-\\x1f\\x7f]/.test(item.relativePath) ||
+      item.relativePath.includes('\\') || /[\x00-\x1f\x7f]/.test(item.relativePath) ||
       segments.some(segment => !segment || segment === '.' || segment === '..') ||
       !item.objectKey.startsWith(expectedWorkspacePrefix) || !/^[a-f0-9]{64}$/.test(item.sha256) ||
       !Number.isSafeInteger(item.byteSize) || item.byteSize < 1 || item.byteSize > 512 * 1024;
