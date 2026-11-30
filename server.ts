@@ -50,6 +50,8 @@ import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
+import { runTrustedCapabilitySuite } from './src/lib/trustedCapabilityTestRunner.ts';
+import { createResearchIntelligenceVerificationSuite } from './src/lib/researchIntelligenceVerificationSuite.ts';
 import { createOwnerRegisteredAgent } from './src/lib/agentOnboarding.ts';
 import { getWorkforceCapability } from './src/lib/agentWorkforceRegistry.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -1720,6 +1722,72 @@ async function startServer() {
       });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Capability evidence rejected.' });
+    }
+  });
+
+  // Execute only the fixed, server-imported research verification suite. The caller
+  // can identify the paused advisory agent, but cannot provide code, suite metadata,
+  // a claimed result, or an output digest. The runner signs its observed result.
+  app.post('/internal/capability-verifications/run-research', async (req, res) => {
+    const ingestToken = process.env.JERRY_CAPABILITY_VERIFIER_INGEST_TOKEN ?? '';
+    const verifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET ?? '';
+    if (ingestToken.length < 32 || verifierSecret.length < 32) {
+      res.status(503).json({ error: 'Trusted capability verifier is not configured.' });
+      return;
+    }
+    const authorization = req.get('authorization') ?? '';
+    const suppliedToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+    const expectedDigest = createHash('sha256').update(ingestToken).digest();
+    const suppliedDigest = createHash('sha256').update(suppliedToken).digest();
+    if (!suppliedToken || !timingSafeEqual(expectedDigest, suppliedDigest)) {
+      res.status(401).json({ error: 'Trusted verifier authentication required.' });
+      return;
+    }
+    try {
+      const body = req.body as { tenantId?: unknown; agentId?: unknown };
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (typeof body?.tenantId !== 'string' || !uuidPattern.test(body.tenantId) ||
+          typeof body.agentId !== 'string' || !uuidPattern.test(body.agentId)) {
+        res.status(400).json({ error: 'A valid tenantId and agentId are required.' });
+        return;
+      }
+      const sharedControl = await readSharedExecutionControl();
+      if (sharedControl.stopped || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry emergency stop blocks capability verification.' });
+        return;
+      }
+      const capability = getWorkforceCapability('research_intelligence.01');
+      if (!capability || capability.status !== 'implemented_pending_verification') {
+        res.status(409).json({ error: 'Research capability is not eligible for verification.' });
+        return;
+      }
+      const agent = await new PostgresAgentRepository().get(body.agentId as UUID, body.tenantId as UUID);
+      if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
+          !capability.requiredTags.every(tag => agent.capabilityTags.includes(tag))) {
+        res.status(409).json({ error: 'Target must be a matching paused advisory agent in the specified tenant.' });
+        return;
+      }
+      const run = await runTrustedCapabilitySuite({
+        suite: createResearchIntelligenceVerificationSuite(),
+        tenantId: body.tenantId as UUID,
+        agentId: body.agentId as UUID,
+        verifierSecret,
+        timeoutMs: 30_000,
+      });
+      const saved = await new PostgresAgentCapabilityVerificationRepository().record(
+        run.evidence, randomUUID() as UUID, run.attestationSignature,
+      );
+      res.status(201).json({
+        verificationId: saved.id,
+        agentId: saved.agentId,
+        capabilityId: saved.capabilityId,
+        outcome: saved.outcome,
+        status: saved.status,
+        expiresAt: saved.expiresAt,
+        executionAllowed: false,
+      });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Trusted capability verification failed.' });
     }
   });
 
