@@ -80,7 +80,7 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
 
 
 export type OpportunityEvidenceChangeKind =
-  | 'new_evidence'
+  | 'snapshot_refreshed'
   | 'source_added'
   | 'source_removed_from_refresh'
   | 'observations_changed'
@@ -140,7 +140,7 @@ export function compareOpportunityAlertEvidence(
   if (JSON.stringify(previous.estimatesAndAssumptions) !== JSON.stringify(current.estimatesAndAssumptions)) changes.push('assumptions_changed');
   if (previous.summary !== current.summary || previous.profitabilityAnalysis !== current.profitabilityAnalysis || previous.riskAnalysis !== current.riskAnalysis) changes.push('analysis_changed');
   if (previous.evidenceStatus !== current.evidenceStatus) changes.push('evidence_status_changed');
-  if (!changes.length) changes.push('new_evidence');
+  if (!changes.length) changes.push('snapshot_refreshed');
   return {
     alertId: previous.alertId,
     previousMemoryId: previous.memoryId,
