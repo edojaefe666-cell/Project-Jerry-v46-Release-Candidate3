@@ -39,6 +39,9 @@ export interface MarketValidationReport {
     ownerAssumption: string | number;
     comparison: 'research_leads_available' | 'no_comparable_source_leads';
     sourceUrls: string[];
+    evidenceScore: number;
+    evidenceConfidence: 'low' | 'moderate';
+    conflictCount: number;
     note: string;
   }>;
   sources: ResearchIntelligenceReport['sources'];
@@ -140,6 +143,9 @@ export async function runMarketValidationSpecialist(
       ownerAssumption: ownerAssumption!,
       comparison: section.sourceUrls.length ? 'research_leads_available' as const : 'no_comparable_source_leads' as const,
       sourceUrls: section.sourceUrls,
+      evidenceScore: evidenceQuality.categories.find((item) => item.category === area)?.score ?? 0,
+      evidenceConfidence: evidenceQuality.categories.find((item) => item.category === area)?.confidence ?? 'low',
+      conflictCount: evidenceQuality.categories.find((item) => item.category === area)?.conflictCount ?? 0,
       note: section.sourceUrls.length
         ? 'Compare the owner assumption with the cited source material and its date/geographic fit; this automated classification does not confirm or refute the assumption.'
         : 'No matching source lead was retrieved; the owner assumption remains untested, not disproved.',
