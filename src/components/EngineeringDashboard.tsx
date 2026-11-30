@@ -8,7 +8,7 @@ type WorkItem = { id: string; projectId: string; title: string; description: str
 type Checkpoint = { id: string; label: string; gitHead: string | null; totalBytes: number; createdAt: string };
 type WorkspaceObject = { id: string; relativePath: string; contentType: string; byteSize: number; updatedAt: string };
 type AuditEntry = { id: string; event: string; details: string; createdAt: string };
-type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; workspaceObjects: WorkspaceObject[]; audit: AuditEntry[] };
+type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; workspaceObjects: WorkspaceObject[]; audit: AuditEntry[]; checkpointStorageAvailable: boolean };
 type OwnerApproval = { id: string; status: 'pending' | 'approved' | 'rejected'; consumedAt?: string };
 
 const statusStyle: Record<string, string> = {
@@ -220,7 +220,7 @@ export function EngineeringDashboard() {
           {projects.length > 0 && <select aria-label="Select engineering project" value={selectedId} onChange={event => { setSelectedId(event.target.value); void refresh(event.target.value); }} className="w-full rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 text-sm text-white">{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select>}
           {!detail && !loading && <p className="rounded-xl border border-dashed border-white/15 p-5 text-sm text-slate-400">No engineering project yet. Create one to begin tracking real work.</p>}
           {detail && <>
-            <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold text-white">{detail.project.name}</h4><p className="mt-1 text-xs text-slate-400">{detail.project.kind === 'new' ? 'New build' : 'Existing system'} · Updated {dateText(detail.project.updatedAt)}</p></div><button type="button" onClick={() => void createCheckpoint()} disabled={busy || executionBlocked !== false} className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"><GitBranch size={14} /> Create checkpoint</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-semibold text-white">{detail.project.name}</h4><p className="mt-1 text-xs text-slate-400">{detail.project.kind === 'new' ? 'New build' : 'Existing system'} · Updated {dateText(detail.project.updatedAt)}</p></div><button type="button" onClick={() => void createCheckpoint()} disabled={busy || executionBlocked !== false || !detail.checkpointStorageAvailable} className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-400/10 disabled:opacity-40"><GitBranch size={14} /> Create checkpoint</button></div>
             <div className="space-y-2">
               {detail.workItems.map(item => <article key={item.id} className="rounded-xl border border-white/10 bg-slate-950/70 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h5 className="break-words text-sm font-semibold text-white">{item.title}</h5><p className="mt-1 text-xs text-slate-400">{item.agentRole.replaceAll('_', ' ')} · {item.dependsOn.length} dependencies</p></div><span className={'rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ' + (statusStyle[item.status] ?? statusStyle.queued)}>{item.status.replaceAll('_', ' ')}</span></div>
@@ -278,7 +278,8 @@ export function EngineeringDashboard() {
           {detail && <section className="space-y-2 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
             <h3 className="font-semibold text-white">Workspace files</h3>
             <p className="text-xs leading-5 text-slate-400">Upload source files into Jerry's private project workspace. Each file is limited to 512 KB.</p>
-            <input type="file" onChange={event => { void uploadWorkspaceFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} disabled={busy || executionBlocked !== false} className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-950 disabled:opacity-40" />
+            {!detail.checkpointStorageAvailable && <p className="text-xs text-amber-200">Private storage credentials are not configured on the backend. Uploads and checkpoints remain disabled.</p>}
+            <input type="file" onChange={event => { void uploadWorkspaceFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} disabled={busy || executionBlocked !== false || !detail.checkpointStorageAvailable} className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-950 disabled:opacity-40" />
             <div className="space-y-1 border-t border-white/5 pt-2">
               {detail.workspaceObjects.map(file => <div key={file.id} className="flex items-center justify-between gap-2 text-xs">
                 <span className="min-w-0 truncate text-slate-200">{file.relativePath}</span>
