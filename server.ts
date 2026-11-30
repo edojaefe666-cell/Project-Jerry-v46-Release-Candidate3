@@ -43,6 +43,7 @@ import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
+import { createOwnerRegisteredAgent } from './src/lib/agentOnboarding.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -1649,6 +1650,54 @@ async function startServer() {
       res.status(200).json({ entry, persisted: true });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Memory persistence failed.' });
+    }
+  });
+
+  // Owner-authenticated workforce onboarding. Registration creates only a paused,
+  // advisory agent; client capability tags are claims and never proof of competence.
+  app.post('/api/agents/register', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        agentKey?: unknown; name?: unknown; engineId?: unknown;
+        capabilityTags?: unknown; maxConcurrentTasks?: unknown;
+      };
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (typeof body.agentKey !== 'string' || typeof body.name !== 'string' ||
+          typeof body.engineId !== 'string' || !uuidPattern.test(body.engineId) ||
+          !Array.isArray(body.capabilityTags) ||
+          body.capabilityTags.some((tag: unknown) => typeof tag !== 'string') ||
+          (body.maxConcurrentTasks !== undefined &&
+            (!Number.isInteger(body.maxConcurrentTasks) || (body.maxConcurrentTasks as number) < 1 ||
+             (body.maxConcurrentTasks as number) > 100))) {
+        res.status(400).json({ error: 'Invalid Jerry agent registration payload.' });
+        return;
+      }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
+      const ownerActor = { kind: 'owner' as const, id: tenantId, displayName: ownerEmail };
+      const agent = createOwnerRegisteredAgent({
+        agentKey: body.agentKey,
+        name: body.name,
+        engineId: body.engineId as UUID,
+        capabilityTags: body.capabilityTags as string[],
+        ...(body.maxConcurrentTasks === undefined ? {} : { maxConcurrentTasks: body.maxConcurrentTasks as number }),
+      }, tenantId, ownerActor);
+      const registered = await new PostgresAgentRepository().register(agent);
+      res.status(201).json({
+        agent: {
+          id: registered.id, agentKey: registered.agentKey, name: registered.name,
+          status: registered.status, executionMode: registered.executionMode,
+          capabilityTags: registered.capabilityTags, createdAt: registered.createdAt,
+        },
+        capabilityTagsAreClaims: true,
+        executionAllowed: false,
+        message: 'Agent registered paused. Independent capability verification and owner authorization are still required.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Jerry agent registration failed.';
+      const conflict = /duplicate key|unique constraint/i.test(message);
+      res.status(conflict ? 409 : 400).json({ error: conflict ? 'An agent with this key is already registered.' : message });
     }
   });
 
