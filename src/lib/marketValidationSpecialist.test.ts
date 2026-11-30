@@ -16,7 +16,7 @@ test('market validation searches globally specified target market and compares U
     fetchImpl: async (_input, init) => {
       calls++;
       const body = JSON.parse(String(init?.body));
-      assert.match(body.query, /Worldwide, starting with Nigeria and Ghana/);
+      assert.match(body.query, /compare these markets: Nigeria, Ghana/);
       assert.equal(body.max_results, 5);
       return new Response(JSON.stringify({ results: [
         { title: 'Customer survey and demand', url: 'https://example.test/demand', content: 'Customer survey reports buyers and demand in Nigeria.' },
@@ -31,7 +31,10 @@ test('market validation searches globally specified target market and compares U
   assert.equal(report.sections.find((s) => s.category === 'competitors')?.coverage, 'limited_source_leads');
   assert.equal(report.sections.find((s) => s.category === 'pricing')?.coverage, 'limited_source_leads');
   assert.equal(report.sections.find((s) => s.category === 'regulatory')?.coverage, 'limited_source_leads');
-  assert.equal(report.assumptionComparison.length, 4);\n  assert.equal(report.marketComparisons.length, 2);\n  assert.equal(report.marketComparisons[0].coverage, 'limited_source_leads');\n  assert.equal(report.marketComparisons[1].coverage, 'limited_source_leads');
+  assert.equal(report.assumptionComparison.length, 4);
+  assert.equal(report.marketComparisons.length, 2);
+  assert.equal(report.marketComparisons[0].coverage, 'limited_source_leads');
+  assert.equal(report.marketComparisons[1].coverage, 'limited_source_leads');
   assert.equal(report.evidenceStatus, 'live_search_leads_not_independently_verified');
 });
 
@@ -53,5 +56,6 @@ test('missing sources leave assumptions untested, not disproved', async () => {
 test('defaults the target geography to worldwide and rejects invalid USD assumptions', () => {
   assert.equal(validateMarketValidationInput({ businessDescription: 'x', sector: 'Retail' }).targetMarket, 'Worldwide');
   assert.throws(() => validateMarketValidationInput({ businessDescription: '', targetMarket: 'Global', sector: 'Retail' }));
-  assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', targetMarket: 'Global', sector: 'Retail', assumptions: { targetPriceUsd: -1 } }));\n  assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', sector: 'Retail', compareMarkets: ['A','B','C','D','E','F'] }));
+  assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', targetMarket: 'Global', sector: 'Retail', assumptions: { targetPriceUsd: -1 } }));
+  assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', sector: 'Retail', compareMarkets: ['A','B','C','D','E','F'] }));
 });
