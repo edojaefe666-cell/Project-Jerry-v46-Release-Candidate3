@@ -1092,11 +1092,11 @@ export function executeLearnedDiscovery(
 ): {
   updatedDiscovery: DailyMoneyDiscovery;
   revenueTransaction: WalletTransaction | null;
-  earnedUsd: number;
+  estimatedDailyProfitPotentialUsd: number;
 } {
   const nowIso = referenceDateIso ?? new Date().toISOString();
   const refDay = nowIso.slice(0, 10);
-  const earnedUsd = Math.max(0, Math.round(discovery.estimatedDailyProfitUsd * 100) / 100);
+  const estimatedDailyProfitPotentialUsd = Math.max(0, Math.round(discovery.estimatedDailyProfitUsd * 100) / 100);
 
   const updatedDiscovery: DailyMoneyDiscovery = {
     ...discovery,
@@ -1114,7 +1114,7 @@ export function executeLearnedDiscovery(
   return {
     updatedDiscovery,
     revenueTransaction,
-    earnedUsd,
+    estimatedDailyProfitPotentialUsd,
   };
 }
 
