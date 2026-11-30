@@ -42,6 +42,8 @@ export interface MarketValidationReport {
     evidenceScore: number;
     evidenceConfidence: 'low' | 'moderate';
     conflictCount: number;
+    evidenceExcerpts: Array<{ title: string; sourceUrl: string; excerpt: string }>;
+    reviewStatus: 'owner_review_required' | 'untested_no_source_leads';
     note: string;
   }>;
   sources: ResearchIntelligenceReport['sources'];
@@ -146,8 +148,13 @@ export async function runMarketValidationSpecialist(
       evidenceScore: evidenceQuality.categories.find((item) => item.category === area)?.score ?? 0,
       evidenceConfidence: evidenceQuality.categories.find((item) => item.category === area)?.confidence ?? 'low',
       conflictCount: evidenceQuality.categories.find((item) => item.category === area)?.conflictCount ?? 0,
+      evidenceExcerpts: research.sources
+        .filter((source) => section.sourceUrls.includes(source.url))
+        .slice(0, 5)
+        .map((source) => ({ title: source.title, sourceUrl: source.url, excerpt: source.content.slice(0, 700) })),
+      reviewStatus: section.sourceUrls.length ? 'owner_review_required' as const : 'untested_no_source_leads' as const,
       note: section.sourceUrls.length
-        ? 'Compare the owner assumption with the cited source material and its date/geographic fit; this automated classification does not confirm or refute the assumption.'
+        ? 'Side-by-side evidence for the owner assumption is provided above. Review the quoted source context, publication date, market fit and contrary evidence before deciding whether the assumption is supported or contradicted; automated keyword classification does not make that decision.'
         : 'No matching source lead was retrieved; the owner assumption remains untested, not disproved.',
     };
   });
