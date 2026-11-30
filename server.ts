@@ -41,6 +41,7 @@ import { generateWithModelFallback, providerConfigurationFromEnvironment } from 
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { runResearchIntelligence } from './src/lib/researchIntelligenceSpecialist.ts';
+import { runMarketValidationSpecialist, validateMarketValidationInput } from './src/lib/marketValidationSpecialist.ts';
 import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
 import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts';
 import { analyzeResearchSources } from './src/lib/researchAnalysisEngine.ts';
@@ -3333,6 +3334,59 @@ async function startServer() {
         error: error instanceof Error ? error.message : 'Business feasibility assumptions are invalid.',
         financialExecutionAuthorized: false,
       });
+    }
+  });
+
+  // Independent global market validation: one bounded live search, USD reporting, no financial action.
+  app.post('/api/jerry/market-validation', requireAuth, requireExecutionEnabled, opportunityRateLimit, async (req: AuthRequest, res) => {
+    let input;
+    try {
+      input = validateMarketValidationInput(req.body);
+    } catch (error) {
+      res.status(400).json({ status: 'invalid_input', error: error instanceof Error ? error.message : 'Market validation input is invalid.', financialExecutionAuthorized: false });
+      return;
+    }
+    try {
+      // Hosted research can incur provider charges; remain disabled until the owner enables paid services.
+      assertHostedProviderSpendEnabled('Tavily market validation');
+    } catch (error) {
+      res.status(503).json({ status: 'provider_spend_disabled', error: error instanceof Error ? error.message : 'Hosted research is disabled.', financialExecutionAuthorized: false });
+      return;
+    }
+    const execution = await registerSharedExecution();
+    const cancelOnDisconnect = () => { if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Jerry market validation client disconnected'); };
+    res.once('close', cancelOnDisconnect);
+    try {
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ status: 'cancelled', error: 'Jerry execution is stopped.', financialExecutionAuthorized: false });
+        return;
+      }
+      const report = await runMarketValidationSpecialist(input, {
+        apiKey: process.env.TAVILY_API_KEY,
+        signal: execution.signal,
+      });
+      if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+        if (!res.headersSent) res.status(423).json({ status: 'cancelled', error: 'Jerry market research was cancelled before delivery.', financialExecutionAuthorized: false });
+        return;
+      }
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        ...report,
+        financialExecutionAuthorized: false,
+        disclaimer: 'Research-only report. No purchases, commitments, outreach, investment or financial execution were performed.',
+      }));
+    } catch (error) {
+      if (execution.signal.aborted) {
+        if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', error: 'Jerry market validation request cancelled.', financialExecutionAuthorized: false });
+        return;
+      }
+      res.status(502).json({
+        status: 'failed',
+        error: error instanceof Error ? error.message.slice(0, 240) : 'Live market validation failed.',
+        financialExecutionAuthorized: false,
+      });
+    } finally {
+      res.removeListener('close', cancelOnDisconnect);
+      execution.release();
     }
   });
 
