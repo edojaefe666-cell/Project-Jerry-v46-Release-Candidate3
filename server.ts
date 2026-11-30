@@ -1787,7 +1787,12 @@ async function startServer() {
         executionAllowed: false,
       });
     } catch (error) {
-      res.status(400).json({ error: error instanceof Error ? error.message : 'Trusted capability verification failed.' });
+      // Database/provider failures are server faults, not malformed client input.
+      // Keep internal exception details out of this private endpoint response.
+      console.error('Trusted research capability verification failed:', error);
+      if (!res.headersSent && !res.writableEnded) {
+        res.status(500).json({ error: 'Trusted capability verification could not be completed. No execution was authorized.' });
+      }
     }
   });
 
