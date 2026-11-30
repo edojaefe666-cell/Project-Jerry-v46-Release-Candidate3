@@ -25,6 +25,7 @@ import {
   mergeUniqueDailyDiscoveries,
   pickRotatingDailyWays,
   recoverInterruptedTasks,
+  shouldRequireExplicitApproval,
   toggleExecutionStep,
   validateOpportunityAssessment,
   validateOutgoingTransfer,
@@ -85,6 +86,15 @@ test('computeGoalProgress accurately counts 8-level action steps and toggles cle
     nextProgress.completedSteps,
     wasCompleted ? initialProgress.completedSteps - 1 : initialProgress.completedSteps + 1
   );
+});
+
+test('every non-zero financial commitment requires owner approval regardless of category or threshold', () => {
+  for (const category of ['research', 'operations', 'financial', 'outreach', 'engineering'] as const) {
+    const gate = shouldRequireExplicitApproval(category, 0.01, 250);
+    assert.equal(gate.requiresApproval, true, `${category} commitment must be gated`);
+    assert.match(gate.reason ?? '', /Every non-zero financial commitment requires explicit owner approval/);
+  }
+  assert.equal(shouldRequireExplicitApproval('operations', 0, 250).requiresApproval, false);
 });
 
 test('createAutonomousTask enforces explicit approval gate above threshold and blocks active duplicates', () => {
