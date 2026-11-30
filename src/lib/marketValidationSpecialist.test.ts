@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runMarketValidationSpecialist, validateMarketValidationInput } from './marketValidationSpecialist.ts';
+
+test('market validation searches globally specified target market and compares USD owner assumptions', async () => {
+  let calls = 0;
+  const report = await runMarketValidationSpecialist({
+    businessDescription: 'Online appointment booking platform',
+    targetMarket: 'Worldwide, starting with Nigeria and Ghana',
+    sector: 'software',
+    targetCustomers: 'small clinics',
+    assumptions: { customerDemand: 'Strong demand', competitorLandscape: 'Few competitors', targetPriceUsd: 12, regulatoryPosition: 'No licence required' },
+  }, {
+    apiKey: 'fixture',
+    fetchImpl: async (_input, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.match(body.query, /Worldwide, starting with Nigeria and Ghana/);
+      assert.equal(body.max_results, 5);
+      return new Response(JSON.stringify({ results: [
+        { title: 'Customer survey and demand', url: 'https://example.test/demand', content: 'Customer survey reports buyers and demand.' },
+        { title: 'Competitor pricing and licensing', url: 'https://example.test/market', content: 'Competitor offerings price at $10; regulatory licensing requirements apply.' },
+      ] }), { status: 200 });
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(report.currency, 'USD');
+  assert.equal(report.sourceCount, 2);
+  assert.equal(report.sections.find((s) => s.category === 'customer_demand')?.coverage, 'limited_source_leads');
+  assert.equal(report.sections.find((s) => s.category === 'competitors')?.coverage, 'limited_source_leads');
+  assert.equal(report.sections.find((s) => s.category === 'pricing')?.coverage, 'limited_source_leads');
+  assert.equal(report.sections.find((s) => s.category === 'regulatory')?.coverage, 'limited_source_leads');
+  assert.equal(report.assumptionComparison.length, 4);
+  assert.equal(report.evidenceStatus, 'live_search_leads_not_independently_verified');
+});
+
+test('missing sources leave assumptions untested, not disproved', async () => {
+  const report = await runMarketValidationSpecialist({
+    businessDescription: 'Reusable packaging',
+    targetMarket: 'Germany',
+    sector: 'packaging',
+    assumptions: { targetPriceUsd: 3 },
+  }, {
+    apiKey: 'fixture',
+    fetchImpl: async () => new Response(JSON.stringify({ results: [] }), { status: 200 }),
+  });
+  assert.equal(report.status, 'no_sources');
+  assert.equal(report.assumptionComparison[0].comparison, 'no_comparable_source_leads');
+  assert.match(report.assumptionComparison[0].note, /not disproved/);
+});
+
+test('rejects invalid market and non-USD-invalid price assumptions', () => {
+  assert.throws(() => validateMarketValidationInput({ businessDescription: '', targetMarket: 'Global', sector: 'Retail' }));
+  assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', targetMarket: 'Global', sector: 'Retail', assumptions: { targetPriceUsd: -1 } }));
+});
