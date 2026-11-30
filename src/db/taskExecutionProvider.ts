@@ -47,6 +47,8 @@ export interface RunClaimedTaskExecutionInput {
   providerName: string;
   provider: TaskExecutionProvider;
   leaseDurationMs?: number;
+  /** Hard upper bound for one provider call, even when its adapter ignores cancellation. */
+  providerTimeoutMs?: number;
 }
 
 export type TaskExecutionRunOutcome =
@@ -54,6 +56,43 @@ export type TaskExecutionRunOutcome =
   | { status: 'cancelled'; reason: string }
   | { status: 'failed'; reason: string }
   | { status: 'reconciliation_required'; reason: string };
+
+export interface ProviderExecutionDeadline {
+  signal: AbortSignal;
+  close: () => void;
+}
+
+/**
+ * Compose owner/lease cancellation with a hard local deadline. This bounds
+ * Jerry's wait even when an adapter ignores AbortSignal; it cannot prove the
+ * remote provider stopped, so a post-dispatch timeout remains uncertain.
+ */
+export function createProviderExecutionDeadline(
+  parentSignal: AbortSignal,
+  timeoutMs: number,
+): ProviderExecutionDeadline {
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 300_000) {
+    throw new Error('Provider execution timeout must be between 1 and 300 seconds.');
+  }
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(
+    parentSignal.reason instanceof Error ? parentSignal.reason : new Error('Provider execution cancelled.'),
+  );
+  parentSignal.addEventListener('abort', abortFromParent, { once: true });
+  if (parentSignal.aborted) abortFromParent();
+  const timer = setTimeout(() => {
+    const error = new Error('Provider execution deadline exceeded; external outcome is uncertain.');
+    error.name = 'ProviderDeadlineExceededError';
+    controller.abort(error);
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    close: () => {
+      clearTimeout(timer);
+      parentSignal.removeEventListener('abort', abortFromParent);
+    },
+  };
+}
 
 export interface SingleFlightHeartbeat {
   tick: () => void;
@@ -346,6 +385,10 @@ export async function runClaimedTaskExecution(
   if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000) {
     throw new Error('Task execution lease must be between 1 and 300 seconds.');
   }
+  const providerTimeoutMs = input.providerTimeoutMs ?? 60_000;
+  if (!Number.isInteger(providerTimeoutMs) || providerTimeoutMs < 1_000 || providerTimeoutMs > 300_000) {
+    throw new Error('Provider execution timeout must be between 1 and 300 seconds.');
+  }
   const parent = new AbortController();
   let guard: ExecutionCancellationGuard | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -439,14 +482,20 @@ export async function runClaimedTaskExecution(
     }
 
     providerInvoked = true;
-    const providerOperation = provider.execute({
-      executionId:claim.executionId,idempotencyKey:claim.idempotencyKey,
-      action:claim.action,payload:claim.payload,signal:guard.signal,
-    });
-    // Do not let a non-cooperative adapter pin the worker forever. This only
-    // stops Jerry waiting; it cannot prove the remote operation was cancelled.
-    // The catch path therefore records reconciliation_required after dispatch.
-    const receipt = await awaitProviderResultOrAbort(providerOperation,guard.signal);
+    const deadline = createProviderExecutionDeadline(guard.signal,providerTimeoutMs);
+    let receipt: TaskExecutionProviderReceipt;
+    try {
+      const providerOperation = provider.execute({
+        executionId:claim.executionId,idempotencyKey:claim.idempotencyKey,
+        action:claim.action,payload:claim.payload,signal:deadline.signal,
+      });
+      // Do not let a non-cooperative adapter pin the worker forever. This only
+      // stops Jerry waiting; it cannot prove the remote operation was cancelled.
+      // The catch path therefore records reconciliation_required after dispatch.
+      receipt = await awaitProviderResultOrAbort(providerOperation,deadline.signal);
+    } finally {
+      deadline.close();
+    }
     if (!receipt || typeof receipt.externalReference !== 'string' ||
         !receipt.externalReference.trim() || receipt.externalReference.length > 512) {
       throw new Error('Provider returned no valid stable external reference.');
