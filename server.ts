@@ -83,7 +83,7 @@ import { attachOpportunityFeasibilityAssessment } from './src/lib/opportunityFea
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
-import { addOpportunityValidationFinding } from './src/lib/opportunityValidation.ts';
+import { addOpportunityValidationFinding, summarizeOpportunityEvidence } from './src/lib/opportunityValidation.ts';
 import { decideOpportunityProjectProposal } from './src/lib/opportunityProjectDecision.ts';
 import { buildOpportunityGoal, linkOpportunityGoal } from './src/lib/opportunityGoalPlan.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
@@ -3264,6 +3264,7 @@ async function startServer() {
       res.status(201).json({
         proposal: updatedProposal,
         evidenceStatus: 'owner_supplied_reference_not_independently_verified',
+        evidenceSummary: summarizeOpportunityEvidence(updatedProposal?.validationFindings ?? []),
         financialExecutionAuthorized: false,
       });
     } catch (error) {
