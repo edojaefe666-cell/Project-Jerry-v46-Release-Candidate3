@@ -25,6 +25,11 @@ export interface UsdPriceComparison {
 }
 const ISO_CURRENCY = /^[A-Z]{3}$/;
 const MAX_AMOUNT = 1_000_000_000_000;
+export function isIsoCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 function validHttpsUrl(value: string): boolean {
   try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password; }
   catch { return false; }
