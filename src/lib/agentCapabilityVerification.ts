@@ -70,6 +70,17 @@ export function hasValidCapabilityEvidenceDigest(record: CapabilityVerificationR
   }
 }
 
+function calculateEvidenceDigest(record: CapabilityVerificationRecord): string {
+  const canonical = JSON.stringify({
+    tenantId: record.tenantId, agentId: record.agentId, capabilityId: record.capabilityId,
+    verifierId: record.verifierId, verifierVersion: record.verifierVersion,
+    testRunId: record.testRunId, testSuiteDigest: record.testSuiteDigest.toLowerCase(),
+    testOutputDigest: record.testOutputDigest.toLowerCase(), outcome: record.outcome,
+    verifiedAt: record.verifiedAt, expiresAt: record.expiresAt,
+  });
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
 export function isCapabilityVerificationCurrent(
   record: CapabilityVerificationRecord,
   now: ISODateTime,
