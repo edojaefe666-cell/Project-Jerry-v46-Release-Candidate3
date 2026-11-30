@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { consumeReservedApprovalInTransaction, getSharedApproval, releaseSharedApprovalReservation, type SharedHighImpactAction } from './approvalStore.ts';
+import { consumeReservedApprovalInTransaction, getSharedApproval, releaseSharedApprovalReservationInTransaction, type SharedHighImpactAction } from './approvalStore.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { assertTaskExecutionSnapshotMatches } from '../lib/taskExecutionApproval.ts';
 import type { Task } from '../lib/orchestration/model.ts';
@@ -444,7 +444,6 @@ export async function recoverExpiredTaskExecutions(
   }
 
   const client = await pool.connect();
-  const released: Array<{ approvalId: string; ownerUid: string; reservationId: string }> = [];
   let cancelledBeforeDispatch = 0;
   let reconciliationRequired = 0;
   try {
@@ -523,11 +522,11 @@ export async function recoverExpiredTaskExecutions(
       else {
         cancelledBeforeDispatch += 1;
         if (row.status === 'claimed') {
-          released.push({
-            approvalId:row.approval_id,
-            ownerUid:row.owner_uid,
-            reservationId:row.approval_reservation_id,
-          });
+          // The execution row is locked and cancellation succeeded. Release
+          // its unconsumed approval in this same database transaction.
+          await releaseSharedApprovalReservationInTransaction(
+            client,row.approval_id,row.owner_uid,row.approval_reservation_id,
+          );
         }
       }
     }
@@ -539,12 +538,6 @@ export async function recoverExpiredTaskExecutions(
     client.release();
   }
 
-  // Release only approvals that were never consumed by beginTaskExecution.
-  for (const reservation of released) {
-    await releaseSharedApprovalReservation(
-      reservation.approvalId,reservation.ownerUid,reservation.reservationId,
-    );
-  }
   return {
     examined:cancelledBeforeDispatch + reconciliationRequired,
     cancelledBeforeDispatch,
