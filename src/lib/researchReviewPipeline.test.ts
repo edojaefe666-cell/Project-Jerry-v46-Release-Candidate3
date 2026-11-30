@@ -36,6 +36,13 @@ assert.equal(storedReview.sourceManifest[0].publishedAt, sources[0].publishedDat
 assert.match(storedReview.sourceManifest[0].contentSha256, /^[a-f0-9]{64}$/);
 assert.equal(storedReview.sourceManifest[0].title, 'One');
 assert.deepEqual(storedReview.sourceManifest[0].retrievedByProviders, []);
+assert.equal(storedReview.claims[0].contextualEvidence.length, 2);
+const firstContext = storedReview.claims[0].contextualEvidence.find((item: { sourceUrl: string }) => item.sourceUrl === sources[0].url);
+assert.equal(firstContext.evidenceQuote, 'customer demand increased by twelve percent.');
+assert.equal(firstContext.contextBefore, 'Extract one: ');
+assert.equal(firstContext.contextAfter, '');
+assert.ok(storedReview.claims[0].contextualEvidence.every((item: { contextBefore: string; contextAfter: string }) =>
+  item.contextBefore.length <= 400 && item.contextAfter.length <= 400));
 
 assert.equal(review.memoryEntry.area, 'knowledge_experience');
 assert.match(review.memoryEntry.content, /evidence assessments, not guarantees/);
@@ -182,3 +189,23 @@ const ambiguousContextReview = buildLiveResearchReview({
 });
 assert.equal(ambiguousContextReview.claims[0].assessment, 'insufficient');
 assert.equal(ambiguousContextReview.claims[0].contextualEvidence.length, 0);
+
+
+const repeatedQuoteSource: ResearchSource = {
+  title: 'Repeated quotation',
+  url: 'https://repeat.example/report',
+  publishedDate: '2026-11-20T00:00:00.000Z',
+  content: 'Context A: demand increased this quarter. Context B: demand increased this quarter.',
+};
+const repeatedQuoteReview = buildLiveResearchReview({
+  id: 'research-review-10', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: [repeatedQuoteSource],
+  candidates: [{ claim: 'Demand increased this quarter.', evidence: [{
+    sourceUrl: repeatedQuoteSource.url,
+    evidenceQuote: 'demand increased this quarter.',
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  }] }],
+});
+const repeatedQuoteMemory = JSON.parse(repeatedQuoteReview.memoryEntry.content);
+assert.equal(repeatedQuoteMemory.claims[0].contextualEvidence.length, 0);
+assert.equal(repeatedQuoteMemory.claims[0].assessment, 'insufficient');
