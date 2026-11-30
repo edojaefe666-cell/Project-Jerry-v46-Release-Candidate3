@@ -29,3 +29,18 @@ test('does not consume a rejected, pending, already consumed, or mismatched appr
   assert.equal(consumeAutonomousTaskApproval([approval()], 'task-1', 'approval-2'), null);
   assert.equal(consumeAutonomousTaskApproval([approval({ kind: 'settlement' })], 'task-1', 'approval-1'), null);
 });
+
+
+test('task approval scope digest changes when reviewed task purpose or cost changes', async () => {
+  const { buildAutonomousTaskApprovalScopeHash } = await import('./taskApproval.ts');
+  const task = {
+    id: 'task-1', goalId: 'goal-1', title: 'Research only', description: 'Read public sources',
+    category: 'research', status: 'awaiting_approval', idempotencyKey: 'task-1',
+    attempts: 0, lastCheckpoint: '', requiresApproval: true, financialImpactUsd: 0,
+    backgroundEligible: false, updatedAt: '2026-11-30T00:00:00.000Z',
+  } as const;
+  const digest = buildAutonomousTaskApprovalScopeHash(task as any);
+  assert.equal(digest.length, 64);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, description: 'Different purpose' } as any), digest);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, financialImpactUsd: 1 } as any), digest);
+});
