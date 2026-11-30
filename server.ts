@@ -36,6 +36,7 @@ import {
   setDurableWorkStatus,
   listDurableEngineeringAudit,
 } from './src/db/engineeringStore.ts';
+import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './src/db/engineeringApprovalStore.ts';
 import { db } from './src/db/index.ts';
 import { PostgresTaskRepository } from './src/db/taskRepository.ts';
 import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
@@ -1504,6 +1505,33 @@ async function startServer() {
       res.status(201).json({ workItem, dependsOn: [] });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create durable engineering task.' });
+    }
+  });
+
+  app.post('/api/engineering/tasks/:workItemId/approval', requireAuth, requireDurableEngineeringStorage, async (req: AuthRequest, res) => {
+    try {
+      const approval = await requestEngineeringTaskApproval(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.workItemId,
+      );
+      res.status(201).json({ approval, message: 'Review the exact task scope in Security Approvals. Release is not automatic.' });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Unable to request task approval.' });
+    }
+  });
+
+  app.post('/api/engineering/tasks/:workItemId/release', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { approvalId?: unknown };
+      if (typeof body.approvalId !== 'string' || !body.approvalId.trim()) {
+        res.status(400).json({ error: 'The exact owner approval ID is required.' }); return;
+      }
+      const workItem = await releaseEngineeringTaskWithApproval(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local',
+        req.params.workItemId, body.approvalId.trim(),
+      );
+      res.json({ workItem });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Engineering task approval release failed closed.' });
     }
   });
 
