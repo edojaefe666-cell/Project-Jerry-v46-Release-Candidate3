@@ -1256,6 +1256,7 @@ export default function App() {
                   onUpdateTaskStatus={handleUpdateTaskStatus}
                   onExecuteTaskForIncome={handleExecuteTaskForIncome}
                   onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
+                  onServerState={setState}
                 />
               )}
 
