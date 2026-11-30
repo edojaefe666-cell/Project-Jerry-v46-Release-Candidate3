@@ -182,40 +182,6 @@ export function buildResearchRefreshComparison(input: {
   ].sort((a, b) => a.claim.localeCompare(b.claim) ||
     a.leftAssertionId.localeCompare(b.leftAssertionId) || a.rightAssertionId.localeCompare(b.rightAssertionId));
 
-  const conflictKey = (claim: string, pair: ConflictCandidate) =>
-    [normalizeClaim(claim), ...[pair.leftAssertionId, pair.rightAssertionId].sort()].join('::');
-  const collectConflicts = (claims: ClaimVersion[]) => {
-    const conflicts = new Map<string, { claim: string } & ConflictCandidate>();
-    for (const claim of claims) for (const pair of claim.conflictCandidates) {
-      const key = conflictKey(claim.claim, pair);
-      if (conflicts.has(key)) throw new Error('A review contains duplicate conflict identities; comparison would be ambiguous.');
-      conflicts.set(key, { claim: claim.claim, ...pair });
-    }
-    return conflicts;
-  };
-  const oldConflicts = collectConflicts(previous.claims);
-  const newConflicts = collectConflicts(refreshed.claims);
-  const conflictChanges = [
-    ...[...oldConflicts.entries()].map(([key, old]) => {
-      const current = newConflicts.get(key);
-      return current ? {
-        claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
-        status: 'recurring_candidate' as const, previousStatus: old.status, currentStatus: current.status,
-        previousReason: old.reason, currentReason: current.reason,
-      } : {
-        claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
-        status: 'not_observed_in_refresh' as const, previousStatus: old.status, currentStatus: null,
-        previousReason: old.reason, currentReason: null,
-      };
-    }),
-    ...[...newConflicts.entries()].filter(([key]) => !oldConflicts.has(key)).map(([, current]) => ({
-      claim: current.claim, leftAssertionId: current.leftAssertionId, rightAssertionId: current.rightAssertionId,
-      status: 'new_candidate' as const, previousStatus: null, currentStatus: current.status,
-      previousReason: null, currentReason: current.reason,
-    })),
-  ].sort((a, b) => a.claim.localeCompare(b.claim) ||
-    a.leftAssertionId.localeCompare(b.leftAssertionId) || a.rightAssertionId.localeCompare(b.rightAssertionId));
-
   const oldSources = new Map(previous.sourceManifest.map(source => [source.url, source]));
   const newSources = new Map(refreshed.sourceManifest.map(source => [source.url, source]));
   const sourceChanges = [
