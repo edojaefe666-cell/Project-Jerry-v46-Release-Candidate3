@@ -470,13 +470,14 @@ export async function recoverExpiredTaskExecutions(
       owner_uid: string;
       approval_id: string;
       approval_reservation_id: string;
+      task_id: string;
       stop_epoch: string;
       approval_consumed_at: Date | null;
       approval_reservation_matches: boolean;
     }>(
       `SELECT execution.execution_id,execution.tenant_id,execution.owner_uid,
               execution.approval_id,execution.approval_reservation_id,
-              execution.stop_epoch::text,
+              execution.task_id,execution.stop_epoch::text,
               approval.consumed_at AS approval_consumed_at,
               (approval.reservation_id=execution.approval_reservation_id) AS approval_reservation_matches
        FROM jerry_task_executions execution
@@ -507,6 +508,70 @@ export async function recoverExpiredTaskExecutions(
         [row.execution_id,row.tenant_id],
       );
       if (changed.rowCount !== 1) continue;
+
+      // Serialize against owner revocation using the same approval -> task
+      // lock order as revokeSharedApproval. Re-read under lock because the
+      // joined snapshot above may have raced a concurrent owner decision.
+      const lockedApproval = await client.query<{
+        status: string;
+        consumed_at: Date | null;
+        reservation_id: string | null;
+        scope_hash: string | null;
+        created_at: Date;
+      }>(
+        `SELECT status,consumed_at,reservation_id,scope_hash,created_at
+         FROM jerry_security_approvals
+         WHERE id=$1 AND owner_uid=$2
+         FOR UPDATE`,
+        [row.approval_id,row.owner_uid],
+      );
+      const approvalRow = lockedApproval.rows[0];
+      const stillInvalid = !approvalRow ||
+        approvalRow.status !== 'approved' ||
+        approvalRow.consumed_at !== null ||
+        new Date(approvalRow.created_at).getTime() <= Date.now() - 15 * 60_000 ||
+        approvalRow.reservation_id !== row.approval_reservation_id ||
+        approvalRow.scope_hash === null;
+      if (!stillInvalid) {
+        throw new Error('Admitted execution authorization changed during recovery; transaction must be retried.');
+      }
+
+      const taskRow = await client.query<{ task_json: Record<string, unknown> | string }>(
+        `SELECT task_json FROM jerry_tasks
+         WHERE task_id=$1 AND tenant_id=$2
+         FOR UPDATE`,
+        [row.task_id,row.tenant_id],
+      );
+      const rawTask = taskRow.rows[0]?.task_json;
+      const task = typeof rawTask === 'string' ? JSON.parse(rawTask) : rawTask;
+      if (task && task.status === 'queued' && task.authorizationId === row.approval_id) {
+        const now = new Date();
+        const nextTask = {
+          ...task,
+          status:'waiting_for_approval',
+          authorizationId:null,
+          version:Number(task.version)+1,
+          updatedAt:now.toISOString(),
+        };
+        const taskChanged = await client.query(
+          `UPDATE jerry_tasks
+           SET status='waiting_for_approval',version=$3,task_json=$4::jsonb,updated_at=$5
+           WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'
+           RETURNING task_id`,
+          [task.id,row.tenant_id,nextTask.version,JSON.stringify(nextTask),now,task.version],
+        );
+        if (taskChanged.rowCount !== 1) {
+          throw new Error('Queued task changed during invalid-approval recovery; transaction rolled back.');
+        }
+        await client.query(
+          `INSERT INTO jerry_task_transition_audit
+           (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+           VALUES($1,$2,$3,$4,'task.execution_approval_expired','queued','waiting_for_approval',$5,$6)`,
+          [row.tenant_id,task.id,nextTask.version,task.updatedBy?.id ?? task.createdBy?.id,
+            now,'The execution approval is no longer valid; owner approval is required again'],
+        );
+      }
+
       await client.query(
         `INSERT INTO jerry_task_execution_events
          (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,
