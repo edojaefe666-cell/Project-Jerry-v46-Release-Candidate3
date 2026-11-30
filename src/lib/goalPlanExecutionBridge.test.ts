@@ -119,6 +119,12 @@ test('rejects cyclic dependencies and identifier collisions', () => {
 
 test('financial synonyms, external side effects and unclassified operations fail closed', () => {
   const plan = sourcePlan();
+  // Keep the unknown action's surrounding plan labels neutral so the test proves
+  // classification of the action itself, not a parent "customer outreach" label.
+  plan.phases[1].title = 'Routine work';
+  plan.phases[1].milestones[0].title = 'Routine milestone';
+  plan.phases[1].milestones[0].tasks[0].title = 'Routine task';
+  plan.phases[1].milestones[0].tasks[0].subtasks[0].title = 'Routine subtask';
   const steps = plan.phases[1].milestones[0].tasks[0].subtasks[0].actionSteps;
   steps.push({
     title: 'Send crypto to an exchange wallet',
