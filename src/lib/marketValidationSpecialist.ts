@@ -110,7 +110,6 @@ function explicitlyMentionsMarket(source: ResearchIntelligenceReport['sources'][
 }
 
 /** Keep provider queries within liveResearch's hard 500-character limit while preserving the regulatory check. */
-/** Keep provider queries within liveResearch's hard 500-character limit while preserving the regulatory check. */
 export function buildMarketValidationQuery(input: MarketValidationInput): string {
   const normalized = validateMarketValidationInput(input);
   const instruction = 'Find evidence for demand, competitors, current prices with currency, and primary laws/licences/tax/regulator sources. Include a separate Nigeria regulatory check. Return source dates; invent no statistics.';
