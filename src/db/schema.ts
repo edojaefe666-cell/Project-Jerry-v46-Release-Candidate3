@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   text,
   timestamp,
+  uuid,
 } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
@@ -68,6 +69,20 @@ export const idempotencyKeys = pgTable('idempotency_keys', {
   createdAt: timestamp('created_at').defaultNow(),
 }, (table) => ({
   userKeyUnique: uniqueIndex('idempotency_keys_user_key_unique').on(table.userId, table.key),
+}));
+
+export const jerryAgents = pgTable('jerry_agents', {
+  agentId: uuid('agent_id').notNull(),
+  tenantId: uuid('tenant_id').notNull(),
+  agentKey: text('agent_key').notNull(),
+  status: text('status').notNull(),
+  agentJson: jsonb('agent_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  tenantAgentPrimary: uniqueIndex('jerry_agents_tenant_agent_unique').on(table.tenantId, table.agentId),
+  tenantAgentKeyUnique: uniqueIndex('jerry_agents_tenant_agent_key_unique').on(table.tenantId, table.agentKey),
+  tenantStatusUpdatedIndex: index('jerry_agents_tenant_status_updated_idx').on(table.tenantId, table.status, table.updatedAt),
 }));
 
 export const taskExecutions = pgTable('task_executions', {
