@@ -645,3 +645,99 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     await pool.end();
   }
 });
+
+
+test('shared emergency stop blocks task admission without consuming or reserving owner approval', {
+  skip: !enabled
+    ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : !disposable ? 'Execution admission integration requires a disposable database name containing test/tenant.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && process.env.SQL_DB_NAME);
+  const pool = createPool();
+  const ownerUid = 'task-admission-emergency-stop-' + randomUUID();
+  const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid') as UUID;
+  const repository = new PostgresTaskRepository(pool);
+  const controlBefore = await readSharedExecutionControl(pool);
+  let approvalId = '';
+  try {
+    const task = makePurchaseTask(tenantId);
+    const payload = {
+      amountUsd: 25,
+      recipient: 'emergency-stop-test-vendor@example.invalid',
+      purpose: 'Verify emergency stop blocks task execution admission',
+      item: 'test-only item',
+    };
+    await repository.create(task);
+    const scope = buildTaskExecutionApprovalScope({ task, ownerUid, action: 'purchase', payload });
+    const pending = await createTaskExecutionApproval({
+      action: 'purchase',
+      summary: 'Emergency-stop admission gate integration test',
+      amountUsd: 25,
+      scope,
+      ownerUid,
+      taskId: task.id,
+      tenantId,
+    });
+    approvalId = pending.id;
+    const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
+    assert.ok(approved);
+    assert.equal((await repository.get(task.id, tenantId))?.status, 'queued',
+      'Owner approval queues the task but does not itself dispatch it.');
+
+    const { updateSharedExecutionControl } = await import('./executionControl.ts');
+    await updateSharedExecutionControl({
+      stopped: true,
+      actorUid: ownerUid,
+      reason: 'Integration test: verify emergency stop blocks admission',
+    });
+
+    const idempotencyKey = 'emergency-stop-admission-' + randomUUID();
+    await assert.rejects(admitTaskExecution({
+      taskId: task.id,
+      tenantId,
+      ownerUid,
+      action: 'purchase',
+      payload,
+      approvalId: pending.id,
+      idempotencyKey,
+      database: pool,
+    }), /emergency stop|execution stopped|stop latch/i);
+
+    const executions = await pool.query(
+      'SELECT execution_id FROM jerry_task_executions WHERE tenant_id=$1 AND task_id=$2',
+      [tenantId, task.id],
+    );
+    assert.equal(executions.rowCount, 0,
+      'A stopped system must not create an execution admission record.');
+
+    const approval = await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [pending.id, ownerUid],
+    );
+    assert.equal(approval.rows[0]?.status, 'approved');
+    assert.equal(approval.rows[0]?.consumed_at, null,
+      'Emergency stop must not consume the owner authorization.');
+    assert.equal(approval.rows[0]?.reservation_id, null,
+      'Emergency stop must not reserve the owner authorization.');
+
+    const stillQueued = await repository.get(task.id, tenantId);
+    assert.equal(stillQueued?.status, 'queued',
+      'The task remains queued and inert while emergency stop is active.');
+  } finally {
+    const { updateSharedExecutionControl } = await import('./executionControl.ts');
+    await updateSharedExecutionControl({
+      stopped: controlBefore.stopped,
+      actorUid: controlBefore.updatedBy,
+      reason: controlBefore.reason,
+    });
+    await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
+    await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [ownerUid]);
+    if (approvalId) {
+      await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
+    }
+    await pool.query('DELETE FROM jerry_task_transition_audit WHERE tenant_id=$1', [tenantId]);
+    await pool.query('DELETE FROM jerry_tasks WHERE tenant_id=$1', [tenantId]);
+    await pool.end();
+  }
+});
