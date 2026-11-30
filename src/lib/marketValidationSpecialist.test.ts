@@ -116,3 +116,22 @@ test('builds a provider-safe market query within 500 characters and retains Nige
   assert.match(query, /Nigeria regulatory check/);
   assert.match(query, /primary laws/);
 });
+
+test('market validation stops before the next geography when cancellation is requested', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  await assert.rejects(() => runMarketValidationSpecialist({
+    businessDescription: 'Clinic booking platform',
+    sector: 'software',
+    compareMarkets: ['Nigeria', 'Ghana', 'Kenya'],
+  }, {
+    apiKey: 'fixture',
+    signal: controller.signal,
+    fetchImpl: async () => {
+      calls++;
+      controller.abort(new Error('Owner cancelled market research.'));
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    },
+  }), /Owner cancelled market research/);
+  assert.equal(calls, 1);
+});
