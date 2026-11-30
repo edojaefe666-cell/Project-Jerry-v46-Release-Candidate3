@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { awaitProviderResultOrAbort, createSingleFlightHeartbeat, validateProviderResultMetadata } from './taskExecutionProvider.ts';
+import { awaitProviderResultOrAbort, createProviderExecutionDeadline, createSingleFlightHeartbeat, validateProviderResultMetadata } from './taskExecutionProvider.ts';
 import { classifyInterruptedProviderCall } from './executionCancellation.ts';
 
 test('provider result metadata accepts bounded JSON-safe public fields', () => {
@@ -135,4 +135,30 @@ test('provider wait rejects immediately when its signal is already aborted', asy
     awaitProviderResultOrAbort(Promise.resolve('late receipt'), controller.signal),
     /stop already active/,
   );
+});
+
+
+test('provider execution deadline aborts a non-cooperative adapter wait', async () => {
+  const parent = new AbortController();
+  const deadline = createProviderExecutionDeadline(parent.signal, 1_000);
+  let rejectLate: ((error: Error) => void) | undefined;
+  const operation = new Promise<never>((_resolve, reject) => { rejectLate = reject; });
+  const waiting = awaitProviderResultOrAbort(operation, deadline.signal);
+  await new Promise(resolve => setTimeout(resolve, 1_050));
+  await assert.rejects(waiting, /deadline exceeded/);
+  deadline.close();
+  rejectLate?.(new Error('late provider rejection'));
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+test('provider execution deadline follows owner cancellation and validates its bound', async () => {
+  const parent = new AbortController();
+  assert.throws(() => createProviderExecutionDeadline(parent.signal, 999), /timeout/i);
+  const deadline = createProviderExecutionDeadline(parent.signal, 1_000);
+  parent.abort(new Error('owner emergency stop'));
+  await assert.rejects(
+    awaitProviderResultOrAbort(Promise.resolve('late receipt'),deadline.signal),
+    /owner emergency stop/,
+  );
+  deadline.close();
 });
