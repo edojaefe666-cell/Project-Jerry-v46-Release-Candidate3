@@ -193,6 +193,8 @@ export interface ApprovalRequest {
   subjectId: string;
   title: string;
   reason: string;
+  /** SHA-256 of the exact task fields reviewed by the owner; required for task approvals. */
+  scopeHash?: string;
   requestedAt: string;
   decision: 'pending' | 'approved' | 'rejected';
   decidedAt?: string;
