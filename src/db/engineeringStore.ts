@@ -23,6 +23,13 @@ const roles = new Set<DurableAgentRole>([
 ]);
 const hashOwner = (uid: string) => createHash('sha256').update(uid, 'utf8').digest('hex');
 
+const OWNER_APPROVAL_PATTERN = /(?:deploy|production|purchase|subscription|subscribe|payment|external|delete|remove|erase|purge|migration|credential|account|publish|public release|release|invest|trade|borrow|lend|transfer|send funds|send|email|message|contact|outreach|buy|sell|withdraw|deposit|spend|financial commitment|budget|contract|sign|legal commitment)/i;
+
+/** Conservative classification: external, financial, production and irreversible work must wait for owner approval. */
+export function requiresDurableEngineeringApproval(title: string, description: string, explicitApproval = false): boolean {
+  return explicitApproval || OWNER_APPROVAL_PATTERN.test(`${title} ${description}`);
+}
+
 async function owner(uid: string, email: string) {
   if (typeof uid !== 'string' || uid.trim().length < 1 || uid.length > 256) {
     throw new Error('An authenticated owner is required.');
@@ -84,9 +91,7 @@ export async function createDurableEngineeringWorkItem(
   if (title.length < 3 || description.length < 5 || !roles.has(input.agentRole)) {
     throw new Error('A valid task title, description and specialist role are required.');
   }
-  const needsApproval = Boolean(input.approvalRequired) ||
-    /(?:deploy|production|purchase|subscription|payment|external|delete|migration|credential|account|publish|public release|invest|trade|borrow|transfer|send funds|buy|sell|withdraw|deposit|spend|financial commitment|budget)/i
-      .test(`${title} ${description}`);
+  const needsApproval = requiresDurableEngineeringApproval(title, description, input.approvalRequired === true);
   return db.transaction(async (tx) => {
     const project = await tx.select({ id: engineeringProjects.id })
       .from(engineeringProjects)
