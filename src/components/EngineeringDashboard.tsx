@@ -5,7 +5,7 @@ import { apiJson } from '../lib/apiClient';
 type Agent = { role: string; label: string; capability: string; executionMode: string; connected: boolean };
 type Project = { id: string; name: string; kind: 'new' | 'existing'; description: string; status: string; createdAt: string; updatedAt: string };
 type WorkItem = { id: string; projectId: string; title: string; description: string; agentRole: string; status: string; approvalRequired: boolean; approvalId: string | null; verification: string | null; createdAt: string; updatedAt: string; dependsOn: string[] };
-type Checkpoint = { id: string; label: string; gitHead: string | null; createdAt: string };
+type Checkpoint = { id: string; label: string; gitHead: string | null; totalBytes: number; createdAt: string };
 type AuditEntry = { id: string; event: string; details: string; createdAt: string };
 type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; audit: AuditEntry[] };
 type OwnerApproval = { id: string; status: 'pending' | 'approved' | 'rejected'; consumedAt?: string };
