@@ -69,6 +69,12 @@ export async function runTaskExecutionWorkerCycle(input: {
     throw new Error('A valid explicit worker identity is required.');
   }
 
+  const leaseDurationMs = input.config.leaseDurationMs;
+  if (leaseDurationMs !== undefined &&
+      (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000)) {
+    throw new Error('Task execution worker lease must be an integer from 1000 to 300000.');
+  }
+
   const recovery = await recoverExpiredTaskExecutions(input.pool);
   const dispatch = await dispatchNextRegisteredTaskExecution({
     pool: input.pool,
