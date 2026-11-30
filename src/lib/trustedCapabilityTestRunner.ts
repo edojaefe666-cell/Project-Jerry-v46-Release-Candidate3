@@ -19,14 +19,51 @@ export interface TrustedCapabilityRun {
   attestationSignature: string;
 }
 
-/** Stable JSON representation so the same test output has the same digest. */
+/** Canonicalize only bounded, plain JSON data returned by trusted suites. */
 function canonicalize(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, item]) => item !== undefined)
-    .sort(([left], [right]) => left.localeCompare(right));
-  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalize(item)}`).join(',')}}`;
+  const ancestors = new Set<object>();
+  let visited = 0;
+  const visit = (item: unknown, depth: number): string => {
+    visited += 1;
+    if (visited > 10_000 || depth > 20) throw new Error('Trusted suite output exceeds canonicalization limits.');
+    if (item === null) return 'null';
+    if (typeof item === 'string') {
+      if (item.length > 65_536) throw new Error('Trusted suite output contains an oversized string.');
+      return JSON.stringify(item);
+    }
+    if (typeof item === 'boolean') return item ? 'true' : 'false';
+    if (typeof item === 'number') {
+      if (!Number.isFinite(item)) throw new Error('Trusted suite output contains a non-finite number.');
+      return JSON.stringify(item);
+    }
+    if (typeof item !== 'object') throw new Error('Trusted suite output is not JSON-safe.');
+    if (ancestors.has(item)) throw new Error('Trusted suite output contains a circular reference.');
+    ancestors.add(item);
+    try {
+      if (Array.isArray(item)) {
+        if (item.length > 10_000) throw new Error('Trusted suite output array is too large.');
+        return '[' + item.map((entry) => visit(entry, depth + 1)).join(',') + ']';
+      }
+      const prototype = Object.getPrototypeOf(item);
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new Error('Trusted suite output must contain plain objects only.');
+      }
+      const descriptors = Object.getOwnPropertyDescriptors(item);
+      const keys = Object.keys(descriptors).sort((left, right) => left.localeCompare(right));
+      const fields: string[] = [];
+      for (const key of keys) {
+        const descriptor = descriptors[key];
+        if (!descriptor.enumerable) continue;
+        if (!('value' in descriptor)) throw new Error('Trusted suite output accessors are not allowed.');
+        if (descriptor.value === undefined) continue;
+        fields.push(JSON.stringify(key) + ':' + visit(descriptor.value, depth + 1));
+      }
+      return '{' + fields.join(',') + '}';
+    } finally {
+      ancestors.delete(item);
+    }
+  };
+  return visit(value, 0);
 }
 
 function sha256(value: string): string {
