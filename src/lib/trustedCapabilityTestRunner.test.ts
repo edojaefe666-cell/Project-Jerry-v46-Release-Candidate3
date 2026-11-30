@@ -46,7 +46,6 @@ test('trusted runner records malformed success reports as failed evidence', asyn
     });
     assert.equal(run.evidence.outcome, 'failed');
   }
-  assert.equal(accessorInvoked, false, 'report accessors must never execute');
 });
 
 test('trusted runner fails closed on circular, accessor, oversized, and non-JSON output', async () => {
@@ -71,6 +70,7 @@ test('trusted runner fails closed on circular, accessor, oversized, and non-JSON
     });
     assert.equal(run.evidence.outcome, 'failed');
   }
+  assert.equal(accessorInvoked, false, 'report accessors must never execute');
 });
 
 test('trusted runner rejects missing secrets and malformed suite metadata', async () => {
