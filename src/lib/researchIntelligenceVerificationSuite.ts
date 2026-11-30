@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { runResearchIntelligence } from './researchIntelligenceSpecialist.ts';
 import { runMarketValidationSpecialist } from './marketValidationSpecialist.ts';
+import { convertMarketPriceToUsd } from './marketCurrency.ts';
 import type { TrustedCapabilitySuite } from './trustedCapabilityTestRunner.ts';
 
 /** Fixed test contract for the first research capability; only server code imports this suite. */
@@ -61,6 +62,14 @@ export function createResearchIntelligenceVerificationSuite(): TrustedCapability
           market.assumptionComparison.length !== 2 ||
           market.sections.some((section) => section.coverage === 'no_source_leads')) {
         throw new Error('Global USD market-validation contract failed.');
+      }
+      const convertedPrice = convertMarketPriceToUsd(
+        { amount: 1500, currency: 'NGN', label: 'Fixture price', sourceUrl: 'https://example.test/pricing' },
+        { usdPerUnit: 0.00065, rateDate: '2026-11-29', sourceUrl: 'https://example.test/fx' },
+        '2026-11-30',
+      );
+      if (convertedPrice.estimatedAmountUsd !== 0.98 || convertedPrice.fxRateDate !== '2026-11-29') {
+        throw new Error('Dated USD market price conversion contract failed.');
       }
       return { assertions: 11, passed: true, sourceCount: report.sourceCount, marketSourceCount: market.sourceCount, providerCalls: calls + marketCalls };
     },
