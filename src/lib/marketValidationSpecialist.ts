@@ -9,7 +9,7 @@ export interface MarketValidationAssumptions {
 }
 export interface MarketValidationInput {
   businessDescription: string;
-  targetMarket: string;
+  targetMarket?: string;
   sector: string;
   targetCustomers?: string;
   assumptions?: MarketValidationAssumptions;
@@ -53,7 +53,7 @@ function clean(value: unknown, name: string, max: number, required = false): str
 export function validateMarketValidationInput(input: MarketValidationInput): MarketValidationInput {
   if (!input || typeof input !== 'object') throw new Error('Market validation input is required.');
   const businessDescription = clean(input.businessDescription, 'Business description', 1000, true)!;
-  const targetMarket = clean(input.targetMarket, 'Target market', 160, true)!;
+  const targetMarket = clean(input.targetMarket, 'Target market', 160) ?? 'Worldwide';
   const sector = clean(input.sector, 'Sector', 120, true)!;
   const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);
   const assumptions = input.assumptions ?? {};
@@ -85,7 +85,7 @@ export async function runMarketValidationSpecialist(
     `Research the business: ${input.businessDescription}`,
     `sector: ${input.sector}; target geography/market: ${input.targetMarket}`,
     input.targetCustomers ? `target customers: ${input.targetCustomers}` : '',
-    'Find current evidence and primary sources for customer demand and buying behaviour, direct and indirect competitors and their offerings, publicly listed prices and pricing models, and applicable laws, licences, taxes, standards and regulators in the specified target market. Include Nigeria-specific rules only if Nigeria is within the target market. Return source pages and dates; do not invent statistics.',
+    'Find current evidence and primary sources for customer demand and buying behaviour, direct and indirect competitors and their offerings, publicly listed prices and pricing models, and applicable laws, licences, taxes, standards and regulators in the specified target market. Always include a separate Nigeria-specific regulatory check as an additional jurisdiction, even when the commercial target market is elsewhere. Return source pages and dates, identify each price currency, and do not invent statistics.',
   ].filter(Boolean).join(' ');
   const research = await runResearchIntelligence({ query, ...options });
   const sections = CATEGORIES.map((category): MarketValidationSection => {
