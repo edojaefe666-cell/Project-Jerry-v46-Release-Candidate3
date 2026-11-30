@@ -46,6 +46,7 @@ import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
 import { createOwnerRegisteredAgent } from './src/lib/agentOnboarding.ts';
+import { getWorkforceCapability } from './src/lib/agentWorkforceRegistry.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
@@ -1680,10 +1681,20 @@ async function startServer() {
         return;
       }
       const evidence = body.evidence as CapabilityVerificationEvidence;
+      const capability = typeof evidence.capabilityId === 'string'
+        ? getWorkforceCapability(evidence.capabilityId) : undefined;
+      // A capability must first have a real implementation and an explicit
+      // pending-verification lifecycle state. Planned catalogue entries cannot
+      // be promoted by uploading a signed envelope.
+      if (!capability || capability.status !== 'implemented_pending_verification') {
+        res.status(409).json({ error: 'Capability has no implemented verifier suite eligible for verification.' });
+        return;
+      }
       const agents = new PostgresAgentRepository();
       const agent = await agents.get(evidence.agentId, evidence.tenantId);
-      if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory') {
-        res.status(409).json({ error: 'Evidence target must be a registered paused advisory agent.' });
+      if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
+          !capability.requiredTags.every(tag => agent.capabilityTags.includes(tag))) {
+        res.status(409).json({ error: 'Evidence target must be a matching paused advisory agent.' });
         return;
       }
       const saved = await new PostgresAgentCapabilityVerificationRepository().record(
