@@ -6,8 +6,9 @@ type Agent = { role: string; label: string; capability: string; executionMode: s
 type Project = { id: string; name: string; kind: 'new' | 'existing'; description: string; status: string; createdAt: string; updatedAt: string };
 type WorkItem = { id: string; projectId: string; title: string; description: string; agentRole: string; status: string; approvalRequired: boolean; approvalId: string | null; verification: string | null; createdAt: string; updatedAt: string; dependsOn: string[] };
 type Checkpoint = { id: string; label: string; gitHead: string | null; totalBytes: number; createdAt: string };
+type WorkspaceObject = { id: string; relativePath: string; contentType: string; byteSize: number; updatedAt: string };
 type AuditEntry = { id: string; event: string; details: string; createdAt: string };
-type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; audit: AuditEntry[] };
+type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; workspaceObjects: WorkspaceObject[]; audit: AuditEntry[] };
 type OwnerApproval = { id: string; status: 'pending' | 'approved' | 'rejected'; consumedAt?: string };
 
 const statusStyle: Record<string, string> = {
@@ -263,6 +264,13 @@ export function EngineeringDashboard() {
             <h3 className="font-semibold text-white">Workspace files</h3>
             <p className="text-xs leading-5 text-slate-400">Upload source files into Jerry's private project workspace. Each file is limited to 512 KB.</p>
             <input type="file" onChange={event => { void uploadWorkspaceFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} disabled={busy || executionBlocked !== false} className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-950 disabled:opacity-40" />
+            <div className="space-y-1 border-t border-white/5 pt-2">
+              {detail.workspaceObjects.map(file => <div key={file.id} className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate text-slate-200">{file.relativePath}</span>
+                <span className="shrink-0 text-slate-500">{Math.round(file.byteSize / 1024)} KB</span>
+              </div>)}
+              {detail.workspaceObjects.length === 0 && <p className="text-xs text-slate-500">No workspace files uploaded yet.</p>}
+            </div>
           </section>}
         </div>
       </div>
