@@ -151,6 +151,29 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         !Array.isArray(claim.reasons)) {
       throw new Error(`Research claim ${index + 1} is malformed.`);
     }
+    const reconciliation = claim.reconciliation;
+    if (reconciliation) {
+      const validAssertionId = (id: unknown) => typeof id === 'string' && /^[a-z0-9][a-z0-9._-]{0,79}$/i.test(id);
+      if (!Array.isArray(reconciliation.acceptedAssertionIds) || reconciliation.acceptedAssertionIds.length > 100 ||
+          !Array.isArray(reconciliation.rejectedAssertionIds) || reconciliation.rejectedAssertionIds.length > 100 ||
+          !Array.isArray(reconciliation.comparisons) || reconciliation.comparisons.length > 495 ||
+          reconciliation.acceptedAssertionIds.some(id => !validAssertionId(id)) ||
+          reconciliation.rejectedAssertionIds.some(id => !validAssertionId(id)) ||
+          new Set(reconciliation.acceptedAssertionIds).size !== reconciliation.acceptedAssertionIds.length ||
+          new Set(reconciliation.rejectedAssertionIds).size !== reconciliation.rejectedAssertionIds.length ||
+          reconciliation.comparisons.some(item => !item ||
+            !validAssertionId(item.leftAssertionId) || !validAssertionId(item.rightAssertionId) ||
+            item.leftAssertionId === item.rightAssertionId ||
+            !['contradiction_candidate','value_disagreement_candidate','directionally_consistent','not_comparable'].includes(item.status) ||
+            (item.identityFingerprint !== undefined && (typeof item.identityFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(item.identityFingerprint))) ||
+            typeof item.reason !== 'string' || !item.reason.trim() || item.reason.length > 500) ||
+          !Number.isInteger(reconciliation.unresolvedCount) || reconciliation.unresolvedCount < 0 ||
+          reconciliation.unresolvedCount > 4_950 ||
+          typeof reconciliation.disclaimer !== 'string' || !reconciliation.disclaimer.trim() ||
+          reconciliation.disclaimer.length > 1_000) {
+        throw new Error(`Research claim ${index + 1} has malformed or oversized reconciliation metadata.`);
+      }
+    }
     return {
       claim: claim.claim.slice(0, 2_000),
       assessment: claim.assessment,
@@ -163,14 +186,9 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       staleSourceCount: Math.max(0, Math.min(100, Math.floor(claim.staleSourceCount))),
       reasons: claim.reasons.slice(0, 10).map(reason => String(reason).slice(0, 500)),
       ...(claim.reconciliation ? { reconciliation: {
-        acceptedAssertionIds: claim.reconciliation.acceptedAssertionIds.filter(id => typeof id === 'string').slice(0, 100),
-        rejectedAssertionIds: claim.reconciliation.rejectedAssertionIds.filter(id => typeof id === 'string').slice(0, 100),
-        comparisons: claim.reconciliation.comparisons.filter(item =>
-          item && ['contradiction_candidate','value_disagreement_candidate','directionally_consistent','not_comparable'].includes(item.status) &&
-          typeof item.leftAssertionId === 'string' && typeof item.rightAssertionId === 'string' &&
-          (item.identityFingerprint === undefined || (typeof item.identityFingerprint === 'string' && /^[a-f0-9]{64}$/.test(item.identityFingerprint))) &&
-          typeof item.reason === 'string'
-        ).slice(0, 495).map(item => ({
+        acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds],
+        rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds],
+        comparisons: claim.reconciliation.comparisons.map(item => ({
           leftAssertionId: item.leftAssertionId.slice(0, 80),
           rightAssertionId: item.rightAssertionId.slice(0, 80),
           ...(item.identityFingerprint ? { identityFingerprint: item.identityFingerprint } : {}),
