@@ -118,13 +118,19 @@ export async function runTrustedCapabilitySuite(input: {
     // A resolved callback is not automatically a passing test. Require an
     // explicit positive assertion report so false/empty/malformed results
     // cannot be attested as successful capability evidence.
-    if (!result || typeof result !== 'object' || Array.isArray(result) ||
-        (result as { passed?: unknown }).passed !== true ||
-        !Number.isSafeInteger((result as { assertions?: unknown }).assertions) ||
-        (result as { assertions: number }).assertions < 1) {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
       throw new Error('Trusted capability suite did not return an explicit passing assertion report.');
     }
-    outputDigest = sha256(canonicalize(result));
+    // Canonicalize before reading result fields so accessors/proxies cannot
+    // execute during the pass/fail decision or digest construction.
+    const canonicalOutput = canonicalize(result);
+    const report = Object.getOwnPropertyDescriptors(result);
+    if (!('passed' in report) || !('value' in report.passed) || report.passed.value !== true ||
+        !('assertions' in report) || !('value' in report.assertions) ||
+        !Number.isSafeInteger(report.assertions.value) || report.assertions.value < 1) {
+      throw new Error('Trusted capability suite did not return an explicit passing assertion report.');
+    }
+    outputDigest = sha256(canonicalOutput);
   } catch (error) {
     outcome = 'failed';
     const safeFailure = error instanceof Error ? { name: error.name, message: error.message } : { message: 'Unknown test failure' };
