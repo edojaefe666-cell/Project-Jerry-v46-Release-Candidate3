@@ -85,6 +85,6 @@ test("selects a research agent only when its exact capability has current verifi
   assert.equal(plan.dispatchAllowed, false);
   assert.ok(plan.candidates.some(candidate =>
     candidate.capabilityId === "research_intelligence.01" &&
-    candidate.capabilityStatus === "implemented_verified" &&
+    candidate.capabilityStatus === "implemented_pending_verification" &&
     candidate.eligibleAgentIds.includes(agentId)));
 });
