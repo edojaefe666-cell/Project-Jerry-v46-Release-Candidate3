@@ -694,17 +694,14 @@ export default function App() {
     status: TaskExecutionStatus,
     checkpoint?: string
   ) => {
+    // Client state is never an authority for task admission, approval, execution,
+    // completion, or rejection. Those transitions require a server-owned record.
+    if (status !== 'interrupted') return;
     commitState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status,
-              attempts: status === 'running' ? t.attempts + 1 : t.attempts,
-              lastCheckpoint: checkpoint ?? t.lastCheckpoint,
-              updatedAt: new Date().toISOString(),
-            }
+        t.id === taskId && (t.status === 'running' || t.status === 'interrupted')
+          ? { ...t, status, lastCheckpoint: checkpoint ?? t.lastCheckpoint, updatedAt: new Date().toISOString() }
           : t
       ),
     }));
