@@ -1448,8 +1448,8 @@ async function startServer() {
     }
   });
 
-  // Engineering metadata is stored in owner-scoped PostgreSQL tables.
-  // Workspace file snapshots remain unavailable until the private object-storage adapter is connected.
+  // Engineering metadata and workspace object manifests use owner-scoped PostgreSQL.
+  // File bytes and checkpoint manifests use the existing private Neon object-storage bucket.
   app.get('/api/engineering/agents', requireAuth, requireDurableEngineeringStorage, (_req: AuthRequest, res) => {
     res.json({ agents: engineeringAgentRoles });
   });
@@ -1557,6 +1557,7 @@ async function startServer() {
         const contentType = String(req.header('x-jerry-file-type') ?? '').trim().toLowerCase();
         const allowedTypes = new Set([
           'application/octet-stream', 'application/json', 'application/pdf', 'application/zip',
+          'image/jpeg', 'image/png', 'image/webp',
           'text/plain', 'text/markdown', 'text/javascript', 'text/css', 'application/typescript',
           'application/xml',
         ]);
