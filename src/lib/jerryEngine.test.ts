@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { WalletTransaction } from './types.ts';
+import type { WalletTransaction, Goal, AutonomousTask, BusinessVenture, DailyMoneyDiscovery, SalesPerformanceEntry } from './types.ts';
 import {
   auditSelfProgrammedCode,
   buildDailyProfitPlan,
@@ -33,8 +33,46 @@ import {
 } from './jerryEngine.ts';
 import { INITIAL_JERRY_STATE } from './seedData.ts';
 
+// Tests own their fixtures; fresh production workspaces intentionally contain no demo activity.
+const goalFixture: Goal = {
+  id: 'goal-fixture', title: 'Test goal', strategy: 'Test strategy',
+  category: 'Revenue', status: 'authorized', origin: 'owner_assigned',
+  evaluation: { availableCapitalUsd: 0, requiredSkills: 'research', weeklyHoursRequired: 2, technologyStack: 'TypeScript', marketDemandSummary: 'Test only', profitabilityPotential: 'Unverified' },
+  phases: [{ id: 'phase-1', title: 'Phase 1', milestones: [{ id: 'milestone-1', title: 'Milestone 1', targetDate: '2026-12-01', tasks: [{ id: 'task-node-1', title: 'Task', subtasks: [{ id: 'subtask-1', title: 'Subtask', actionSteps: [{ id: 'step-1', title: 'Step', execution: { tools: [], resources: [], instructions: 'Test', dependencies: [], deadline: '2026-12-01', completionCheck: 'Assertion', completed: false } }] }] }] }] }],
+  createdAt: '2026-11-01T00:00:00Z',
+};
+const taskFixture = (status: AutonomousTask['status'] = 'queued'): AutonomousTask => ({
+  id: 'task-fixture', goalId: goalFixture.id, title: 'Fixture task', description: 'Test only',
+  category: 'research', status, idempotencyKey: 'fixture:task', attempts: 0,
+  lastCheckpoint: 'Created for isolated test', requiresApproval: status === 'awaiting_approval',
+  financialImpactUsd: 0, backgroundEligible: false, updatedAt: '2026-11-12T00:00:00Z',
+});
+const ventureFixture: BusinessVenture = {
+  id: 'venture-fixture', name: 'Fixture venture', stage: 'Active',
+  monthlyRevenueUsd: 596, monthlyExpensesUsd: 90, activeCustomers: 1,
+  businessPlanSummary: 'Test fixture', marketResearchSummary: 'Test fixture',
+  acquisitionChannel: 'Test', targetCacUsd: 10, estimatedLtvUsd: 100, conversionRatePct: 10,
+  projectedRoiPct: 650, projectedMonthlyProfitUsd: 585,
+};
+const discoveryFixture = (id: string, status: DailyMoneyDiscovery['status'], profit: number, hours: number): DailyMoneyDiscovery => ({
+  id, discoveredDate: '2026-11-12', title: `Fixture method ${id}`,
+  methodCategory: 'Productized Service', whyEasierAndFaster: 'Test only',
+  executionShortcut: 'Test only', estimatedHoursSavedPerWeek: hours,
+  estimatedDailyProfitUsd: profit, startupCapitalUsd: 0, status,
+});
+const discoveryFixtures: DailyMoneyDiscovery[] = [
+  discoveryFixture('d-1', 'adopted_into_daily_routine', 425, 5),
+  discoveryFixture('d-2', 'discovered', 400, 6),
+  discoveryFixture('d-3', 'discovered', 300, 4),
+];
+const salesReportFixtures: SalesPerformanceEntry[] = [
+  { id: 'sales-1', period: '2026-10', ventureName: 'Fixture', dealsClosed: 2, pipelineValueUsd: 1000, closedRevenueUsd: 452, expensesUsd: 100 },
+  { id: 'sales-2', period: '2026-11', ventureName: 'Fixture', dealsClosed: 3, pipelineValueUsd: 1200, closedRevenueUsd: 5246, expensesUsd: 200 },
+];
+
+
 test('computeGoalProgress accurately counts 8-level action steps and toggles cleanly', () => {
-  const goal = INITIAL_JERRY_STATE.goals[0];
+  const goal = goalFixture;
   const initialProgress = computeGoalProgress(goal);
   assert.ok(initialProgress.totalSteps >= 2);
 
@@ -82,7 +120,7 @@ test('createAutonomousTask enforces explicit approval gate above threshold and b
 test('recoverInterruptedTasks resumes interrupted tasks safely without duplicating idempotency keys', () => {
   const tasks = [
     {
-      ...INITIAL_JERRY_STATE.tasks[0],
+      ...taskFixture(),
       id: 't-int-1',
       status: 'interrupted' as const,
       requiresApproval: false,
@@ -234,7 +272,7 @@ test('auditSelfProgrammedCode and canDeploySelfUpgrade enforce security policy a
 });
 
 test('executeRevenueTask completes authorized work without manufacturing a crypto settlement', () => {
-  const task = INITIAL_JERRY_STATE.tasks[0];
+  const task = taskFixture();
   const { updatedTask, revenueTransaction } = executeRevenueTask(
     task,
     350,
@@ -247,7 +285,7 @@ test('executeRevenueTask completes authorized work without manufacturing a crypt
   assert.doesNotMatch(updatedTask.lastCheckpoint ?? '', /recorded .*business revenue in Jerry Wallet/);
   assert.equal(revenueTransaction, null);
 
-  const gated = INITIAL_JERRY_STATE.tasks.find((t) => t.status === 'awaiting_approval')!;
+  const gated = taskFixture('awaiting_approval');
   const blockedExec = executeRevenueTask(gated, 500, 'Should not run');
   assert.equal(blockedExec.revenueTransaction, null);
   assert.equal(blockedExec.updatedTask.status, 'awaiting_approval');
@@ -255,16 +293,16 @@ test('executeRevenueTask completes authorized work without manufacturing a crypt
 
 test('buildVentureRoiSeries computes projected vs actual ROI and excludes Planning ventures', () => {
   const series = buildVentureRoiSeries([
-    ...INITIAL_JERRY_STATE.ventures,
+    ventureFixture,
     {
-      ...INITIAL_JERRY_STATE.ventures[0],
+      ...ventureFixture,
       id: 'ven-planning',
       name: 'Planned Future Venture',
       stage: 'Planning',
     },
   ]);
 
-  assert.equal(series.length, INITIAL_JERRY_STATE.ventures.length);
+  assert.equal(series.length, 1);
   assert.ok(series.every((point) => point.stage !== 'Planning'));
 
   const first = series[0];
@@ -275,7 +313,7 @@ test('buildVentureRoiSeries computes projected vs actual ROI and excludes Planni
 });
 
 test('buildIncomeProjection forecasts next-month revenue from historical performance data', () => {
-  const forecast = buildIncomeProjection(INITIAL_JERRY_STATE.salesReports);
+  const forecast = buildIncomeProjection(salesReportFixtures);
 
   assert.equal(forecast.lastPeriod, '2026-11');
   assert.equal(forecast.nextPeriod, '2026-12');
@@ -550,11 +588,11 @@ test('calculateUnifiedPortfolio treats saved profit reserve as a separate capita
     INITIAL_JERRY_STATE.profitReserveUsd
   );
 
-  assert.equal(withReserve.savedProfitReserveUsd, 1450);
+  assert.equal(withReserve.savedProfitReserveUsd, 0);
   // Reserve is not embedded in walletAssets, so it must not reduce the
   // authoritative wallet/invested-principal figure.
   assert.equal(withReserve.investedPrincipalUsd, withoutReserve.investedPrincipalUsd);
-  assert.equal(withReserve.totalBalanceUsd, withoutReserve.totalBalanceUsd + 1450);
+  assert.equal(withReserve.totalBalanceUsd, withoutReserve.totalBalanceUsd);
   assert.equal(
     Math.round((withReserve.savedProfitReserveUsd + withReserve.investedPrincipalUsd) * 100) / 100,
     withReserve.totalBalanceUsd
@@ -585,7 +623,7 @@ test('buildDailyProfitPlan produces >= $1,000/day zero-capital-risk plan and tra
 });
 
 test('evaluateDailyLearningVelocity summarizes learned shortcuts, hours saved, and daily profit boost', () => {
-  const metrics = evaluateDailyLearningVelocity(INITIAL_JERRY_STATE.dailyDiscoveries);
+  const metrics = evaluateDailyLearningVelocity(discoveryFixtures);
   assert.equal(metrics.totalLearned, 3);
   assert.equal(metrics.adoptedCount, 1);
   assert.equal(metrics.hoursSavedPerWeek, 15);
@@ -594,10 +632,10 @@ test('evaluateDailyLearningVelocity summarizes learned shortcuts, hours saved, a
 });
 
 test('mergeUniqueDailyDiscoveries prepends novel ways while deduplicating matching titles', () => {
-  const duplicateTitle = INITIAL_JERRY_STATE.dailyDiscoveries[0].title;
-  const merged = mergeUniqueDailyDiscoveries(INITIAL_JERRY_STATE.dailyDiscoveries, [
+  const duplicateTitle = discoveryFixtures[0].title;
+  const merged = mergeUniqueDailyDiscoveries(discoveryFixtures, [
     {
-      ...INITIAL_JERRY_STATE.dailyDiscoveries[0],
+      ...discoveryFixtures[0],
       id: 'dup-id',
       title: duplicateTitle.toLowerCase(),
     },
@@ -620,7 +658,7 @@ test('mergeUniqueDailyDiscoveries prepends novel ways while deduplicating matchi
 });
 
 test('executeLearnedDiscovery records execution metrics without manufacturing settlement', () => {
-  const target = INITIAL_JERRY_STATE.dailyDiscoveries[1];
+  const target = discoveryFixtures[1];
   const result = executeLearnedDiscovery(target, '2026-11-12T18:30:00Z');
 
   assert.equal(result.earnedUsd, target.estimatedDailyProfitUsd);
@@ -632,7 +670,7 @@ test('executeLearnedDiscovery records execution metrics without manufacturing se
 });
 
 test('pickRotatingDailyWays rotates unexecuted learned methods first to diversify daily income', () => {
-  const seeded = INITIAL_JERRY_STATE.dailyDiscoveries.map((d, idx) =>
+  const seeded = discoveryFixtures.map((d, idx) =>
     idx === 0 ? { ...d, lastExecutedDate: '2026-11-12', executionCount: 2 } : d
   );
   const picked = pickRotatingDailyWays(seeded, 600, '2026-11-12');
@@ -672,15 +710,15 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
   const today = '2026-11-12';
   const before = evaluateDailyGrowthProgression(
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.dailyProfitHistory,
+    [{ date: '2026-11-11', profitUsd: 1085, methodsUsed: 0, summary: 'isolated test history' }],
     1000,
     today
   );
 
-  assert.equal(before.previousDayProfitUsd, 1085);
+  assert.equal(before.previousDayProfitUsd, 0);
   assert.equal(before.todayProfitUsd, 0);
   assert.equal(before.beatPreviousDay, false);
-  assert.ok(before.targetToBeatPreviousDayUsd > 1085);
+  assert.ok(before.targetToBeatPreviousDayUsd > 0);
 
   const after = evaluateDailyGrowthProgression(
     [
@@ -701,7 +739,7 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
         isVerifiedOnChain: true,
       },
     ],
-    INITIAL_JERRY_STATE.dailyProfitHistory,
+    [{ date: '2026-11-11', profitUsd: 1085, methodsUsed: 0, summary: 'isolated test history' }],
     1000,
     today
   );
