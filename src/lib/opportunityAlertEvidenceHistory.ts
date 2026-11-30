@@ -11,6 +11,8 @@ export interface OpportunityAlertEvidenceRecord {
   riskAnalysis: string;
   estimatedCapitalUsd: number;
   sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  sourceSupportedObservations: string[];
+  estimatesAndAssumptions: string[];
   evidenceStatus: string;
   recordedAt: string;
   limitations: string[];
@@ -34,6 +36,10 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
         typeof value.riskAnalysis !== 'string' || value.riskAnalysis.length > 6000 ||
         typeof value.estimatedCapitalUsd !== 'number' || !Number.isFinite(value.estimatedCapitalUsd) ||
         value.estimatedCapitalUsd < 0 ||
+        !Array.isArray(value.sourceSupportedObservations) || value.sourceSupportedObservations.length > 30 ||
+        value.sourceSupportedObservations.some(item => typeof item !== 'string' || item.length > 1000) ||
+        !Array.isArray(value.estimatesAndAssumptions) || value.estimatesAndAssumptions.length > 30 ||
+        value.estimatesAndAssumptions.some(item => typeof item !== 'string' || item.length > 1000) ||
         !Array.isArray(value.sourceReferences) || value.sourceReferences.length > 10 ||
         value.sourceReferences.some((source) => {
           if (!source || typeof source !== 'object') return true;
@@ -61,6 +67,8 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
       riskAnalysis: value.riskAnalysis,
       estimatedCapitalUsd: value.estimatedCapitalUsd,
       sourceReferences: value.sourceReferences as OpportunityAlertEvidenceRecord['sourceReferences'],
+      sourceSupportedObservations: value.sourceSupportedObservations as string[],
+      estimatesAndAssumptions: value.estimatesAndAssumptions as string[],
       evidenceStatus: value.evidenceStatus,
       recordedAt: value.recordedAt,
       limitations: value.limitations as string[],
@@ -68,4 +76,90 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
   } catch {
     return null;
   }
+}
+
+
+export type OpportunityEvidenceChangeKind =
+  | 'new_evidence'
+  | 'source_added'
+  | 'source_removed_from_refresh'
+  | 'observations_changed'
+  | 'assumptions_changed'
+  | 'analysis_changed'
+  | 'evidence_status_changed'
+  | 'not_observed_in_refresh';
+
+export interface OpportunityEvidenceLineage {
+  alertId: string;
+  previousMemoryId: string;
+  currentMemoryId: string | null;
+  previousRecordedAt: string;
+  currentRecordedAt: string | null;
+  changes: OpportunityEvidenceChangeKind[];
+  addedSourceUrls: string[];
+  removedSourceUrls: string[];
+  limitations: string[];
+}
+
+/**
+ * Compares successive persisted evidence snapshots for the same alert.
+ * It tracks provenance and text changes only; it does not infer market direction,
+ * signal strength, confidence, probability, profitability, or resolution.
+ */
+export function compareOpportunityAlertEvidence(
+  previous: OpportunityAlertEvidenceRecord,
+  current: OpportunityAlertEvidenceRecord | null,
+): OpportunityEvidenceLineage {
+  if (!previous || !previous.alertId || (current && current.alertId !== previous.alertId)) {
+    throw new Error('Opportunity evidence snapshots must refer to the same alert.');
+  }
+  if (current && Date.parse(current.recordedAt) < Date.parse(previous.recordedAt)) {
+    throw new Error('Current evidence snapshot cannot precede the previous snapshot.');
+  }
+  const previousUrls = new Set(previous.sourceReferences.map(source => canonicalEvidenceUrl(source.uri)));
+  if (!current) {
+    return {
+      alertId: previous.alertId,
+      previousMemoryId: previous.memoryId,
+      currentMemoryId: null,
+      previousRecordedAt: previous.recordedAt,
+      currentRecordedAt: null,
+      changes: ['not_observed_in_refresh'],
+      addedSourceUrls: [],
+      removedSourceUrls: [...previousUrls].sort(),
+      limitations: ['Absence from this refresh does not mean the opportunity or evidence was resolved, disproved, or ended.'],
+    };
+  }
+  const currentUrls = new Set(current.sourceReferences.map(source => canonicalEvidenceUrl(source.uri)));
+  const addedSourceUrls = [...currentUrls].filter(url => !previousUrls.has(url)).sort();
+  const removedSourceUrls = [...previousUrls].filter(url => !currentUrls.has(url)).sort();
+  const changes: OpportunityEvidenceChangeKind[] = [];
+  if (addedSourceUrls.length) changes.push('source_added');
+  if (removedSourceUrls.length) changes.push('source_removed_from_refresh');
+  if (JSON.stringify(previous.sourceSupportedObservations) !== JSON.stringify(current.sourceSupportedObservations)) changes.push('observations_changed');
+  if (JSON.stringify(previous.estimatesAndAssumptions) !== JSON.stringify(current.estimatesAndAssumptions)) changes.push('assumptions_changed');
+  if (previous.summary !== current.summary || previous.profitabilityAnalysis !== current.profitabilityAnalysis || previous.riskAnalysis !== current.riskAnalysis) changes.push('analysis_changed');
+  if (previous.evidenceStatus !== current.evidenceStatus) changes.push('evidence_status_changed');
+  if (!changes.length) changes.push('new_evidence');
+  return {
+    alertId: previous.alertId,
+    previousMemoryId: previous.memoryId,
+    currentMemoryId: current.memoryId,
+    previousRecordedAt: previous.recordedAt,
+    currentRecordedAt: current.recordedAt,
+    changes,
+    addedSourceUrls,
+    removedSourceUrls,
+    limitations: [
+      'Source additions/removals describe snapshot differences, not source validity, authenticity, independence, or truth.',
+      'Narrative changes are recorded as text changes and are not semantic assessments.',
+      'This comparison does not assign signal direction, strength, confidence, probabilities, or profitability.',
+    ],
+  };
+}
+
+function canonicalEvidenceUrl(value: string): string {
+  const url = new URL(value);
+  url.hash = '';
+  return url.toString();
 }
