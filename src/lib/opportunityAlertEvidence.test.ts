@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOpportunityAlertEvidenceEntries } from './opportunityAlertEvidence.ts';
+import { buildOpportunityAlertEvidenceEntries, createOpportunityAlertStableId } from './opportunityAlertEvidence.ts';
 import type { OpportunityAlert } from './types.ts';
 
 const alert = (overrides: Partial<OpportunityAlert> = {}): OpportunityAlert => ({
@@ -65,4 +65,21 @@ test('bounds batches and rejects invalid alert fields and owner identity', () =>
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ createdAt: 'not-a-date' })], 'owner-1'), /safely recorded/);
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ estimatedCapitalUsd: Number.NaN })], 'owner-1'), /safely recorded/);
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert()], ' '), /authenticated owner/);
+});
+
+
+test('stable Radar identity survives wording normalization but remains owner and topic scoped', () => {
+  const first = createOpportunityAlertStableId('owner-1', {
+    kind: 'Business', interestTopic: 'SME Automation', title: 'Inventory Workflow Opportunity',
+  });
+  const normalized = createOpportunityAlertStableId('owner-1', {
+    kind: 'Business', interestTopic: ' sme   automation ', title: 'INVENTORY workflow-opportunity',
+  });
+  assert.equal(first, normalized);
+  assert.notEqual(first, createOpportunityAlertStableId('owner-2', {
+    kind: 'Business', interestTopic: 'SME Automation', title: 'Inventory Workflow Opportunity',
+  }));
+  assert.notEqual(first, createOpportunityAlertStableId('owner-1', {
+    kind: 'Business', interestTopic: 'Retail Automation', title: 'Inventory Workflow Opportunity',
+  }));
 });
