@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
+import { parseStrictPublicationDate } from './researchEvidence.ts';
 
 export type OpportunitySignalDirection = 'positive' | 'negative' | 'neutral';
 export type OpportunitySignalConfidence = 'low' | 'moderate' | 'high';
@@ -22,8 +23,6 @@ export interface OpportunitySignalSnapshot {
   }[];
 }
 
-type NormalizedSignal = OpportunitySignalSnapshot['signals'][number];
-
 function normalizeText(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
 }
@@ -32,7 +31,7 @@ function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): v
   if (!snapshot || typeof snapshot.id !== 'string' || !snapshot.id.trim() || snapshot.id.length > 160 ||
       typeof snapshot.ownerScope !== 'string' || !snapshot.ownerScope.trim() || snapshot.ownerScope.length > 160 ||
       typeof snapshot.topic !== 'string' || !snapshot.topic.trim() || snapshot.topic.length > 240 ||
-      typeof snapshot.observedAt !== 'string' || Number.isNaN(Date.parse(snapshot.observedAt)) ||
+      typeof snapshot.observedAt !== 'string' || parseStrictPublicationDate(snapshot.observedAt) === null ||
       !Array.isArray(snapshot.signals) || snapshot.signals.length > 100) {
     throw new Error(`${label} opportunity snapshot is malformed.`);
   }
@@ -43,7 +42,7 @@ function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): v
         typeof signal.category !== 'string' || !signal.category.trim() || signal.category.length > 100 ||
         !['positive', 'negative', 'neutral'].includes(signal.direction) ||
         !Number.isFinite(signal.strength) || signal.strength < 0 || signal.strength > 1 ||
-        typeof signal.observedAt !== 'string' || Number.isNaN(Date.parse(signal.observedAt)) ||
+        typeof signal.observedAt !== 'string' || parseStrictPublicationDate(signal.observedAt) === null ||
         !['low', 'moderate', 'high'].includes(signal.confidence) ||
         !Array.isArray(signal.sourceUrls) || signal.sourceUrls.length < 1 || signal.sourceUrls.length > 10 ||
         signal.sourceUrls.some(url => {
@@ -57,6 +56,8 @@ function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): v
         signal.limitingFactors.some(reason => typeof reason !== 'string' || reason.length > 500)) {
       throw new Error(`${label} opportunity signal ${index + 1} is malformed.`);
     }
+    const canonicalUrls = signal.sourceUrls.map(value => { const url = new URL(value); url.hash = ''; return url.toString(); });
+    if (new Set(canonicalUrls).size !== canonicalUrls.length) throw new Error(`${label} opportunity signal ${index + 1} has duplicate canonical source URLs.`);
     ids.add(signal.signalId);
   }
 }
@@ -80,6 +81,9 @@ export function buildOpportunitySignalTrend(input: {
   }
   if (normalizeText(input.previous.topic) !== normalizeText(input.current.topic)) {
     throw new Error('Opportunity snapshot topics must match.');
+  }
+  if (parseStrictPublicationDate(input.current.observedAt)! < parseStrictPublicationDate(input.previous.observedAt)!) {
+    throw new Error('Current opportunity snapshot cannot precede the previous snapshot.');
   }
   if (input.previous.id === input.current.id) {
     throw new Error('Opportunity snapshot IDs must differ for a longitudinal comparison.');
