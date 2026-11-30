@@ -49,7 +49,8 @@ test('missing sources leave assumptions untested, not disproved', async () => {
   assert.match(report.assumptionComparison[0].note, /not disproved/);
 });
 
-test('rejects invalid market and non-USD-invalid price assumptions', () => {
+test('defaults the target geography to worldwide and rejects invalid USD assumptions', () => {
+  assert.equal(validateMarketValidationInput({ businessDescription: 'x', sector: 'Retail' }).targetMarket, 'Worldwide');
   assert.throws(() => validateMarketValidationInput({ businessDescription: '', targetMarket: 'Global', sector: 'Retail' }));
   assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', targetMarket: 'Global', sector: 'Retail', assumptions: { targetPriceUsd: -1 } }));
 });
