@@ -154,17 +154,19 @@ test('recoverInterruptedTasks resumes interrupted tasks safely without duplicati
   assert.equal(updatedTasks[1].status, 'interrupted');
 });
 
-test('calculateUnifiedPortfolio sums built-in, external wallets, and monthly net revenue', () => {
+test('calculateUnifiedPortfolio sums explicit wallet and income fixtures without relying on demo seed data', () => {
   const summary = calculateUnifiedPortfolio(
-    INITIAL_JERRY_STATE.walletAssets,
-    INITIAL_JERRY_STATE.incomeStreams
+    [
+      { id: 'asset-built-in', symbol: 'BTC', network: 'Bitcoin Mainnet', balance: 0.01, usdPrice: 50000, source: 'Jerry Built-in', address: '' },
+      { id: 'asset-external', symbol: 'BTC', network: 'Bitcoin Mainnet', balance: 0.02, usdPrice: 50000, source: 'External', address: '' },
+    ],
+    [{ id: 'stream-fixture', name: 'Test stream', monthlyRevenueUsd: 1200, monthlyExpenseUsd: 300, status: 'active' }]
   );
-  assert.ok(summary.totalBalanceUsd > 0);
-  assert.equal(
-    Math.round((summary.builtInBalanceUsd + summary.externalBalanceUsd) * 100) / 100,
-    summary.totalBalanceUsd
-  );
-  assert.ok(summary.monthlyGrossRevenueUsd > summary.monthlyNetProfitUsd);
+  assert.equal(summary.totalBalanceUsd, 1500);
+  assert.equal(summary.builtInBalanceUsd, 500);
+  assert.equal(summary.externalBalanceUsd, 1000);
+  assert.equal(summary.monthlyGrossRevenueUsd, 1200);
+  assert.equal(summary.monthlyNetProfitUsd, 900);
 });
 
 test('spendable BTC excludes pending outgoing reservations but releases rejected and reorged transfers', () => {
