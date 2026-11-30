@@ -64,6 +64,15 @@ export async function runTrustedCapabilitySuite(input: {
   let outputDigest: string;
   try {
     const result = await suite.run();
+    // A resolved callback is not automatically a passing test. Require an
+    // explicit positive assertion report so false/empty/malformed results
+    // cannot be attested as successful capability evidence.
+    if (!result || typeof result !== 'object' || Array.isArray(result) ||
+        (result as { passed?: unknown }).passed !== true ||
+        !Number.isSafeInteger((result as { assertions?: unknown }).assertions) ||
+        (result as { assertions: number }).assertions < 1) {
+      throw new Error('Trusted capability suite did not return an explicit passing assertion report.');
+    }
     outputDigest = sha256(canonicalize(result));
   } catch (error) {
     outcome = 'failed';
