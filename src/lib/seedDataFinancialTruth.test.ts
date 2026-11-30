@@ -38,6 +38,13 @@ test('fresh Jerry workspace contains no fabricated completed work or earnings cl
   assert.deepEqual(state.opportunityAlerts, []);
 });
 
+test('single learned discovery UI labels potential without referring to it as earned revenue', () => {
+  const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.match(appSource, /estimatedDailyProfitPotentialUsd\s*\}\s*=\s*executeLearnedDiscovery/);
+  assert.doesNotMatch(appSource, /const \{ updatedDiscovery, earnedUsd \} = executeLearnedDiscovery/);
+  assert.match(appSource, /Verified realized revenue is unchanged; no wallet settlement was recorded/);
+});
+
 test('public wallet report template contains no fabricated balances or transactions', () => {
   const report = JSON.parse(readFileSync(new URL('../../public/assets/aistudio/jerry-wallet-financial-report_24f05a38.json', import.meta.url), 'utf8')) as {
     status: string; unifiedBalanceUsd: number; builtInBalanceUsd: number; externalBalanceUsd: number;
