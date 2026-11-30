@@ -114,3 +114,34 @@ test('dispatcher does not claim actions from an unverified provider', async () =
     pool, registry, workerId: 'unit-test-worker',
   }), { status: 'idle', reason: 'no_provider_actions_registered' });
 });
+
+
+test('worker configuration rejects malformed lease bounds and unsafe worker identities', () => {
+  for (const lease of ['not-a-number', 'NaN', 'Infinity', '999', '300001', '-1', '1.5']) {
+    assert.throws(() => readTaskExecutionWorkerConfig({
+      JERRY_TASK_WORKER_ENABLED: 'true',
+      JERRY_TASK_WORKER_ID: 'worker-a',
+      JERRY_TASK_WORKER_LEASE_MS: lease,
+    }), /LEASE_MS/, `lease value ${lease} must fail closed`);
+  }
+
+  assert.throws(() => readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'true',
+    JERRY_TASK_WORKER_ID: '   ',
+  }), /worker_id/i);
+
+  assert.throws(() => readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'true',
+    JERRY_TASK_WORKER_ID: 'w'.repeat(257),
+  }), /worker_id/i);
+
+  assert.deepEqual(readTaskExecutionWorkerConfig({
+    JERRY_TASK_WORKER_ENABLED: 'true',
+    JERRY_TASK_WORKER_ID: '  worker-safe  ',
+    JERRY_TASK_WORKER_LEASE_MS: '300000',
+  }), {
+    enabled: true,
+    workerId: '  worker-safe  ',
+    leaseDurationMs: 300000,
+  });
+});
