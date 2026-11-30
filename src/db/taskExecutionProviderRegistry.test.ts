@@ -78,6 +78,12 @@ test('provider registry rejects duplicate, malformed, and empty registrations', 
   }), /attestation/);
   registry.register({ name: 'only-once', actions: ['x'], provider: fakeProvider, idempotency });
   assert.equal(registry.resolve('only-once', 'x'), null, 'Unverified providers must not resolve for dispatch.');
+  assert.deepEqual(registry.list(), [{
+    name: 'only-once',
+    actions: ['x'],
+    idempotency,
+    verificationStatus: 'unverified',
+  }]);
   assert.deepEqual(registry.listUnambiguousActions(), [], 'Unverified actions must not be claimable.');
   assert.throws(() => registry.register({
     name: 'only-once', actions: ['x'], provider: fakeProvider, idempotency,
