@@ -60,10 +60,8 @@ export function rankGlobalBusinessOpportunity(input: GlobalOpportunityRankingInp
     ? clamp(65 + input.feasibility.unitEconomics.contributionMargin * 0.35)
     : input.feasibility.assessment === 'insufficient_unit_economics' ? 0 : 25;
   const capitalFit = input.feasibility.capitalAssessment.startupCostWithinAvailableCapital
-    ? 100 : input.feasibility.feasibility?.capitalAssessment ? 0 : clamp(
-      input.feasibility.assumptions.startupCost > 0
-        ? (input.feasibility.assumptions.availableCapital / input.feasibility.assumptions.startupCost) * 100 : 100,
-    );
+    ? 100 : clamp(input.feasibility.assumptions.startupCost > 0
+      ? (input.feasibility.assumptions.availableCapital / input.feasibility.assumptions.startupCost) * 100 : 100);
   const evidenceQuality = clamp(input.marketValidation.evidenceQuality.overallScore);
   const ownerRisk = input.ownerReviewedRiskScore === undefined ? null : clamp(100 - input.ownerReviewedRiskScore);
   const weighted = demand * 0.20 + competitors * 0.10 + pricing * 0.15 +
