@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildOpportunityAlertEvidenceEntries } from './opportunityAlertEvidence.ts';
-import { parseOpportunityAlertEvidenceEntry } from './opportunityAlertEvidenceHistory.ts';
+import { compareOpportunityAlertEvidence, parseOpportunityAlertEvidenceEntry } from './opportunityAlertEvidenceHistory.ts';
 import type { OpportunityAlert } from './types.ts';
 
 const alert = (overrides: Partial<OpportunityAlert> = {}): OpportunityAlert => ({
@@ -62,4 +62,34 @@ test('rejects unsafe source URLs and bounded malformed evidence records', () => 
 test('bounds evidence batch size and rejects invalid alert timestamps', () => {
   assert.throws(() => buildOpportunityAlertEvidenceEntries(Array.from({ length: 21 }, (_, i) => alert({ id: `alert-${i}` })), 'owner-1'), /at most 20/);
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ createdAt: 'not-a-date' })], 'owner-1'), /safely recorded/);
+});
+
+test('compares successive evidence snapshots without inventing market signal scores', () => {
+  const firstEntry = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1')[0];
+  const secondEntry = buildOpportunityAlertEvidenceEntries([alert({
+    summary: 'Updated analysis after a new report.',
+    sourceReferences: [
+      { title: 'Market report', uri: 'https://publisher.example/report', publishedDate: '2026-11-20' },
+      { title: 'New independent report', uri: 'https://another.example/research', publishedDate: '2026-11-29' },
+    ],
+    createdAt: '2026-11-30T11:00:00.000Z',
+  })], 'owner-1')[0];
+  const first = parseOpportunityAlertEvidenceEntry(firstEntry);
+  const second = parseOpportunityAlertEvidenceEntry(secondEntry);
+  assert.ok(first && second);
+  const lineage = compareOpportunityAlertEvidence(first, second);
+  assert.ok(lineage.changes.includes('source_added'));
+  assert.ok(lineage.changes.includes('analysis_changed'));
+  assert.equal(lineage.addedSourceUrls[0], 'https://another.example/research');
+  assert.equal('strength' in lineage, false);
+  assert.equal('confidence' in lineage, false);
+});
+
+test('absence from a refresh is never described as resolved', () => {
+  const [entry] = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1');
+  const record = parseOpportunityAlertEvidenceEntry(entry);
+  assert.ok(record);
+  const lineage = compareOpportunityAlertEvidence(record, null);
+  assert.deepEqual(lineage.changes, ['not_observed_in_refresh']);
+  assert.ok(lineage.limitations.some(item => /does not mean.*resolved/i.test(item)));
 });
