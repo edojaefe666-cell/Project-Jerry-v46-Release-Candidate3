@@ -73,6 +73,7 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
   if (/\/Encrypt\b/.test(source)) throw new Error('Encrypted PDFs are not supported. Export an unlocked copy first.');
   const warnings: string[] = [];
   const texts: string[] = [];
+  let totalDecodedStreamBytes = 0;
   const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   for (const match of source.matchAll(streamPattern)) {
     const streamStart = (match.index ?? 0) + match[0].indexOf(match[1]);
@@ -81,7 +82,9 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
     if (/\/FlateDecode\b/.test(dictionary)) {
       try {
         const raw = Buffer.from(bytes).subarray(streamStart, streamStart + Buffer.byteLength(match[1], 'latin1'));
-        decoded = inflateSync(raw, { maxOutputLength: 16 * 1024 * 1024 }).toString('latin1');
+        const remainingBudget = 32 * 1024 * 1024 - totalDecodedStreamBytes;
+        if (remainingBudget <= 0) throw new Error('PDF decompression budget exceeded.');
+        decoded = inflateSync(raw, { maxOutputLength: Math.min(16 * 1024 * 1024, remainingBudget) }).toString('latin1');
       } catch {
         warnings.push('A compressed PDF stream could not be decoded.');
         continue;
@@ -89,6 +92,8 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
     } else if (/\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)\b/.test(dictionary)) {
       continue;
     }
+    totalDecodedStreamBytes += Buffer.byteLength(decoded, 'latin1');
+    if (totalDecodedStreamBytes > 32 * 1024 * 1024) throw new Error('Decompressed PDF streams exceed the 32 MB safety budget.');
     const extracted = extractTextOperators(decoded);
     if (extracted) texts.push(extracted);
   }
