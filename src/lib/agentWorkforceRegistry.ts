@@ -1,4 +1,5 @@
-import type { Agent, ExecutionMode } from "./orchestration/model.ts";
+import type { Agent } from "./orchestration/model.ts";
+type ExecutionMode = Agent["executionMode"];
 
 /**
  * Machine-readable index for Jerry's AI Agent Workforce.
