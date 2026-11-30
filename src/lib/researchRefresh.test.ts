@@ -103,6 +103,7 @@ function claimWithConflict(
   leftAssertionId: string,
   rightAssertionId: string,
   status: 'contradiction_candidate' | 'value_disagreement_candidate',
+  identityFingerprint?: string,
 ): FactVerificationResult {
   return {
     ...claim(text, 'conflicted'),
@@ -111,6 +112,7 @@ function claimWithConflict(
       rejectedAssertionIds: [],
       comparisons: [{
         leftAssertionId, rightAssertionId, status,
+        ...(identityFingerprint ? { identityFingerprint } : {}),
         reason: status === 'contradiction_candidate'
           ? 'Opposing directions share the same declared scope.'
           : 'Reported values differ within the declared scope.',
@@ -210,4 +212,21 @@ test('rejects oversized per-claim and aggregate conflict histories before compar
   assert.throws(() => buildResearchRefreshComparison({
     previous: aggregate, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
   }), /review has too many conflict candidates/);
+});
+
+
+test('matches recurring conflicts when model-generated assertion IDs change', () => {
+  const fingerprint = 'a'.repeat(64);
+  const previous = makeReview('review-stable-old', oldSources, [
+    claimWithConflict('Demand is increasing.', 'old-alpha-id', 'old-beta-id', 'contradiction_candidate', fingerprint),
+  ], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-stable-new', newSources, [
+    claimWithConflict('Demand is increasing.', 'new-alpha-id', 'new-beta-id', 'value_disagreement_candidate', fingerprint),
+  ], '2026-11-25T00:00:00.000Z');
+  const report = JSON.parse(buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }).content);
+  assert.equal(report.conflictChanges.length, 1);
+  assert.equal(report.conflictChanges[0].status, 'recurring_candidate');
+  assert.equal(report.conflictChanges[0].identityFingerprint, fingerprint);
 });
