@@ -1,0 +1,137 @@
+import { runResearchIntelligence, type ResearchIntelligenceInput, type ResearchIntelligenceReport } from './researchIntelligenceSpecialist.ts';
+
+export type MarketValidationCategory = 'customer_demand' | 'competitors' | 'pricing' | 'regulatory';
+export interface MarketValidationAssumptions {
+  customerDemand?: string;
+  competitorLandscape?: string;
+  targetPriceUsd?: number;
+  regulatoryPosition?: string;
+}
+export interface MarketValidationInput {
+  businessDescription: string;
+  targetMarket: string;
+  sector: string;
+  targetCustomers?: string;
+  assumptions?: MarketValidationAssumptions;
+}
+export interface MarketValidationSection {
+  category: MarketValidationCategory;
+  coverage: 'source_leads_found' | 'limited_source_leads' | 'no_source_leads';
+  sourceUrls: string[];
+  observations: string[];
+}
+export interface MarketValidationReport {
+  status: 'completed' | 'no_sources';
+  currency: 'USD';
+  geography: string;
+  query: string;
+  sections: MarketValidationSection[];
+  assumptionComparison: Array<{
+    area: MarketValidationCategory;
+    ownerAssumption: string | number;
+    comparison: 'research_leads_available' | 'no_comparable_source_leads';
+    sourceUrls: string[];
+    note: string;
+  }>;
+  sources: ResearchIntelligenceReport['sources'];
+  sourceCount: number;
+  evidenceStatus: 'live_search_leads_not_independently_verified';
+  limitations: string[];
+}
+const RULES: Record<MarketValidationCategory, RegExp[]> = {
+  customer_demand: [/demand|customer|consumer|buyer|search interest|sales|purchase|survey|adoption|market size|growth/i],
+  competitors: [/competitor|competition|market share|alternative|provider|brand|rival|landscape/i],
+  pricing: [/price|pricing|cost|fee|tariff|subscription|rate|discount|\$/i],
+  regulatory: [/regulat|law|legal|licen[cs]|permit|compliance|tax|standard|authority|data protection/i],
+};
+const CATEGORIES: MarketValidationCategory[] = ['customer_demand', 'competitors', 'pricing', 'regulatory'];
+function clean(value: unknown, name: string, max: number, required = false): string | undefined {
+  if (value === undefined && !required) return undefined;
+  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`${name} must contain 1–${max} characters.`);
+  return value.trim();
+}
+export function validateMarketValidationInput(input: MarketValidationInput): MarketValidationInput {
+  if (!input || typeof input !== 'object') throw new Error('Market validation input is required.');
+  const businessDescription = clean(input.businessDescription, 'Business description', 1000, true)!;
+  const targetMarket = clean(input.targetMarket, 'Target market', 160, true)!;
+  const sector = clean(input.sector, 'Sector', 120, true)!;
+  const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);
+  const assumptions = input.assumptions ?? {};
+  if (!assumptions || typeof assumptions !== 'object' || Array.isArray(assumptions)) throw new Error('Owner assumptions must be an object.');
+  if (assumptions.targetPriceUsd !== undefined &&
+      (typeof assumptions.targetPriceUsd !== 'number' || !Number.isFinite(assumptions.targetPriceUsd) ||
+       assumptions.targetPriceUsd < 0 || assumptions.targetPriceUsd > 1_000_000_000)) {
+    throw new Error('Owner target price must be a finite non-negative USD amount.');
+  }
+  const normalized: MarketValidationAssumptions = {
+    ...(assumptions.customerDemand !== undefined ? { customerDemand: clean(assumptions.customerDemand, 'Customer-demand assumption', 1000, true)! } : {}),
+    ...(assumptions.competitorLandscape !== undefined ? { competitorLandscape: clean(assumptions.competitorLandscape, 'Competitor assumption', 1000, true)! } : {}),
+    ...(assumptions.regulatoryPosition !== undefined ? { regulatoryPosition: clean(assumptions.regulatoryPosition, 'Regulatory assumption', 1000, true)! } : {}),
+    ...(assumptions.targetPriceUsd !== undefined ? { targetPriceUsd: assumptions.targetPriceUsd } : {}),
+  };
+  return { businessDescription, targetMarket, sector, ...(targetCustomers ? { targetCustomers } : {}), assumptions: normalized };
+}
+function categorize(source: ResearchIntelligenceReport['sources'][number]): MarketValidationCategory[] {
+  const text = `${source.title} ${source.content}`;
+  return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(text)));
+}
+/** One bounded live search; source references remain leads, never verified market facts. */
+export async function runMarketValidationSpecialist(
+  rawInput: MarketValidationInput,
+  options: Pick<ResearchIntelligenceInput, 'apiKey' | 'fetchImpl' | 'signal'> = {},
+): Promise<MarketValidationReport> {
+  const input = validateMarketValidationInput(rawInput);
+  const query = [
+    `Research the business: ${input.businessDescription}`,
+    `sector: ${input.sector}; target geography/market: ${input.targetMarket}`,
+    input.targetCustomers ? `target customers: ${input.targetCustomers}` : '',
+    'Find current evidence and primary sources for customer demand and buying behaviour, direct and indirect competitors and their offerings, publicly listed prices and pricing models, and applicable laws, licences, taxes, standards and regulators in the specified target market. Include Nigeria-specific rules only if Nigeria is within the target market. Return source pages and dates; do not invent statistics.',
+  ].filter(Boolean).join(' ');
+  const research = await runResearchIntelligence({ query, ...options });
+  const sections = CATEGORIES.map((category): MarketValidationSection => {
+    const matches = research.sources.filter((source) => categorize(source).includes(category));
+    return {
+      category,
+      coverage: matches.length === 0 ? 'no_source_leads' : matches.length === 1 ? 'limited_source_leads' : 'source_leads_found',
+      sourceUrls: matches.map((source) => source.url),
+      observations: matches.map((source) => source.content.slice(0, 900)),
+    };
+  });
+  const assumptions = input.assumptions ?? {};
+  const assumptionValues: Partial<Record<MarketValidationCategory, string | number>> = {
+    ...(assumptions.customerDemand ? { customer_demand: assumptions.customerDemand } : {}),
+    ...(assumptions.competitorLandscape ? { competitors: assumptions.competitorLandscape } : {}),
+    ...(assumptions.targetPriceUsd !== undefined ? { pricing: assumptions.targetPriceUsd } : {}),
+    ...(assumptions.regulatoryPosition ? { regulatory: assumptions.regulatoryPosition } : {}),
+  };
+  const assumptionComparison = Object.entries(assumptionValues).map(([area, ownerAssumption]) => {
+    const section = sections.find((item) => item.category === area)!;
+    return {
+      area: area as MarketValidationCategory,
+      ownerAssumption: ownerAssumption!,
+      comparison: section.sourceUrls.length ? 'research_leads_available' as const : 'no_comparable_source_leads' as const,
+      sourceUrls: section.sourceUrls,
+      note: section.sourceUrls.length
+        ? 'Compare the owner assumption with the cited source material and its date/geographic fit; this automated classification does not confirm or refute the assumption.'
+        : 'No matching source lead was retrieved; the owner assumption remains untested, not disproved.',
+    };
+  });
+  return {
+    status: research.sourceCount ? 'completed' : 'no_sources',
+    currency: 'USD',
+    geography: input.targetMarket,
+    query: research.query,
+    sections,
+    assumptionComparison,
+    sources: research.sources,
+    sourceCount: research.sourceCount,
+    evidenceStatus: 'live_search_leads_not_independently_verified',
+    limitations: [
+      'Live search results are source leads, not independently verified facts or a substitute for primary customer interviews.',
+      'Keyword-based category assignment is a triage aid and may miss relevant sources or classify broad pages imperfectly.',
+      'No market size, demand level, competitor count, market share, legal conclusion or price benchmark is inferred from search-result counts.',
+      'USD is the reporting and owner-assumption comparison currency; source prices in other currencies must be converted using a dated exchange rate before numeric comparison.',
+      'Regulatory requirements are jurisdiction- and sector-specific. Confirm current obligations with the relevant regulator or qualified local counsel before launch.',
+    ],
+  };
+}
