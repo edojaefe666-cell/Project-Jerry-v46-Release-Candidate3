@@ -57,7 +57,7 @@ function parseReview(entry: MemoryEntry, label: string): {
     }
     let url: URL;
     try { url = new URL(source.url); } catch { throw new Error(`${label} source ${index + 1} URL is invalid.`); }
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(`${label} source ${index + 1} URL is unsafe.`);
+    if (source.url.length > 2_048 || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(`${label} source ${index + 1} URL is unsafe or too long.`);
     const retrievedByProviders = source.retrievedByProviders === undefined ? [] : source.retrievedByProviders;
     if (!Array.isArray(retrievedByProviders) || retrievedByProviders.length > 8 ||
         retrievedByProviders.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id))) {
@@ -67,8 +67,8 @@ function parseReview(entry: MemoryEntry, label: string): {
       publishedAt: source.publishedAt as string | null, contentSha256: source.contentSha256,
       retrievedByProviders: [...new Set(retrievedByProviders as string[])] };
   });
-  if (new Set(sourceManifest.map(source => source.url)).size !== sourceManifest.length) {
-    throw new Error(`${label} contains duplicate source URLs.`);
+  if (new Set(sourceManifest.map(source => canonicalReviewUrl(source.url))).size !== sourceManifest.length) {
+    throw new Error(`${label} contains duplicate canonical source URLs.`);
   }
   let conflictCandidateCount = 0;
   const claims = record.claims.map((item, index): ClaimVersion => {
@@ -129,6 +129,12 @@ function parseReview(entry: MemoryEntry, label: string): {
 
 function normalizeClaim(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function canonicalReviewUrl(value: string): string {
+  const url = new URL(value);
+  url.hash = '';
+  return url.toString();
 }
 
 /**
@@ -196,11 +202,11 @@ export function buildResearchRefreshComparison(input: {
   ].sort((a, b) => a.claim.localeCompare(b.claim) ||
     a.leftAssertionId.localeCompare(b.leftAssertionId) || a.rightAssertionId.localeCompare(b.rightAssertionId));
 
-  const oldSources = new Map(previous.sourceManifest.map(source => [source.url, source]));
-  const newSources = new Map(refreshed.sourceManifest.map(source => [source.url, source]));
+  const oldSources = new Map(previous.sourceManifest.map(source => [canonicalReviewUrl(source.url), source]));
+  const newSources = new Map(refreshed.sourceManifest.map(source => [canonicalReviewUrl(source.url), source]));
   const sourceChanges = [
     ...[...oldSources.values()].map(old => {
-      const current = newSources.get(old.url);
+      const current = newSources.get(canonicalReviewUrl(old.url));
       if (!current) return { url: old.url, status: 'missing' as const, previousHash: old.contentSha256, currentHash: null,
         titleChanged: false, publicationDateChanged: false };
       return { url: old.url,
@@ -208,7 +214,7 @@ export function buildResearchRefreshComparison(input: {
         previousHash: old.contentSha256, currentHash: current.contentSha256,
         titleChanged: old.title !== current.title, publicationDateChanged: old.publishedAt !== current.publishedAt };
     }),
-    ...[...newSources.values()].filter(source => !oldSources.has(source.url)).map(source => ({
+    ...[...newSources.values()].filter(source => !oldSources.has(canonicalReviewUrl(source.url))).map(source => ({
       url: source.url, status: 'new' as const, previousHash: null, currentHash: source.contentSha256,
       titleChanged: false, publicationDateChanged: false,
     })),
