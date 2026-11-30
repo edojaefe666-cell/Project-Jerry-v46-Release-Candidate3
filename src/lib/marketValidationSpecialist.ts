@@ -110,13 +110,13 @@ function explicitlyMentionsMarket(source: ResearchIntelligenceReport['sources'][
 }
 
 /** Keep provider queries within liveResearch's hard 500-character limit while preserving the regulatory check. */
-export function buildMarketValidationQuery(input: MarketValidationInput): string {
+export function buildMarketValidationQuery(input: MarketValidationInput, marketOverride?: string): string {
   const normalized = validateMarketValidationInput(input);
   const instruction = 'Find evidence for demand, competitors, current prices with currency, and primary laws/licences/tax/regulator sources. Include a separate Nigeria regulatory check. Return source dates; invent no statistics.';
   const context = [
     `Business: ${normalized.businessDescription.slice(0, 100)}`,
     `Sector: ${normalized.sector.slice(0, 32)}`,
-    `Markets: ${normalized.compareMarkets!.map((market) => market.slice(0, 28)).join(', ')}`,
+    `Market: ${(marketOverride ?? normalized.compareMarkets!.join(', ')).slice(0, 80)}`,
     ...(normalized.targetCustomers ? [`Customers: ${normalized.targetCustomers.slice(0, 55)}`] : []),
   ].join(' ');
   return `${context.slice(0, Math.max(0, 499 - instruction.length))} ${instruction}`;
@@ -135,8 +135,27 @@ export async function runMarketValidationSpecialist(
       input.fxAsOfDate!,
     ),
   );
-  const query = buildMarketValidationQuery(input);
-  const research = await runResearchIntelligence({ query, ...options });
+  // Search each requested geography independently. The caller controls the
+  // market list (maximum five); each provider request remains capped at five
+  // results, so the hard upper bound is 25 unique source leads per report.
+  const queries = input.compareMarkets!.map((market) => buildMarketValidationQuery(input, market));
+  const researchRuns: ResearchIntelligenceReport[] = [];
+  for (const query of queries) {
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error('Market validation was cancelled.');
+    researchRuns.push(await runResearchIntelligence({ query, ...options }));
+  }
+  const seenSourceUrls = new Set<string>();
+  const sources = researchRuns.flatMap((run) => run.sources).filter((source) => {
+    if (seenSourceUrls.has(source.url)) return false;
+    seenSourceUrls.add(source.url);
+    return true;
+  }).slice(0, 25);
+  const sourceCount = sources.length;
+  const query = queries.join('\\n');
+  const research: ResearchIntelligenceReport = {
+    ...researchRuns[0], query, sources, sourceCount,
+    status: sourceCount ? 'sources_found' : 'no_sources',
+  };
   const sections = CATEGORIES.map((category): MarketValidationSection => {
     const matches = research.sources.filter((source) => categorize(source).includes(category));
     return {
@@ -199,7 +218,7 @@ export async function runMarketValidationSpecialist(
     sourceCount: research.sourceCount,
     evidenceStatus: 'live_search_leads_not_independently_verified',
     limitations: [
-      'Live search results are source leads, not independently verified facts or a substitute for primary customer interviews.',
+      'Each requested market receives a separate bounded search (up to five results); at most 25 unique source leads are retained. This is broader coverage, not an exhaustive global survey.',\n      'Live search results are source leads, not independently verified facts or a substitute for primary customer interviews.',
       'Keyword-based category assignment is a triage aid and may miss relevant sources or classify broad pages imperfectly.',
       'Market-specific source matching uses market-name mentions only; it is not proof of geographic relevance or exhaustive coverage.',
       'No market size, demand level, competitor count, market share, legal conclusion or price benchmark is inferred from search-result counts.',
