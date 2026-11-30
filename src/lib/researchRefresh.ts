@@ -69,6 +69,7 @@ function parseReview(entry: MemoryEntry, label: string): {
   if (new Set(sourceManifest.map(source => source.url)).size !== sourceManifest.length) {
     throw new Error(`${label} contains duplicate source URLs.`);
   }
+  let conflictCandidateCount = 0;
   const claims = record.claims.map((item, index): ClaimVersion => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${label} claim ${index + 1} is malformed.`);
     const claim = item as Record<string, unknown>;
@@ -80,6 +81,7 @@ function parseReview(entry: MemoryEntry, label: string): {
     const reconciliation = claim.reconciliation && typeof claim.reconciliation === 'object' && !Array.isArray(claim.reconciliation)
       ? claim.reconciliation as Record<string, unknown> : null;
     const comparisons = reconciliation && Array.isArray(reconciliation.comparisons) ? reconciliation.comparisons : [];
+    if (comparisons.length > 495) throw new Error(`${label} claim ${index + 1} has too many conflict candidates.`);
     const conflictCandidates = comparisons.flatMap((item): ConflictCandidate[] => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const pair = item as Record<string, unknown>;
@@ -90,6 +92,8 @@ function parseReview(entry: MemoryEntry, label: string): {
       return [{ leftAssertionId: pair.leftAssertionId, rightAssertionId: pair.rightAssertionId,
         status: pair.status as ConflictCandidate['status'], reason: pair.reason.slice(0, 500) }];
     });
+    conflictCandidateCount += conflictCandidates.length;
+    if (conflictCandidateCount > 1_000) throw new Error(`${label} review has too many conflict candidates.`);
     return { claim: claim.claim, assessment: claim.assessment as Assessment,
       confidence: claim.confidence as ClaimVersion['confidence'], conflictCandidates };
   });
