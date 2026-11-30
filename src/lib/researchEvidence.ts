@@ -30,15 +30,8 @@ export interface ResearchContextEvidence {
 }
 
 export interface FactVerificationResult {
-  /** Retrieved-page context is provenance for review, never an additional vote. */
-  contextualEvidence?: ResearchContextEvidence[];
-  /** Bounded verbatim context around unique source quotations; empty for direct assessments without source extracts. */
-  contextualEvidence: Array<{
-    sourceUrl: string;
-    evidenceQuote: string;
-    contextBefore: string;
-    contextAfter: string;
-  }>;
+  /** Bounded verbatim context around unique source quotations; provenance for review, never an additional vote. */
+  contextualEvidence: ResearchContextEvidence[];
   claim: string;
   assessment: EvidenceAssessment;
   confidence: 'low' | 'moderate' | 'high';
