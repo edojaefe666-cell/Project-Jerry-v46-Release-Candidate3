@@ -73,6 +73,6 @@ export class PostgresAgentCapabilityVerificationRepository {
 
   isCurrent(record: CapabilityVerificationRecord, now: ISODateTime, tenantId: UUID,
     agentId: UUID, capabilityId: string): boolean {
-    return isCapabilityVerificationCurrent(record,now,tenantId,agentId,capabilityId);
+    return isCapabilityVerificationCurrent(record,now,tenantId,agentId,capabilityId,process.env.JERRY_CAPABILITY_VERIFIER_SECRET ?? '');
   }
 }
