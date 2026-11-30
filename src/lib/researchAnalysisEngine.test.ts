@@ -27,7 +27,9 @@ test('flags lexical opposing-polarity claims but explicitly preserves uncertaint
 });
 
 test('bounds inputs and handles invalid sources without upgrading evidence', () => {
-  assert.throws(() => analyzeResearchSources(Array.from({ length: 6 }, () => sources[0])));
+  assert.throws(() => analyzeResearchSources(Array.from({ length: 26 }, () => sources[0])));
+  const bounded = analyzeResearchSources(Array.from({ length: 25 }, (_, index) => ({ ...sources[0], url: `https://example.test/${index}` })));
+  assert.equal(bounded.sourceAssessment.length, 25);
   const result = analyzeResearchSources([{ ...sources[0], url: 'javascript:alert(1)' }]);
   assert.equal(result.claims.length, 0);
   assert.equal(result.confidence.level, 'low');
