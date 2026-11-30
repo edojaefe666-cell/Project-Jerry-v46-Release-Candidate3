@@ -57,3 +57,41 @@ test('individual cancellation aborts only its own execution', () => {
   disconnected.release();
   unrelated.release();
 });
+
+test('older shared stop snapshot cannot overwrite a newer owner recovery', () => {
+  const registry = new ExecutionRegistry(true);
+  assert.equal(registry.synchronizeSharedState(false, 8, 'owner recovery'), true);
+  assert.equal(registry.isStopped, false);
+  assert.equal(registry.synchronizeSharedState(true, 7, 'delayed stop poll'), false);
+  assert.equal(registry.isStopped, false);
+  assert.equal(registry.lastSharedEpoch, 8);
+});
+
+test('older shared recovery snapshot cannot clear a newer emergency stop', () => {
+  const registry = new ExecutionRegistry(false);
+  const active = registry.register();
+  assert.equal(registry.synchronizeSharedState(true, 9, 'owner emergency stop'), true);
+  assert.equal(active.signal.aborted, true);
+  assert.equal(registry.synchronizeSharedState(false, 8, 'delayed recovery poll'), false);
+  assert.equal(registry.isStopped, true);
+  assert.equal(registry.lastSharedEpoch, 9);
+  active.release();
+});
+
+test('same shared epoch cannot represent conflicting stop states', () => {
+  const registry = new ExecutionRegistry(false);
+  registry.synchronizeSharedState(true, 3, 'owner emergency stop');
+  assert.throws(
+    () => registry.synchronizeSharedState(false, 3, 'conflicting stale recovery'),
+    /Conflicting shared emergency-stop state/,
+  );
+  assert.equal(registry.isStopped, true);
+});
+
+test('local hard-stop override remains active for the same shared recovery epoch', () => {
+  const registry = new ExecutionRegistry(true);
+  registry.synchronizeSharedState(false, 4, 'shared owner recovery');
+  registry.setStopped(true, 'local out-of-band hard stop');
+  registry.synchronizeSharedState(false, 4, 'same shared owner recovery');
+  assert.equal(registry.isStopped, true);
+});

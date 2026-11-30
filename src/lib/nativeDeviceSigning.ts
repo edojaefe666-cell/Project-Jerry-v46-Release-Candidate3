@@ -43,6 +43,13 @@ type NativeBridgeReply = {
   envelope?: DeviceKeyEnvelope;
   recoveryKey?: string;
   recoveryEnvelope?: OwnerMemoryRecoveryEnvelope;
+  permission?: string;
+  granted?: boolean;
+  required?: boolean;
+  registered?: boolean;
+  accepted?: boolean;
+  rejected?: boolean;
+  disconnected?: boolean;
 };
 
 type NativeBridge = {
@@ -94,6 +101,7 @@ function bridge(): NativeBridge {
 function requestNative<T>(
   type: string,
   payload: Record<string, unknown> = {},
+  timeoutMs = 15_000,
 ): Promise<T> {
   const native = bridge();
   const requestId = crypto.randomUUID().replace(/-/g, '_');
@@ -101,7 +109,7 @@ function requestNative<T>(
     const timeout = setTimeout(() => {
       pending.delete(requestId);
       reject(new Error('Android Keystore request timed out.'));
-    }, 15_000);
+    }, timeoutMs);
     pending.set(requestId, {
       resolve: (reply) => resolve(reply as T),
       reject,
@@ -115,6 +123,47 @@ function requestNative<T>(
       reject(error instanceof Error ? error : new Error('Unable to contact Android Keystore.'));
     }
   });
+}
+
+/** Requests notification permission only after an explicit owner action in Jerry's trusted UI. */
+export async function requestNativeIncomingCallNotifications(): Promise<{ granted: boolean; required: boolean }> {
+  const reply = await requestNative<NativeBridgeReply>('requestIncomingCallNotifications');
+  if (typeof reply.granted !== 'boolean' || typeof reply.required !== 'boolean') {
+    throw new Error('Android did not return a valid notification permission status.');
+  }
+  return { granted: reply.granted, required: reply.required };
+}
+
+/** Registers this native device with Twilio using a short-lived, backend-issued incoming-only token. */
+export async function registerNativeIncomingVoice(accessToken: string): Promise<void> {
+  if (typeof accessToken !== 'string' || accessToken.length < 100 || accessToken.length > 8192 ||
+      !/^[A-Za-z0-9_.-]+$/.test(accessToken)) {
+    throw new Error('The incoming voice token is invalid.');
+  }
+  const reply = await requestNative<NativeBridgeReply>('registerIncomingVoice', { accessToken }, 30_000);
+  if (reply.registered !== true) {
+    throw new Error('Android did not confirm incoming-call registration.');
+  }
+}
+
+/** Accepts a specific pending invite after the authenticated backend permit has been consumed. */
+export async function acceptNativeIncomingVoice(callSid: string): Promise<void> {
+  if (!/^CA[0-9a-fA-F]{32}$/.test(callSid)) throw new Error('Incoming call ID is invalid.');
+  const reply = await requestNative<NativeBridgeReply>('acceptIncomingVoice', { callSid }, 45_000);
+  if (reply.accepted !== true) throw new Error('Android did not confirm call acceptance.');
+}
+
+/** Rejects a pending incoming invite only after the owner taps Reject. */
+export async function rejectNativeIncomingVoice(callSid: string): Promise<void> {
+  if (!/^CA[0-9a-fA-F]{32}$/.test(callSid)) throw new Error('Incoming call ID is invalid.');
+  const reply = await requestNative<NativeBridgeReply>('rejectIncomingVoice', { callSid });
+  if (reply.rejected !== true) throw new Error('Android did not confirm call rejection.');
+}
+
+/** Ends the current VoIP call after an explicit owner hang-up action. */
+export async function disconnectNativeIncomingVoice(): Promise<void> {
+  const reply = await requestNative<NativeBridgeReply>('disconnectIncomingVoice');
+  if (reply.disconnected !== true) throw new Error('Android did not confirm call disconnection.');
 }
 
 /** Creates the device identity on first explicit enrollment request, then returns its public JWK. */

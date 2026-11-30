@@ -62,3 +62,23 @@ test('owner cancellation aborts an active Tavily request', async () => {
   await assert.rejects(pending);
   assert.equal(calls, 1);
 });
+
+test('does not accept retrieved sources when owner stop occurs during response parsing', async () => {
+  const controller = new AbortController();
+  const pending = searchLiveResearch({
+    query: 'Nigeria SME market',
+    apiKey: 'key',
+    signal: controller.signal,
+    fetchImpl: async () => {
+      const response = new Response('{}', { status: 200 });
+      response.json = async () => {
+        controller.abort(new Error('owner stop during body parsing'));
+        return { results: [
+          { title: 'Must not be accepted', url: 'https://example.com', content: 'stopped' },
+        ] };
+      };
+      return response;
+    },
+  });
+  await assert.rejects(pending, /owner stop during body parsing/);
+});
