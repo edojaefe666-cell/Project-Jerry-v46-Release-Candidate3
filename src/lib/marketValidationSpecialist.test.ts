@@ -31,7 +31,8 @@ test('market validation searches globally specified target market and compares U
   assert.equal(calls, 2);
   assert.equal(report.currency, 'USD');
   assert.equal(report.sourceCount, 2);
-  assert.equal(report.query.split('\\n').length, 2);
+  assert.match(report.query, /Market: Nigeria/);
+  assert.match(report.query, /Market: Ghana/);
   assert.ok(report.limitations.some((item) => /maximum of 25 unique source leads/i.test(item)));
   assert.equal(report.sections.find((s) => s.category === 'customer_demand')?.coverage, 'limited_source_leads');
   assert.equal(report.sections.find((s) => s.category === 'competitors')?.coverage, 'limited_source_leads');
