@@ -21,6 +21,13 @@ export interface FactVerificationInput {
 }
 
 export interface FactVerificationResult {
+  /** Bounded verbatim context around unique source quotations; empty for direct assessments without source extracts. */
+  contextualEvidence: Array<{
+    sourceUrl: string;
+    evidenceQuote: string;
+    contextBefore: string;
+    contextAfter: string;
+  }>;
   claim: string;
   assessment: EvidenceAssessment;
   confidence: 'low' | 'moderate' | 'high';
@@ -146,6 +153,7 @@ export function verifyResearchClaim(input: FactVerificationInput): FactVerificat
   if (undatedSourceCount) reasons.push(`${undatedSourceCount} source record(s) lacked a publication date and were excluded from current-evidence assessment.`);
   return {
     claim, assessment, confidence,
+    contextualEvidence: [],
     supportingSources: [...support].sort(),
     contradictingSources: [...contradiction].sort(),
     supportingSourceUrls: [...supportUrls].sort(),
