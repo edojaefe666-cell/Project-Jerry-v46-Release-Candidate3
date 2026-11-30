@@ -99,3 +99,12 @@ test('requires strict publication timestamps, chronological snapshots, and canon
     current, comparedAt: '2026-11-30T00:00:00.000Z',
   }), /duplicate canonical source URLs/);
 });
+
+test('normalizes Unicode topic punctuation consistently without corrupting letters', () => {
+  const previous = { ...snapshot('snapshot-1', [signal('one')]), topic: 'Café—SME workflow' };
+  const current = { ...snapshot('snapshot-2', [signal('one')]), topic: 'CAFÉ SME   WORKFLOW' };
+  const report = JSON.parse(buildOpportunitySignalTrend({
+    previous, current, comparedAt: '2026-11-30T00:00:00.000Z',
+  }).content);
+  assert.equal(report.topic, 'CAFÉ SME   WORKFLOW');
+});
