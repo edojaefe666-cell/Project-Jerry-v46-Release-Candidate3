@@ -7,9 +7,9 @@ export interface GoalPlanBridgeOptions {
 }
 
 const HIGH_IMPACT: Array<{ kind: GoalTaskKind; pattern: RegExp }> = [
-  { kind: 'financial', pattern: /\b(pay|purchase|buy|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment|budget|fee|paid advertising)\b/i },
-  { kind: 'deployment', pattern: /\b(deploy|publish|production|release to users|go live|submit to app store)\b/i },
-  { kind: 'external_action', pattern: /\b(contact|email|message|send to customer|call customer|submit form|create account|change account|sign contract|outreach)\b/i },
+  { kind: 'financial', pattern: /\b(pay|purchase|buy|sell|spend|invest|trade|transfer|withdraw|deposit|borrow|loan|subscribe|payment|invoice|fund|capital commitment|budget|fee|paid advertising|send (?:money|funds|crypto|payment)|cash out|cash in|place (?:an? )?order|exchange currency|convert currency|wire transfer|remit(?:tance)?)\b/i },
+  { kind: 'deployment', pattern: /\b(deploy|publish|production|release to users|go live|submit to app store|roll out|launch release)\b/i },
+  { kind: 'external_action', pattern: /\b(contact|email|message|send|call|submit form|create account|change account|sign contract|outreach|post|upload|share|invite|notify|delete|remove|revoke|cancel|terminate|register|book|schedule)\b/i },
 ];
 
 function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: boolean } {
@@ -28,7 +28,8 @@ function classifyTask(value: string): { kind: GoalTaskKind; requiresApproval: bo
   if (/\b(plan|strategy|prioritize|roadmap|milestone|scope|requirements)\b/i.test(value)) {
     return { kind: 'planning', requiresApproval: false };
   }
-  return { kind: 'operations', requiresApproval: false };
+  // Unknown operations are not assumed safe; review is required before execution.
+  return { kind: 'operations', requiresApproval: true };
 }
 
 function approvalReasonFor(kind: GoalTaskKind): string {
@@ -38,6 +39,7 @@ function approvalReasonFor(kind: GoalTaskKind): string {
   if (kind === 'deployment') {
     return 'Deployment approval must identify the exact version, production destination, scope, expected impact, rollback plan and verification evidence. No deployment is authorized by this draft.';
   }
+  if (kind === 'operations') return 'This task is not classified as a known low-risk autonomous activity. The owner must review its exact scope, inputs, outputs, affected systems and recovery path before execution.';
   return 'External-action approval must identify the exact recipient or account, channel, action and final content or payload. No external communication or account change is authorized by this draft.';
 }
 
@@ -88,7 +90,7 @@ export function createExecutionDraftFromGoalPlan(
         for (const subtask of task.subtasks) {
           for (const step of subtask.actionSteps) {
             const context = [phase.title, milestone.title, task.title, subtask.title].join(' → ');
-            const fullText = [step.title, step.instructions, ...step.tools, ...step.resources].join(' ');
+            const fullText = [context, step.title, step.instructions, ...step.tools, ...step.resources].join(' ');
             const classification = classifyTask(fullText);
             rows.push({
               title: step.title,
