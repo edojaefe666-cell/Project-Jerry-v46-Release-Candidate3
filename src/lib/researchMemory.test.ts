@@ -266,3 +266,45 @@ test('research memory identity changes when stable conflict lineage changes', ()
   });
   assert.notEqual(first, changed);
 });
+
+
+test('rejects oversized or malformed reconciliation metadata instead of truncating it', () => {
+  const base = {
+    id: 'research-bounded-reconciliation',
+    topic: 'Market demand',
+    createdAt: '2026-11-30T12:00:00.000Z',
+  };
+  const comparison = {
+    leftAssertionId: 'assertion-a',
+    rightAssertionId: 'assertion-b',
+    status: 'contradiction_candidate' as const,
+    reason: 'Requires human review.',
+  };
+  const oversized = {
+    ...claims[0],
+    reconciliation: {
+      acceptedAssertionIds: ['assertion-a', 'assertion-b'],
+      rejectedAssertionIds: [],
+      comparisons: Array.from({ length: 496 }, () => ({ ...comparison })),
+      unresolvedCount: 496,
+      disclaimer: 'Candidate only.',
+    },
+  };
+  assert.throws(() => buildResearchMemoryEntry({
+    ...base, claims: [oversized],
+  }), /malformed or oversized reconciliation metadata/);
+
+  const malformed = {
+    ...claims[0],
+    reconciliation: {
+      acceptedAssertionIds: ['assertion-a', 'assertion-a'],
+      rejectedAssertionIds: [],
+      comparisons: [comparison],
+      unresolvedCount: 1,
+      disclaimer: 'Candidate only.',
+    },
+  };
+  assert.throws(() => buildResearchMemoryEntry({
+    ...base, claims: [malformed],
+  }), /malformed or oversized reconciliation metadata/);
+});
