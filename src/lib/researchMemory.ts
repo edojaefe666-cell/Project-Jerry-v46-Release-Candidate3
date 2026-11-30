@@ -66,6 +66,22 @@ export function createResearchMemoryId(input: {
       contextAfter: context.contextAfter,
       contextFlags: [...context.contextFlags].sort(),
     })).sort((a, b) => a.sourceUrl.localeCompare(b.sourceUrl) || a.evidenceQuote.localeCompare(b.evidenceQuote)),
+    reconciliation: claim.reconciliation ? {
+      acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds].sort(),
+      rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds].sort(),
+      comparisons: claim.reconciliation.comparisons.map(item => ({
+        leftAssertionId: item.leftAssertionId,
+        rightAssertionId: item.rightAssertionId,
+        identityFingerprint: item.identityFingerprint ?? null,
+        status: item.status,
+        reason: item.reason,
+      })).sort((a, b) =>
+        String(a.identityFingerprint ?? '').localeCompare(String(b.identityFingerprint ?? '')) ||
+        a.leftAssertionId.localeCompare(b.leftAssertionId) ||
+        a.rightAssertionId.localeCompare(b.rightAssertionId)),
+      unresolvedCount: claim.reconciliation.unresolvedCount,
+      disclaimer: claim.reconciliation.disclaimer,
+    } : null,
   })).sort((a, b) => a.claim.localeCompare(b.claim));
   const digest = createHash('sha256')
     .update(JSON.stringify({ topic, reviewedAt: createdAt.toISOString(), sources, claims, retrievalSummary: normalizeRetrievalSummary(input.retrievalSummary) }))
