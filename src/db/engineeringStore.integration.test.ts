@@ -10,10 +10,26 @@ import {
   setDurableWorkDependencies,
   setDurableWorkStatus,
   listDurableEngineeringAudit,
+  requiresDurableEngineeringApproval,
 } from './engineeringStore.ts';
 
 const enabled = process.env.JERRY_ENGINEERING_TEST_DATABASE === '1';
 const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
+
+test('external communications, production changes and financial actions require owner approval', () => {
+  for (const title of [
+    'Email customer about the proposal',
+    'Publish the production release',
+    'Transfer funds to supplier',
+    'Delete the customer account',
+    'Sign the supplier contract',
+  ]) {
+    assert.equal(requiresDurableEngineeringApproval(title, 'Prepare the requested work.'), true, title);
+  }
+  assert.equal(requiresDurableEngineeringApproval('Research market demand', 'Collect public pricing evidence.'), false);
+  assert.equal(requiresDurableEngineeringApproval('Write a draft report', 'Prepare a private analysis.'), false);
+  assert.equal(requiresDurableEngineeringApproval('Research market demand', 'Collect evidence.', true), true);
+});
 
 test('durable engineering store persists owner-scoped projects, work, dependencies and audit', {
   skip: !enabled
