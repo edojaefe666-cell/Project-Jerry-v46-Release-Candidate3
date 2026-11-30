@@ -427,6 +427,26 @@ export async function beginTaskExecution(
       await client.query('ROLLBACK');
       return false;
     }
+
+    // Recompute the complete approved task scope from the row held FOR UPDATE.
+    // Version checks alone do not detect out-of-band JSON edits that failed to
+    // increment the task version. Do not consume authority or transition the
+    // task unless the locked definition still exactly matches the admitted claim.
+    const lockedApprovalScope = buildTaskExecutionApprovalScope({
+      task: currentTask,
+      ownerUid: claim.ownerUid,
+      action: claim.action as SharedHighImpactAction,
+      payload: claim.payload,
+    });
+    if (JSON.stringify(lockedApprovalScope) !== JSON.stringify(expectedApprovalScope) ||
+        lockedApprovalScope.taskDefinitionSha256 !== claim.taskDefinitionSha256 ||
+        lockedApprovalScope.payloadSha256 !== claim.payloadSha256 ||
+        createHash('sha256').update(JSON.stringify(lockedApprovalScope), 'utf8').digest('hex') !==
+          claim.approvalScopeSha256) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
     const transitionAt = new Date().toISOString();
     const executingTask: Task = {
       ...currentTask,
