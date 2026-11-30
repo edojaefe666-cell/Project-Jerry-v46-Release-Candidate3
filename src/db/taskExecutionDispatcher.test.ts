@@ -73,6 +73,20 @@ test('worker runtime is disabled by default and does not touch the database', as
   });
 });
 
+test('disabled worker ignores malformed unused settings and remains inert', () => {
+  for (const env of [
+    { JERRY_TASK_WORKER_ENABLED: 'false', JERRY_TASK_WORKER_ID: ' ', JERRY_TASK_WORKER_LEASE_MS: 'not-a-number' },
+    { JERRY_TASK_WORKER_ENABLED: 'TRUE', JERRY_TASK_WORKER_ID: 'w'.repeat(257), JERRY_TASK_WORKER_LEASE_MS: '999999' },
+    { JERRY_TASK_WORKER_ID: 'invalid identity', JERRY_TASK_WORKER_LEASE_MS: 'Infinity' },
+  ]) {
+    assert.deepEqual(readTaskExecutionWorkerConfig(env), {
+      enabled: false,
+      workerId: '',
+      leaseDurationMs: 30000,
+    });
+  }
+});
+
 test('worker runtime requires an explicit bounded identity when enabled', () => {
   assert.throws(() => readTaskExecutionWorkerConfig({
     JERRY_TASK_WORKER_ENABLED: 'true',
