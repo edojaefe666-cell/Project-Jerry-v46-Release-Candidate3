@@ -1722,7 +1722,7 @@ async function startServer() {
       res.setHeader('Pragma', 'no-cache');
       res.json({
         records,
-        evidenceLineage: evidenceLineage.slice(-100),
+        evidenceLineage: evidenceLineage.slice(0, 100),
         count: records.length,
         hasMore,
         nextCursor,
