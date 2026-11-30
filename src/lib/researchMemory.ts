@@ -59,6 +59,12 @@ export function createResearchMemoryId(input: {
     supportingSourceUrls: [...claim.supportingSourceUrls].sort(),
     contradictingSourceUrls: [...claim.contradictingSourceUrls].sort(),
     reasons: [...claim.reasons].sort(),
+    contextualEvidence: (claim.contextualEvidence ?? []).map(context => ({
+      sourceUrl: context.sourceUrl,
+      evidenceQuote: context.evidenceQuote,
+      contextBefore: context.contextBefore,
+      contextAfter: context.contextAfter,
+    })).sort((a, b) => a.sourceUrl.localeCompare(b.sourceUrl) || a.evidenceQuote.localeCompare(b.evidenceQuote)),
   })).sort((a, b) => a.claim.localeCompare(b.claim));
   const digest = createHash('sha256')
     .update(JSON.stringify({ topic, reviewedAt: createdAt.toISOString(), sources, claims, retrievalSummary: normalizeRetrievalSummary(input.retrievalSummary) }))
@@ -139,6 +145,18 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       independentSourceCount: Math.max(0, Math.min(100, Math.floor(claim.independentSourceCount))),
       staleSourceCount: Math.max(0, Math.min(100, Math.floor(claim.staleSourceCount))),
       reasons: claim.reasons.slice(0, 10).map(reason => String(reason).slice(0, 500)),
+      contextualEvidence: (claim.contextualEvidence ?? []).filter(context =>
+        context && typeof context.sourceUrl === 'string' && context.sourceUrl.length <= 2_048 &&
+        typeof context.evidenceQuote === 'string' && context.evidenceQuote.length >= 12 && context.evidenceQuote.length <= 1_000 &&
+        typeof context.contextBefore === 'string' && context.contextBefore.length <= 400 &&
+        typeof context.contextAfter === 'string' && context.contextAfter.length <= 400 &&
+        claim.supportingSourceUrls.includes(context.sourceUrl) || false
+      ).slice(0, 20).map(context => ({
+        sourceUrl: context.sourceUrl,
+        evidenceQuote: context.evidenceQuote,
+        contextBefore: context.contextBefore,
+        contextAfter: context.contextAfter,
+      })),
     };
   });
   const summary = {
