@@ -137,7 +137,9 @@ export function reconcileResearchAssertions(
       normalizedKey(assertion.population).length <= 120 &&
       (assertion.numericValue === undefined ||
         (typeof assertion.numericValue === 'number' && Number.isFinite(assertion.numericValue) &&
-          Math.abs(assertion.numericValue) <= 1e15));
+          Math.abs(assertion.numericValue) <= 1e15 &&
+          typeof assertion.evidenceQuote === 'string' &&
+          quoteContainsNumericValue(assertion.evidenceQuote, assertion.numericValue)));
     const source = valid ? sourceByUrl.get(assertion.sourceUrl) : undefined;
     const quote = valid ? assertion.evidenceQuote.trim() : '';
     const quoteStart = source && quote ? source.content.indexOf(quote) : -1;
