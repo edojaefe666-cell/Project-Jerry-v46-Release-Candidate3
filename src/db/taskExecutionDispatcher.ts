@@ -18,6 +18,7 @@ export async function dispatchNextRegisteredTaskExecution(input: {
   registry: TaskExecutionProviderRegistry;
   workerId: string;
   leaseDurationMs?: number;
+  providerTimeoutMs?: number;
 }): Promise<TaskExecutionDispatchResult> {
   const allowedActions = input.registry.listUnambiguousActions();
   if (allowedActions.length === 0) {
@@ -45,6 +46,7 @@ export async function dispatchNextRegisteredTaskExecution(input: {
     providerName: registration.name,
     provider: registration.provider,
     leaseDurationMs: input.leaseDurationMs,
+    providerTimeoutMs: input.providerTimeoutMs,
   });
   return { status: 'dispatched', providerName: registration.name, outcome };
 }
