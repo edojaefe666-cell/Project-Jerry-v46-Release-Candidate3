@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { reconcileResearchAssertions, type ResearchAssertion } from './researchClaimReconciliation.ts';
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
 import { verifyResearchClaim, type FactVerificationResult, type ResearchContextEvidence } from './researchEvidence.ts';
@@ -154,8 +155,16 @@ export function buildLiveResearchReview(input: {
       }];
     });
     const verified = verifyResearchClaim({ claim: record.claim, evidence });
+    let reconciliation: ReturnType<typeof reconcileResearchAssertions> | undefined;
+    if (Array.isArray(record.reconciliationAssertions) && record.reconciliationAssertions.length > 0) {
+      if (record.reconciliationAssertions.length > 100) throw new Error(`Research claim ${index + 1} has too many reconciliation assertions.`);
+      reconciliation = reconcileResearchAssertions(
+        record.reconciliationAssertions as ResearchAssertion[],
+        input.sources.map(source => ({ url: source.url, content: source.content })),
+      );
+    }
     const countedUrls = new Set([...verified.supportingSourceUrls, ...verified.contradictingSourceUrls]);
-    return { ...verified, contextualEvidence: contextualEvidence.filter(item => countedUrls.has(item.sourceUrl)) };
+    return { ...verified, contextualEvidence: contextualEvidence.filter(item => countedUrls.has(item.sourceUrl)), ...(reconciliation ? { reconciliation } : {}) };
   });
   const memoryEntry = buildResearchMemoryEntry({
     id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims, retrievalSummary: input.retrievalSummary }),
