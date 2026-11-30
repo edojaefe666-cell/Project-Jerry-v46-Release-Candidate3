@@ -280,7 +280,7 @@ export function WalletDashboard({
         network,
         amount: parsedAmt,
         counterparty: incomeCounterparty.trim(),
-        note: incomeNote.trim() || (isVerifiedOnChain ? 'On-chain verified receipt' : 'Verified client settlement entry'),
+        note: incomeNote.trim() || (isVerifiedOnChain ? 'On-chain verified receipt' : 'Settlement submission awaiting verification'),
         txHash: cleanHash || undefined,
         isVerifiedOnChain,
       });
