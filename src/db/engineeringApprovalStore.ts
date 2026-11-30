@@ -47,9 +47,11 @@ export async function requestEngineeringTaskApproval(uid: string, email: string,
     await client.query('BEGIN');
     const updated = await client.query(
       `UPDATE engineering_work_items SET status='awaiting_approval',approval_id=$1,updated_at=now()
-        WHERE id=$2 AND user_id=$3 AND status IN ('awaiting_approval','interrupted','paused') AND approval_required=true
+        WHERE id=$2 AND user_id=$3 AND status IN ('awaiting_approval','interrupted','paused')
+          AND approval_required=true AND title=$4 AND description=$5 AND agent_role=$6
+          AND approval_id IS NOT DISTINCT FROM $7
         RETURNING id`,
-      [approval.id, workItemId, user.id],
+      [approval.id, workItemId, user.id, item.title, item.description, item.agent_role, item.approval_id],
     );
     if (updated.rowCount !== 1) throw new Error('Task changed while its approval request was being created.');
     await client.query(
