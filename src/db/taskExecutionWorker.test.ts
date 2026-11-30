@@ -53,6 +53,15 @@ test('task claim validates worker identity, lease and action allowlist before re
       /allowlist/i,
     );
   }
+  await assert.rejects(
+    claimNextTaskExecution(pool, { workerId: 'worker-safe', now: new Date(Number.NaN) }),
+    /claim timestamp/i,
+  );
+  assert.equal(
+    await claimNextTaskExecution(pool, { workerId: 'worker-safe', allowedActions: [] }),
+    null,
+    'An empty allowlist must remain inert without attempting recovery or a claim.',
+  );
 });
 
 test('lease renewal rejects malformed credentials and lease bounds before database access', async () => {
