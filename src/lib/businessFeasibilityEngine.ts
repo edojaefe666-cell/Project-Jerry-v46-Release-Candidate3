@@ -6,6 +6,9 @@ export interface BusinessFeasibilityInputs {
   variableCostPerUnit: number;
   expectedMonthlyUnits: number;
   availableCapital: number;
+  /** Optional owner-supplied processor fee and effective tax assumptions (0..1). */
+  paymentFeeRate?: number;
+  effectiveTaxRate?: number;
   /** Scenario multipliers are explicit assumptions, not market facts. */
   scenarioMultipliers?: { downside: number; base: number; upside: number };
 }
@@ -16,6 +19,9 @@ export interface BusinessScenario {
   monthlyVariableCosts: number;
   monthlyGrossProfit: number;
   monthlyOperatingProfit: number;
+  monthlyPaymentFees: number;
+  estimatedTax: number;
+  estimatedNetOperatingProfit: number;
   startupPaybackMonths: number | null;
 }
 export interface BusinessFeasibility {
@@ -53,6 +59,8 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
       !finiteNonNegative(input.startupCost) || !finiteNonNegative(input.monthlyFixedCosts) ||
       !finiteNonNegative(input.pricePerUnit) || !finiteNonNegative(input.variableCostPerUnit) ||
       !finiteNonNegative(input.expectedMonthlyUnits) || !finiteNonNegative(input.availableCapital) ||
+      (input.paymentFeeRate !== undefined && (!Number.isFinite(input.paymentFeeRate) || input.paymentFeeRate < 0 || input.paymentFeeRate > 1)) ||
+      (input.effectiveTaxRate !== undefined && (!Number.isFinite(input.effectiveTaxRate) || input.effectiveTaxRate < 0 || input.effectiveTaxRate > 1)) ||
       input.expectedMonthlyUnits > 1_000_000_000) {
     throw new Error('Business feasibility assumptions are invalid.');
   }
@@ -62,15 +70,20 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
       multipliers.downside > 10 || multipliers.base > 10 || multipliers.upside > 10) {
     throw new Error('Business scenario multipliers must be between zero and ten.');
   }
-  const contribution = input.pricePerUnit - input.variableCostPerUnit;
+  const paymentFeeRate = input.paymentFeeRate ?? 0;
+  const effectiveTaxRate = input.effectiveTaxRate ?? 0;
+  const contribution = input.pricePerUnit - input.variableCostPerUnit - input.pricePerUnit * paymentFeeRate;
   const margin = input.pricePerUnit > 0 ? contribution / input.pricePerUnit : 0;
   const breakEvenUnits = contribution > 0 ? Math.ceil(input.monthlyFixedCosts / contribution) : null;
   const scenarios: BusinessScenario[] = (['downside', 'base', 'upside'] as const).map((name) => {
     const monthlyUnits = input.expectedMonthlyUnits * multipliers[name];
     const monthlyRevenue = monthlyUnits * input.pricePerUnit;
     const monthlyVariableCosts = monthlyUnits * input.variableCostPerUnit;
-    const monthlyGrossProfit = monthlyRevenue - monthlyVariableCosts;
+    const monthlyPaymentFees = monthlyRevenue * paymentFeeRate;
+    const monthlyGrossProfit = monthlyRevenue - monthlyVariableCosts - monthlyPaymentFees;
     const monthlyOperatingProfit = monthlyGrossProfit - input.monthlyFixedCosts;
+    const estimatedTax = Math.max(0, monthlyOperatingProfit) * effectiveTaxRate;
+    const estimatedNetOperatingProfit = monthlyOperatingProfit - estimatedTax;
     return {
       name,
       monthlyUnits: round(monthlyUnits),
@@ -78,8 +91,11 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
       monthlyVariableCosts: round(monthlyVariableCosts),
       monthlyGrossProfit: round(monthlyGrossProfit),
       monthlyOperatingProfit: round(monthlyOperatingProfit),
-      startupPaybackMonths: monthlyOperatingProfit > 0
-        ? round(input.startupCost / monthlyOperatingProfit) : null,
+      monthlyPaymentFees: round(monthlyPaymentFees),
+      estimatedTax: round(estimatedTax),
+      estimatedNetOperatingProfit: round(estimatedNetOperatingProfit),
+      startupPaybackMonths: estimatedNetOperatingProfit > 0
+        ? round(input.startupCost / estimatedNetOperatingProfit) : null,
     };
   });
   const base = scenarios.find((scenario) => scenario.name === 'base')!;
@@ -106,7 +122,8 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
     limitations: [
       'All prices, costs, sales volumes and capital amounts are owner-supplied assumptions, not verified market data.',
       'Scenario multipliers are illustrative sensitivities, not probability-weighted forecasts.',
-      'Taxes, financing costs, working capital, seasonality, refunds, payment fees and capacity constraints are excluded.',
+      'Tax is a simplified owner-supplied effective-rate estimate; actual tax treatment and jurisdictional rules are not determined.',
+      'Payment fees are modelled only when an owner-supplied fee rate is provided; refunds, chargebacks, financing, working capital, seasonality and capacity constraints remain excluded.',
       'A positive modelled operating result does not establish customer demand, legal compliance or commercial viability.',
       'Payback is a simple startup-cost-to-monthly-operating-profit calculation and is not a cash-flow forecast.',
     ],
