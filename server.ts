@@ -33,7 +33,7 @@ import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
 import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/model.ts';
 import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/orchestrator.ts';
 import { isOwnerManagedTaskStatus } from './src/lib/taskOwnerTransition.ts';
-import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { acquireSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
@@ -1747,6 +1747,15 @@ async function startServer() {
         res.status(423).json({ error: 'Jerry emergency stop blocks capability verification.' });
         return;
       }
+      // Hold the same database-backed shared-control lease used by execution paths
+      // for the entire verifier run and evidence write. This closes the race where
+      // an owner stop could otherwise commit after the initial state read.
+      const verificationLease = await acquireSharedExecutionLease();
+      try {
+        if (isEmergencyStopActive()) {
+          res.status(423).json({ error: 'Jerry emergency stop blocks capability verification.' });
+          return;
+        }
       const capability = getWorkforceCapability('research_intelligence.01');
       if (!capability || capability.status !== 'implemented_pending_verification') {
         res.status(409).json({ error: 'Research capability is not eligible for verification.' });
@@ -1777,6 +1786,9 @@ async function startServer() {
         expiresAt: saved.expiresAt,
         executionAllowed: false,
       });
+      } finally {
+        await verificationLease.release();
+      }
     } catch (error) {
       // Database/provider failures are server faults, not malformed client input.
       // Keep internal exception details out of this private endpoint response.
