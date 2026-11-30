@@ -248,7 +248,7 @@ export async function recordDurableEngineeringWorkspaceObject(
   const relativePath = input.relativePath.trim();
   const segments = relativePath.split('/');
   if (!relativePath || relativePath.length > 1024 || relativePath.startsWith('/') ||
-      relativePath.includes('\\') || /[\\x00-\\x1f\\x7f]/.test(relativePath) ||
+      relativePath.includes('\\') || /[\x00-\x1f\x7f]/.test(relativePath) ||
       segments.some(segment => !segment || segment === '.' || segment === '..') ||
       !Number.isSafeInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > 512 * 1024 ||
       !/^[a-f0-9]{64}$/.test(input.sha256) || !input.objectKey.startsWith(`owners/${hashOwner(uid)}/engineering/${projectId}/workspace/`)) {
@@ -292,7 +292,7 @@ export async function buildDurableEngineeringCheckpoint(
   uid: string, email: string, projectId: string, label: string,
 ): Promise<DurableEngineeringCheckpointDraft> {
   const user = await owner(uid, email);
-  const safeLabel = label.trim().replace(/\\s+/g, ' ').slice(0, 120);
+  const safeLabel = label.trim().replace(/\s+/g, ' ').slice(0, 120);
   if (safeLabel.length < 3) throw new Error('Checkpoint label must contain at least three characters.');
   const project = await db.select({ id: engineeringProjects.id }).from(engineeringProjects)
     .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
