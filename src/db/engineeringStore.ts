@@ -277,6 +277,22 @@ export async function recordDurableEngineeringWorkspaceObject(
   });
 }
 
+export async function getDurableEngineeringWorkspaceObject(
+  uid: string, email: string, projectId: string, objectId: string,
+) {
+  const user = await owner(uid, email);
+  const project = await db.select({ id: engineeringProjects.id }).from(engineeringProjects)
+    .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+  if (!project[0]) throw new Error('Engineering project not found.');
+  const rows = await db.select().from(engineeringWorkspaceObjects)
+    .where(and(
+      eq(engineeringWorkspaceObjects.userId, user.id),
+      eq(engineeringWorkspaceObjects.projectId, projectId),
+      eq(engineeringWorkspaceObjects.id, objectId),
+    )).limit(1);
+  return rows[0] ?? null;
+}
+
 export async function listDurableEngineeringWorkspaceObjects(uid: string, email: string, projectId: string) {
   const user = await owner(uid, email);
   const project = await db.select({ id: engineeringProjects.id }).from(engineeringProjects)
