@@ -668,7 +668,7 @@ test('executeLearnedDiscovery records execution metrics without manufacturing se
   const target = discoveryFixtures[1];
   const result = executeLearnedDiscovery(target, '2026-11-12T18:30:00Z');
 
-  assert.equal(result.earnedUsd, target.estimatedDailyProfitUsd);
+  assert.equal(result.estimatedDailyProfitPotentialUsd, target.estimatedDailyProfitUsd);
   assert.equal(result.updatedDiscovery.status, 'adopted_into_daily_routine');
   assert.equal(result.updatedDiscovery.lastExecutedDate, '2026-11-12');
   assert.equal(result.updatedDiscovery.executionCount, 1);
