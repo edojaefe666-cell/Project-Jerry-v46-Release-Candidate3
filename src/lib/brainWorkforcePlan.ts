@@ -83,7 +83,7 @@ export function resolveBrainWorkforcePlan(
       capabilityId: capability.id,
       capabilityName: capability.name,
       domainId: capability.domainId,
-      capabilityStatus: eligible.length > 0 ? "implemented_verified" : capability.status,
+      capabilityStatus: capability.status,
       eligibleAgentIds: eligible.map(agent => agent.id),
     };
   });
