@@ -255,3 +255,4 @@ assert.equal(reconciliationReview.claims[0].reconciliation?.unresolvedCount, 1);
 const storedReconciliation = JSON.parse(reconciliationReview.memoryEntry.content);
 assert.equal(storedReconciliation.claims[0].reconciliation.comparisons[0].status, 'contradiction_candidate');
 assert.match(storedReconciliation.claims[0].reconciliation.disclaimer, /not independently proven/);
+assert.match(storedReconciliation.claims[0].reconciliation.comparisons[0].identityFingerprint, /^[a-f0-9]{64}$/);
