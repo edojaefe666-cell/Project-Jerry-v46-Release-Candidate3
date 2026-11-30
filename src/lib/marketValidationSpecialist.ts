@@ -122,7 +122,7 @@ export function buildMarketValidationQuery(input: MarketValidationInput, marketO
   return `${context.slice(0, Math.max(0, 499 - instruction.length))} ${instruction}`;
 }
 
-/** One bounded live search; source references remain leads, never verified market facts. */
+/** Bounded per-market searches; source references remain leads, never verified market facts. */
 export async function runMarketValidationSpecialist(
   rawInput: MarketValidationInput,
   options: Pick<ResearchIntelligenceInput, 'apiKey' | 'fetchImpl' | 'signal'> = {},
