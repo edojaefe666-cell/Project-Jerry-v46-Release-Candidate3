@@ -402,6 +402,58 @@ export async function beginTaskExecution(
       return false;
     }
 
+    // The task's canonical state and transition audit must commit with approval
+    // consumption and execution_started. Lock it after execution -> approval,
+    // matching the recovery path's established lock order.
+    const taskRow = await client.query<{ task_json: Task | string; version: number; status: string }>(
+      `SELECT task_json,version,status
+       FROM jerry_tasks
+       WHERE task_id=$1 AND tenant_id=$2
+       FOR UPDATE`,
+      [claim.taskId,claim.tenantId],
+    );
+    if (taskRow.rowCount !== 1 || taskRow.rows[0].status !== 'queued' ||
+        Number(taskRow.rows[0].version) !== validatedTask.version) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const currentTask = typeof taskRow.rows[0].task_json === 'string'
+      ? JSON.parse(taskRow.rows[0].task_json) as Task
+      : taskRow.rows[0].task_json;
+    if (!currentTask || currentTask.entityType !== 'task' ||
+        currentTask.id !== claim.taskId || currentTask.tenantId !== claim.tenantId ||
+        currentTask.status !== 'queued' || currentTask.authorizationId !== claim.approvalId ||
+        currentTask.version !== validatedTask.version) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const transitionAt = new Date().toISOString();
+    const executingTask: Task = {
+      ...currentTask,
+      status: 'executing',
+      version: currentTask.version + 1,
+      startedAt: currentTask.startedAt ?? transitionAt as Task['startedAt'],
+      updatedAt: transitionAt as Task['updatedAt'],
+    };
+    const taskUpdated = await client.query(
+      `UPDATE jerry_tasks
+       SET status='executing',version=$3,task_json=$4::jsonb,updated_at=$5
+       WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'`,
+      [claim.taskId,claim.tenantId,executingTask.version,JSON.stringify(executingTask),
+       transitionAt,currentTask.version],
+    );
+    if (taskUpdated.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    await client.query(
+      `INSERT INTO jerry_task_transition_audit
+       (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+       VALUES($1,$2,$3,$4,'task.transition','queued','executing',$5,$6)`,
+      [claim.tenantId,claim.taskId,executingTask.version,workerId,transitionAt,
+       'Owner-approved execution started under the current worker lease'],
+    );
+
     await client.query(
       `INSERT INTO jerry_task_execution_events
        (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,worker_id,stop_epoch,details_json)
