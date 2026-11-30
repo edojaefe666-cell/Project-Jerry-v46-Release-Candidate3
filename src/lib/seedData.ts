@@ -155,23 +155,10 @@ export const INITIAL_JERRY_STATE: JerryState = {
     voiceProfile: 'Male, 32 years old, American — clear, energetic, confident executive strategist',
     missionFocus: 'Top-Most Priority: Generate and save at least $1,000/day ($5,000+/week, $20,000+/month) in net profit each day inside our Saved Profit Reserve—strictly separate from our investment principal.',
   },
-  profitReserveUsd: 1450,
+  profitReserveUsd: 0,
   lastDailyProfitRunDate: undefined,
   lastDailyDiscoveryDate: undefined,
-  dailyProfitHistory: [
-    {
-      date: '2026-11-10',
-      profitUsd: 960,
-      methodsUsed: 2,
-      summary: 'Automated invoice audit templates & API batch settlements.',
-    },
-    {
-      date: '2026-11-11',
-      profitUsd: 1085,
-      methodsUsed: 3,
-      summary: 'Freight variance packager + onboarding checkout link (+13.0% vs Nov 10).',
-    },
-  ],
+  dailyProfitHistory: [],
   humanInsights: [
     {
       id: 'hi-1',
@@ -394,35 +381,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       projectedMonthlyProfitUsd: 2640,
     },
   ],
-  salesReports: [
-    {
-      id: 'sr-1',
-      period: '2026-09',
-      ventureName: 'All Managed Ventures',
-      dealsClosed: 3,
-      pipelineValueUsd: 6400,
-      closedRevenueUsd: 3820,
-      expensesUsd: 490,
-    },
-    {
-      id: 'sr-2',
-      period: '2026-10',
-      ventureName: 'All Managed Ventures',
-      dealsClosed: 5,
-      pipelineValueUsd: 9200,
-      closedRevenueUsd: 4580,
-      expensesUsd: 530,
-    },
-    {
-      id: 'sr-3',
-      period: '2026-11',
-      ventureName: 'All Managed Ventures',
-      dealsClosed: 6,
-      pipelineValueUsd: 12450,
-      closedRevenueUsd: 5246,
-      expensesUsd: 515,
-    },
-  ],
+  salesReports: [],
   goals: [
     {
       id: 'goal-weekly-5k-minimum',
@@ -450,46 +409,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
               id: 'ms-5k-1',
               title: 'Milestone 1.1: Stack Weekly & Monthly Retainer Pipeline',
               targetDate: '2026-11-26',
-              tasks: [
-                {
-                  id: 't-5k-1',
-                  title: 'Prioritize $20,000/Month ($5,000/Week) Net Profit Execution Queue',
-                  subtasks: [
-                    {
-                      id: 'st-5k-1',
-                      title: 'Close recurring B2B accounts and settle revenue milestones to Jerry Wallet',
-                      actionSteps: [
-                        {
-                          id: 'step-5k-1',
-                          title: 'Execute highest-margin client deliverables and track monthly ($20,000+) & weekly ($5,000+) net profit',
-                          execution: {
-                            tools: ['Command Hub', 'Tasks & Recovery', 'Jerry Wallet'],
-                            resources: ['Active B2B pipeline', 'Bitcoin settlement address'],
-                            instructions: 'Always rank tasks and business ventures by contribution toward the $20,000/month ($5,000/week) minimum profit floor.',
-                            dependencies: ['None'],
-                            deadline: '2026-11-22',
-                            completionCheck: 'Monthly net profit clears $20,000+ and weekly net profit clears $5,000+ in Jerry Wallet.',
-                            completed: false,
-                          },
-                        },
-                        {
-                          id: 'step-5k-2',
-                          title: 'Expand recurring SaaS & Extraction API seats to lock baseline $5,000/week run-rate',
-                          execution: {
-                            tools: ['Jerry Business', 'Opportunity Radar'],
-                            resources: ['Account conversion playbooks', 'Usage billing ledger'],
-                            instructions: 'Convert pilot accounts onto annual or auto-renewing monthly retainers prioritizing >80% gross margin.',
-                            dependencies: ['step-5k-1'],
-                            deadline: '2026-11-26',
-                            completionCheck: 'Recurring run-rate contributes at least $5,000/week ($20,000/month) across active ventures.',
-                            completed: false,
-                          },
-                        },
-                      ],
-                    },
-                  ],
-                },
-              ],
+              tasks: [],
             },
           ],
         },
@@ -826,30 +746,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       updatedAt: '2026-11-11T18:00:00Z',
     },
   ],
-  proactiveDiscussions: [
-    {
-      id: 'disc-1',
-      topic: 'High-Margin Add-On Opportunity: Automated Fuel Surcharge Auditing',
-      triggerType: 'opportunity',
-      summary:
-        'While analyzing competitor logistics tools, I noticed 4 of 6 platforms omit automated fuel-surcharge variance checks. Adding this check to our invoice reconciliation prototype increases perceived ROI without extra infrastructure cost.',
-      recommendation:
-        'Add a Level-5 task to Phase 1 Milestone 1.1 to include fuel surcharge variance rules before next week’s design partner demos.',
-      status: 'awaiting_response',
-      createdAt: '2026-11-12T17:10:00Z',
-    },
-    {
-      id: 'disc-2',
-      topic: 'Interrupted Benchmark Batch Ready for Safe Recovery',
-      triggerType: 'problem_alert',
-      summary:
-        'The carrier invoice benchmark batch paused at 16/25 documents due to an upstream timeout. Idempotency guards confirm zero duplicate rows were written.',
-      recommendation:
-        'Approve background resumption in Tasks & Recovery to complete the remaining 9 documents.',
-      status: 'awaiting_response',
-      createdAt: '2026-11-12T16:05:00Z',
-    },
-  ],
+  proactiveDiscussions: [],
   opportunities: [
     {
       id: 'opp-1',
@@ -917,59 +814,11 @@ export const INITIAL_JERRY_STATE: JerryState = {
       status: 'declined',
     },
   ],
-  incomeStreams: [
-    {
-      id: 'stream-1',
-      name: 'B2B Automation Advisory Retainers',
-      channel: 'Direct Enterprise Clients',
-      monthlyRevenueUsd: 3200,
-      monthlyExpenseUsd: 240,
-      automationLevel: 'Semi-Automated',
-      status: 'active',
-    },
-    {
-      id: 'stream-2',
-      name: 'Document Extraction API Licenses',
-      channel: 'Self-Serve SaaS',
-      monthlyRevenueUsd: 1450,
-      monthlyExpenseUsd: 185,
-      automationLevel: 'Automated',
-      status: 'scaling',
-    },
-    {
-      id: 'stream-3',
-      name: 'Freight Reconciliation Pilot Cohort',
-      channel: 'Design Partner Subscriptions',
-      monthlyRevenueUsd: 596,
-      monthlyExpenseUsd: 90,
-      automationLevel: 'Semi-Automated',
-      status: 'pilot',
-    },
-  ],
-  walletAssets: [
-    {
-      id: 'asset-btc',
-      symbol: 'BTC',
-      network: 'Bitcoin Mainnet',
-      balance: 0.145,
-      usdPrice: 88400,
-      source: 'Jerry Built-in',
-      address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
-    },
-  ],
+  incomeStreams: [],
+  walletAssets: [],
   externalWallets: [],
   transactions: [],
-  messages: [
-    {
-      id: 'msg-1',
-      role: 'jerry',
-      mode: 'proactive',
-      content:
-        'Good evening. I have completed the initial scan of 50 regional freight brokers and drafted 15 tailored audit invitations. Before I authorize any paid distribution, two items need your decision: a $600 newsletter sponsorship deposit in Tasks & Recovery, and my recommendation to add fuel-surcharge variance checks to Phase 1.',
-      timestamp: '2026-11-12T17:12:00Z',
-      modelUsed: 'Jerry Brain',
-    },
-  ],
+  messages: [],
   visionHistory: [
     {
       id: 'vis-1',
