@@ -573,9 +573,9 @@ export async function recoverExpiredTaskExecutions(
         await client.query(
           `INSERT INTO jerry_task_transition_audit
            (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
-           VALUES($1,$2,$3,$4,'task.execution_approval_expired','queued','waiting_for_approval',$5,$6)`,
+           VALUES($1,$2,$3,$4,'task.execution_authorization_invalidated','queued','waiting_for_approval',$5,$6)`,
           [row.tenant_id,task.id,nextTask.version,task.updatedBy?.id ?? task.createdBy?.id,
-            now,'The execution approval is no longer valid; owner approval is required again'],
+            now,'The execution authorization is no longer valid; owner approval is required again'],
         );
       }
 
