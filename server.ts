@@ -3128,10 +3128,21 @@ async function startServer() {
         }
         // One pending approval per subject and kind prevents retries with a new key
         // from creating multiple simultaneous approval records.
-        const existing = (current.approvals ?? []).find((item) => item.kind === payload.kind && item.subjectId === payload.subjectId && item.decision === 'pending');
-        if (existing) return { state: current, response: { approval: existing, state: current } };
-        const approval: ApprovalRequest = { ...payload, id: `approval-${crypto.randomUUID()}`, requestedAt: new Date().toISOString(), decision: 'pending' };
-        const state = { ...current, approvals: [approval, ...(current.approvals ?? [])] };
+        const approvals = current.approvals ?? [];
+        const existing = approvals.find((item) => item.kind === payload.kind && item.subjectId === payload.subjectId && item.decision === 'pending');
+        if (existing && (payload.kind !== 'autonomous_task' || existing.scopeHash === payload.scopeHash)) {
+          return { state: current, response: { approval: existing, state: current } };
+        }
+        // A legacy or changed-scope pending task request is not safe to approve.
+        // Preserve it as a rejected audit record and issue a fresh scope-bound request.
+        const now = new Date().toISOString();
+        const retainedApprovals = existing
+          ? approvals.map((item) => item.id === existing.id
+            ? { ...item, decision: 'rejected' as const, decidedAt: now }
+            : item)
+          : approvals;
+        const approval: ApprovalRequest = { ...payload, id: `approval-${crypto.randomUUID()}`, requestedAt: now, decision: 'pending' };
+        const state = { ...current, approvals: [approval, ...retainedApprovals] };
         return { state, response: { approval, state } };
       });
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
