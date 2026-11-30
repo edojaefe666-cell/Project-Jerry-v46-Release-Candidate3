@@ -11,7 +11,7 @@ export interface TrustedCapabilitySuite {
   verifierVersion: string;
   suiteDigest: string;
   /** This callback must be imported from trusted server-side code, never supplied by a client. */
-  run: () => Promise<unknown>;
+  run: (signal?: AbortSignal) => Promise<unknown>;
 }
 
 export interface TrustedCapabilityRun {
@@ -43,6 +43,8 @@ export async function runTrustedCapabilitySuite(input: {
   agentId: UUID;
   now?: ISODateTime;
   validityMs?: number;
+  /** Maximum wall-clock duration for the trusted suite. Defaults to 30 seconds. */
+  timeoutMs?: number;
   verifierSecret: string;
 }): Promise<TrustedCapabilityRun> {
   const { suite, tenantId, agentId, verifierSecret } = input;
@@ -55,15 +57,27 @@ export async function runTrustedCapabilitySuite(input: {
   }
   const verifiedAt = input.now ?? new Date().toISOString() as ISODateTime;
   const validityMs = input.validityMs ?? 24 * 60 * 60 * 1000;
+  const timeoutMs = input.timeoutMs ?? 30_000;
   if (!Number.isSafeInteger(validityMs) || validityMs < 60_000 || validityMs > 30 * 24 * 60 * 60 * 1000 ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000 ||
       !Number.isFinite(Date.parse(verifiedAt))) {
     throw new Error('Capability verification validity window is invalid.');
   }
 
   let outcome: CapabilityVerificationEvidence['outcome'] = 'passed';
   let outputDigest: string;
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    const result = await suite.run();
+    const result = await Promise.race([
+      suite.run(controller.signal),
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort(new Error('Trusted capability suite timed out.'));
+          reject(new Error('Trusted capability suite timed out.'));
+        }, timeoutMs);
+      }),
+    ]);
     // A resolved callback is not automatically a passing test. Require an
     // explicit positive assertion report so false/empty/malformed results
     // cannot be attested as successful capability evidence.
@@ -78,6 +92,8 @@ export async function runTrustedCapabilitySuite(input: {
     outcome = 'failed';
     const safeFailure = error instanceof Error ? { name: error.name, message: error.message } : { message: 'Unknown test failure' };
     outputDigest = sha256(canonicalize(safeFailure));
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 
   const evidence: CapabilityVerificationEvidence = {
