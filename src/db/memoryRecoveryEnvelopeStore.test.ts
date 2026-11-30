@@ -45,6 +45,9 @@ test('classifies only PostgreSQL unique-constraint violations as immutable-envel
   const { isOwnerMemoryRecoveryEnvelopeConflict } = await import('./memoryRecoveryEnvelopeStore.ts');
   assert.equal(isOwnerMemoryRecoveryEnvelopeConflict({ code: '23505' }), true);
   assert.equal(isOwnerMemoryRecoveryEnvelopeConflict({ code: '08006' }), false);
+  assert.equal(isOwnerMemoryRecoveryEnvelopeConflict({ cause: { code: '23505' } }), true);
+  assert.equal(isOwnerMemoryRecoveryEnvelopeConflict({ cause: { cause: { code: '23505' } } }), true);
+  assert.equal(isOwnerMemoryRecoveryEnvelopeConflict({ code: '08006' }), false);
   assert.equal(isOwnerMemoryRecoveryEnvelopeConflict(new Error('database unavailable')), false);
   assert.equal(isOwnerMemoryRecoveryEnvelopeConflict(null), false);
 });
