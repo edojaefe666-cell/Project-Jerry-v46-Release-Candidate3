@@ -99,7 +99,7 @@ import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { buildOpportunityAlertEvidenceEntries, createOpportunityAlertStableId } from './src/lib/opportunityAlertEvidence.ts';
-import { compareOpportunityAlertEvidence, parseOpportunityAlertEvidenceEntry } from './src/lib/opportunityAlertEvidenceHistory.ts';
+import { compareOpportunityAlertEvidence, getOpportunityEvidenceIdentityKey, parseOpportunityAlertEvidenceEntry } from './src/lib/opportunityAlertEvidenceHistory.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
@@ -1688,14 +1688,19 @@ async function startServer() {
       // Memory search is newest-first; compare snapshots chronologically per alert.
       const chronological = [...records].sort((a, b) =>
         Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || a.memoryId.localeCompare(b.memoryId));
-      const byAlert = new Map<string, typeof chronological>();
+      // Group legacy random-ID snapshots with the same normalized owner-scoped
+      // topic/title identity so pre-stable-ID history is not silently discarded.
+      const byIdentity = new Map<string, typeof chronological>();
       for (const record of chronological) {
-        const group = byAlert.get(record.alertId) ?? [];
+        const identity = getOpportunityEvidenceIdentityKey(record);
+        const group = byIdentity.get(identity) ?? [];
         group.push(record);
-        byAlert.set(record.alertId, group);
+        byIdentity.set(identity, group);
       }
-      const evidenceLineage = [...byAlert.values()].flatMap(group =>
-        group.slice(1).map((record, index) => compareOpportunityAlertEvidence(group[index], record)));
+      const evidenceLineage = [...byIdentity.values()].flatMap(group =>
+        group.slice(1).map((record, index) => compareOpportunityAlertEvidence(
+          { ...group[index], alertId: record.alertId }, record,
+        )));
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
       res.json({
@@ -4320,9 +4325,12 @@ async function startServer() {
         });
         for (const current of currentRecords) {
           const previous = previousRecords
-            .filter(record => record.alertId === current.alertId && record.memoryId !== current.memoryId)
+            .filter(record => getOpportunityEvidenceIdentityKey(record) === getOpportunityEvidenceIdentityKey(current) &&
+              record.memoryId !== current.memoryId)
             .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt))[0];
-          if (previous) evidenceLineage.push(compareOpportunityAlertEvidence(previous, current));
+          if (previous) evidenceLineage.push(compareOpportunityAlertEvidence(
+            { ...previous, alertId: current.alertId }, current,
+          ));
         }
       } catch {
         evidenceLineageAvailable = false;
