@@ -229,4 +229,7 @@ test('matches recurring conflicts when model-generated assertion IDs change', ()
   assert.equal(report.conflictChanges.length, 1);
   assert.equal(report.conflictChanges[0].status, 'recurring_candidate');
   assert.equal(report.conflictChanges[0].identityFingerprint, fingerprint);
+  assert.equal(report.conflictChanges[0].leftAssertionId, 'old-alpha-id');
+  assert.equal(report.conflictChanges[0].currentLeftAssertionId, 'new-alpha-id');
+  assert.equal(report.conflictChanges[0].currentRightAssertionId, 'new-beta-id');
 });
