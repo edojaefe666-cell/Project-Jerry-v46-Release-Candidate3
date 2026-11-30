@@ -81,6 +81,7 @@ import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { evaluateBusinessFeasibility } from './src/lib/businessFeasibilityEngine.ts';
 import { buildMarketFeasibilityBridge } from './src/lib/marketFeasibilityBridge.ts';
+import { attachOpportunityRankingAssessment } from './src/lib/opportunityRankingPersistence.ts';
 import { attachOpportunityFeasibilityAssessment } from './src/lib/opportunityFeasibility.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
@@ -3343,6 +3344,19 @@ async function startServer() {
     let input;
     let feasibilityInputs;
     let selectedPriceObservationIndex: number | undefined;
+    const proposalId = typeof req.body?.opportunityProposalId === 'string' ? req.body.opportunityProposalId.trim() : undefined;
+    const ownerReviewedRiskScore = req.body?.ownerReviewedRiskScore;
+    if (req.body?.opportunityProposalId !== undefined &&
+        (!proposalId || proposalId.length > 160)) {
+      res.status(400).json({ status: 'invalid_input', error: 'Opportunity proposal ID is invalid.', financialExecutionAuthorized: false });
+      return;
+    }
+    if (ownerReviewedRiskScore !== undefined &&
+        (typeof ownerReviewedRiskScore !== 'number' || !Number.isFinite(ownerReviewedRiskScore) ||
+         ownerReviewedRiskScore < 0 || ownerReviewedRiskScore > 100)) {
+      res.status(400).json({ status: 'invalid_input', error: 'Owner-reviewed risk score must be between zero and one hundred.', financialExecutionAuthorized: false });
+      return;
+    }
     try {
       input = validateMarketValidationInput(req.body);
       if (req.body?.feasibilityInputs !== undefined) {
@@ -3389,6 +3403,20 @@ async function startServer() {
       const feasibilityBridge = feasibilityInputs
         ? buildMarketFeasibilityBridge(report, feasibilityInputs, selectedPriceObservationIndex)
         : undefined;
+      let rankingAssessment;
+      if (proposalId) {
+        const email = req.user!.email;
+        if (typeof email !== 'string' || !email.trim()) throw new Error('A verified owner email is required to save the ranking.');
+        const assessedAt = new Date().toISOString();
+        await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+          const attached = attachOpportunityRankingAssessment(
+            state.opportunityProjectProposals ?? [], proposalId, report, assessedAt,
+            ownerReviewedRiskScore as number | undefined,
+          );
+          rankingAssessment = attached.result;
+          return { ...state, opportunityProjectProposals: attached.proposals };
+        });
+      }
       if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
         if (!res.headersSent) res.status(423).json({ status: 'cancelled', error: 'Jerry market research was cancelled before delivery.', financialExecutionAuthorized: false });
         return;
@@ -3396,6 +3424,7 @@ async function startServer() {
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         ...report,
         ...(feasibilityBridge ? { feasibilityBridge } : {}),
+        ...(rankingAssessment ? { rankingAssessment } : {}),
         financialExecutionAuthorized: false,
         disclaimer: 'Research-only report. No purchases, commitments, outreach, investment or financial execution were performed.',
       }));
