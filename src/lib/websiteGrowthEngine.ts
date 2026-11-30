@@ -19,6 +19,13 @@ export interface WebsiteQualityEvidence {
   privacyAndLegalReviewed:boolean; formsAndCheckoutTested:boolean; analyticsConsentReviewed:boolean;
 }
 export interface WebsiteQualityReport { score:number; passed:string[]; gaps:string[]; releaseReady:boolean; }
+export type WebsiteApprovalAction = 'website_build' | 'website_publish' | 'marketing_launch';
+export interface WebsiteOwnerApprovalRequest { approvalId:string; action:WebsiteApprovalAction; scope:string; }
+export type WebsiteOwnerApprovalVerifier = (request:WebsiteOwnerApprovalRequest)=>boolean;
+function requireVerifiedOwnerApproval(approvalId:string, action:WebsiteApprovalAction, scope:unknown, verify:WebsiteOwnerApprovalVerifier):void {
+ if(typeof approvalId!=='string'||!approvalId.trim()||approvalId.length>200) throw new Error('A valid owner approval identifier is required.');
+ if(typeof verify!=='function'||verify({approvalId,action,scope:JSON.stringify(scope)})!==true) throw new Error('A separately authenticated owner approval matching this exact scope is required.');
+}
 export interface MarketingPlan {
   id:string; product:string; audience:string; valueProposition:string;
   channels:MarketingChannel[]; campaignAssets:string[]; measurement:string[];
@@ -64,14 +71,14 @@ export function createWebsitePlan(input:{name:string;kind:WebsiteKind;purpose:st
  if(!['business','ecommerce','landing_page','blog','portfolio','web_application','marketplace','membership','documentation','custom'].includes(input.kind)) throw new Error('Unsupported website type.');
  return {id:id('site'),name,kind:input.kind,purpose,audience,phases:phases.map(p=>({...p,evidenceRequired:[...p.evidenceRequired]})),qualityStandards:[...qualityStandards],seoChecklist:[...seoChecklist],ownerPermissionRequiredForBuild:true,buildAuthorized:false,productionPublishRequiresApproval:true,productionPublishAuthorized:false,rankingGuarantee:false};
 }
-export function authorizeWebsiteBuild(plan:WebsitePlan,ownerApproved:boolean):WebsitePlan {
- if(ownerApproved!==true) throw new Error('Explicit owner permission is required before Jerry starts building the website.');
+export function authorizeWebsiteBuild(plan:WebsitePlan,approvalId:string,verifyApproval:WebsiteOwnerApprovalVerifier):WebsitePlan {
+ requireVerifiedOwnerApproval(approvalId,'website_build',{planId:plan.id,name:plan.name,kind:plan.kind,purpose:plan.purpose,audience:plan.audience},verifyApproval);
  return {...plan,buildAuthorized:true};
 }
-export function authorizeWebsitePublishing(plan:WebsitePlan,ownerApproved:boolean,releaseReady:boolean):WebsitePlan {
+export function authorizeWebsitePublishing(plan:WebsitePlan,approvalId:string,quality:WebsiteQualityReport,verifyApproval:WebsiteOwnerApprovalVerifier):WebsitePlan {
  if(!plan.buildAuthorized) throw new Error('Website build permission is required first.');
- if(!releaseReady) throw new Error('Website must pass release-readiness checks before publishing.');
- if(ownerApproved!==true) throw new Error('Explicit owner approval is required before publishing a live website.');
+ if(!quality||quality.releaseReady!==true||quality.score!==100||quality.gaps.length!==0) throw new Error('Website must pass evidence-backed release-readiness checks before publishing.');
+ requireVerifiedOwnerApproval(approvalId,'website_publish',{planId:plan.id,qualityScore:quality.score,passed:[...quality.passed].sort(),gaps:[...quality.gaps].sort()},verifyApproval);
  return {...plan,productionPublishAuthorized:true};
 }
 export function evaluateWebsiteQuality(e:WebsiteQualityEvidence):WebsiteQualityReport {
@@ -94,9 +101,9 @@ export function createMarketingPlan(input:{product:string;audience:string;valueP
  if(!channels.length||channels.some(c=>!allowed.includes(c))) throw new Error('Select at least one supported marketing channel.');
  return {id:id('marketing'),product,audience,valueProposition,channels,campaignAssets:['Audience and competitor brief','Evidence-backed product positioning','Landing-page copy and calls to action','Channel-specific content calendar','Campaign creative and product descriptions','Conversion and attribution plan'],measurement:['Qualified visits','Lead or product-page conversion rate','Customer acquisition cost where spend is approved','Revenue and gross margin from verified records','Refunds, complaints and retention'],budgetMinorUnits:0,paidCampaignRequiresApproval:true,launchAuthorized:false,claimsRequireEvidence:true};
 }
-export function authorizeMarketingLaunch(plan:MarketingPlan,ownerApproved:boolean,paidBudgetMinorUnits=0):MarketingPlan {
- if(ownerApproved!==true) throw new Error('Explicit owner approval is required before launching a marketing campaign.');
+export function authorizeMarketingLaunch(plan:MarketingPlan,approvalId:string,verifyApproval:WebsiteOwnerApprovalVerifier,paidBudgetMinorUnits=0):MarketingPlan {
  if(!Number.isSafeInteger(paidBudgetMinorUnits)||paidBudgetMinorUnits<0) throw new Error('Marketing budget must be a non-negative integer in the selected currency minor units.');
  if(paidBudgetMinorUnits>0&&!plan.channels.some(c=>c==='paid_search'||c==='paid_social')) throw new Error('A paid budget requires an explicitly selected paid advertising channel.');
+ requireVerifiedOwnerApproval(approvalId,'marketing_launch',{planId:plan.id,product:plan.product,audience:plan.audience,valueProposition:plan.valueProposition,channels:[...plan.channels].sort(),budgetMinorUnits:paidBudgetMinorUnits},verifyApproval);
  return {...plan,budgetMinorUnits:paidBudgetMinorUnits,launchAuthorized:true};
 }
