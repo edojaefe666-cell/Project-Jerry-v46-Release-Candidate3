@@ -263,6 +263,45 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       reason:'Integration test owner resumed after provider reconciliation case',
     });
 
+    // A non-cooperative adapter may ignore AbortSignal and never settle. Jerry
+    // must stop awaiting it, persist quarantine, and never retry the execution.
+    const ignoresStop=await admitAndClaim('owner-stop-noncooperative-provider');
+    let ignoresStopCalls=0;
+    const ignoresStopOutcome=await runClaimedTaskExecution({
+      pool,claim:ignoresStop.claim,workerId:'fake-provider-worker-noncooperative-stop',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async()=>{
+          ignoresStopCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:ignoresStop.ownerUid,
+            reason:'Integration test owner stop with non-cooperative provider',
+          });
+          return new Promise<never>(()=>{});
+        },
+      },
+    });
+    assert.equal(ignoresStopCalls,1);
+    assert.equal(ignoresStopOutcome.status,'reconciliation_required');
+    const ignoresStopRow=await pool.query(
+      'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [ignoresStop.executionId],
+    );
+    assert.equal(ignoresStopRow.rows[0].status,'reconciliation_required');
+    assert.equal(ignoresStopRow.rows[0].finished_at,null);
+    assert.equal(ignoresStopRow.rows[0].lease_token_sha256,null);
+    const ignoresStopEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [ignoresStop.executionId],
+    );
+    assert.deepEqual(ignoresStopEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','reconciliation_required',
+    ]);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:ignoresStop.ownerUid,
+      reason:'Integration test owner resumed after non-cooperative provider quarantine',
+    });
+
     const expiredClaim=await admitAndClaim('recovery-expired-claim');
     await pool.query(
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
