@@ -12,7 +12,8 @@ The authenticated Opportunity Radar scan path now:
 - retrieves the owner's prior evidence-memory snapshots;
 - builds the current scan's immutable evidence records;
 - compares each current observation with the most recent matching prior snapshot;
-- includes the resulting evidence-lineage records in the scan response; and
+- includes the resulting evidence-lineage records in the scan response;
+- reports whether lineage retrieval was unavailable or may be truncated at the 1,000-record search ceiling; and
 - preserves the records in the existing owner-scoped memory store.
 
 If history retrieval fails, the scan response explicitly reports that lineage was unavailable rather than inventing a comparison. The existing history endpoint also groups stable and legacy snapshots and returns chronological evidence changes.
