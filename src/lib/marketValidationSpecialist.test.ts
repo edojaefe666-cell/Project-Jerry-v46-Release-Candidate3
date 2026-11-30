@@ -18,7 +18,9 @@ test('market validation searches globally specified target market and compares U
     fetchImpl: async (_input, init) => {
       calls++;
       const body = JSON.parse(String(init?.body));
-      assert.match(body.query, /compare these markets: Nigeria, Ghana/);
+      assert.match(body.query, /Markets: Nigeria, Ghana/);
+      assert.match(body.query, /Nigeria regulatory check/);
+      assert.ok(body.query.length <= 500);
       assert.equal(body.max_results, 5);
       return new Response(JSON.stringify({ results: [
         { title: 'Customer survey and demand', url: 'https://example.test/demand', content: 'Customer survey reports buyers and demand in Nigeria.' },
