@@ -159,8 +159,10 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
           !Array.isArray(reconciliation.comparisons) || reconciliation.comparisons.length > 495 ||
           reconciliation.acceptedAssertionIds.some(id => !validAssertionId(id)) ||
           reconciliation.rejectedAssertionIds.some(id => !validAssertionId(id)) ||
+          reconciliation.acceptedAssertionIds.length + reconciliation.rejectedAssertionIds.length > 100 ||
           new Set(reconciliation.acceptedAssertionIds).size !== reconciliation.acceptedAssertionIds.length ||
           new Set(reconciliation.rejectedAssertionIds).size !== reconciliation.rejectedAssertionIds.length ||
+          reconciliation.acceptedAssertionIds.some(id => reconciliation.rejectedAssertionIds.includes(id)) ||
           reconciliation.comparisons.some(item => !item ||
             !validAssertionId(item.leftAssertionId) || !validAssertionId(item.rightAssertionId) ||
             item.leftAssertionId === item.rightAssertionId ||
@@ -168,7 +170,8 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
             (item.identityFingerprint !== undefined && (typeof item.identityFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(item.identityFingerprint))) ||
             typeof item.reason !== 'string' || !item.reason.trim() || item.reason.length > 500) ||
           !Number.isInteger(reconciliation.unresolvedCount) || reconciliation.unresolvedCount < 0 ||
-          reconciliation.unresolvedCount > 4_950 ||
+          reconciliation.unresolvedCount !== reconciliation.comparisons.filter(item =>
+            item.status === 'contradiction_candidate' || item.status === 'value_disagreement_candidate' || item.status === 'not_comparable').length ||
           typeof reconciliation.disclaimer !== 'string' || !reconciliation.disclaimer.trim() ||
           reconciliation.disclaimer.length > 1_000) {
         throw new Error(`Research claim ${index + 1} has malformed or oversized reconciliation metadata.`);
