@@ -217,6 +217,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(rejectedRow.rows[0].status,'failed');
     assert.equal(rejectedRow.rows[0].failure_code,'provider_confirmed_not_accepted');
+    const rejectedTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [rejected.taskId,rejected.tenantId]);
+    assert.equal(rejectedTask.rows[0].status,'failed',
+      'Confirmed provider non-acceptance must transition the canonical task to failed.');
 
     const uncertain=await admitAndClaim('uncertain-timeout');
     let uncertainCalls=0;
@@ -239,6 +243,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(uncertainRow.rows[0].status,'reconciliation_required');
     assert.equal(uncertainRow.rows[0].failure_code,'Error');
     assert.equal(uncertainRow.rows[0].finished_at,null);
+    const uncertainTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [uncertain.taskId,uncertain.tenantId]);
+    assert.equal(uncertainTask.rows[0].status,'recovery_required',
+      'Uncertain provider outcomes must quarantine the canonical task for owner review.');
     const uncertainEvents=await pool.query(
       'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
       [uncertain.executionId],
@@ -564,6 +572,11 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredClaimRow.rows[0].status,'cancelled');
     assert.equal(expiredClaimRow.rows[0].lease_token_sha256,null);
     assert.ok(expiredClaimRow.rows[0].finished_at);
+    const expiredClaimTask=await pool.query('SELECT status,authorization_id FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [expiredClaim.taskId,expiredClaim.tenantId]);
+    assert.equal(expiredClaimTask.rows[0].status,'waiting_for_approval');
+    assert.equal(expiredClaimTask.rows[0].authorization_id,null,
+      'An expired pre-start claim must return the task to approval without retaining stale authorization.');
     const releasedApproval=await pool.query(
       'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
       [expiredClaim.claim.approvalId,expiredClaim.ownerUid],
@@ -599,6 +612,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(beforeDispatchRow.rows[0].status,'cancelled');
     assert.ok(beforeDispatchRow.rows[0].finished_at);
+    const beforeDispatchTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [expiredBeforeDispatch.taskId,expiredBeforeDispatch.tenantId]);
+    assert.equal(beforeDispatchTask.rows[0].status,'interrupted',
+      'An executing task recovered before provider dispatch must be interrupted, not retried automatically.');
     const consumedApproval=await pool.query(
       'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
       [expiredBeforeDispatch.claim.approvalId,expiredBeforeDispatch.ownerUid],
@@ -645,6 +662,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(afterDispatchRow.rows[0].status,'reconciliation_required');
     assert.equal(afterDispatchRow.rows[0].finished_at,null);
     assert.equal(afterDispatchRow.rows[0].lease_token_sha256,null);
+    const afterDispatchTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [expiredAfterDispatch.taskId,expiredAfterDispatch.tenantId]);
+    assert.equal(afterDispatchTask.rows[0].status,'recovery_required',
+      'An expired dispatched execution must quarantine the canonical task.');
     const recoveryEvents=await pool.query(
       'SELECT event_type,details_json FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
       [expiredAfterDispatch.executionId],
