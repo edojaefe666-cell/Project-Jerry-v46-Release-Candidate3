@@ -94,7 +94,7 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
     if (!Number.isFinite(monthlyUnits) ||
         ![monthlyRevenue, monthlyVariableCosts, monthlyPaymentFees, monthlyGrossProfit,
           monthlyOperatingProfit, estimatedTax, estimatedNetOperatingProfit].every(safeCurrency) ||
-        (startupPaybackMonths !== null && !Number.isFinite(startupPaybackMonths))) {
+        (startupPaybackMonths !== null && (!Number.isFinite(startupPaybackMonths) || startupPaybackMonths > MAX_SAFE_CURRENCY_VALUE))) {
       throw new Error('Business scenario arithmetic exceeded supported numeric limits or cent precision.');
     }
     return {
@@ -114,7 +114,7 @@ export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): B
   const capitalShortfall = Math.max(0, input.startupCost - input.availableCapital);
   const initialCapitalCoverage = input.startupCost === 0 ? 1 : input.availableCapital / input.startupCost;
   const breakEvenRevenue = breakEvenUnits === null ? null : breakEvenUnits * input.pricePerUnit;
-  if (![contribution, margin, capitalShortfall, initialCapitalCoverage].every(Number.isFinite) ||
+  if (![contribution, margin, capitalShortfall, initialCapitalCoverage].every(Number.isFinite) || initialCapitalCoverage > MAX_SAFE_CURRENCY_VALUE ||
       (breakEvenUnits !== null && !Number.isSafeInteger(breakEvenUnits)) ||
       (breakEvenRevenue !== null && !safeCurrency(breakEvenRevenue))) {
     throw new Error('Business feasibility arithmetic exceeded supported numeric limits.');
