@@ -42,6 +42,7 @@ import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { runResearchIntelligence } from './src/lib/researchIntelligenceSpecialist.ts';
 import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
+import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
@@ -1782,12 +1783,22 @@ async function startServer() {
         res.status(423).json({ error: 'Jerry execution is stopped.' });
         return;
       }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const previousEntries = await withSharedExecutionLease(() =>
+        searchMemoryForUser(ownerUid, ownerEmail, { query: body.query, category: 'lesson', limit: 20 }));
+      const priorResearch = buildPriorResearchContext(previousEntries);
       const report = await runResearchIntelligence({
         query: body.query,
         signal: execution.signal,
       });
-      const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const currentUrls = new Set(report.sources.map((source) => source.url));
+      const priorUrls = new Set(priorResearch.flatMap((archive) => archive.sources.map((source) => source.url)));
+      const sourceComparison = {
+        newlySeenSourceUrls: report.sources.map((source) => source.url).filter((url) => !priorUrls.has(url)),
+        previouslySeenSourceUrls: report.sources.map((source) => source.url).filter((url) => priorUrls.has(url)),
+        olderSourceUrlsNotReturned: [...priorUrls].filter((url) => !currentUrls.has(url)),
+      };
       const memoryEntry = createResearchMemoryEntry(report, randomUUID());
       const archived = await withSharedExecutionLease(() =>
         saveMemoryEntryForUser(ownerUid, ownerEmail, memoryEntry));
@@ -1797,6 +1808,8 @@ async function startServer() {
         capabilityStatus: 'implemented_pending_verification',
         executionMode: 'read_only',
         report,
+        priorResearch,
+        sourceComparison,
         memory: { archived: true, id: archived.id, category: archived.category, createdAt: archived.createdAt },
         dispatchAllowed: false,
       }));
