@@ -10,7 +10,7 @@ import {
   type ClaimedTaskExecution,
 } from './taskExecutionWorker.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
-import { releaseSharedApprovalReservation } from './approvalStore.ts';
+import { releaseSharedApprovalReservationInTransaction } from './approvalStore.ts';
 
 export interface TaskExecutionProviderRequest {
   executionId: string;
@@ -232,8 +232,8 @@ async function cancelClaimedBeforeStart(
   failureCode: string,
 ): Promise<boolean> {
   // beginTaskExecution rolls back approval consumption when its stop/epoch
-  // guard rejects. Release the exact reservation so the owner can approve anew.
-  await releaseSharedApprovalReservation(claim.approvalId,claim.ownerUid,claim.approvalReservationId);
+  // guard rejects. Release only after the exact claim is cancelled, in this
+  // same transaction, so an active claim can never lose its reservation.
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -253,6 +253,9 @@ async function cancelClaimedBeforeStart(
       await client.query('ROLLBACK');
       return false;
     }
+    await releaseSharedApprovalReservationInTransaction(
+      client,claim.approvalId,claim.ownerUid,claim.approvalReservationId,
+    );
     await appendLifecycleEvent(client,claim,workerId,'execution_cancelled',{
       phase:'before_execution_start',failureCode,
     });
