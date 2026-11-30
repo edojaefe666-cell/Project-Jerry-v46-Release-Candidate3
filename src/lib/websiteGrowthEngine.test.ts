@@ -45,3 +45,9 @@ test('paid budget cannot be attached to an organic-only campaign',()=>{
 test('marketing plan rejects unsupported claims inputs and incomplete briefs',()=>{
  assert.throws(()=>createMarketingPlan({product:'X',audience:'short',valueProposition:'tiny'}),/required/);
 });
+
+
+test('marketing briefs and channel lists enforce bounded inputs',()=>{
+ assert.throws(()=>createMarketingPlan({product:'P'.repeat(201),audience:'Small business owners',valueProposition:'A meaningful value proposition for customers'}),/safe length limits/);
+ assert.throws(()=>createMarketingPlan({product:'Jerry',audience:'Small business owners',valueProposition:'A meaningful value proposition for customers',channels:Array(10).fill('content') as any}),/bounded list/);
+});
