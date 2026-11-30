@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-/** Validate canonical RFC 4122 UUID text before it reaches tenant-scoped repositories. */
+/** Validate RFC 4122 UUID text before it reaches tenant-scoped repositories. */
 export function isTrustedVerificationUuid(value: unknown): value is string {
   return typeof value === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
