@@ -20,3 +20,10 @@ test('rejects stale, future-dated, unsafe, and invalid FX evidence', () => {
   assert.throws(() => convertMarketPriceToUsd({ ...price, amount: -1 }, rate, '2026-11-30'));
   assert.throws(() => convertMarketPriceToUsd(price, { ...rate, usdPerUnit: 0 }, '2026-11-30'));
 });
+
+
+test('rejects impossible calendar dates even when they match the ISO date shape', () => {
+  assert.throws(() => convertMarketPriceToUsd(price, { ...rate, rateDate: '2026-02-30' }, '2026-03-01'));
+  assert.throws(() => convertMarketPriceToUsd(price, rate, '2026-02-30'));
+  assert.throws(() => convertMarketPriceToUsd(price, { ...rate, rateDate: '2026-13-01' }, '2026-11-30'));
+});
