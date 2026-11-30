@@ -32,8 +32,8 @@ export async function requestEngineeringTaskApproval(uid: string, email: string,
     [workItemId, user.id],
   );
   const item = selected.rows[0];
-  if (!item || item.status !== 'awaiting_approval' || item.approval_required !== true) {
-    throw new Error('Only an owner-scoped task currently awaiting approval can request release.');
+  if (!item || !['awaiting_approval', 'interrupted', 'paused'].includes(item.status) || item.approval_required !== true) {
+    throw new Error('Only an owner-scoped approval-required task awaiting, paused or interrupted can request release.');
   }
   const scope = approvalScope(item);
   const approval = await createSharedApproval({
@@ -46,8 +46,8 @@ export async function requestEngineeringTaskApproval(uid: string, email: string,
   try {
     await client.query('BEGIN');
     const updated = await client.query(
-      `UPDATE engineering_work_items SET approval_id=$1,updated_at=now()
-        WHERE id=$2 AND user_id=$3 AND status='awaiting_approval' AND approval_required=true
+      `UPDATE engineering_work_items SET status='awaiting_approval',approval_id=$1,updated_at=now()
+        WHERE id=$2 AND user_id=$3 AND status IN ('awaiting_approval','interrupted','paused') AND approval_required=true
         RETURNING id`,
       [approval.id, workItemId, user.id],
     );
