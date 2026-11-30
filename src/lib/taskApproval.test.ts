@@ -43,4 +43,9 @@ test('task approval scope digest changes when reviewed task purpose or cost chan
   assert.equal(digest.length, 64);
   assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, description: 'Different purpose' } as any), digest);
   assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, financialImpactUsd: 1 } as any), digest);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, goalId: 'goal-2' } as any), digest);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, title: 'Different task' } as any), digest);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, category: 'outreach' } as any), digest);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, expectedRevenueUsd: 25 } as any), digest);
+  assert.notEqual(buildAutonomousTaskApprovalScopeHash({ ...task, requiresApproval: false } as any), digest);
 });
