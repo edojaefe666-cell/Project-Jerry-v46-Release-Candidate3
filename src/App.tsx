@@ -667,26 +667,9 @@ export default function App() {
   };
 
   const handleRecoverInterrupted = () => {
-    const { updatedTasks, recoveredCount } = recoverInterruptedTasks(state.tasks);
-    if (recoveredCount > 0) {
-      commitState((prev) => ({
-        ...prev,
-        tasks: updatedTasks,
-        memories: [
-          {
-            id: `mem-${Date.now()}`,
-            category: 'workflow',
-            title: `Recovered ${recoveredCount} Interrupted Background Task(s)`,
-            content: 'Resumed from idempotent checkpoints without duplicate side effects.',
-            outcome: 'success',
-            tags: ['recovery', 'tasks'],
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.memories,
-        ],
-      }));
-    }
-    return recoveredCount;
+    // Recovery may only be performed by the server-owned execution/reconciliation
+    // workflow. A local checkpoint cannot prove that an external action is safe to retry.
+    return 0;
   };
 
   const handleUpdateTaskStatus = (
