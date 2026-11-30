@@ -395,12 +395,52 @@ export async function revokeSharedApproval(id: string, actorUid: string): Promis
       [id,ownerUid],
     );
     if (!result.rows[0]) return null;
+    const approvalRow = result.rows[0];
+    const approvalScope = approvalRow.scope_json as Record<string, unknown> | null;
+    if (approvalScope?.kind === 'jerry_task_execution') {
+      const taskId = String(approvalScope.taskId ?? '');
+      const tenantId = String(approvalScope.tenantId ?? '');
+      if (!taskId || !tenantId || approvalScope.ownerUid !== ownerUid) {
+        throw new Error('Revoked task approval scope is malformed; revocation was rolled back.');
+      }
+      const lockedTask = await client.query(
+        'SELECT task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2 FOR UPDATE',
+        [taskId,tenantId],
+      );
+      const rawTask = lockedTask.rows[0]?.task_json;
+      const task = typeof rawTask === 'string' ? JSON.parse(rawTask) : rawTask;
+      if (!task || task.authorizationId !== id || task.status !== 'queued' ||
+          task.archivedAt !== null || !Number.isInteger(task.version)) {
+        throw new Error('Linked queued task no longer matches this approval; revocation was rolled back.');
+      }
+      const now = new Date();
+      const nextTask = {
+        ...task,status:'rejected',version:task.version+1,
+        updatedAt:now.toISOString(),updatedBy:task.createdBy,
+      };
+      const changedTask = await client.query(
+        `UPDATE jerry_tasks SET status='rejected',version=$3,task_json=$4::jsonb,updated_at=$5
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'
+         RETURNING task_id`,
+        [taskId,tenantId,nextTask.version,JSON.stringify(nextTask),now,task.version],
+      );
+      if (changedTask.rowCount !== 1) {
+        throw new Error('Linked task changed during owner revocation; revocation was rolled back.');
+      }
+      await client.query(
+        `INSERT INTO jerry_task_transition_audit
+         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+         VALUES($1,$2,$3,$4,'task.owner_approval_revoked','queued','rejected',$5,$6)`,
+        [tenantId,taskId,nextTask.version,task.updatedBy?.id ?? task.createdBy?.id,
+          now,'Owner revoked the unconsumed execution approval'],
+      );
+    }
     await audit(client,ownerUid,ownerUid,'approval.revoked',{
-      id, reservationId:result.rows[0].reservation_id ?? null,
-      revokedAt:result.rows[0].decided_at,
+      id, reservationId:approvalRow.reservation_id ?? null,
+      revokedAt:approvalRow.decided_at,
       executionAuthorizationInvalidated:true,
     });
-    return mapRow(result.rows[0]);
+    return mapRow(approvalRow);
   });
 }
 
