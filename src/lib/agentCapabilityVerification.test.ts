@@ -20,6 +20,7 @@ test('verification is evidence-bound, tenant/agent/capability scoped and expires
   assert.equal(record.status, 'verified');
   assert.match(record.evidenceDigest, /^[a-f0-9]{64}$/);
   assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId), true);
+  assert.equal(isCapabilityVerificationCurrent({ ...record, testOutputDigest: 'c'.repeat(64) }, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId), false);
   assert.equal(isCapabilityVerificationCurrent(record, '2026-12-01T10:00:00.000Z' as ISODateTime, tenantId, agentId, base.capabilityId), false);
   assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, randomUUID() as UUID, agentId, base.capabilityId), false);
   assert.equal(isCapabilityVerificationCurrent(record, '2026-11-30T11:00:00.000Z' as ISODateTime, tenantId, agentId, 'research_intelligence.02'), false);
