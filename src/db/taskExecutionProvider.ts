@@ -11,6 +11,7 @@ import {
 } from './taskExecutionWorker.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
 import { releaseSharedApprovalReservationInTransaction } from './approvalStore.ts';
+import type { Task } from '../lib/orchestration/model.ts';
 
 export interface TaskExecutionProviderRequest {
   executionId: string;
@@ -361,6 +362,82 @@ async function persistOutcome(
       ...(outcome.details ?? {}),
       ...(outcome.externalReference ? { externalReference: outcome.externalReference } : {}),
     });
+
+    // Keep the canonical task aligned with the immutable execution outcome.
+    // Success advances only to verifying: completion still requires the
+    // separate acceptance/verification workflow. Uncertain outcomes remain
+    // quarantined as recovery_required and are never treated as failures
+    // eligible for automatic retry.
+    const taskRow = await client.query<{ task_json: Task | string; version: number; status: string }>(
+      `SELECT task_json,version,status
+       FROM jerry_tasks
+       WHERE task_id=$1 AND tenant_id=$2
+       FOR UPDATE`,
+      [claim.taskId,claim.tenantId],
+    );
+    if (taskRow.rowCount !== 1 || taskRow.rows[0].status !== 'executing') {
+      throw new Error('Canonical task is not executing while its execution outcome is being persisted.');
+    }
+    const currentTask = typeof taskRow.rows[0].task_json === 'string'
+      ? JSON.parse(taskRow.rows[0].task_json) as Task
+      : taskRow.rows[0].task_json;
+    if (!currentTask || currentTask.entityType !== 'task' ||
+        currentTask.id !== claim.taskId || currentTask.tenantId !== claim.tenantId ||
+        currentTask.status !== 'executing' ||
+        currentTask.version !== Number(taskRow.rows[0].version)) {
+      throw new Error('Canonical task snapshot is inconsistent with the execution outcome.');
+    }
+    const nextStatus: Task['status'] = outcome.status === 'succeeded'
+      ? 'verifying'
+      : outcome.status === 'failed'
+        ? 'failed'
+        : outcome.status === 'cancelled'
+          ? 'interrupted'
+          : 'recovery_required';
+    const transitionAt = new Date().toISOString();
+    const failure = outcome.status === 'succeeded' ? null : {
+      code: outcome.failureCode ?? outcome.status,
+      message: outcome.status === 'reconciliation_required'
+        ? 'External outcome is uncertain; owner review and reconciliation are required.'
+        : outcome.status === 'cancelled'
+          ? 'Execution was cancelled before a confirmed successful outcome.'
+          : 'The provider confirmed that the requested action was not accepted.',
+      retryable: false,
+      occurredAt: transitionAt,
+    };
+    const nextTask: Task = {
+      ...currentTask,
+      status: nextStatus,
+      version: currentTask.version + 1,
+      updatedAt: transitionAt as Task['updatedAt'],
+      failure,
+      ...(outcome.status === 'succeeded'
+        ? { resultSummary: 'Provider returned a stable receipt; independent verification is required.' }
+        : {}),
+    };
+    const taskUpdated = await client.query(
+      `UPDATE jerry_tasks
+       SET status=$3,version=$4,task_json=$5::jsonb,updated_at=$6
+       WHERE task_id=$1 AND tenant_id=$2 AND version=$7 AND status='executing'`,
+      [claim.taskId,claim.tenantId,nextStatus,nextTask.version,JSON.stringify(nextTask),
+       transitionAt,currentTask.version],
+    );
+    if (taskUpdated.rowCount !== 1) {
+      throw new Error('Canonical task changed while persisting execution outcome; transaction rolled back.');
+    }
+    await client.query(
+      `INSERT INTO jerry_task_transition_audit
+       (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+       VALUES($1,$2,$3,$4,'task.execution_outcome','executing',$5,$6,$7)`,
+      [claim.tenantId,claim.taskId,nextTask.version,workerId,nextStatus,transitionAt,
+       outcome.status === 'succeeded'
+         ? 'Provider receipt recorded; task awaits independent verification'
+         : outcome.status === 'reconciliation_required'
+           ? 'Provider outcome is uncertain; task moved to owner recovery review'
+           : outcome.status === 'cancelled'
+             ? 'Execution cancelled without a confirmed successful outcome'
+             : 'Provider confirmed non-acceptance'],
+    );
     await client.query('COMMIT');
     return true;
   } catch (error) {
