@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { db } from './index.ts';
 import {
@@ -146,6 +146,9 @@ export async function setDurableWorkDependencies(
       .where(and(eq(engineeringWorkItems.id, workItemId), eq(engineeringWorkItems.userId, user.id))).limit(1);
     const item = itemRows[0];
     if (!item) throw new Error('Work item not found.');
+    // Serialize dependency graph edits per project so concurrent requests cannot
+    // each validate against a stale graph and jointly introduce a cycle.
+    await tx.execute(sql`SELECT id FROM engineering_projects WHERE id = ${item.projectId} AND user_id = ${user.id} FOR UPDATE`);
     const all = await tx.select().from(engineeringWorkDependencies)
       .where(and(eq(engineeringWorkDependencies.userId, user.id), eq(engineeringWorkDependencies.projectId, item.projectId)))
       .limit(2501);
