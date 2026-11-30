@@ -121,7 +121,23 @@ export async function runMarketValidationSpecialist(
   return {
     status: research.sourceCount ? 'completed' : 'no_sources',\n    currency: 'USD',\n    geography: input.targetMarket,\n    marketComparisons: input.compareMarkets!.map((market) => {\n      const matching = research.sources.filter((source) => new RegExp(`\\\\b${market.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\    status: research.sourceCount ? 'completed' : 'no_sources',
     currency: 'USD',
-    geography: input.targetMarket,')}\\\\b`, 'i').test(`${source.title} ${source.content}`));\n      return { market, coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const, sourceUrls: matching.map((source) => source.url), note: matching.length ? 'Market name appears in retrieved source text; geographic relevance still requires manual source review.' : 'No source text explicitly named this market; this is not proof of no demand or competition.' };\n    }),
+    geography: input.targetMarket,')}\\\\b`, 'i').test(`${source.title} ${source.content}`));\n      return {
+    status: research.sourceCount ? 'completed' : 'no_sources',
+    currency: 'USD',
+    geography: input.targetMarket,
+    marketComparisons: input.compareMarkets!.map((market) => {
+      const escaped = market.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const matcher = new RegExp(escaped, 'i');
+      const matching = research.sources.filter((source) => matcher.test(`${source.title} ${source.content}`));
+      return {
+        market,
+        coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const,
+        sourceUrls: matching.map((source) => source.url),
+        note: matching.length
+          ? 'Market name appears in retrieved source text; geographic relevance still requires manual source review.'
+          : 'No source text explicitly named this market; this is not proof of no demand or competition.',
+      };
+    }),
     query: research.query,
     sections,
     assumptionComparison,
