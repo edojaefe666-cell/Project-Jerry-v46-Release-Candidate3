@@ -3225,8 +3225,8 @@ async function startServer() {
   });
 
   app.post('/api/jerry/opportunity-project-proposals/:id/validation-findings', requireAuth, async (req: AuthRequest, res) => {
-    const body = req.body as { observation?: unknown; sourceTitle?: unknown; sourceUri?: unknown } | undefined;
-    const allowedKeys = new Set(['observation', 'sourceTitle', 'sourceUri']);
+    const body = req.body as { observation?: unknown; sourceTitle?: unknown; sourceUri?: unknown; category?: unknown } | undefined;
+    const allowedKeys = new Set(['observation', 'sourceTitle', 'sourceUri', 'category']);
     if (!body || typeof body !== 'object' ||
         Object.keys(body).some((key) => !allowedKeys.has(key)) ||
         typeof body.observation !== 'string' ||
@@ -3252,6 +3252,7 @@ async function startServer() {
             observation: body.observation as string,
             sourceTitle: body.sourceTitle as string,
             sourceUri: body.sourceUri as string,
+            ...(typeof body.category === 'string' ? { category: body.category as 'customer_demand' | 'competitor' | 'pricing' | 'regulatory' | 'operations' | 'other' } : {}),
           },
           findingId,
           recordedAt,
