@@ -84,3 +84,59 @@ test('rejects duplicate normalized claim keys rather than making ambiguous match
     previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
   }), /duplicate normalized claims/);
 });
+
+function claimWithConflict(
+  text: string,
+  leftAssertionId: string,
+  rightAssertionId: string,
+  status: 'contradiction_candidate' | 'value_disagreement_candidate',
+): FactVerificationResult {
+  return {
+    ...claim(text, 'conflicted'),
+    reconciliation: {
+      acceptedAssertionIds: [leftAssertionId, rightAssertionId],
+      rejectedAssertionIds: [],
+      comparisons: [{
+        leftAssertionId, rightAssertionId, status,
+        reason: status === 'contradiction_candidate'
+          ? 'Opposing directions share the same declared scope.'
+          : 'Reported values differ within the declared scope.',
+      }],
+      unresolvedCount: 1,
+      disclaimer: 'Structured assertion triage only; no semantic entailment or source authenticity is proven.',
+    },
+  };
+}
+
+test('tracks new and recurring contradiction candidates across refreshes', () => {
+  const previous = makeReview('review-conflict-old', oldSources, [
+    claimWithConflict('Demand is increasing.', 'demand-alpha', 'demand-beta', 'contradiction_candidate'),
+  ], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-conflict-new', newSources, [
+    claimWithConflict('Demand is increasing.', 'demand-alpha', 'demand-beta', 'value_disagreement_candidate'),
+    claimWithConflict('Revenue is stable.', 'revenue-alpha', 'revenue-beta', 'contradiction_candidate'),
+  ], '2026-11-25T00:00:00.000Z');
+  const report = JSON.parse(buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }).content);
+  assert.deepEqual(report.conflictChanges.map((item: { status: string }) => item.status),
+    ['recurring_candidate', 'new_candidate']);
+  assert.equal(report.conflictChanges[0].previousStatus, 'contradiction_candidate');
+  assert.equal(report.conflictChanges[0].currentStatus, 'value_disagreement_candidate');
+  assert.equal(report.conflictChanges[1].currentStatus, 'contradiction_candidate');
+});
+
+test('never labels an unobserved prior conflict as resolved', () => {
+  const previous = makeReview('review-conflict-old', oldSources, [
+    claimWithConflict('Demand is increasing.', 'demand-alpha', 'demand-beta', 'contradiction_candidate'),
+  ], '2026-11-10T00:00:00.000Z');
+  const refreshed = makeReview('review-conflict-new', newSources, [
+    claim('Demand is increasing.', 'corroborated'),
+  ], '2026-11-25T00:00:00.000Z');
+  const report = JSON.parse(buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }).content);
+  assert.equal(report.conflictChanges[0].status, 'not_observed_in_refresh');
+  assert.equal(report.conflictChanges[0].currentStatus, null);
+  assert.match(report.limitations.join(' '), /never resolved/i);
+});
