@@ -233,3 +233,25 @@ assert.ok(caveatContext.contextFlags.includes('qualification'));
 assert.ok(caveatContext.contextFlags.includes('nearby_negation'));
 assert.ok(caveatContext.contextFlags.includes('exception_or_contrast'));
 assert.equal(caveatReview.claims[0].assessment, 'insufficient');
+
+const reconciliationReview = buildLiveResearchReview({
+  id: 'research-review-reconciliation', topic: 'Retail sales', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: [
+    { title: 'Alpha', url: 'https://alpha.example/q3', publishedDate: '2026-11-20T00:00:00.000Z', content: 'Retail sales increased by 12 percent in Q3 among surveyed retailers.' },
+    { title: 'Beta', url: 'https://beta.example/q3', publishedDate: '2026-11-21T00:00:00.000Z', content: 'Retail sales decreased by 4 percent in Q3 among surveyed retailers.' },
+  ],
+  candidates: [{
+    claim: 'Retail sales are increasing.',
+    evidence: [],
+    reconciliationAssertions: [
+      { id: 'alpha-q3', sourceUrl: 'https://alpha.example/q3', evidenceQuote: 'Retail sales increased by 12 percent in Q3 among surveyed retailers.', metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers' },
+      { id: 'beta-q3', sourceUrl: 'https://beta.example/q3', evidenceQuote: 'Retail sales decreased by 4 percent in Q3 among surveyed retailers.', metricKey: 'retail sales', direction: 'decrease', unit: 'percent', period: 'Q3', population: 'surveyed retailers' },
+    ],
+  }],
+});
+assert.equal(reconciliationReview.claims[0].assessment, 'insufficient');
+assert.equal(reconciliationReview.claims[0].reconciliation?.comparisons[0].status, 'contradiction_candidate');
+assert.equal(reconciliationReview.claims[0].reconciliation?.unresolvedCount, 1);
+const storedReconciliation = JSON.parse(reconciliationReview.memoryEntry.content);
+assert.equal(storedReconciliation.claims[0].reconciliation.comparisons[0].status, 'contradiction_candidate');
+assert.match(storedReconciliation.claims[0].reconciliation.disclaimer, /not independently proven/);
