@@ -26,6 +26,8 @@ assert.equal(review.claims[0].contextualEvidence.length, 2);
 assert.equal(review.claims[0].contextualEvidence[0].evidenceQuote.length > 0, true);
 assert.equal(typeof review.claims[0].contextualEvidence[0].contextBefore, 'string');
 assert.equal(typeof review.claims[0].contextualEvidence[0].contextAfter, 'string');
+assert.ok(review.claims[0].contextualEvidence.every((item: { contextBefore: string; contextAfter: string }) =>
+  item.contextBefore.length <= 400 && item.contextAfter.length <= 400));
 assert.equal(review.claims[0].independentSourceCount, 2);
 assert.deepEqual(review.claims[0].supportingSourceUrls, [sources[0].url, sources[1].url].sort());
 const storedReview = JSON.parse(review.memoryEntry.content);
@@ -209,3 +211,25 @@ const repeatedQuoteReview = buildLiveResearchReview({
 const repeatedQuoteMemory = JSON.parse(repeatedQuoteReview.memoryEntry.content);
 assert.equal(repeatedQuoteMemory.claims[0].contextualEvidence.length, 0);
 assert.equal(repeatedQuoteMemory.claims[0].assessment, 'insufficient');
+
+
+const caveatSource: ResearchSource = {
+  title: 'Caveated estimate',
+  url: 'https://caveat.example/report',
+  publishedDate: '2026-11-20T00:00:00.000Z',
+  content: 'Preliminary estimate: The figures are not independently audited. Demand increased this quarter, subject to seasonal effects.',
+};
+const caveatReview = buildLiveResearchReview({
+  id: 'research-review-11', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: [caveatSource],
+  candidates: [{ claim: 'Demand increased this quarter.', evidence: [{
+    sourceUrl: caveatSource.url,
+    evidenceQuote: 'Demand increased this quarter,',
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  }] }],
+});
+const caveatContext = caveatReview.claims[0].contextualEvidence[0];
+assert.ok(caveatContext.contextFlags.includes('qualification'));
+assert.ok(caveatContext.contextFlags.includes('nearby_negation'));
+assert.ok(caveatContext.contextFlags.includes('exception_or_contrast'));
+assert.equal(caveatReview.claims[0].assessment, 'insufficient');
