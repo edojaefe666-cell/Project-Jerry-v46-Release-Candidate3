@@ -193,7 +193,7 @@ assert.equal(ambiguousContextReview.claims[0].assessment, 'insufficient');
 assert.equal(ambiguousContextReview.claims[0].contextualEvidence.length, 0);
 
 
-const repeatedQuoteSource: ResearchSource = {
+const repeatedClaimQuoteSource: ResearchSource = {
   title: 'Repeated quotation',
   url: 'https://repeat.example/report',
   publishedDate: '2026-11-20T00:00:00.000Z',
@@ -201,9 +201,9 @@ const repeatedQuoteSource: ResearchSource = {
 };
 const repeatedQuoteReview = buildLiveResearchReview({
   id: 'research-review-10', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
-  sources: [repeatedQuoteSource],
+  sources: [repeatedClaimQuoteSource],
   candidates: [{ claim: 'Demand increased this quarter.', evidence: [{
-    sourceUrl: repeatedQuoteSource.url,
+    sourceUrl: repeatedClaimQuoteSource.url,
     evidenceQuote: 'demand increased this quarter.',
     supportsClaim: true, contradictsClaim: false, relevance: 1,
   }] }],
