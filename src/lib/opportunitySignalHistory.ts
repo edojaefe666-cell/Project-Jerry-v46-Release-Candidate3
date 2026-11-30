@@ -24,7 +24,7 @@ export interface OpportunitySignalSnapshot {
 }
 
 function normalizeText(value: string): string {
-  return value.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+  return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 }
 
 function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): void {
