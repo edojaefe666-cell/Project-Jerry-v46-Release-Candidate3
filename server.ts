@@ -80,6 +80,7 @@ import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { evaluateBusinessFeasibility } from './src/lib/businessFeasibilityEngine.ts';
+import { buildMarketFeasibilityBridge } from './src/lib/marketFeasibilityBridge.ts';
 import { attachOpportunityFeasibilityAssessment } from './src/lib/opportunityFeasibility.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
@@ -3340,8 +3341,24 @@ async function startServer() {
   // Independent global market validation: one bounded live search, USD reporting, no financial action.
   app.post('/api/jerry/market-validation', requireAuth, requireExecutionEnabled, opportunityRateLimit, async (req: AuthRequest, res) => {
     let input;
+    let feasibilityInputs;
+    let selectedPriceObservationIndex: number | undefined;
     try {
       input = validateMarketValidationInput(req.body);
+      if (req.body?.feasibilityInputs !== undefined) {
+        feasibilityInputs = req.body.feasibilityInputs;
+        // Validate owner assumptions before any paid research operation is reserved.
+        evaluateBusinessFeasibility(feasibilityInputs);
+        if (req.body.selectedPriceObservationIndex !== undefined) {
+          if (!Number.isInteger(req.body.selectedPriceObservationIndex) || req.body.selectedPriceObservationIndex < 0 ||
+              req.body.selectedPriceObservationIndex >= 20) {
+            throw new Error('Selected market price observation index must be an integer from 0 to 19.');
+          }
+          selectedPriceObservationIndex = req.body.selectedPriceObservationIndex;
+        }
+      } else if (req.body?.selectedPriceObservationIndex !== undefined) {
+        throw new Error('A market price can only be selected when feasibility inputs are supplied.');
+      }
     } catch (error) {
       res.status(400).json({ status: 'invalid_input', error: error instanceof Error ? error.message : 'Market validation input is invalid.', financialExecutionAuthorized: false });
       return;
@@ -3369,12 +3386,16 @@ async function startServer() {
           signal: execution.signal,
         });
       });
+      const feasibilityBridge = feasibilityInputs
+        ? buildMarketFeasibilityBridge(report, feasibilityInputs, selectedPriceObservationIndex)
+        : undefined;
       if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
         if (!res.headersSent) res.status(423).json({ status: 'cancelled', error: 'Jerry market research was cancelled before delivery.', financialExecutionAuthorized: false });
         return;
       }
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         ...report,
+        ...(feasibilityBridge ? { feasibilityBridge } : {}),
         financialExecutionAuthorized: false,
         disclaimer: 'Research-only report. No purchases, commitments, outreach, investment or financial execution were performed.',
       }));
