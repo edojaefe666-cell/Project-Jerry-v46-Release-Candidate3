@@ -2,6 +2,27 @@ import { createHash } from 'node:crypto';
 import type { MemoryEntry, OpportunityAlert } from './types.ts';
 
 /**
+ * Stable identity for the same named Radar opportunity within an owner's topic.
+ * Content changes are deliberately excluded; each changed observation gets a
+ * separate content-sensitive evidence-memory snapshot under this stable alert ID.
+ */
+export function createOpportunityAlertStableId(
+  ownerUid: string,
+  alert: Pick<OpportunityAlert, 'interestTopic' | 'title' | 'kind'>,
+): string {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 256 ||
+      !alert || typeof alert.interestTopic !== 'string' || !alert.interestTopic.trim() ||
+      typeof alert.title !== 'string' || !alert.title.trim() ||
+      !['Business', 'Investment'].includes(alert.kind)) {
+    throw new Error('A valid owner and opportunity identity are required.');
+  }
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
+    .replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+  const identity = [ownerUid, alert.kind, normalize(alert.interestTopic), normalize(alert.title)].join(':');
+  return `radar-${createHash('sha256').update(identity).digest('hex').slice(0, 48)}`;
+}
+
+/**
  * Converts persisted Opportunity Radar alerts into searchable, owner-scoped
  * evidence records. It deliberately does not infer signal direction, strength,
  * confidence, profitability, or truth from narrative fields.
