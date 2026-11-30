@@ -71,7 +71,10 @@ export function buildOpportunityAlertEvidenceEntries(
         'This record does not authorize investment, spending, borrowing, outreach, or any external action.',
       ],
     };
-    const id = `opportunity-evidence-${createHash('sha256').update(`${ownerUid}:${alert.id}`).digest('hex')}`;
+    // Each materially distinct Radar observation gets its own immutable memory ID.
+    // Identical retries remain idempotent; changed evidence/analysis creates a new snapshot.
+    const snapshotFingerprint = createHash('sha256').update(JSON.stringify(record)).digest('hex');
+    const id = `opportunity-evidence-${createHash('sha256').update(`${ownerUid}:${alert.id}:${snapshotFingerprint}`).digest('hex')}`;
     return {
       id,
       category: 'lesson',
