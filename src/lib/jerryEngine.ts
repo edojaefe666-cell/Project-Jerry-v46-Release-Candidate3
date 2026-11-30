@@ -82,7 +82,7 @@ export function createIdempotencyKey(goalId: string, title: string): string {
 export function shouldRequireExplicitApproval(
   category: AutonomousTask['category'],
   financialImpactUsd: number,
-  autonomyThresholdUsd: number,
+  _autonomyThresholdUsd: number,
   explicitSensitiveFlag = false
 ): { requiresApproval: boolean; reason?: string } {
   if (explicitSensitiveFlag) {
@@ -91,16 +91,14 @@ export function shouldRequireExplicitApproval(
       reason: 'Involves confidential information sharing or major objective modification.',
     };
   }
-  if (financialImpactUsd > autonomyThresholdUsd) {
+  // Jerry's owner policy requires explicit authorization for every non-zero
+  // financial commitment, regardless of task category or configured threshold.
+  // The threshold remains in the signature for backwards-compatible callers,
+  // but it cannot grant spending authority.
+  if (financialImpactUsd !== 0) {
     return {
       requiresApproval: true,
-      reason: `Financial commitment ($${financialImpactUsd.toLocaleString()}) exceeds autonomous threshold ($${autonomyThresholdUsd.toLocaleString()}).`,
-    };
-  }
-  if (category === 'financial' && financialImpactUsd > 0) {
-    return {
-      requiresApproval: true,
-      reason: 'Outgoing financial payment or transfer requires explicit owner approval.',
+      reason: 'Every non-zero financial commitment requires explicit owner approval before execution.',
     };
   }
   return { requiresApproval: false };
