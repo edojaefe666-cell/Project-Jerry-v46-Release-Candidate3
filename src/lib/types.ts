@@ -533,6 +533,7 @@ export interface OpportunityProjectProposal {
     observation: string;
     sourceTitle: string;
     sourceUri: string;
+    category?: 'customer_demand' | 'competitor' | 'pricing' | 'regulatory' | 'operations' | 'other';
     evidenceStatus: 'owner_supplied_reference_not_independently_verified';
     recordedAt: string;
   }>;
