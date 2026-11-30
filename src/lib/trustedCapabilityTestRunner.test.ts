@@ -32,21 +32,41 @@ test('trusted runner signs failed suite results instead of trusting a caller out
 });
 
 
-test('trusted runner refuses false, empty, or malformed success reports', async () => {
+test('trusted runner records malformed success reports as failed evidence', async () => {
   const invalidResults: unknown[] = [
-    false,
-    undefined,
-    null,
+    false, undefined, null,
     { passed: false, assertions: 4 },
     { passed: true, assertions: 0 },
-    { passed: true },
-    [],
+    { passed: true }, [],
   ];
   for (const result of invalidResults) {
-    await assert.rejects(() => runTrustedCapabilitySuite({
+    const run = await runTrustedCapabilitySuite({
       suite: { ...suite, run: async () => result },
       tenantId, agentId, now, verifierSecret: secret,
-    }), /did not return an explicit passing assertion report/);
+    });
+    assert.equal(run.evidence.outcome, 'failed');
+  }
+});
+
+test('trusted runner fails closed on circular, accessor, oversized, and non-JSON output', async () => {
+  const circular: Record<string, unknown> = { passed: true, assertions: 1 };
+  circular.self = circular;
+  const accessor = { passed: true, assertions: 1 };
+  Object.defineProperty(accessor, 'secret', { enumerable: true, get: () => 'side effect' });
+  const invalidResults: unknown[] = [
+    circular,
+    accessor,
+    { passed: true, assertions: 1, value: Number.NaN },
+    { passed: true, assertions: 1, value: 1n },
+    { passed: true, assertions: 1, value: 'x'.repeat(65_537) },
+    { passed: true, assertions: 1, value: new Date() },
+  ];
+  for (const result of invalidResults) {
+    const run = await runTrustedCapabilitySuite({
+      suite: { ...suite, run: async () => result },
+      tenantId, agentId, now, verifierSecret: secret,
+    });
+    assert.equal(run.evidence.outcome, 'failed');
   }
 });
 
