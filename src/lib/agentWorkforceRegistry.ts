@@ -4,7 +4,7 @@ type ExecutionMode = Agent["executionMode"];
 /**
  * Machine-readable index for Jerry's AI Agent Workforce.
  * This is a capability discovery/eligibility registry, not an execution runtime.
- * All entries remain planned until a concrete adapter and evidence-backed tests exist.
+ * Catalogue entries remain planned until a concrete adapter and evidence-backed tests exist; only an explicitly implemented capability may enter pending verification.
  */
 export type CapabilityStatus =
   | "planned"
