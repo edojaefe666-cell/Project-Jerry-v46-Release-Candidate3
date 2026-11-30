@@ -322,32 +322,10 @@ export default function App() {
     }
   };
 
-  const handleApproveTaskFromOverview = (taskId: string) => {
-    commitState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: 'running',
-              lastCheckpoint: 'Explicitly authorized by owner; executing under idempotency lock.',
-              updatedAt: new Date().toISOString(),
-            }
-          : t
-      ),
-      memories: [
-        {
-          id: `mem-${Date.now()}`,
-          category: 'decision',
-          title: 'Authorized Financial Task Gate',
-          content: `Owner authorized task ${taskId} after reviewing financial commitment.`,
-          outcome: 'success',
-          tags: ['approval', 'governance'],
-          createdAt: new Date().toISOString(),
-        },
-        ...prev.memories,
-      ],
-    }));
+  // Overview is a navigation surface, not an authorization authority.
+  // Only the server-backed Approval Center may record an owner decision.
+  const handleApproveTaskFromOverview = (_taskId: string) => {
+    setActiveTab('approvals');
   };
 
   const handleAppendMessages = (newMessages: ChatMessage[]) => {
