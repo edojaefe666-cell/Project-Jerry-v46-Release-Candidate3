@@ -18,50 +18,55 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
   assert.notEqual(process.env.NODE_ENV, 'production');
   const previousSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
   const testSecret = 'integration-only-capability-verifier-secret-32-bytes';
-  process.env.JERRY_CAPABILITY_VERIFIER_SECRET = testSecret;
-  const pool = createPool();
-  const agents = new PostgresAgentRepository(pool);
-  const verifications = new PostgresAgentCapabilityVerificationRepository(pool);
-  const ownerUid = 'agent-verification-' + randomUUID();
-  const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid');
-  const otherTenant = await getTaskTenantForOwner('other-' + randomUUID(), randomUUID() + '@example.invalid');
-  const id = randomUUID() as UUID;
-  const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
-  const now = new Date().toISOString() as ISODateTime;
-  const agent: Agent = {
-    id, entityType: 'agent', schemaVersion: 1, createdAt: now, createdBy: actor,
-    updatedAt: now, updatedBy: actor, version: 1, tenantId, businessId: null,
-    correlationId: randomUUID() as UUID, causationId: null, archivedAt: null, metadata: {},
-    engineId: randomUUID() as UUID, agentKey: 'verify-' + randomUUID(),
-    name: 'Verification test agent', status: 'paused', capabilityTags: ['research_intelligence'],
-    executionMode: 'advisory', maxConcurrentTasks: 1,
-  };
-  const verificationId = randomUUID() as UUID;
-  const evidence = {
-    tenantId, agentId: id, capabilityId: 'research_intelligence.01',
-    verifierId: 'jerry-ci:integration-harness', verifierVersion: '1.0.0',
-    testRunId: 'integration-' + randomUUID(), testSuiteDigest: 'a'.repeat(64),
-    testOutputDigest: 'b'.repeat(64), outcome: 'passed' as const,
-    verifiedAt: now, expiresAt: new Date(Date.now() + 60_000).toISOString() as ISODateTime,
-  };
+  let pool: ReturnType<typeof createPool> | undefined;
+  let tenantId: UUID | undefined;
+  let agentId: UUID | undefined;
   try {
+    process.env.JERRY_CAPABILITY_VERIFIER_SECRET = testSecret;
+    pool = createPool();
+    const agents = new PostgresAgentRepository(pool);
+    const verifications = new PostgresAgentCapabilityVerificationRepository(pool);
+    const ownerUid = 'agent-verification-' + randomUUID();
+    tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid');
+    const otherTenant = await getTaskTenantForOwner('other-' + randomUUID(), randomUUID() + '@example.invalid');
+    agentId = randomUUID() as UUID;
+    const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
+    const now = new Date().toISOString() as ISODateTime;
+    const agent: Agent = {
+      id: agentId, entityType: 'agent', schemaVersion: 1, createdAt: now, createdBy: actor,
+      updatedAt: now, updatedBy: actor, version: 1, tenantId, businessId: null,
+      correlationId: randomUUID() as UUID, causationId: null, archivedAt: null, metadata: {},
+      engineId: randomUUID() as UUID, agentKey: 'verify-' + randomUUID(),
+      name: 'Verification test agent', status: 'paused', capabilityTags: ['research_intelligence'],
+      executionMode: 'advisory', maxConcurrentTasks: 1,
+    };
+    const verificationId = randomUUID() as UUID;
+    const evidence = {
+      tenantId, agentId, capabilityId: 'research_intelligence.01',
+      verifierId: 'jerry-ci:integration-harness', verifierVersion: '1.0.0',
+      testRunId: 'integration-' + randomUUID(), testSuiteDigest: 'a'.repeat(64),
+      testOutputDigest: 'b'.repeat(64), outcome: 'passed' as const,
+      verifiedAt: now, expiresAt: new Date(Date.now() + 60_000).toISOString() as ISODateTime,
+    };
     await agents.register(agent);
     const signature = signCapabilityVerificationEvidence(evidence, testSecret);
     const saved = await verifications.record(evidence, verificationId, signature);
     assert.equal(saved.status, 'verified');
-    const loaded = await verifications.latest(tenantId, id, evidence.capabilityId);
+    const loaded = await verifications.latest(tenantId, agentId, evidence.capabilityId);
     assert.ok(loaded);
-    assert.equal(verifications.isCurrent(loaded!, now, tenantId, id, evidence.capabilityId), true);
-    assert.equal(await verifications.latest(otherTenant, id, evidence.capabilityId), null);
+    assert.equal(verifications.isCurrent(loaded!, now, tenantId, agentId, evidence.capabilityId), true);
+    assert.equal(await verifications.latest(otherTenant, agentId, evidence.capabilityId), null);
     assert.equal(await verifications.revoke(otherTenant, verificationId, 'wrong tenant', now), false);
     assert.equal(await verifications.revoke(tenantId, verificationId, 'test revocation', now), true);
-    const revoked = await verifications.latest(tenantId, id, evidence.capabilityId);
+    const revoked = await verifications.latest(tenantId, agentId, evidence.capabilityId);
     assert.ok(revoked);
-    assert.equal(verifications.isCurrent(revoked!, now, tenantId, id, evidence.capabilityId), false);
+    assert.equal(verifications.isCurrent(revoked!, now, tenantId, agentId, evidence.capabilityId), false);
   } finally {
-    await pool.query('DELETE FROM jerry_agent_capability_verifications WHERE tenant_id=$1 AND agent_id=$2', [tenantId,id]);
-    await pool.query('DELETE FROM jerry_agents WHERE tenant_id=$1 AND agent_id=$2', [tenantId,id]);
-    await pool.end();
+    if (pool && tenantId && agentId) {
+      await pool.query('DELETE FROM jerry_agent_capability_verifications WHERE tenant_id=$1 AND agent_id=$2', [tenantId,agentId]);
+      await pool.query('DELETE FROM jerry_agents WHERE tenant_id=$1 AND agent_id=$2', [tenantId,agentId]);
+    }
+    if (pool) await pool.end();
     if (previousSecret === undefined) delete process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
     else process.env.JERRY_CAPABILITY_VERIFIER_SECRET = previousSecret;
   }
