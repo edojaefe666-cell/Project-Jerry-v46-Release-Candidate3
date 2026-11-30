@@ -70,9 +70,11 @@ export class PostgresAgentCapabilityVerificationRepository {
         verified_at,expires_at,revoked_at,revocation_reason
        FROM jerry_agent_capability_verifications
        WHERE tenant_id=$1
-       ORDER BY agent_id,capability_id,verified_at DESC,created_at DESC`,
+       ORDER BY agent_id,capability_id,verified_at DESC,created_at DESC
+       LIMIT 10001`,
       [tenantId],
     );
+    if (result.rows.length > 10_000) throw new Error('Tenant capability verification listing exceeds its safety limit.');
     const records: CapabilityVerificationRecord[] = result.rows.map((row) => ({
       id: row.verification_id, tenantId: row.tenant_id, agentId: row.agent_id,
       capabilityId: row.capability_id, verifierId: row.verifier_id,
