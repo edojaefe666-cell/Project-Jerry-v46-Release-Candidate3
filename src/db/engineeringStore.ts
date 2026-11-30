@@ -261,6 +261,19 @@ export async function recordDurableEngineeringWorkspaceObject(
     const project = await tx.select({ id: engineeringProjects.id }).from(engineeringProjects)
       .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
     if (!project[0]) throw new Error('Engineering project not found.');
+    const existing = await tx.select({
+      count: sql<number>`count(*)::int`,
+      totalBytes: sql<number>`coalesce(sum(${engineeringWorkspaceObjects.byteSize}),0)::bigint`,
+      currentBytes: sql<number>`coalesce(max(${engineeringWorkspaceObjects.byteSize}) FILTER (WHERE ${engineeringWorkspaceObjects.relativePath} = ${relativePath}),0)::bigint`,
+    }).from(engineeringWorkspaceObjects)
+      .where(and(eq(engineeringWorkspaceObjects.userId, user.id), eq(engineeringWorkspaceObjects.projectId, projectId)));
+    const count = Number(existing[0]?.count ?? 0);
+    const totalBytes = Number(existing[0]?.totalBytes ?? 0);
+    const currentBytes = Number(existing[0]?.currentBytes ?? 0);
+    if (count >= 500 && currentBytes === 0) throw new Error('Workspace is limited to 500 files per project.');
+    if (!Number.isSafeInteger(totalBytes) || totalBytes - currentBytes + input.byteSize > 50 * 1024 * 1024) {
+      throw new Error('Workspace exceeds the 50 MiB project storage limit.');
+    }
     const rows = await tx.insert(engineeringWorkspaceObjects).values({
       id: id(), userId: user.id, projectId, relativePath, objectKey: input.objectKey,
       contentType: input.contentType, byteSize: input.byteSize, sha256: input.sha256,
