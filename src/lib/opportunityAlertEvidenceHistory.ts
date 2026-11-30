@@ -79,6 +79,13 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
 }
 
 
+/** Stable semantic grouping key for legacy random-ID snapshots and current Radar IDs. */
+export function getOpportunityEvidenceIdentityKey(record: Pick<OpportunityAlertEvidenceRecord, 'kind' | 'topic' | 'title'>): string {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  return [record.kind, normalize(record.topic), normalize(record.title)].join('::');
+}
+
 export type OpportunityEvidenceChangeKind =
   | 'snapshot_refreshed'
   | 'source_added'
