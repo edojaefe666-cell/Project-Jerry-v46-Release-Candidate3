@@ -411,7 +411,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredAdmittedApproval.rows[0].reservation_id,null);
     const expiredTaskAudit=await pool.query(
       `SELECT 1 FROM jerry_task_transition_audit
-       WHERE tenant_id=$1 AND task_id=$2 AND action='task.execution_approval_expired'
+       WHERE tenant_id=$1 AND task_id=$2 AND action='task.execution_authorization_invalidated'
          AND from_status='queued' AND to_status='waiting_for_approval'`,
       [expiredAdmitted.claim.tenantId,expiredAdmitted.claim.taskId],
     );
