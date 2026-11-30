@@ -81,3 +81,19 @@ test('market validation rejects impossible FX comparison dates', () => {
     fxAsOfDate: '2026-02-30',
   }), /FX comparison date/);
 });
+
+test('market-name matching does not treat short names as arbitrary substrings', async () => {
+  const report = await runMarketValidationSpecialist({
+    businessDescription: 'Business services platform',
+    targetMarket: 'US',
+    compareMarkets: ['US'],
+    sector: 'software',
+  }, {
+    apiKey: 'fixture',
+    fetchImpl: async () => new Response(JSON.stringify({ results: [
+      { title: 'Business software demand', url: 'https://example.test/business', content: 'Businesses are adopting the service.' },
+      { title: 'US software market overview', url: 'https://example.test/us-market', content: 'The US market includes many software providers.' },
+    ] }), { status: 200 }),
+  });
+  assert.deepEqual(report.marketComparisons[0].sourceUrls, ['https://example.test/us-market']);
+});
