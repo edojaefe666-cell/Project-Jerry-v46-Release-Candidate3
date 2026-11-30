@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSingleFlightHeartbeat, validateProviderResultMetadata } from './taskExecutionProvider.ts';
+import { awaitProviderResultOrAbort, createSingleFlightHeartbeat, validateProviderResultMetadata } from './taskExecutionProvider.ts';
 import { classifyInterruptedProviderCall } from './executionCancellation.ts';
 
 test('provider result metadata accepts bounded JSON-safe public fields', () => {
@@ -110,4 +110,29 @@ test('interrupted dispatch is retryable only after explicit provider non-accepta
   assert.equal(classifyInterruptedProviderCall({
     dispatchStarted: true, providerConfirmedNotAccepted: false,
   }), 'reconciliation_required');
+});
+
+test('provider wait stops on abort when adapter ignores cancellation and observes late rejection', async () => {
+  const controller = new AbortController();
+  let rejectProvider: ((error: Error) => void) | undefined;
+  const providerOperation = new Promise<never>((_resolve, reject) => {
+    rejectProvider = reject;
+  });
+  const waiting = awaitProviderResultOrAbort(providerOperation, controller.signal);
+  controller.abort(new Error('owner emergency stop'));
+  await assert.rejects(waiting, /owner emergency stop/);
+
+  // The adapter may still finish after Jerry has quarantined the execution.
+  // Its late rejection must be consumed rather than becoming unhandled.
+  rejectProvider?.(new Error('late provider failure'));
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+test('provider wait rejects immediately when its signal is already aborted', async () => {
+  const controller = new AbortController();
+  controller.abort(new Error('stop already active'));
+  await assert.rejects(
+    awaitProviderResultOrAbort(Promise.resolve('late receipt'), controller.signal),
+    /stop already active/,
+  );
 });
