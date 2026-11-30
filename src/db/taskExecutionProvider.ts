@@ -253,9 +253,12 @@ async function cancelClaimedBeforeStart(
       await client.query('ROLLBACK');
       return false;
     }
-    await releaseSharedApprovalReservationInTransaction(
+    const released = await releaseSharedApprovalReservationInTransaction(
       client,claim.approvalId,claim.ownerUid,claim.approvalReservationId,
     );
+    if (!released) {
+      throw new Error('Pre-start cancellation could not release its exact unconsumed approval reservation.');
+    }
     await appendLifecycleEvent(client,claim,workerId,'execution_cancelled',{
       phase:'before_execution_start',failureCode,
     });
