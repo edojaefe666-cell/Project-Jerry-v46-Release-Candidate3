@@ -6,6 +6,8 @@ import {
   engineeringProjects,
   engineeringWorkDependencies,
   engineeringWorkItems,
+  engineeringCheckpoints,
+  engineeringWorkspaceObjects,
 } from './schema.ts';
 import { getOrCreateUser } from './users.ts';
 
@@ -228,6 +230,144 @@ export async function setDurableWorkStatus(
     });
     return updated[0];
   });
+}
+
+
+export interface DurableWorkspaceObjectInput {
+  relativePath: string;
+  objectKey: string;
+  contentType: string;
+  byteSize: number;
+  sha256: string;
+}
+
+export async function recordDurableEngineeringWorkspaceObject(
+  uid: string, email: string, projectId: string, input: DurableWorkspaceObjectInput,
+) {
+  const user = await owner(uid, email);
+  const relativePath = input.relativePath.trim();
+  const segments = relativePath.split('/');
+  if (!relativePath || relativePath.length > 1024 || relativePath.startsWith('/') ||
+      relativePath.includes('\\\\') || /[\\x00-\\x1f\\x7f]/.test(relativePath) ||
+      segments.some(segment => !segment || segment === '.' || segment === '..') ||
+      !Number.isSafeInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > 512 * 1024 ||
+      !/^[a-f0-9]{64}$/.test(input.sha256) || !input.objectKey.startsWith(`owners/${hashOwner(uid)}/engineering/${projectId}/workspace/`)) {
+    throw new Error('Engineering workspace file metadata is invalid.');
+  }
+  return db.transaction(async tx => {
+    const project = await tx.select({ id: engineeringProjects.id }).from(engineeringProjects)
+      .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+    if (!project[0]) throw new Error('Engineering project not found.');
+    const rows = await tx.insert(engineeringWorkspaceObjects).values({
+      id: id(), userId: user.id, projectId, relativePath, objectKey: input.objectKey,
+      contentType: input.contentType, byteSize: input.byteSize, sha256: input.sha256,
+      createdAt: now(), updatedAt: now(),
+    }).onConflictDoUpdate({
+      target: [engineeringWorkspaceObjects.projectId, engineeringWorkspaceObjects.relativePath],
+      set: { objectKey: input.objectKey, contentType: input.contentType,
+        byteSize: input.byteSize, sha256: input.sha256, updatedAt: now() },
+    }).returning();
+    await audit(tx, user.id, projectId, 'workspace.object_uploaded', {
+      relativePath, objectKey: input.objectKey, byteSize: input.byteSize, sha256: input.sha256,
+    });
+    return rows[0];
+  });
+}
+
+export interface DurableEngineeringCheckpointDraft {
+  id: string;
+  label: string;
+  manifest: {
+    version: 1;
+    projectId: string;
+    createdAt: string;
+    objects: Array<{ relativePath: string; objectKey: string; contentType: string; byteSize: number; sha256: string }>;
+  };
+  manifestSha256: string;
+  totalBytes: number;
+  objectPrefix: string;
+}
+
+export async function buildDurableEngineeringCheckpoint(
+  uid: string, email: string, projectId: string, label: string,
+): Promise<DurableEngineeringCheckpointDraft> {
+  const user = await owner(uid, email);
+  const safeLabel = label.trim().replace(/\\s+/g, ' ').slice(0, 120);
+  if (safeLabel.length < 3) throw new Error('Checkpoint label must contain at least three characters.');
+  const project = await db.select({ id: engineeringProjects.id }).from(engineeringProjects)
+    .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+  if (!project[0]) throw new Error('Engineering project not found.');
+  const rows = await db.select({
+    relativePath: engineeringWorkspaceObjects.relativePath,
+    objectKey: engineeringWorkspaceObjects.objectKey,
+    contentType: engineeringWorkspaceObjects.contentType,
+    byteSize: engineeringWorkspaceObjects.byteSize,
+    sha256: engineeringWorkspaceObjects.sha256,
+  }).from(engineeringWorkspaceObjects)
+    .where(and(eq(engineeringWorkspaceObjects.userId, user.id), eq(engineeringWorkspaceObjects.projectId, projectId)))
+    .orderBy(desc(engineeringWorkspaceObjects.relativePath)).limit(501);
+  if (rows.length > 500) throw new Error('Workspace contains too many files for one checkpoint.');
+  const totalBytes = rows.reduce((sum, item) => sum + item.byteSize, 0);
+  if (!Number.isSafeInteger(totalBytes) || totalBytes > 50 * 1024 * 1024) {
+    throw new Error('Workspace exceeds the 50 MiB checkpoint limit.');
+  }
+  const createdAt = now().toISOString();
+  const manifest = {
+    version: 1 as const,
+    projectId,
+    createdAt,
+    objects: rows.map(item => ({ ...item, byteSize: Number(item.byteSize) })),
+  };
+  const manifestText = JSON.stringify(manifest);
+  const manifestSha256 = createHash('sha256').update(manifestText, 'utf8').digest('hex');
+  const checkpointId = id();
+  return {
+    id: checkpointId, label: safeLabel, manifest, manifestSha256, totalBytes,
+    objectPrefix: `owners/${hashOwner(uid)}/engineering/${projectId}/checkpoints/${checkpointId}/`,
+  };
+}
+
+export async function recordDurableEngineeringCheckpoint(
+  uid: string, email: string, projectId: string, draft: DurableEngineeringCheckpointDraft,
+) {
+  const user = await owner(uid, email);
+  const manifestText = JSON.stringify(draft.manifest);
+  const digest = createHash('sha256').update(manifestText, 'utf8').digest('hex');
+  if (draft.manifest.projectId !== projectId || digest !== draft.manifestSha256 ||
+      draft.manifest.objects.length > 500 || !Number.isSafeInteger(draft.totalBytes) ||
+      draft.totalBytes < 0 || draft.totalBytes > 50 * 1024 * 1024 ||
+      !draft.objectPrefix.startsWith(`owners/${hashOwner(uid)}/engineering/${projectId}/checkpoints/${draft.id}/`)) {
+    throw new Error('Checkpoint manifest integrity validation failed.');
+  }
+  return db.transaction(async tx => {
+    const project = await tx.select({ id: engineeringProjects.id }).from(engineeringProjects)
+      .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+    if (!project[0]) throw new Error('Engineering project not found.');
+    const rows = await tx.insert(engineeringCheckpoints).values({
+      id: draft.id, userId: user.id, projectId, label: draft.label, gitHead: null,
+      manifestJson: draft.manifest, manifestSha256: draft.manifestSha256,
+      totalBytes: draft.totalBytes, objectPrefix: draft.objectPrefix, createdAt: now(),
+    }).returning();
+    await audit(tx, user.id, projectId, 'checkpoint.created', {
+      checkpointId: draft.id, manifestSha256: draft.manifestSha256,
+      totalBytes: draft.totalBytes, objectCount: draft.manifest.objects.length,
+    });
+    return rows[0];
+  });
+}
+
+export async function listDurableEngineeringCheckpoints(uid: string, email: string, projectId: string) {
+  const user = await owner(uid, email);
+  const project = await db.select({ id: engineeringProjects.id }).from(engineeringProjects)
+    .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+  if (!project[0]) throw new Error('Engineering project not found.');
+  return db.select({
+    id: engineeringCheckpoints.id, label: engineeringCheckpoints.label,
+    gitHead: engineeringCheckpoints.gitHead, manifestSha256: engineeringCheckpoints.manifestSha256,
+    totalBytes: engineeringCheckpoints.totalBytes, createdAt: engineeringCheckpoints.createdAt,
+  }).from(engineeringCheckpoints)
+    .where(and(eq(engineeringCheckpoints.userId, user.id), eq(engineeringCheckpoints.projectId, projectId)))
+    .orderBy(desc(engineeringCheckpoints.createdAt)).limit(100);
 }
 
 export async function listDurableEngineeringAudit(uid: string, email: string, projectId: string) {
