@@ -7,6 +7,7 @@ test('fresh Jerry workspace contains no fabricated financial activity', () => {
   const state = INITIAL_JERRY_STATE;
 
   assert.equal(state.profitReserveUsd, 0);
+  assert.equal(state.owner.autonomyThresholdUsd, 0);
   assert.deepEqual(state.dailyProfitHistory, []);
   assert.deepEqual(state.salesReports, []);
   assert.deepEqual(state.incomeStreams, []);
