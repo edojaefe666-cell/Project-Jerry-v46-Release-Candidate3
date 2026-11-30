@@ -57,7 +57,14 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
   const businessDescription = clean(input.businessDescription, 'Business description', 1000, true)!;
   const targetMarket = clean(input.targetMarket, 'Target market', 160) ?? 'Worldwide';
   const sector = clean(input.sector, 'Sector', 120, true)!;
-  const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);\n  if (input.compareMarkets !== undefined && (!Array.isArray(input.compareMarkets) || input.compareMarkets.length < 1 || input.compareMarkets.length > 5)) throw new Error('Compare markets must contain 1–5 markets.');\n  const compareMarkets = input.compareMarkets?.map((market, index) => clean(market, `Comparison market ${index + 1}`, 100, true)!) ?? [targetMarket];\n  if (new Set(compareMarkets.map((market) => market.toLowerCase())).size !== compareMarkets.length) throw new Error('Comparison markets must be unique.');
+  const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);
+  if (input.compareMarkets !== undefined && (!Array.isArray(input.compareMarkets) || input.compareMarkets.length < 1 || input.compareMarkets.length > 5)) {
+    throw new Error('Compare markets must contain 1–5 markets.');
+  }
+  const compareMarkets = input.compareMarkets?.map((market, index) => clean(market, `Comparison market ${index + 1}`, 100, true)!) ?? [targetMarket];
+  if (new Set(compareMarkets.map((market) => market.toLowerCase())).size !== compareMarkets.length) {
+    throw new Error('Comparison markets must be unique.');
+  }
   const assumptions = input.assumptions ?? {};
   if (!assumptions || typeof assumptions !== 'object' || Array.isArray(assumptions)) throw new Error('Owner assumptions must be an object.');
   if (assumptions.targetPriceUsd !== undefined &&
@@ -74,8 +81,8 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
   return { businessDescription, targetMarket, sector, compareMarkets, ...(targetCustomers ? { targetCustomers } : {}), assumptions: normalized };
 }
 function categorize(source: ResearchIntelligenceReport['sources'][number]): MarketValidationCategory[] {
-  const text = `${source.title} ${source.content}`;
-  return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(text)));
+  const sourceText = `${source.title} ${source.content}`;
+  return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(sourceText)));
 }
 /** One bounded live search; source references remain leads, never verified market facts. */
 export async function runMarketValidationSpecialist(
@@ -87,7 +94,7 @@ export async function runMarketValidationSpecialist(
     `Research the business: ${input.businessDescription}`,
     `sector: ${input.sector}; primary target geography/market: ${input.targetMarket}; compare these markets: ${input.compareMarkets!.join(', ')}`,
     input.targetCustomers ? `target customers: ${input.targetCustomers}` : '',
-    'Find current evidence and primary sources for customer demand and buying behaviour, direct and indirect competitors and their offerings, publicly listed prices and pricing models, and applicable laws, licences, taxes, standards and regulators in the specified target market. Always include a separate Nigeria-specific regulatory check as an additional jurisdiction, even when the commercial target market is elsewhere. Return source pages and dates, identify each price currency, and do not invent statistics.',
+    'Find current evidence and primary sources for customer demand and buying behaviour, direct and indirect competitors and their offerings, publicly listed prices and pricing models, and applicable laws, licences, taxes, standards and regulators in the specified target markets. Always include a separate Nigeria-specific regulatory check as an additional jurisdiction, even when the commercial target market is elsewhere. Return source pages and dates, identify each price currency, and do not invent statistics.',
   ].filter(Boolean).join(' ');
   const research = await runResearchIntelligence({ query, ...options });
   const sections = CATEGORIES.map((category): MarketValidationSection => {
@@ -118,34 +125,24 @@ export async function runMarketValidationSpecialist(
         : 'No matching source lead was retrieved; the owner assumption remains untested, not disproved.',
     };
   });
+  const marketComparisons = input.compareMarkets!.map((market) => {
+    const escaped = market.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
+    const matcher = new RegExp(escaped, 'i');
+    const matching = research.sources.filter((source) => matcher.test(`${source.title} ${source.content}`));
+    return {
+      market,
+      coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const,
+      sourceUrls: matching.map((source) => source.url),
+      note: matching.length
+        ? 'Market name appears in retrieved source text; geographic relevance still requires manual source review.'
+        : 'No source text explicitly named this market; this is not proof of no demand or competition.',
+    };
+  });
   return {
-    status: research.sourceCount ? 'completed' : 'no_sources',\n    currency: 'USD',\n    geography: input.targetMarket,\n    marketComparisons: input.compareMarkets!.map((market) => {\n      const matching = research.sources.filter((source) => new RegExp(`\\\\b${market.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\    status: research.sourceCount ? 'completed' : 'no_sources',
-    currency: 'USD',
-    geography: input.targetMarket,')}\\\\b`, 'i').test(`${source.title} ${source.content}`));\n      return {
     status: research.sourceCount ? 'completed' : 'no_sources',
     currency: 'USD',
     geography: input.targetMarket,
-    marketComparisons: input.compareMarkets!.map((market) => {
-      const escaped = market.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const matcher = new RegExp(escaped, 'i');
-      const matching = research.sources.filter((source) => matcher.test(`${source.title} ${source.content}`));
-      return {
-    status: research.sourceCount ? 'completed' : 'no_sources',
-    currency: 'USD',
-    geography: input.targetMarket,
-    marketComparisons: input.compareMarkets!.map((market) => {
-      const escaped = market.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const matcher = new RegExp(escaped, 'i');
-      const matching = research.sources.filter((source) => matcher.test(`${source.title} ${source.content}`));
-      return {
-        market,
-        coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const,
-        sourceUrls: matching.map((source) => source.url),
-        note: matching.length
-          ? 'Market name appears in retrieved source text; geographic relevance still requires manual source review.'
-          : 'No source text explicitly named this market; this is not proof of no demand or competition.',
-      };
-    }),
+    marketComparisons,
     query: research.query,
     sections,
     assumptionComparison,
@@ -155,6 +152,7 @@ export async function runMarketValidationSpecialist(
     limitations: [
       'Live search results are source leads, not independently verified facts or a substitute for primary customer interviews.',
       'Keyword-based category assignment is a triage aid and may miss relevant sources or classify broad pages imperfectly.',
+      'Market-specific source matching uses market-name mentions only; it is not proof of geographic relevance or exhaustive coverage.',
       'No market size, demand level, competitor count, market share, legal conclusion or price benchmark is inferred from search-result counts.',
       'USD is the reporting and owner-assumption comparison currency; source prices in other currencies must be converted using a dated exchange rate before numeric comparison.',
       'Regulatory requirements are jurisdiction- and sector-specific. Confirm current obligations with the relevant regulator or qualified local counsel before launch.',
