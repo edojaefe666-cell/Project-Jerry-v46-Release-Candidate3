@@ -50,3 +50,21 @@ test('validates currency, amounts and scenario multipliers', () => {
     ...base, scenarioMultipliers: { downside: 0.5, base: 20, upside: 1.5 },
   }));
 });
+
+test('models explicit payment processing fees and effective tax assumptions separately', () => {
+  const result = evaluateBusinessFeasibility({
+    ...base, paymentFeeRate: 0.03, effectiveTaxRate: 0.2,
+  });
+  const scenario = result.scenarios.find(item => item.name === 'base')!;
+  assert.equal(scenario.monthlyPaymentFees, 30);
+  assert.equal(scenario.monthlyOperatingProfit, 270);
+  assert.equal(scenario.estimatedTax, 54);
+  assert.equal(scenario.estimatedNetOperatingProfit, 216);
+  assert.equal(scenario.startupPaybackMonths, 5.56);
+  assert.equal(result.unitEconomics.contributionPerUnit, 28.5);
+});
+
+test('rejects fee or tax rates outside zero to one', () => {
+  assert.throws(() => evaluateBusinessFeasibility({ ...base, paymentFeeRate: 1.01 }));
+  assert.throws(() => evaluateBusinessFeasibility({ ...base, effectiveTaxRate: -0.01 }));
+});
