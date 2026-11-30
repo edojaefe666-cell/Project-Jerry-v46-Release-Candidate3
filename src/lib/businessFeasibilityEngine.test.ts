@@ -68,3 +68,24 @@ test('rejects fee or tax rates outside zero to one', () => {
   assert.throws(() => evaluateBusinessFeasibility({ ...base, paymentFeeRate: 1.01 }));
   assert.throws(() => evaluateBusinessFeasibility({ ...base, effectiveTaxRate: -0.01 }));
 });
+
+
+test('rejects scenario, break-even and capital ratios beyond safe currency precision', () => {
+  assert.throws(() => evaluateBusinessFeasibility({
+    ...base,
+    pricePerUnit: 1_000_000_000_000,
+    expectedMonthlyUnits: 1_000_000,
+    scenarioMultipliers: { downside: 1, base: 10, upside: 10 },
+  }), /safe currency precision/);
+  assert.throws(() => evaluateBusinessFeasibility({
+    ...base,
+    pricePerUnit: 0.0000000001,
+    variableCostPerUnit: 0,
+    monthlyFixedCosts: 1_000_000_000_000,
+  }), /safe currency precision/);
+  assert.throws(() => evaluateBusinessFeasibility({
+    ...base,
+    startupCost: 1e-300,
+    availableCapital: 1_000_000_000_000,
+  }), /safe currency precision/);
+});
