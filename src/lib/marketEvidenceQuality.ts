@@ -65,7 +65,7 @@ export function assessMarketEvidenceQuality(
   sections: Array<{ category: string; sourceUrls: string[] }>,
   now = new Date(),
 ): MarketEvidenceQualityReport {
-  if (!Array.isArray(sources) || sources.length > 5 || !Array.isArray(sections) || sections.length > 12 ||
+  if (!Array.isArray(sources) || sources.length > 25 || !Array.isArray(sections) || sections.length > 12 ||
       !(now instanceof Date) || !Number.isFinite(now.getTime())) {
     throw new Error('Market evidence quality input is invalid or exceeds its bounds.');
   }
