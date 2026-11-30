@@ -440,7 +440,7 @@ export const engineeringWorkspaceObjects = pgTable('engineering_workspace_object
   relativePath: text('relative_path').notNull(),
   objectKey: text('object_key').notNull().unique(),
   contentType: text('content_type').notNull(),
-  byteSize: integer('byte_size').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
   sha256: text('sha256').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
