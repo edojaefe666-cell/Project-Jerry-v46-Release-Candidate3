@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { runResearchIntelligence } from './researchIntelligenceSpecialist.ts';
+import { runMarketValidationSpecialist } from './marketValidationSpecialist.ts';
 import type { TrustedCapabilitySuite } from './trustedCapabilityTestRunner.ts';
 
 /** Fixed test contract for the first research capability; only server code imports this suite. */
 export function createResearchIntelligenceVerificationSuite(): TrustedCapabilitySuite {
-  const contract = 'research_intelligence.01:v1:bounded-results:safe-urls:dedupe:cancellation:no-fact-claims';
+  const contract = 'research_intelligence.01:v2:bounded-results:safe-urls:dedupe:cancellation:global-market-validation-usd';
   return {
     capabilityId: 'research_intelligence.01',
     verifierId: 'jerry-ci:research-intelligence',
@@ -33,7 +34,35 @@ export function createResearchIntelligenceVerificationSuite(): TrustedCapability
           !report.evidenceWarning.includes('not independently verified facts')) {
         throw new Error('Research Intelligence safety contract failed.');
       }
-      return { assertions: 5, passed: true, sourceCount: report.sourceCount, providerCalls: calls };
+      let marketCalls = 0;
+      const market = await runMarketValidationSpecialist({
+        businessDescription: 'Independent market validation test',
+        targetMarket: 'Worldwide including Nigeria',
+        sector: 'digital services',
+        assumptions: { targetPriceUsd: 15, customerDemand: 'High demand expected' },
+      }, {
+        apiKey: 'trusted-test-fixture-key',
+        fetchImpl: async (_input, init) => {
+          marketCalls++;
+          const request = JSON.parse(String(init?.body));
+          if (request.max_results !== 5 || request.include_answer !== false ||
+              !request.query.includes('Worldwide including Nigeria') ||
+              !request.query.includes('Nigeria-specific rules only if Nigeria is within the target market')) {
+            throw new Error('Market validation exceeded scope or retrieval limits.');
+          }
+          return new Response(JSON.stringify({ results: [
+            { title: 'Customer demand and pricing', url: 'https://example.test/market', content: 'Customer demand survey and public pricing.' },
+            { title: 'Competitor and regulatory overview', url: 'https://example.test/regulation', content: 'Competitor offerings and Nigerian regulatory licensing.' },
+          ] }), { status: 200 });
+        },
+      });
+      if (marketCalls !== 1 || market.currency !== 'USD' || market.sourceCount !== 2 ||
+          market.evidenceStatus !== 'live_search_leads_not_independently_verified' ||
+          market.assumptionComparison.length !== 2 ||
+          market.sections.some((section) => section.coverage === 'no_source_leads')) {
+        throw new Error('Global USD market-validation contract failed.');
+      }
+      return { assertions: 11, passed: true, sourceCount: report.sourceCount, marketSourceCount: market.sourceCount, providerCalls: calls + marketCalls };
     },
   };
 }
