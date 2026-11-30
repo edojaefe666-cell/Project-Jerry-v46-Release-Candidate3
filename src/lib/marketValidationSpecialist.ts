@@ -1,5 +1,6 @@
 import { runResearchIntelligence, type ResearchIntelligenceInput, type ResearchIntelligenceReport } from './researchIntelligenceSpecialist.ts';
 import { convertMarketPriceToUsd, type UsdPriceComparison } from './marketCurrency.ts';
+import { assessMarketEvidenceQuality, type MarketEvidenceQualityReport } from './marketEvidenceQuality.ts';
 
 export type MarketValidationCategory = 'customer_demand' | 'competitors' | 'pricing' | 'regulatory';
 export interface MarketValidationAssumptions {
@@ -30,6 +31,7 @@ export interface MarketValidationReport {
   geography: string;
   marketComparisons: Array<{ market: string; coverage: 'source_leads_found' | 'limited_source_leads' | 'no_source_leads'; sourceUrls: string[]; note: string }>;
   convertedPriceObservations: UsdPriceComparison[];
+  evidenceQuality: MarketEvidenceQualityReport;
   query: string;
   sections: MarketValidationSection[];
   assumptionComparison: Array<{
@@ -130,6 +132,7 @@ export async function runMarketValidationSpecialist(
     ...(assumptions.targetPriceUsd !== undefined ? { pricing: assumptions.targetPriceUsd } : {}),
     ...(assumptions.regulatoryPosition ? { regulatory: assumptions.regulatoryPosition } : {}),
   };
+  const evidenceQuality = assessMarketEvidenceQuality(research.sources, sections);
   const assumptionComparison = Object.entries(assumptionValues).map(([area, ownerAssumption]) => {
     const section = sections.find((item) => item.category === area)!;
     return {
@@ -160,6 +163,7 @@ export async function runMarketValidationSpecialist(
     geography: input.targetMarket,
     marketComparisons,
     convertedPriceObservations,
+    evidenceQuality,
     query: research.query,
     sections,
     assumptionComparison,
