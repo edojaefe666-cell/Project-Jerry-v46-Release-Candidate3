@@ -18,7 +18,7 @@ test('market validation searches globally specified target market and compares U
     fetchImpl: async (_input, init) => {
       calls++;
       const body = JSON.parse(String(init?.body));
-      assert.match(body.query, /Markets: Nigeria, Ghana/);
+      assert.match(body.query, /Market: (Nigeria|Ghana)/);
       assert.match(body.query, /Nigeria regulatory check/);
       assert.ok(body.query.length <= 500);
       assert.equal(body.max_results, 5);
@@ -28,9 +28,9 @@ test('market validation searches globally specified target market and compares U
       ] }), { status: 200 });
     },
   });
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.equal(report.currency, 'USD');
-  assert.equal(report.sourceCount, 2);
+  assert.equal(report.sourceCount, 2);\n  assert.equal(report.query.split('\\n').length, 2);\n  assert.ok(report.limitations.some((item) => /maximum of 25 unique source leads/i.test(item)));
   assert.equal(report.sections.find((s) => s.category === 'customer_demand')?.coverage, 'limited_source_leads');
   assert.equal(report.sections.find((s) => s.category === 'competitors')?.coverage, 'limited_source_leads');
   assert.equal(report.sections.find((s) => s.category === 'pricing')?.coverage, 'limited_source_leads');
