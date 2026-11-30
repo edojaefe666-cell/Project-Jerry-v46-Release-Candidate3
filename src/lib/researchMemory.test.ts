@@ -307,4 +307,32 @@ test('rejects oversized or malformed reconciliation metadata instead of truncati
   assert.throws(() => buildResearchMemoryEntry({
     ...base, claims: [malformed],
   }), /malformed or oversized reconciliation metadata/);
+
+  const inconsistentCount = {
+    ...claims[0],
+    reconciliation: {
+      acceptedAssertionIds: ['assertion-a', 'assertion-b'],
+      rejectedAssertionIds: [],
+      comparisons: [comparison],
+      unresolvedCount: 0,
+      disclaimer: 'Candidate only.',
+    },
+  };
+  assert.throws(() => buildResearchMemoryEntry({
+    ...base, claims: [inconsistentCount],
+  }), /malformed or oversized reconciliation metadata/);
+
+  const overlappingPartition = {
+    ...claims[0],
+    reconciliation: {
+      acceptedAssertionIds: ['assertion-a'],
+      rejectedAssertionIds: ['assertion-a'],
+      comparisons: [comparison],
+      unresolvedCount: 1,
+      disclaimer: 'Candidate only.',
+    },
+  };
+  assert.throws(() => buildResearchMemoryEntry({
+    ...base, claims: [overlappingPartition],
+  }), /malformed or oversized reconciliation metadata/);
 });
