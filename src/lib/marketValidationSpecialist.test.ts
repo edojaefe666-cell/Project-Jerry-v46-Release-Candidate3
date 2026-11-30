@@ -97,3 +97,17 @@ test('market-name matching does not treat short names as arbitrary substrings', 
   });
   assert.deepEqual(report.marketComparisons[0].sourceUrls, ['https://example.test/us-market']);
 });
+
+test('builds a provider-safe market query within 500 characters and retains Nigeria checks', async () => {
+  const { buildMarketValidationQuery } = await import('./marketValidationSpecialist.ts');
+  const query = buildMarketValidationQuery({
+    businessDescription: 'x'.repeat(1000),
+    targetMarket: 'Worldwide',
+    compareMarkets: ['Nigeria', 'Ghana', 'United States', 'United Kingdom', 'South Africa'],
+    sector: 's'.repeat(120),
+    targetCustomers: 'c'.repeat(300),
+  });
+  assert.ok(query.length <= 500);
+  assert.match(query, /Nigeria regulatory check/);
+  assert.match(query, /primary laws/);
+});
