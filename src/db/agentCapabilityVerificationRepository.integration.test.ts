@@ -5,6 +5,7 @@ import { createPool } from './index.ts';
 import { PostgresAgentRepository } from './agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './agentCapabilityVerificationRepository.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
+import { signCapabilityVerificationEvidence } from '../lib/agentCapabilityVerification.ts';
 import type { Agent, ISODateTime, UUID } from '../lib/orchestration/model.ts';
 
 const enabled = process.env.JERRY_AGENT_TEST_DATABASE === '1';
@@ -15,6 +16,9 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
     !disposable ? 'Requires disposable test/tenant database.' : false,
 }, async () => {
   assert.notEqual(process.env.NODE_ENV, 'production');
+  const previousSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
+  const testSecret = 'integration-only-capability-verifier-secret-32-bytes';
+  process.env.JERRY_CAPABILITY_VERIFIER_SECRET = testSecret;
   const pool = createPool();
   const agents = new PostgresAgentRepository(pool);
   const verifications = new PostgresAgentCapabilityVerificationRepository(pool);
@@ -42,7 +46,8 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
   };
   try {
     await agents.register(agent);
-    const saved = await verifications.record(evidence, verificationId);
+    const signature = signCapabilityVerificationEvidence(evidence, testSecret);
+    const saved = await verifications.record(evidence, verificationId, signature);
     assert.equal(saved.status, 'verified');
     const loaded = await verifications.latest(tenantId, id, evidence.capabilityId);
     assert.ok(loaded);
@@ -57,5 +62,7 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
     await pool.query('DELETE FROM jerry_agent_capability_verifications WHERE tenant_id=$1 AND agent_id=$2', [tenantId,id]);
     await pool.query('DELETE FROM jerry_agents WHERE tenant_id=$1 AND agent_id=$2', [tenantId,id]);
     await pool.end();
+    if (previousSecret === undefined) delete process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
+    else process.env.JERRY_CAPABILITY_VERIFIER_SECRET = previousSecret;
   }
 });
