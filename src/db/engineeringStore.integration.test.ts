@@ -90,7 +90,7 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     assert.ok(audit.some(item => item.event === 'work_item.dependencies_changed'));
     assert.ok(audit.some(item => item.event === 'work_item.state_changed'));
   } finally {
-    await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[ownerUid, otherUid]]);
+    // The test database is disposable; leave unrelated owner rows untouched.
     await pool.end();
   }
 });
