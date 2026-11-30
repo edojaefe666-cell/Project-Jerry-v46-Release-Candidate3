@@ -25,23 +25,27 @@ export function readTaskExecutionWorkerConfig(
   env: Record<string, string | undefined>,
 ): TaskExecutionWorkerRuntimeConfig {
   const enabled = env.JERRY_TASK_WORKER_ENABLED === 'true';
-  const workerId = (env.JERRY_TASK_WORKER_ID ?? '').trim();
-  const rawLease = env.JERRY_TASK_WORKER_LEASE_MS;
-  const leaseDurationMs = rawLease === undefined ? 30_000 : Number(rawLease);
 
-  if (rawLease !== undefined &&
-      (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000)) {
-    throw new Error('JERRY_TASK_WORKER_LEASE_MS must be an integer from 1000 to 300000.');
+  // A disabled worker is deliberately inert. Ignore all unused worker
+  // settings so stale/malformed environment values cannot prevent the
+  // backend from starting while execution remains explicitly switched off.
+  if (!enabled) {
+    return { enabled: false, workerId: '', leaseDurationMs: 30_000 };
   }
-  if (enabled && (!workerId || workerId.length > 256)) {
+
+  const workerId = (env.JERRY_TASK_WORKER_ID ?? '').trim();
+  if (!workerId || workerId.length > 256) {
     throw new Error('An explicit bounded JERRY_TASK_WORKER_ID is required when the worker is enabled.');
   }
 
-  return {
-    enabled,
-    workerId,
-    ...(rawLease !== undefined ? { leaseDurationMs } : {}),
-  };
+  const rawLease = env.JERRY_TASK_WORKER_LEASE_MS;
+  const leaseDurationMs = rawLease === undefined ? 30_000 : Number(rawLease);
+  if (!Number.isInteger(leaseDurationMs) ||
+      leaseDurationMs < 1_000 || leaseDurationMs > 300_000) {
+    throw new Error('JERRY_TASK_WORKER_LEASE_MS must be an integer from 1000 to 300000.');
+  }
+
+  return { enabled: true, workerId, leaseDurationMs };
 }
 
 /**
