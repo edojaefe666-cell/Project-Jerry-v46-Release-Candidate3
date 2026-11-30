@@ -86,7 +86,7 @@ function samePublisherFamily(a: string, b: string): boolean {
 
 function quoteContainsNumericValue(quote: string, value: number): boolean {
   // Deliberately conservative: only ordinary decimal tokens are recognized.
-  const tokens = quote.match(/(?:^|[^a-z0-9.,])(-?\d+(?:\.\d+)?)(?=$|[^a-z0-9.,])/gi) ?? [];
+  const tokens = quote.match(/(?:^|[^a-z0-9.,-])(-?\d+(?:\.\d+)?)(?=$|[^a-z0-9.,-])/gi) ?? [];
   return tokens.some(token => Number(token.trim()) === value);
 }
 
