@@ -374,6 +374,36 @@ export async function decideSharedApproval(id: string, decision: 'approved'|'rej
   });
 }
 
+/**
+ * Revoke an approved owner authorization before it is consumed. A reservation
+ * may exist on a queued or claimed execution; it is deliberately retained
+ * until that execution's guarded pre-start cancellation releases it. The
+ * execution-start transaction and this update serialize on the approval row:
+ * whichever commits first determines whether execution began or revocation won.
+ */
+export async function revokeSharedApproval(id: string, actorUid: string): Promise<SharedApproval | null> {
+  const ownerUid = actorUid.trim();
+  if (!ownerUid || ownerUid.length > 256 || !id.trim() || id.length > 256) {
+    throw new Error('A valid owner and approval ID are required for revocation.');
+  }
+  return transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE jerry_security_approvals
+       SET status='rejected',decided_at=clock_timestamp(),decided_by=$2
+       WHERE id=$1 AND owner_uid=$2 AND status='approved' AND consumed_at IS NULL
+       RETURNING *`,
+      [id,ownerUid],
+    );
+    if (!result.rows[0]) return null;
+    await audit(client,ownerUid,ownerUid,'approval.revoked',{
+      id, reservationId:result.rows[0].reservation_id ?? null,
+      revokedAt:result.rows[0].decided_at,
+      executionAuthorizationInvalidated:true,
+    });
+    return mapRow(result.rows[0]);
+  });
+}
+
 export async function reserveSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, reservationId: string,
   expectedScope?: Record<string, unknown>,
