@@ -409,13 +409,13 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       attempt_number:0,fencing_token:'0',event_type:'execution_cancelled',
     }],'A pre-claim cancellation must be recorded without fabricating an attempt or fencing token.');
     const expiredAdmittedTask=await new PostgresTaskRepository(pool).get(
-      expiredAdmitted.claim.taskId as UUID,expiredAdmitted.claim.tenantId as UUID,
+      expiredAdmitted.taskId as UUID,expiredAdmitted.tenantId as UUID,
     );
     assert.equal(expiredAdmittedTask?.status,'waiting_for_approval');
     assert.equal(expiredAdmittedTask?.authorizationId,null);
     const expiredAdmittedApproval=await pool.query(
       'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
-      [expiredAdmitted.claim.approvalId,expiredAdmitted.ownerUid],
+      [expiredAdmitted.approvalId,expiredAdmitted.ownerUid],
     );
     assert.equal(expiredAdmittedApproval.rows[0].consumed_at,null);
     assert.equal(expiredAdmittedApproval.rows[0].reservation_id,null);
@@ -446,7 +446,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(concurrentExecution.rows[0].status,'cancelled');
     const concurrentTask=await new PostgresTaskRepository(pool).get(
-      concurrentRevoke.claim.taskId as UUID,concurrentRevoke.claim.tenantId as UUID,
+      concurrentRevoke.taskId as UUID,concurrentRevoke.tenantId as UUID,
     );
     assert.equal(concurrentTask?.status,'rejected');
     const concurrentApproval=await pool.query(
