@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INITIAL_JERRY_STATE } from './seedData';
@@ -24,4 +25,12 @@ test('fresh Jerry workspace contains no fabricated completed work or earnings cl
   assert.deepEqual(state.ventures, []);
   assert.deepEqual(state.opportunities, []);
   assert.deepEqual(state.opportunityAlerts, []);
+});
+
+test('daily profit autopilot never invents a revenue estimate', () => {
+  const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(appSource, /dailyRevenueUsd\s*=\s*1125/);
+  assert.match(appSource, /projectedRevenueUsd:\s*0/);
+  assert.match(appSource, /No revenue was estimated or recorded/);
 });
