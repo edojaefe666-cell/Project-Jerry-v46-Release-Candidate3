@@ -37,8 +37,8 @@ export interface PreparedBrainRequest {
  */
 function prepareBrainRequestWithAgents(input: BrainRequestInput, trustedAgents: readonly Agent[]): PreparedBrainRequest {
   const message = input.message.trim();
-  if (!message || message.length > 20_000) {
-    throw new Error('Brain message must contain 1–20000 characters.');
+  if (!message || message.length > 100_000) {
+    throw new Error('Brain message must contain 1–100000 characters.');
   }
   const history = input.history ?? [];
   if (history.length > 8 || history.some((turn) =>
