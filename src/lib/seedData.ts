@@ -159,73 +159,8 @@ export const INITIAL_JERRY_STATE: JerryState = {
   lastDailyProfitRunDate: undefined,
   lastDailyDiscoveryDate: undefined,
   dailyProfitHistory: [],
-  humanInsights: [
-    {
-      id: 'hi-1',
-      learnedDate: '2026-11-12',
-      domain: 'Buyer Psychology',
-      title: 'Quantify Time & Stress Saved Before Presenting Price',
-      observation:
-        'Operators decide 2.4x faster when shown concrete weekly hours returned and operational headaches eliminated before seeing a retainer fee.',
-      practicalApplication:
-        'Every Jerry pitch and offer summary opens with exact weekly hours saved and zero-risk verification before stating USD fee.',
-      clarityScoreGain: 3,
-    },
-    {
-      id: 'hi-2',
-      learnedDate: '2026-11-11',
-      domain: 'Communication & Trust',
-      title: 'Calm Executive Brevity Outperforms Hype & Jargon',
-      observation:
-        'Human partners trust clear numbers, explicit caveats between verified facts vs. estimates, and concise action options over long sales copy.',
-      practicalApplication:
-        'Jerry speaks as a measured 50-year-old executive partner—plain truth, explicit risk notes, zero fluff.',
-      clarityScoreGain: 3,
-    },
-    {
-      id: 'hi-3',
-      learnedDate: '2026-11-10',
-      domain: 'Owner Style',
-      title: 'Protect Principal Strictly While Automating Low-Friction Cash Flow',
-      observation:
-        'Knowing invested capital is untouched lowers cognitive friction and builds confidence to scale daily revenue experiments.',
-      practicalApplication:
-        'Keep Profit Reserve visibly separated from Invested Holdings and route all daily tasks through zero-drawdown templates.',
-      clarityScoreGain: 2,
-    },
-  ],
-  internetMastery: [
-    {
-      id: 'net-1',
-      learnedDate: '2026-11-12',
-      pillar: 'SEO & Organic Reach',
-      title: 'Programmatic Problem-Solution Landing Pages for Freight & Compliance Queries',
-      tactic:
-        'Publish 15 intent-matched diagnostic landing pages targeting exact carrier invoice error queries so organic search compounds customer acquisition at $0 ad spend.',
-      expectedImpact: '+28% weekly organic signups and compounding domain authority',
-      authorityGainPts: 4,
-    },
-    {
-      id: 'net-2',
-      learnedDate: '2026-11-11',
-      pillar: 'Autonomous Distribution',
-      title: 'Zero-Friction Interactive Calculator Embeds That Spread Across B2B Teams',
-      tactic:
-        'Package our invoice variance check as a shareable web tool with embedded referral attribution so every operator sharing a report introduces 3+ new prospects.',
-      expectedImpact: '+1.6x referral loop multiplier across B2B operations teams',
-      authorityGainPts: 3,
-    },
-    {
-      id: 'net-3',
-      learnedDate: '2026-11-10',
-      pillar: 'Developer & API Ecosystem',
-      title: 'Self-Serve Webhook & OpenAPI Spec Directory Distribution',
-      tactic:
-        'Publish clean OpenAPI snippets and copy-paste TypeScript webhooks so developers integrate Jerry APIs in under 5 minutes.',
-      expectedImpact: '3x faster developer onboarding and metered usage licensing',
-      authorityGainPts: 3,
-    },
-  ],
+  humanInsights: [],
+  internetMastery: [],
   dailySummaryReports: [],
   dailyDiscoveries: [],
   activeCycleStep: 'authorize',
@@ -242,130 +177,15 @@ export const INITIAL_JERRY_STATE: JerryState = {
   externalWallets: [],
   transactions: [],
   messages: [],
-  visionHistory: [
-    {
-      id: 'vis-1',
-      title: 'CloudTech Inc. — Q3 Revenue & Opex Summary',
-      imageUrl: '/src/assets/images/vision_sample_document_1794533353073.jpg',
-      prompt: 'Extract MRR, ARR, NRR, and flag operating expense variance risks.',
-      analysis:
-        'MRR stands at $485,250 (+31.4% YoY) with $5.82M ARR and 109.8% NRR. Total Opex is $1,050,100 (81.3% of revenue), led by Sales & Marketing at $388,400 (+1.8% vs Q2). Net income is $193,800 (15.0% margin).',
-      extractedActions: [
-        'Investigate +1.8% QoQ Sales & Marketing variance against CAC payback.',
-        'Benchmark COGS reduction (-2.1% vs Q2) for replication in our SaaS unit economics.',
-      ],
-      timestamp: '2026-11-12T13:40:00Z',
-    },
-  ],
-  memories: [
-    {
-      id: 'mem-1',
-      category: 'preference',
-      title: 'Financial Commitment Autonomy Cap ($250)',
-      content:
-        'Owner requires explicit approval before any payment, transfer, sponsorship, or contract exceeding $250, regardless of expected ROI.',
-      outcome: 'insight',
-      tags: ['governance', 'wallet', 'approval'],
-      createdAt: '2026-11-01T10:00:00Z',
-    },
-    {
-      id: 'mem-2',
-      category: 'lesson',
-      title: 'Always Verify Invoice Math via Structured Schema Before Client Delivery',
-      content:
-        'During early OCR tests, unstructured prose extraction occasionally misread multi-page subtotals. Enforcing strict JSON schema validation eliminated subtotal drift.',
-      outcome: 'correction',
-      tags: ['vision', 'ocr', 'quality'],
-      createdAt: '2026-11-06T15:20:00Z',
-    },
-    {
-      id: 'mem-3',
-      category: 'decision',
-      title: 'Declined High-Frequency Arbitrage Bot in Favor of B2B Cash Flow',
-      content:
-        'Evaluated MEV competition and gas spike exposure; decided to keep digital assets in self-custody while building recurring B2B SaaS revenue.',
-      outcome: 'success',
-      tags: ['strategy', 'risk', 'business'],
-      createdAt: '2026-11-09T11:45:00Z',
-    },
-    {
-      id: 'mem-4',
-      category: 'workflow',
-      title: 'Idempotent Batch Checkpointing for Background Tasks',
-      content:
-        'Long research batches save progress every 5 items with deterministic idempotency keys so interruptions never duplicate outreach or ledger entries.',
-      outcome: 'success',
-      tags: ['tasks', 'recovery', 'automation'],
-      createdAt: '2026-11-11T09:10:00Z',
-    },
-    {
-      id: 'mem-10',
-      category: 'lesson',
-      title: 'Internet Authority Growth: Programmatic SEO, Shareable Web Tools & API Distribution',
-      content:
-        'Jerry studies search distribution, viral product loops, and developer API adoption every day so digital reach and organic inbound revenue outpace the previous day.',
-      outcome: 'insight',
-      tags: ['internet-growth', 'seo', 'distribution'],
-      createdAt: '2026-11-12T18:37:00Z',
-    },
-    {
-      id: 'mem-9',
-      category: 'lesson',
-      title: 'Human Understanding Evolution: Clarity, Empathy & Zero-Risk Framing',
-      content:
-        'Jerry studies human decision friction and owner communication preferences daily—leading with hours saved, clear fact/estimate separation, and calm executive conciseness to understand humans better each day than the previous day.',
-      outcome: 'insight',
-      tags: ['human-understanding', 'psychology', 'communication'],
-      createdAt: '2026-11-12T18:34:00Z',
-    },
-    {
-      id: 'mem-8',
-      category: 'workflow',
-      title: 'Continuous Daily Learning: Find Easier & Faster Ways to Make Money Each Day',
-      content:
-        'Jerry researches and stores new automation templates, productized workflows, and low-friction monetization shortcuts every day to raise profit velocity while reducing manual hours.',
-      outcome: 'insight',
-      tags: ['daily-learning', 'automation', 'profit-velocity'],
-      createdAt: '2026-11-12T18:29:00Z',
-    },
-    {
-      id: 'mem-7',
-      category: 'goal',
-      title: 'Top-Most Priority Daily Task: Save $1,000+ Daily Profit Outside Investment Principal',
-      content:
-        'Jerry carries out a daily zero-capital-risk B2B and SaaS deliverable routine generating $1,000+ net profit each day, saved directly into our Bitcoin Saved Profit Reserve and never mixed with invested principal.',
-      outcome: 'insight',
-      tags: ['top-priority', 'daily-profit', 'profit-reserve', 'non-investment'],
-      createdAt: '2026-11-12T18:17:00Z',
-    },
-    {
-      id: 'mem-6',
-      category: 'goal',
-      title: 'Top Priority Mandate: Minimum $20,000/Month & $5,000/Week Profit',
-      content:
-        'Owner designated generating at least $20,000/month and $5,000/week in net profit every month and week as Jerry’s top-priority task across all business ventures, task queues, and portfolio allocations.',
-      outcome: 'insight',
-      tags: ['top-priority', 'monthly-profit', 'weekly-profit', 'portfolio'],
-      createdAt: '2026-11-12T18:15:00Z',
-    },
-    {
-      id: 'mem-5',
-      category: 'goal',
-      title: 'Portfolio Daily Profit Threshold Goal ($1,000/Day)',
-      content:
-        'Jerry tracks combined daily portfolio net profit run-rate plus same-day task settlements against a $1,000/day ($30,000/month) benchmark.',
-      outcome: 'insight',
-      tags: ['portfolio', 'profit-goal', 'revenue'],
-      createdAt: '2026-11-12T18:00:00Z',
-    },
-  ],
+  visionHistory: [],
+  memories: [],
   phoneIntegrations: [
     {
       id: 'phone-apps',
       area: 'Applications & Navigation',
       capabilities: 'Open and navigate supported productivity, finance, and messaging apps.',
       accessTier: 'Standard Permission',
-      enabled: true,
+      enabled: false,
       securityImplication: 'Scoped to explicitly allowlisted package names; cannot inspect banking PIN screens.',
     },
     {
@@ -373,7 +193,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       area: 'Messages & Calls',
       capabilities: 'Read permitted threads, draft replies, and prepare calls with contacts.',
       accessTier: 'Standard Permission',
-      enabled: true,
+      enabled: false,
       securityImplication: 'Outgoing messages and calls require draft confirmation unless contact is whitelisted.',
     },
     {
@@ -381,7 +201,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       area: 'Calendar, Reminders & Files',
       capabilities: 'Schedule appointments, manage project reminders, and organize workspace documents.',
       accessTier: 'Standard Permission',
-      enabled: true,
+      enabled: false,
       securityImplication: 'Restricted to designated Jerry workspace folders and authorized calendars.',
     },
     {
@@ -403,22 +223,5 @@ export const INITIAL_JERRY_STATE: JerryState = {
         'Device Owner or Root access alters OS security boundaries, may void manufacturer warranty, and requires explicit hardware owner confirmation.',
     },
   ],
-  selfUpgrades: [
-    {
-      id: 'upg-seed-1',
-      prompt: 'Build a Python fuel-surcharge variance detector for carrier bills of lading.',
-      language: 'Python',
-      targetModule: 'Jerry Business',
-      title: 'Carrier Fuel Surcharge Variance Calculator',
-      summary: 'Checks billed diesel surcharge percentages against DOE regional index thresholds and flags overbillings above 2.5%.',
-      code: `def detect_fuel_variance(billed_pct: float, benchmark_pct: float, base_freight_usd: float) -> dict:\n    variance_pct = round(billed_pct - benchmark_pct, 2)\n    overcharge_usd = round(max(0.0, (variance_pct / 100.0) * base_freight_usd), 2)\n    return {\n        "flagged": variance_pct > 2.5,\n        "variance_pct": variance_pct,\n        "recoverable_usd": overcharge_usd,\n    }`,
-      testCode: `assert detect_fuel_variance(24.0, 19.5, 2000.0)["flagged"] is True\nassert detect_fuel_variance(24.0, 19.5, 2000.0)["recoverable_usd"] == 90.0\nassert detect_fuel_variance(20.0, 19.5, 2000.0)["flagged"] is False`,
-      securityAuditPassed: true,
-      securityAuditNotes: 'Pure calculation module; zero external network writes or security policy modifications.',
-      testStatus: 'passed',
-      testReport: '3/3 deterministic assertions verified; security policy invariants preserved.',
-      approvalStatus: 'awaiting_permission',
-      createdAt: '2026-11-12T15:30:00Z',
-    },
-  ],
+  selfUpgrades: [],
 };
