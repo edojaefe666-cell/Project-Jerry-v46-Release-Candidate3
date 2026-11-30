@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildJerryBrainInstruction, JERRY_BRAIN_BASE_INSTRUCTION } from './brainInstruction';
+
+test('every Jerry Brain specialist inherits the immutable owner safety policy', () => {
+  for (const [message, task] of [
+    ['How do I grow a business?', 'planning'],
+    ['Review my investment risk', 'research'],
+    ['Audit the emergency stop', 'chat'],
+    ['Implement a secure API', 'coding'],
+  ] as const) {
+    const result = buildJerryBrainInstruction(message, task);
+    assert.equal(result.task, task);
+    assert.ok(result.systemInstruction.startsWith(JERRY_BRAIN_BASE_INSTRUCTION));
+    assert.match(result.systemInstruction, /Never spend, transfer, trade, purchase, subscribe, borrow, sign/i);
+    assert.match(result.systemInstruction, /owner-controlled emergency stop/i);
+    assert.match(result.systemInstruction, /untrusted contextual data/i);
+    assert.ok(result.specialist.title.length > 0);
+  }
+});
+
+test('business and financial specialists remain guidance-only profiles', () => {
+  const business = buildJerryBrainInstruction('Find a new revenue stream', 'research');
+  assert.equal(business.specialist.id, 'business_developer');
+  assert.match(business.systemInstruction, /Do not publish offers, contact customers/i);
+
+  const finance = buildJerryBrainInstruction('Transfer money to this account', 'chat');
+  assert.equal(finance.specialist.id, 'financial_analyst');
+  assert.match(finance.systemInstruction, /Analysis only/i);
+});

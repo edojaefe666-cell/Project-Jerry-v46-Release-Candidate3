@@ -85,7 +85,7 @@ export async function createDurableEngineeringWorkItem(
     throw new Error('A valid task title, description and specialist role are required.');
   }
   const needsApproval = Boolean(input.approvalRequired) ||
-    /(?:deploy|production|purchase|subscription|payment|external|delete|migration|credential|account|publish|public release)/i
+    /(?:deploy|production|purchase|subscription|payment|external|delete|migration|credential|account|publish|public release|invest|trade|borrow|transfer|send funds|buy|sell|withdraw|deposit|spend|financial commitment|budget)/i
       .test(`${title} ${description}`);
   return db.transaction(async (tx) => {
     const project = await tx.select({ id: engineeringProjects.id })
@@ -191,6 +191,13 @@ export async function setDurableWorkStatus(
     }
     if (item.status === 'awaiting_approval' && status === 'queued') {
       throw new Error('Pending work requires a separate owner approval decision.');
+    }
+    const ownerTransitionAllowed =
+      item.status === status ||
+      (item.status === 'queued' && status === 'paused') ||
+      ((item.status === 'paused' || item.status === 'interrupted') && status === 'queued');
+    if (!ownerTransitionAllowed) {
+      throw new Error('The owner dashboard cannot change worker-managed execution transitions.');
     }
     const updated = await tx.update(engineeringWorkItems).set({ status, updatedAt: now() })
       .where(and(eq(engineeringWorkItems.id, workItemId), eq(engineeringWorkItems.userId, user.id))).returning();
