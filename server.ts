@@ -91,6 +91,7 @@ import {
   consumeDeviceApprovalChallengeAndApproveForUser,
 } from './src/db/deviceApprovalChallengeStore.ts';
 import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
+import { buildAutonomousTaskApprovalScopeHash } from './src/lib/taskApproval.ts';
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
@@ -3100,15 +3101,31 @@ async function startServer() {
         res.status(400).json({ error: 'Invalid approval request.' });
         return;
       }
-      const payload = { kind: input.kind, subjectId: input.subjectId.trim(), title: input.title.trim(), reason: input.reason.trim() };
-      const command = `approval-create:${JSON.stringify(payload)}`;
+      const requestedPayload = { kind: input.kind, subjectId: input.subjectId.trim(), title: input.title.trim(), reason: input.reason.trim() };
+      const command = `approval-create:${JSON.stringify(requestedPayload)}`;
       const result = await runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
-        const subjectExists = payload.kind === 'autonomous_task'
-          ? current.tasks.some((item) => item.id === payload.subjectId)
-          : payload.kind === 'self_upgrade'
-            ? (current.selfUpgrades ?? []).some((item) => item.id === payload.subjectId)
-            : (current.transactions ?? []).some((item) => item.id === payload.subjectId);
-        if (!subjectExists) throw new Error('Approval subject not found in the authenticated workspace.');
+        let payload: typeof requestedPayload & { scopeHash?: string } = requestedPayload;
+        if (requestedPayload.kind === 'autonomous_task') {
+          const task = current.tasks.find((item) => item.id === requestedPayload.subjectId);
+          if (!task) throw new Error('Approval subject not found in the authenticated workspace.');
+          if (task.status !== 'awaiting_approval' || !task.requiresApproval) {
+            throw new Error('Only tasks explicitly waiting for owner approval may receive a task approval request.');
+          }
+          if (!Number.isFinite(task.financialImpactUsd) || task.financialImpactUsd !== 0) {
+            throw new Error('This task has a financial commitment. It requires a separate exact-scope approval with recipient, amount and purpose; generic task approval is blocked.');
+          }
+          payload = {
+            ...requestedPayload,
+            title: task.title,
+            reason: `Owner review of task purpose: ${task.description}. Financial commitment: USD 0.00. Approval is limited to this unchanged task and does not authorize spending.`,
+            scopeHash: buildAutonomousTaskApprovalScopeHash(task),
+          };
+        } else {
+          const subjectExists = requestedPayload.kind === 'self_upgrade'
+            ? (current.selfUpgrades ?? []).some((item) => item.id === requestedPayload.subjectId)
+            : (current.transactions ?? []).some((item) => item.id === requestedPayload.subjectId);
+          if (!subjectExists) throw new Error('Approval subject not found in the authenticated workspace.');
+        }
         // One pending approval per subject and kind prevents retries with a new key
         // from creating multiple simultaneous approval records.
         const existing = (current.approvals ?? []).find((item) => item.kind === payload.kind && item.subjectId === payload.subjectId && item.decision === 'pending');
@@ -3153,6 +3170,14 @@ async function startServer() {
         const target = approvals.find((item) => item.id === approvalId);
         if (!target) throw new Error('Approval request not found.');
         if (target.decision !== 'pending') throw new Error(`Approval already resolved as ${target.decision}.`);
+        if (target.kind === 'autonomous_task') {
+          const task = current.tasks.find((item) => item.id === target.subjectId);
+          if (!task || task.status !== 'awaiting_approval' || !task.requiresApproval ||
+              !target.scopeHash || buildAutonomousTaskApprovalScopeHash(task) !== target.scopeHash ||
+              task.financialImpactUsd !== 0) {
+            throw new Error('Task approval scope is stale or no longer eligible. No task status was changed; create a new reviewed request.');
+          }
+        }
         const decidedAt = new Date().toISOString();
         const updatedApprovals = approvals.map((item) => item.id === approvalId ? { ...item, decision: decision as 'approved' | 'rejected', decidedAt } : item);
         const transactions = (current.transactions ?? []).map((tx) =>
