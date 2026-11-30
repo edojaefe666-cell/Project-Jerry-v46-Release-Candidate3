@@ -42,7 +42,7 @@ test('records alerts without sources as explicitly uncorroborated instead of fai
 
 test('uses deterministic memory identity and rejects duplicate alert IDs', () => {
   const first = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1')[0];
-  const second = buildOpportunityAlertEvidenceEntries([alert()])[0];
+  const second = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1')[0];
   assert.equal(first.id, second.id);
   assert.notEqual(first.id, buildOpportunityAlertEvidenceEntries([alert()], 'owner-2')[0].id);
   assert.equal(first.content, second.content);
@@ -53,7 +53,7 @@ test('rejects unsafe source URLs and bounded malformed evidence records', () => 
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({
     sourceReferences: [{ title: 'Unsafe', uri: 'javascript:alert(1)', publishedDate: null }],
   })], 'owner-1'), /safely recorded/);
-  const [entry] = buildOpportunityAlertEvidenceEntries([alert()]);
+  const [entry] = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1');
   assert.equal(parseOpportunityAlertEvidenceEntry({ ...entry, content: '{broken' }), null);
   assert.equal(parseOpportunityAlertEvidenceEntry({ ...entry, content: 'x'.repeat(64_001) }), null);
   assert.equal(parseOpportunityAlertEvidenceEntry({ ...entry, tags: ['unrelated'] }), null);
