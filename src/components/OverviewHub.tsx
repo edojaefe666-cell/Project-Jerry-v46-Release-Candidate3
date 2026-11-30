@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -82,7 +82,7 @@ export function OverviewHub({
   const [opportunityHistory, setOpportunityHistory] = useState<OpportunityEvidenceHistoryResponse | null>(null);
   const [opportunityHistoryLoading, setOpportunityHistoryLoading] = useState(false);
   const [opportunityHistoryError, setOpportunityHistoryError] = useState<string | null>(null);
-  const loadOpportunityHistory = async (signal?: AbortSignal) => {
+  const loadOpportunityHistory = useCallback(async (signal?: AbortSignal) => {
     setOpportunityHistoryLoading(true);
     setOpportunityHistoryError(null);
     try {
@@ -95,12 +95,12 @@ export function OverviewHub({
     } finally {
       if (!signal?.aborted) setOpportunityHistoryLoading(false);
     }
-  };
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     void loadOpportunityHistory(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [loadOpportunityHistory]);
   const wealthReport = buildWealthOperatingReport(state, state.productiveAssets ?? []);
   const portfolio = calculateUnifiedPortfolio(
     state.walletAssets,
