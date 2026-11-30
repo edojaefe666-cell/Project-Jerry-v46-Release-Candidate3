@@ -36,6 +36,9 @@ test('market validation searches globally specified target market and compares U
   assert.equal(report.assumptionComparison.length, 4);
   assert.ok(report.assumptionComparison.every((item) => item.evidenceConfidence === 'low' || item.evidenceConfidence === 'moderate'));
   assert.ok(report.assumptionComparison.every((item) => item.evidenceScore >= 0 && item.conflictCount >= 0));
+  assert.ok(report.assumptionComparison.every((item) => item.reviewStatus === 'owner_review_required'));
+  assert.ok(report.assumptionComparison.every((item) => item.evidenceExcerpts.length > 0));
+  assert.ok(report.assumptionComparison[0].evidenceExcerpts[0].excerpt.length <= 700);
   assert.equal(report.marketComparisons.length, 2);
   assert.equal(report.marketComparisons[0].coverage, 'limited_source_leads');
   assert.equal(report.marketComparisons[1].coverage, 'limited_source_leads');
@@ -58,6 +61,8 @@ test('missing sources leave assumptions untested, not disproved', async () => {
   });
   assert.equal(report.status, 'no_sources');
   assert.equal(report.assumptionComparison[0].comparison, 'no_comparable_source_leads');
+  assert.equal(report.assumptionComparison[0].reviewStatus, 'untested_no_source_leads');
+  assert.equal(report.assumptionComparison[0].evidenceExcerpts.length, 0);
   assert.match(report.assumptionComparison[0].note, /not disproved/);
 });
 
