@@ -78,3 +78,15 @@ test('extracts EPUB chapters in spine order from compressed XHTML', () => {
   const result = extractBookDocument({ bytes, fileName: 'book.epub', contentType: 'application/epub+zip' });
   assert.ok(result.text.indexOf('Second chapter') < result.text.indexOf('First chapter'));
 });
+
+test('rejects unsupported ZIP compression instead of silently claiming complete book coverage', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const centralOffset = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(centralOffset >= 0);
+  bytes.writeUInt16LE(99, 8);
+  bytes.writeUInt16LE(99, centralOffset + 10);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /Unsupported book archive compression method 99/);
+});
