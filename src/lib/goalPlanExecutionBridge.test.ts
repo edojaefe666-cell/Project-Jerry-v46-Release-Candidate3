@@ -115,3 +115,50 @@ test('rejects cyclic dependencies and identifier collisions', () => {
     now: () => '2026-11-29T12:00:00.000Z',
   }), /unique non-empty strings/);
 });
+
+
+test('financial synonyms, external side effects and unclassified operations fail closed', () => {
+  const plan = sourcePlan();
+  const steps = plan.phases[1].milestones[0].tasks[0].subtasks[0].actionSteps;
+  steps.push({
+    title: 'Send crypto to an exchange wallet',
+    tools: ['Wallet provider'],
+    resources: ['Exchange deposit address'],
+    instructions: 'Prepare the transfer details only.',
+    dependencies: ['Draft market summary'],
+    deadline: '2026-12-20',
+    completionCheck: 'Transfer is not made without exact owner approval.',
+  });
+  steps.push({
+    title: 'Post a public business announcement',
+    tools: ['Social media'],
+    resources: ['Draft announcement'],
+    instructions: 'Prepare the post only.',
+    dependencies: ['Draft market summary'],
+    deadline: '2026-12-21',
+    completionCheck: 'No public post is made without approval.',
+  });
+  steps.push({
+    title: 'Run a remote shell command',
+    tools: ['SSH terminal'],
+    resources: ['Production server'],
+    instructions: 'Inspect the host.',
+    dependencies: ['Draft market summary'],
+    deadline: '2026-12-22',
+    completionCheck: 'Command execution scope is reviewed.',
+  });
+  const draft = createExecutionDraftFromGoalPlan(plan, options());
+  const financial = draft.tasks.find((task) => task.title.startsWith('Send crypto'))!;
+  const external = draft.tasks.find((task) => task.title.startsWith('Post a public'))!;
+  const unknown = draft.tasks.find((task) => task.title.startsWith('Run a remote'))!;
+  assert.equal(financial.kind, 'financial');
+  assert.equal(financial.requiresApproval, true);
+  assert.equal(financial.status, 'awaiting_approval');
+  assert.equal(external.kind, 'external_action');
+  assert.equal(external.requiresApproval, true);
+  assert.equal(external.status, 'awaiting_approval');
+  assert.equal(unknown.kind, 'operations');
+  assert.equal(unknown.requiresApproval, true);
+  assert.equal(unknown.status, 'awaiting_approval');
+  assert.match(unknown.approvalReason ?? '', /not classified as a known low-risk autonomous activity/);
+});
