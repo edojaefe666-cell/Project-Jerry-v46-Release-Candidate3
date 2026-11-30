@@ -4309,11 +4309,13 @@ async function startServer() {
       // before writing the new one. Search failure does not invent a comparison.
       let evidenceLineage: ReturnType<typeof compareOpportunityAlertEvidence>[] = [];
       let evidenceLineageAvailable = true;
+      let evidenceHistoryMayBeTruncated = false;
       try {
         const previousEntries = await searchMemoryForUser(
           req.user!.uid, email,
           { query: 'opportunity', category: 'lesson', area: 'knowledge_experience', limit: 1000 },
         );
+        evidenceHistoryMayBeTruncated = previousEntries.length === 1000;
         const previousRecords = previousEntries.flatMap(entry => {
           const record = parseOpportunityAlertEvidenceEntry(entry);
           return record ? [record] : [];
@@ -4384,6 +4386,7 @@ async function startServer() {
         sources: result.sources,
         evidenceLineage,
         evidenceLineageAvailable,
+        evidenceHistoryMayBeTruncated,
       }));
     } catch (error) {
       if (execution.signal.aborted) { if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research request cancelled.' }); return; }
