@@ -4,6 +4,7 @@ import {
   doublePrecision,
   integer,
   index,
+  primaryKey,
   jsonb,
   pgTable,
   serial,
@@ -80,7 +81,7 @@ export const jerryAgents = pgTable('jerry_agents', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
-  tenantAgentPrimary: uniqueIndex('jerry_agents_tenant_agent_unique').on(table.tenantId, table.agentId),
+  tenantAgentPrimary: primaryKey({ columns: [table.tenantId, table.agentId] }),
   tenantAgentKeyUnique: uniqueIndex('jerry_agents_tenant_agent_key_unique').on(table.tenantId, table.agentKey),
   tenantStatusUpdatedIndex: index('jerry_agents_tenant_status_updated_idx').on(table.tenantId, table.status, table.updatedAt),
 }));
