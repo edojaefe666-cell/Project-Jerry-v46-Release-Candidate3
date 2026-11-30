@@ -493,18 +493,16 @@ export default function App() {
     }
 
     const results = chosen.map((item) => executeLearnedDiscovery(item, nowIso));
-    const totalEarnedUsd = results.reduce((sum, r) => sum + r.earnedUsd, 0);
+    const totalPotentialUsd = results.reduce((sum, r) => sum + r.estimatedDailyProfitPotentialUsd, 0);
     const updatedMap = new Map(results.map((r) => [r.updatedDiscovery.id, r.updatedDiscovery]));
-    const combinedTodayUsd = Math.round((growth.todayProfitUsd + totalEarnedUsd) * 100) / 100;
-    const beatByUsd = Math.round((combinedTodayUsd - growth.previousDayProfitUsd) * 100) / 100;
 
     commitState((prev) => ({
       ...prev,
       lastDailyProfitRunDate: todayIso,
       dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => updatedMap.get(d.id) ?? d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+$${totalEarnedUsd.toLocaleString()} estimated)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +$${totalEarnedUsd.toLocaleString()} USD (${beatByUsd >= 0 ? `+$${beatByUsd.toLocaleString()} above previous-day benchmark` : 'progressing toward daily growth target'}). No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+${totalPotentialUsd.toLocaleString()} potential)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +${totalPotentialUsd.toLocaleString()} USD. Verified realized revenue today remains +${growth.todayProfitUsd.toLocaleString()} USD; estimated potential is not counted toward realized profit or growth targets. No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
     }));
-    return `Executed ${chosen.length} learned ways (estimated +$${totalEarnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
+    return `Executed ${chosen.length} learned ways (estimated +${totalPotentialUsd.toLocaleString()}/day potential; verified realized revenue remains +${growth.todayProfitUsd.toLocaleString()}; no settlement recorded).`;
   };
 
   const handleQueueDiscoveryTask = (discovery: DailyMoneyDiscovery): { ok: boolean; error?: string } => {
