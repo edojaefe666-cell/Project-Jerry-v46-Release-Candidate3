@@ -38,6 +38,21 @@ test('fresh Jerry workspace contains no fabricated completed work or earnings cl
   assert.deepEqual(state.opportunityAlerts, []);
 });
 
+test('public wallet report template contains no fabricated balances or transactions', () => {
+  const report = JSON.parse(readFileSync(new URL('../../public/assets/aistudio/jerry-wallet-financial-report_24f05a38.json', import.meta.url), 'utf8')) as {
+    status: string; unifiedBalanceUsd: number; builtInBalanceUsd: number; externalBalanceUsd: number;
+    monthlyNetProfitUsd: number; assets: unknown[]; transactions: unknown[]; notice: string;
+  };
+  assert.equal(report.status, 'empty_unverified_template');
+  assert.equal(report.unifiedBalanceUsd, 0);
+  assert.equal(report.builtInBalanceUsd, 0);
+  assert.equal(report.externalBalanceUsd, 0);
+  assert.equal(report.monthlyNetProfitUsd, 0);
+  assert.deepEqual(report.assets, []);
+  assert.deepEqual(report.transactions, []);
+  assert.match(report.notice, /No wallet balance, ownership, transaction, or revenue has been verified/);
+});
+
 test('daily profit autopilot never invents a revenue estimate', () => {
   const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 
