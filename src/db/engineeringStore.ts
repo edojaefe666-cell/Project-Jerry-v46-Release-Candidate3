@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { db } from './index.ts';
 import {
@@ -147,11 +147,13 @@ export async function setDurableWorkDependencies(
     const item = itemRows[0];
     if (!item) throw new Error('Work item not found.');
     const all = await tx.select().from(engineeringWorkDependencies)
-      .where(and(eq(engineeringWorkDependencies.userId, user.id), eq(engineeringWorkDependencies.projectId, item.projectId)));
+      .where(and(eq(engineeringWorkDependencies.userId, user.id), eq(engineeringWorkDependencies.projectId, item.projectId)))
+      .limit(2501);
+    if (all.length > 2500) throw new Error('Project dependency graph exceeds its safety limit.');
     const proposed = new Set(dependencyIds);
     const targetRows = dependencyIds.length ? await tx.select({ id: engineeringWorkItems.id, projectId: engineeringWorkItems.projectId })
       .from(engineeringWorkItems)
-      .where(and(eq(engineeringWorkItems.userId, user.id), eq(engineeringWorkItems.projectId, item.projectId))) : [];
+      .where(and(eq(engineeringWorkItems.userId, user.id), eq(engineeringWorkItems.projectId, item.projectId), inArray(engineeringWorkItems.id, dependencyIds))) : [];
     const existingIds = new Set(targetRows.map(row => row.id));
     for (const dependencyId of dependencyIds) {
       if (dependencyId === workItemId || !existingIds.has(dependencyId)) {
