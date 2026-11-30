@@ -1,0 +1,74 @@
+import { createHash } from 'node:crypto';
+import type { MemoryEntry, OpportunityAlert } from './types.ts';
+
+/**
+ * Converts persisted Opportunity Radar alerts into searchable, owner-scoped
+ * evidence records. It deliberately does not infer signal direction, strength,
+ * confidence, profitability, or truth from narrative fields.
+ */
+export function buildOpportunityAlertEvidenceEntries(
+  alerts: readonly OpportunityAlert[],
+): MemoryEntry[] {
+  if (!Array.isArray(alerts) || alerts.length > 20) {
+    throw new Error('Opportunity evidence batch must contain at most 20 alerts.');
+  }
+  const seen = new Set<string>();
+  return alerts.map((alert, index) => {
+    if (!alert || typeof alert.id !== 'string' || !/^[a-zA-Z0-9._:-]{1,160}$/.test(alert.id) ||
+        seen.has(alert.id) || typeof alert.title !== 'string' || !alert.title.trim() ||
+        alert.title.length > 240 || typeof alert.interestTopic !== 'string' ||
+        !alert.interestTopic.trim() || alert.interestTopic.length > 240 ||
+        !['Business', 'Investment'].includes(alert.kind) ||
+        typeof alert.createdAt !== 'string' || Number.isNaN(Date.parse(alert.createdAt)) ||
+        !Array.isArray(alert.sourceReferences) || alert.sourceReferences.length < 1 ||
+        alert.sourceReferences.length > 10 ||
+        alert.sourceReferences.some((source) => {
+          if (!source || typeof source.title !== 'string' || !source.title.trim() ||
+              typeof source.uri !== 'string' || source.uri.length > 2048) return true;
+          try {
+            const url = new URL(source.uri);
+            return url.protocol !== 'https:' || Boolean(url.username || url.password);
+          } catch { return true; }
+        })) {
+      throw new Error(`Opportunity alert ${index + 1} cannot be safely recorded as evidence.`);
+    }
+    seen.add(alert.id);
+    const record = {
+      recordType: 'opportunity_radar_evidence',
+      alertId: alert.id,
+      topic: alert.interestTopic,
+      title: alert.title,
+      kind: alert.kind,
+      summary: alert.summary,
+      profitabilityAnalysis: alert.profitabilityAnalysis,
+      riskAnalysis: alert.riskAnalysis,
+      estimatedCapitalUsd: alert.estimatedCapitalUsd,
+      capitalFit: alert.capitalFit ?? null,
+      sourceSupportedObservations: alert.sourceSupportedObservations ?? [],
+      estimatesAndAssumptions: alert.estimatesAndAssumptions ?? [],
+      sourceReferences: alert.sourceReferences.map((source) => ({
+        title: source.title,
+        uri: source.uri,
+        publishedDate: source.publishedDate,
+      })),
+      evidenceStatus: alert.evidenceStatus ?? 'source_referenced_model_analysis_not_independently_verified',
+      recordedAt: new Date(alert.createdAt).toISOString(),
+      limitations: [
+        'Retrieved source references preserve provenance; they do not independently verify source authenticity or claim truth.',
+        'Model-generated opportunity analysis and estimates are not independently verified facts.',
+        'No calibrated signal direction, strength, confidence, probability, or profitability result is inferred by this record.',
+        'This record does not authorize investment, spending, borrowing, outreach, or any external action.',
+      ],
+    };
+    const id = `opportunity-evidence-${createHash('sha256').update(alert.id).digest('hex')}`;
+    return {
+      id,
+      category: 'lesson',
+      area: 'knowledge_experience',
+      title: `Opportunity research evidence: ${alert.title}`.slice(0, 240),
+      content: JSON.stringify(record),
+      tags: ['research', 'opportunity-radar', 'evidence-record', 'phase-6'],
+      createdAt: new Date(alert.createdAt).toISOString(),
+    };
+  });
+}
