@@ -83,7 +83,7 @@ jobs:
       - name: Deterministic business feasibility and unit economics gate
         env:
           NODE_ENV: test
-        run: node --import tsx --test src/lib/businessFeasibilityEngine.test.ts
+        run: node --import tsx --test src/lib/businessFeasibilityEngine.test.ts src/lib/opportunityFeasibility.test.ts
       - name: Dedicated PostgreSQL tenant-isolated agent registry gate
         env:
           NODE_ENV: test
