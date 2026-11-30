@@ -126,9 +126,8 @@ export async function runMarketValidationSpecialist(
     };
   });
   const marketComparisons = input.compareMarkets!.map((market) => {
-    const escaped = market.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
-    const matcher = new RegExp(escaped, 'i');
-    const matching = research.sources.filter((source) => matcher.test(`${source.title} ${source.content}`));
+    const marketToken = market.toLocaleLowerCase();
+    const matching = research.sources.filter((source) => `${source.title} ${source.content}`.toLocaleLowerCase().includes(marketToken));
     return {
       market,
       coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const,
