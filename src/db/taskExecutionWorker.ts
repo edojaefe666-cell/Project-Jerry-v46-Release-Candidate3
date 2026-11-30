@@ -514,9 +514,10 @@ export async function recoverExpiredTaskExecutions(
         consumed_at: Date | null;
         reservation_id: string | null;
         scope_hash: string | null;
-        created_at: Date;
+        expired: boolean;
       }>(
-        `SELECT status,consumed_at,reservation_id,scope_hash,created_at
+        `SELECT status,consumed_at,reservation_id,scope_hash,
+                created_at <= clock_timestamp() - interval '15 minutes' AS expired
          FROM jerry_security_approvals
          WHERE id=$1 AND owner_uid=$2
          FOR UPDATE`,
@@ -526,7 +527,7 @@ export async function recoverExpiredTaskExecutions(
       const stillInvalid = !approvalRow ||
         approvalRow.status !== 'approved' ||
         approvalRow.consumed_at !== null ||
-        new Date(approvalRow.created_at).getTime() <= Date.now() - 15 * 60_000 ||
+        approvalRow.expired ||
         approvalRow.reservation_id !== row.approval_reservation_id ||
         approvalRow.scope_hash !== row.approval_scope_sha256;
       if (!stillInvalid) {
