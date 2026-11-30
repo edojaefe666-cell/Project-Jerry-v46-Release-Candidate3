@@ -64,6 +64,7 @@ export function createResearchMemoryId(input: {
       evidenceQuote: context.evidenceQuote,
       contextBefore: context.contextBefore,
       contextAfter: context.contextAfter,
+      contextFlags: [...context.contextFlags].sort(),
     })).sort((a, b) => a.sourceUrl.localeCompare(b.sourceUrl) || a.evidenceQuote.localeCompare(b.evidenceQuote)),
   })).sort((a, b) => a.claim.localeCompare(b.claim));
   const digest = createHash('sha256')
@@ -150,12 +151,15 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         typeof context.evidenceQuote === 'string' && context.evidenceQuote.length >= 12 && context.evidenceQuote.length <= 1_000 &&
         typeof context.contextBefore === 'string' && context.contextBefore.length <= 400 &&
         typeof context.contextAfter === 'string' && context.contextAfter.length <= 400 &&
+        Array.isArray(context.contextFlags) && context.contextFlags.length <= 4 &&
+        context.contextFlags.every(flag => ['nearby_negation','qualification','uncertainty','exception_or_contrast'].includes(flag)) &&
         (claim.supportingSourceUrls.includes(context.sourceUrl) || claim.contradictingSourceUrls.includes(context.sourceUrl))
       ).slice(0, 20).map(context => ({
         sourceUrl: context.sourceUrl,
         evidenceQuote: context.evidenceQuote,
         contextBefore: context.contextBefore,
         contextAfter: context.contextAfter,
+        contextFlags: [...context.contextFlags],
       })),
     };
   });
