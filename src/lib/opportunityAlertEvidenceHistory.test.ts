@@ -41,7 +41,7 @@ test('records alerts without sources as explicitly uncorroborated instead of fai
 });
 
 test('uses deterministic memory identity and rejects duplicate alert IDs', () => {
-  const first = buildOpportunityAlertEvidenceEntries([alert()])[0];
+  const first = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1')[0];
   const second = buildOpportunityAlertEvidenceEntries([alert()])[0];
   assert.equal(first.id, second.id);
   assert.notEqual(first.id, buildOpportunityAlertEvidenceEntries([alert()], 'owner-2')[0].id);
