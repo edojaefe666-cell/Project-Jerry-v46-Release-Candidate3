@@ -48,9 +48,9 @@ export function convertMarketPriceToUsd(
       typeof observation.label !== 'string' || !observation.label.trim() || observation.label.length > 180 ||
       !validHttpsUrl(observation.sourceUrl)) throw new Error('Market price observation is invalid.');
   if (!rate || !Number.isFinite(rate.usdPerUnit) || rate.usdPerUnit <= 0 || rate.usdPerUnit > 1_000_000 ||
-      typeof rate.rateDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rate.rateDate) ||
+      !isIsoCalendarDate(rate.rateDate) ||
       !validHttpsUrl(rate.sourceUrl)) throw new Error('Dated FX rate is invalid.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) || !Number.isFinite(Date.parse(asOfDate + 'T00:00:00Z'))) {
+  if (!isIsoCalendarDate(asOfDate)) {
     throw new Error('FX comparison date is invalid.');
   }
   const rateTime = Date.parse(rate.rateDate + 'T00:00:00Z');
