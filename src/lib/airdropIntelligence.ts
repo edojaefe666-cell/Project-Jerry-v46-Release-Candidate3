@@ -65,12 +65,23 @@ export function createParticipationApproval(input:AirdropParticipationApproval,n
 }
 export function authorizeAirdropTask(program:AirdropProgram,taskId:string,approval:AirdropParticipationApproval,now=new Date()):AirdropTask {
  if(approval.ownerApproved!==true||approval.programId!==program.id) throw new Error('Owner approval must match this exact airdrop program.');
- if(Date.parse(approval.expiresAt)<=now.getTime()) throw new Error('Airdrop participation approval has expired.');
+ const expiry=Date.parse(approval.expiresAt);
+ if(!Number.isFinite(expiry)||expiry<=now.getTime()) throw new Error('Airdrop participation approval has expired or has an invalid expiry.');
+ if(!Array.isArray(approval.allowedTaskIds)||!approval.allowedTaskIds.length||
+    !finite(approval.maxOffchainCost)||approval.maxOffchainCost<0||!approval.currency.trim()) {
+  throw new Error('Airdrop participation approval has invalid task scope or cost limits.');
+ }
  if(!approval.allowedTaskIds.includes(taskId)) throw new Error('This task is outside the owner-approved participation scope.');
  const task=program.tasks.find(t=>t.id===taskId);
  if(!task) throw new Error('Airdrop task was not found in the approved program.');
- if(['wallet_connect','wallet_signature','token_approval','onchain_transaction','deposit'].includes(task.kind)) throw new Error('Wallet connection, signatures, token approvals, transactions and deposits are blocked here; require a separate secure owner-controlled workflow.');
- if(task.estimatedCost>approval.maxOffchainCost) throw new Error('Task cost exceeds the approved off-chain cost cap.');
+ const blockedKinds:AirdropTaskKind[]=['wallet_connect','wallet_signature','token_approval','onchain_transaction','deposit'];
+ if(blockedKinds.includes(task.kind)) throw new Error('Wallet connection, signatures, token approvals, transactions and deposits are blocked here; require a separate secure owner-controlled workflow.');
+ const approvedTasks=approval.allowedTaskIds.map(id=>program.tasks.find(candidate=>candidate.id===id));
+ if(approvedTasks.some(candidate=>!candidate)) throw new Error('The approved task scope contains a task not present in this program.');
+ const executableTasks=approvedTasks.filter((candidate):candidate is AirdropTask=>Boolean(candidate&&!blockedKinds.includes(candidate.kind)));
+ if(executableTasks.some(candidate=>candidate.currency!==approval.currency)) throw new Error('All approved off-chain task costs must use the approval currency.');
+ const totalEstimatedCost=executableTasks.reduce((sum,candidate)=>sum+candidate.estimatedCost,0);
+ if(totalEstimatedCost>approval.maxOffchainCost) throw new Error('Total approved task cost exceeds the approved off-chain cost cap.');
  if(program.status!=='active') throw new Error('Only currently active programs may be participated in.');
  return task;
 }
