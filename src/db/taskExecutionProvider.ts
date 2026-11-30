@@ -121,6 +121,46 @@ export function validateProviderResultMetadata(value: unknown): Record<string, u
   return safe;
 }
 
+/**
+ * Stop waiting when execution authority is revoked, even if an adapter ignores
+ * AbortSignal. The underlying provider promise is still observed so a late
+ * rejection cannot become unhandled. A late receipt is deliberately ignored:
+ * after cancellation the caller must quarantine the outcome for reconciliation.
+ */
+export async function awaitProviderResultOrAbort<T>(
+  operation: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('Provider operation was aborted.');
+  }
+
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (complete: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      complete();
+    };
+    const onAbort = () => finish(() => reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new Error('Provider operation was aborted.'),
+    ));
+
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(operation).then(
+      value => finish(() => resolve(value)),
+      error => finish(() => reject(error)),
+    );
+    // Close the race between the initial check and listener registration.
+    if (signal.aborted) onAbort();
+  });
+}
+
 function safeFailureCode(error: unknown): string {
   const raw = error instanceof Error ? error.name : 'provider_error';
   return raw.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100) || 'provider_error';
@@ -375,10 +415,14 @@ export async function runClaimedTaskExecution(
     }
 
     providerInvoked = true;
-    const receipt = await provider.execute({
+    const providerOperation = provider.execute({
       executionId:claim.executionId,idempotencyKey:claim.idempotencyKey,
       action:claim.action,payload:claim.payload,signal:guard.signal,
     });
+    // Do not let a non-cooperative adapter pin the worker forever. This only
+    // stops Jerry waiting; it cannot prove the remote operation was cancelled.
+    // The catch path therefore records reconciliation_required after dispatch.
+    const receipt = await awaitProviderResultOrAbort(providerOperation,guard.signal);
     if (!receipt || typeof receipt.externalReference !== 'string' ||
         !receipt.externalReference.trim() || receipt.externalReference.length > 512) {
       throw new Error('Provider returned no valid stable external reference.');
