@@ -65,6 +65,13 @@ function annotationMatchesExplicitPolarity(
   return samePolarity ? supportsClaim : contradictsClaim;
 }
 
+export interface ResearchContextRecord {
+  sourceUrl: string;
+  evidenceQuote: string;
+  contextBefore: string;
+  contextAfter: string;
+}
+
 export interface ResearchReviewResult {
   topic: string;
   claims: FactVerificationResult[];
@@ -104,6 +111,7 @@ export function buildLiveResearchReview(input: {
         !Array.isArray(record.evidence) || record.evidence.length > 20) {
       throw new Error(`Research claim ${index + 1} is malformed.`);
     }
+    const contextualEvidence: ResearchContextRecord[] = [];
     const evidence = record.evidence.flatMap(item => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const annotation = item as Record<string, unknown>;
@@ -132,7 +140,8 @@ export function buildLiveResearchReview(input: {
         ...(publisherIdentity ? { publisherIdentity } : {}),
       }];
     });
-    return verifyResearchClaim({ claim: record.claim, evidence });
+    const verified = verifyResearchClaim({ claim: record.claim, evidence });
+    return { ...verified, contextualEvidence };
   });
   const memoryEntry = buildResearchMemoryEntry({
     id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims, retrievalSummary: input.retrievalSummary }),
