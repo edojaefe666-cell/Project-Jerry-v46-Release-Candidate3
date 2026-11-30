@@ -10,9 +10,22 @@ const claim = (text: string, assessment: FactVerificationResult['assessment']): 
   independentSourceCount: 0, staleSourceCount: 0, reasons: [],
 });
 const makeReview = (id: string, sources: Array<{ title: string; url: string; publishedDate: string | null; content: string }>,
-  claims: FactVerificationResult[], createdAt: string) => buildResearchMemoryEntry({
-  id, topic: 'Regional demand', createdAt, claims, sources,
-});
+  claims: FactVerificationResult[], createdAt: string,
+  retrieval?: { attempted: string[]; succeeded: string[] }) => {
+  const entry = buildResearchMemoryEntry({ id, topic: 'Regional demand', createdAt, claims, sources });
+  if (!retrieval) return entry;
+  const record = JSON.parse(entry.content);
+  record.retrievalSummary = {
+    providersAttempted: retrieval.attempted,
+    providersSucceeded: retrieval.succeeded,
+    providerFailures: retrieval.attempted.filter(id => !retrieval.succeeded.includes(id))
+      .map(providerId => ({ providerId, reason: 'provider_request_failed' })),
+  };
+  record.sourceManifest = record.sourceManifest.map((source: Record<string, unknown>, index: number) => ({
+    ...source, retrievedByProviders: [retrieval.succeeded[index % Math.max(1, retrieval.succeeded.length)]].filter(Boolean),
+  }));
+  return { ...entry, content: JSON.stringify(record) };
+};
 const oldSources = [
   { title: 'Market report', url: 'https://alpha.example/report', publishedDate: '2026-11-01', content: 'Original market size' },
   { title: 'Industry data', url: 'https://beta.example/data', publishedDate: '2026-11-02', content: 'Original industry data' },
@@ -139,4 +152,21 @@ test('never labels an unobserved prior conflict as resolved', () => {
   assert.equal(report.conflictChanges[0].status, 'not_observed_in_refresh');
   assert.equal(report.conflictChanges[0].currentStatus, null);
   assert.match(report.limitations.join(' '), /never resolved/i);
+});
+
+test('compares evidence coverage without treating provider count as publisher independence', () => {
+  const previous = makeReview('review-coverage-old', oldSources, oldClaims,
+    '2026-11-10T00:00:00.000Z', { attempted: ['tavily'], succeeded: ['tavily'] });
+  const refreshed = makeReview('review-coverage-new', newSources, newClaims,
+    '2026-11-25T00:00:00.000Z', { attempted: ['tavily', 'brave'], succeeded: ['tavily', 'brave'] });
+  const report = JSON.parse(buildResearchRefreshComparison({
+    previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }).content);
+  assert.equal(report.evidenceCoverageTrend.previous.sourceCount, 2);
+  assert.equal(report.evidenceCoverageTrend.current.sourceCount, 2);
+  assert.equal(report.evidenceCoverageTrend.previous.distinctPublisherDomains, 2);
+  assert.equal(report.evidenceCoverageTrend.current.distinctPublisherDomains, 2);
+  assert.equal(report.evidenceCoverageTrend.change.providersSucceeded, 1);
+  assert.equal(report.evidenceCoverageTrend.change.distinctPublisherDomains, 0);
+  assert.match(report.evidenceCoverageTrend.limitations.join(' '), /not independent publishers/i);
 });
