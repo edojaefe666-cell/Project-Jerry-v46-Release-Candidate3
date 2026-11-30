@@ -80,6 +80,10 @@ jobs:
           NODE_ENV: test
           JERRY_CAPABILITY_VERIFIER_SECRET: ci-only-research-capability-verifier-secret-32-bytes
         run: node --import tsx --test src/lib/researchIntelligenceSpecialist.test.ts src/lib/researchIntelligenceVerificationSuite.test.ts src/lib/researchMemoryArchive.test.ts src/lib/researchMemoryRetrieval.test.ts src/lib/researchAnalysisEngine.test.ts
+      - name: Deterministic business feasibility and unit economics gate
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test src/lib/businessFeasibilityEngine.test.ts
       - name: Dedicated PostgreSQL tenant-isolated agent registry gate
         env:
           NODE_ENV: test
