@@ -40,7 +40,7 @@ import { apiJson } from '../lib/apiClient';
 interface OpportunityEvidenceHistoryResponse {
   records: Array<{ alertId: string; title: string; topic: string; evidenceStatus: string; recordedAt: string }>;
   evidenceLineage: Array<{
-    alertId: string; previousRecordedAt: string; currentRecordedAt: string | null;
+    alertId: string; title: string; topic: string; previousRecordedAt: string; currentRecordedAt: string | null;
     changes: string[]; addedSourceUrls: string[]; removedSourceUrls: string[]; limitations: string[];
   }>;
   count: number; historyMayBeTruncated: boolean; ownerScoped: boolean;
@@ -216,7 +216,7 @@ export function OverviewHub({
             <div className="divide-y divide-slate-100">
               {opportunityHistory.evidenceLineage.slice(-5).reverse().map((item, index) => (
                 <div key={`${item.alertId}-${item.currentRecordedAt ?? item.previousRecordedAt}-${index}`} className="py-3 space-y-1">
-                  <p className="text-xs font-semibold text-slate-900">Opportunity {item.alertId.slice(0, 18)}</p>
+                  <p className="text-xs font-semibold text-slate-900">{item.title}</p><p className="text-[11px] text-slate-500">{item.topic}</p>
                   <p className="text-xs text-slate-700">{item.changes.map(change => change.replaceAll('_', ' ')).join(' · ')}</p>
                   <p className="text-[11px] text-slate-500">{item.addedSourceUrls.length} source(s) added · {item.removedSourceUrls.length} removed from this refresh</p>
                 </div>
