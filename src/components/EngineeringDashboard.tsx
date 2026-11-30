@@ -8,6 +8,7 @@ type WorkItem = { id: string; projectId: string; title: string; description: str
 type Checkpoint = { id: string; label: string; gitHead: string | null; createdAt: string };
 type AuditEntry = { id: string; event: string; details: string; createdAt: string };
 type ProjectDetail = { project: Project; workItems: WorkItem[]; checkpoints: Checkpoint[]; audit: AuditEntry[] };
+type OwnerApproval = { id: string; status: 'pending' | 'approved' | 'rejected'; consumedAt?: string };
 
 const statusStyle: Record<string, string> = {
   queued: 'border-sky-500/30 bg-sky-500/10 text-sky-200',
@@ -28,6 +29,7 @@ const dateText = (value: string) => {
 export function EngineeringDashboard() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [approvals, setApprovals] = useState<OwnerApproval[]>([]);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [executionBlocked, setExecutionBlocked] = useState<boolean | null>(null);
@@ -48,10 +50,12 @@ export function EngineeringDashboard() {
         apiJson<{ projects: Project[] }>('/api/engineering/projects'),
         apiJson<{ agents: Agent[] }>('/api/engineering/agents'),
         apiJson<{ executionBlocked?: boolean }>('/api/security/emergency-stop'),
+        apiJson<{ approvals: OwnerApproval[] }>('/api/security/approvals'),
       ]);
       setProjects(results[0].projects ?? []);
       setAgents(results[1].agents ?? []);
       setExecutionBlocked(Boolean(results[2].executionBlocked));
+      setApprovals(results[3].approvals ?? []);
       const nextId = preferredId || selectedId || results[0].projects?.[0]?.id || '';
       setSelectedId(nextId);
       if (nextId) setDetail(await apiJson<ProjectDetail>('/api/engineering/projects/' + encodeURIComponent(nextId)));
@@ -103,6 +107,27 @@ export function EngineeringDashboard() {
       });
       await refresh(selectedId);
     } catch (err) { setError(err instanceof Error ? err.message : 'Task update failed.'); }
+    finally { setBusy(false); }
+  };
+
+  const requestTaskApproval = async (item: WorkItem) => {
+    setBusy(true); setError('');
+    try {
+      await apiJson('/api/engineering/tasks/' + encodeURIComponent(item.id) + '/approval', { method: 'POST' });
+      await refresh(selectedId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Owner approval request failed.'); }
+    finally { setBusy(false); }
+  };
+
+  const releaseApprovedTask = async (item: WorkItem) => {
+    if (!item.approvalId) return;
+    setBusy(true); setError('');
+    try {
+      await apiJson('/api/engineering/tasks/' + encodeURIComponent(item.id) + '/release', {
+        method: 'POST', body: JSON.stringify({ approvalId: item.approvalId }),
+      });
+      await refresh(selectedId);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Approved task release failed.'); }
     finally { setBusy(false); }
   };
 
@@ -160,7 +185,21 @@ export function EngineeringDashboard() {
               {detail.workItems.map(item => <article key={item.id} className="rounded-xl border border-white/10 bg-slate-950/70 p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h5 className="break-words text-sm font-semibold text-white">{item.title}</h5><p className="mt-1 text-xs text-slate-400">{item.agentRole.replaceAll('_', ' ')} · {item.dependsOn.length} dependencies</p></div><span className={'rounded-full border px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ' + (statusStyle[item.status] ?? statusStyle.queued)}>{item.status.replaceAll('_', ' ')}</span></div>
                 <p className="mt-2 text-xs leading-5 text-slate-300">{item.description}</p>
-                {item.approvalRequired && <p className="mt-2 flex items-center gap-1 text-xs text-orange-200"><ShieldAlert size={13} /> Owner approval required</p>}
+                {item.approvalRequired && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-orange-200"><ShieldAlert size={13} /> Owner approval required
+                  {(() => {
+                    const approval = approvals.find(value => value.id === item.approvalId);
+                    if (item.status === 'awaiting_approval' && approval?.status === 'approved' && !approval.consumedAt) {
+                      return <button onClick={() => void releaseApprovedTask(item)} disabled={busy || executionBlocked !== false} className="rounded-lg border border-emerald-400/30 px-2.5 py-1.5 text-emerald-200 disabled:opacity-40">Release approved task</button>;
+                    }
+                    if (item.status === 'awaiting_approval' && approval?.status === 'pending') {
+                      return <span className="text-slate-400">Decision pending in Security Approvals</span>;
+                    }
+                    if (['awaiting_approval', 'paused', 'interrupted'].includes(item.status)) {
+                      return <button onClick={() => void requestTaskApproval(item)} disabled={busy} className="rounded-lg border border-orange-400/30 px-2.5 py-1.5 text-orange-200 disabled:opacity-40">{item.approvalId ? 'Request fresh approval' : 'Request owner approval'}</button>;
+                    }
+                    return null;
+                  })()}
+                </div>}
                 {item.verification && <p className="mt-2 text-xs text-emerald-200">Evidence: {item.verification}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {item.status === 'queued' && <button onClick={() => void changeStatus(item, 'paused')} disabled={busy || executionBlocked !== false} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-slate-300 disabled:opacity-40">Pause</button>}
