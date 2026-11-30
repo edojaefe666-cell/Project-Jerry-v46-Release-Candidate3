@@ -1,5 +1,5 @@
 import { runResearchIntelligence, type ResearchIntelligenceInput, type ResearchIntelligenceReport } from './researchIntelligenceSpecialist.ts';
-import { convertMarketPriceToUsd, type UsdPriceComparison } from './marketCurrency.ts';
+import { convertMarketPriceToUsd, isIsoCalendarDate, type UsdPriceComparison } from './marketCurrency.ts';
 import { assessMarketEvidenceQuality, type MarketEvidenceQualityReport } from './marketEvidenceQuality.ts';
 
 export type MarketValidationCategory = 'customer_demand' | 'competitors' | 'pricing' | 'regulatory';
@@ -68,7 +68,7 @@ export function validateMarketValidationInput(input: MarketValidationInput): Mar
   const sector = clean(input.sector, 'Sector', 120, true)!;
   const targetCustomers = clean(input.targetCustomers, 'Target customers', 300);
   const fxAsOfDate = clean(input.fxAsOfDate, 'FX comparison date', 10);
-  if (fxAsOfDate && !/^\d{4}-\d{2}-\d{2}$/.test(fxAsOfDate)) throw new Error('FX comparison date must use YYYY-MM-DD.');
+  if (fxAsOfDate && !isIsoCalendarDate(fxAsOfDate)) throw new Error('FX comparison date must use YYYY-MM-DD.');
   if (input.compareMarkets !== undefined && (!Array.isArray(input.compareMarkets) || input.compareMarkets.length < 1 || input.compareMarkets.length > 5)) {
     throw new Error('Compare markets must contain 1–5 markets.');
   }
