@@ -52,7 +52,7 @@ button, input, textarea, select {
   font: inherit;
 }
 
-input, textarea, select {
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select {
   color: var(--jerry-text);
   background-color: var(--jerry-panel);
 }

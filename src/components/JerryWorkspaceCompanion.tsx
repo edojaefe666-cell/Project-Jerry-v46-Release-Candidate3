@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
   Target,
+  Volume2,
   Wallet,
 } from 'lucide-react';
 import type { ChatMessage, JerryState, WorkspaceTab } from '../lib/types';
@@ -217,7 +218,7 @@ export function JerryWorkspaceCompanion({
               <p>{message.content.length > 420 ? message.content.slice(0, 420) + '…' : message.content}</p>
               {message.role === 'jerry' && (
                 <button type="button" className="jerry-mini-speak" onClick={() => void onSpeakText(message.content)}>
-                  <Mic className="h-3 w-3" />
+                  <Volume2 className="h-3 w-3" />
                   Read aloud
                 </button>
               )}
