@@ -4308,7 +4308,7 @@ async function startServer() {
           res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research stopped before evidence-memory persistence.' });
           return;
         }
-        const evidenceEntries = buildOpportunityAlertEvidenceEntries(persistedAlerts);
+        const evidenceEntries = buildOpportunityAlertEvidenceEntries(persistedAlerts, req.user!.uid);
         for (const entry of evidenceEntries) {
           await saveMemoryEntryForUser(req.user!.uid, email, entry);
         }
