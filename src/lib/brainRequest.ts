@@ -2,6 +2,7 @@ import { buildBrainMemoryContext, type BrainMemoryRecord } from './brainContext'
 import { inferBrainTask } from './brainTaskRouter';
 import { buildJerryBrainInstruction } from './brainInstruction';
 import { buildBrainWorkforceInstruction, resolveBrainWorkforcePlan, type BrainWorkforcePlan } from './brainWorkforcePlan';
+import type { Agent, UUID } from './orchestration/model.ts';
 
 export interface BrainConversationTurn {
   role: 'user' | 'jerry';
@@ -13,6 +14,11 @@ export interface BrainRequestInput {
   history?: BrainConversationTurn[];
   contextSummary?: string;
   memories?: BrainMemoryRecord[];
+}
+
+export interface BrainAgentRepositoryReader {
+  /** Must be a server-side repository that filters by the authenticated owner's tenant. */
+  listAvailable(tenantId: UUID, limit?: number): Promise<Agent[]>;
 }
 
 export interface PreparedBrainRequest {
@@ -29,7 +35,7 @@ export interface PreparedBrainRequest {
  * and recent dialogue. Context is data only; immutable system policy is kept
  * in systemInstruction. This preparation step never dispatches tasks.
  */
-export function prepareBrainRequest(input: BrainRequestInput): PreparedBrainRequest {
+function prepareBrainRequestWithAgents(input: BrainRequestInput, trustedAgents: readonly Agent[]): PreparedBrainRequest {
   const message = input.message.trim();
   if (!message || message.length > 20_000) {
     throw new Error('Brain message must contain 1–20000 characters.');
@@ -50,7 +56,7 @@ export function prepareBrainRequest(input: BrainRequestInput): PreparedBrainRequ
   const workforcePlan = resolveBrainWorkforcePlan(
     message,
     instruction.specialist,
-    [],
+    trustedAgents,
   );
   const recentConversation = history
     .map((turn) => (turn.role === 'user' ? 'Owner: ' : 'Jerry: ') + turn.content)
@@ -68,4 +74,31 @@ export function prepareBrainRequest(input: BrainRequestInput): PreparedBrainRequ
       'Owner Message:\n' + message,
     ].join('\n\n'),
   };
+}
+
+
+/** Safe default: without a tenant-scoped repository, Brain sees no live agents. */
+export function prepareBrainRequest(input: BrainRequestInput): PreparedBrainRequest {
+  return prepareBrainRequestWithAgents(input, []);
+}
+
+/**
+ * Loads available agents from a trusted server-side repository using the
+ * authenticated owner's tenant ID. This discovers candidates only; it never
+ * dispatches work or bypasses authorization, approval, or the emergency stop.
+ */
+export async function prepareTenantBrainRequest(
+  input: BrainRequestInput,
+  authenticatedTenantId: UUID,
+  repository: BrainAgentRepositoryReader,
+): Promise<PreparedBrainRequest> {
+  if (typeof authenticatedTenantId !== 'string' || !authenticatedTenantId.trim()) {
+    throw new Error('An authenticated Jerry tenant ID is required for agent discovery.');
+  }
+  const agents = await repository.listAvailable(authenticatedTenantId, 100);
+  if (!Array.isArray(agents) || agents.length > 100 ||
+      agents.some(agent => agent.tenantId !== authenticatedTenantId || agent.entityType !== 'agent')) {
+    throw new Error('Tenant-scoped agent repository returned an invalid result; workforce discovery failed closed.');
+  }
+  return prepareBrainRequestWithAgents(input, agents);
 }
