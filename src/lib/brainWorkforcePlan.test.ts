@@ -63,3 +63,28 @@ test("returns a bounded shortlist and never more than five capability candidates
   assert.ok(plan.candidates.length <= 5);
   assert.equal(plan.dispatchAllowed, false);
 });
+
+
+test("selects a research agent only when its exact capability has current verification evidence", () => {
+  const agentId = "00000000-0000-4000-8000-000000000011";
+  const agent = {
+    id: agentId,
+    status: "available",
+    capabilityTags: ["research_intelligence"],
+    executionMode: "advisory",
+  } as unknown as Agent;
+  const message = "Search approved Internet sources";
+  const plan = resolveBrainWorkforcePlan(
+    message,
+    specialistFor(message),
+    [agent],
+    new Set([`${agentId}:research_intelligence.01`]),
+  );
+  assert.equal(plan.status, "verified_agent_available");
+  assert.equal(plan.eligibleAgentCount, 1);
+  assert.equal(plan.dispatchAllowed, false);
+  assert.ok(plan.candidates.some(candidate =>
+    candidate.capabilityId === "research_intelligence.01" &&
+    candidate.capabilityStatus === "implemented_verified" &&
+    candidate.eligibleAgentIds.includes(agentId)));
+});
