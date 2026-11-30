@@ -69,8 +69,21 @@ function parseReview(entry: MemoryEntry, label: string): {
         !['low', 'moderate', 'high'].includes(String(claim.confidence))) {
       throw new Error(`${label} claim ${index + 1} is malformed.`);
     }
+    const reconciliation = claim.reconciliation && typeof claim.reconciliation === 'object' && !Array.isArray(claim.reconciliation)
+      ? claim.reconciliation as Record<string, unknown> : null;
+    const comparisons = reconciliation && Array.isArray(reconciliation.comparisons) ? reconciliation.comparisons : [];
+    const conflictCandidates = comparisons.flatMap((item): ConflictCandidate[] => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+      const pair = item as Record<string, unknown>;
+      if (!['contradiction_candidate', 'value_disagreement_candidate'].includes(String(pair.status)) ||
+          typeof pair.leftAssertionId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(pair.leftAssertionId) ||
+          typeof pair.rightAssertionId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/i.test(pair.rightAssertionId) ||
+          pair.leftAssertionId === pair.rightAssertionId || typeof pair.reason !== 'string' || !pair.reason.trim()) return [];
+      return [{ leftAssertionId: pair.leftAssertionId, rightAssertionId: pair.rightAssertionId,
+        status: pair.status as ConflictCandidate['status'], reason: pair.reason.slice(0, 500) }];
+    });
     return { claim: claim.claim, assessment: claim.assessment as Assessment,
-      confidence: claim.confidence as ClaimVersion['confidence'] };
+      confidence: claim.confidence as ClaimVersion['confidence'], conflictCandidates };
   });
   return { id: entry.id, topic: record.topic, reviewedAt: record.reviewedAt,
     sourceManifest, claims };
@@ -141,6 +154,40 @@ export function buildResearchRefreshComparison(input: {
   ].sort((a, b) => a.claim.localeCompare(b.claim) ||
     a.leftAssertionId.localeCompare(b.leftAssertionId) || a.rightAssertionId.localeCompare(b.rightAssertionId));
 
+  const conflictKey = (claim: string, pair: ConflictCandidate) =>
+    [normalizeClaim(claim), ...[pair.leftAssertionId, pair.rightAssertionId].sort()].join('::');
+  const collectConflicts = (claims: ClaimVersion[]) => {
+    const conflicts = new Map<string, { claim: string } & ConflictCandidate>();
+    for (const claim of claims) for (const pair of claim.conflictCandidates) {
+      const key = conflictKey(claim.claim, pair);
+      if (conflicts.has(key)) throw new Error('A review contains duplicate conflict identities; comparison would be ambiguous.');
+      conflicts.set(key, { claim: claim.claim, ...pair });
+    }
+    return conflicts;
+  };
+  const oldConflicts = collectConflicts(previous.claims);
+  const newConflicts = collectConflicts(refreshed.claims);
+  const conflictChanges = [
+    ...[...oldConflicts.entries()].map(([key, old]) => {
+      const current = newConflicts.get(key);
+      return current ? {
+        claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
+        status: 'recurring_candidate' as const, previousStatus: old.status, currentStatus: current.status,
+        previousReason: old.reason, currentReason: current.reason,
+      } : {
+        claim: old.claim, leftAssertionId: old.leftAssertionId, rightAssertionId: old.rightAssertionId,
+        status: 'not_observed_in_refresh' as const, previousStatus: old.status, currentStatus: null,
+        previousReason: old.reason, currentReason: null,
+      };
+    }),
+    ...[...newConflicts.entries()].filter(([key]) => !oldConflicts.has(key)).map(([, current]) => ({
+      claim: current.claim, leftAssertionId: current.leftAssertionId, rightAssertionId: current.rightAssertionId,
+      status: 'new_candidate' as const, previousStatus: null, currentStatus: current.status,
+      previousReason: null, currentReason: current.reason,
+    })),
+  ].sort((a, b) => a.claim.localeCompare(b.claim) ||
+    a.leftAssertionId.localeCompare(b.leftAssertionId) || a.rightAssertionId.localeCompare(b.rightAssertionId));
+
   const oldSources = new Map(previous.sourceManifest.map(source => [source.url, source]));
   const newSources = new Map(refreshed.sourceManifest.map(source => [source.url, source]));
   const sourceChanges = [
@@ -188,7 +235,11 @@ export function buildResearchRefreshComparison(input: {
     refreshedReviewId: refreshed.id,
     sourceChanges,
     claimChanges,
+    conflictChanges,
     limitations: [
+      'Conflict lineage matches normalized claim text and the sorted assertion-ID pair; regenerated IDs or materially reworded claims can break matching.',
+      'A prior conflict absent from the refreshed review is not_observed_in_refresh, never resolved. Recurring candidates remain unresolved.',
+      'This comparison does not prove source authenticity, semantic entailment, or which assertion is true.',
       'This comparison records changes between two stored snapshots; it does not independently verify source content or claim truth.',
       'A source URL missing from the refreshed snapshot may have moved, become inaccessible, or been omitted by retrieval.',
       'Claim matching uses normalized text; materially reworded claims may appear as removed and new.',
