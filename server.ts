@@ -40,6 +40,7 @@ import {
   recordDurableEngineeringCheckpoint,
   listDurableEngineeringCheckpoints,
   listDurableEngineeringWorkspaceObjects,
+  getDurableEngineeringWorkspaceObject,
 } from './src/db/engineeringStore.ts';
 import { requestEngineeringTaskApproval, releaseEngineeringTaskWithApproval } from './src/db/engineeringApprovalStore.ts';
 import { db } from './src/db/index.ts';
@@ -1589,6 +1590,22 @@ async function startServer() {
         res.status(400).json({ error: error instanceof Error ? error.message : 'Workspace file upload failed.' });
       }
     });
+
+  app.get('/api/engineering/projects/:projectId/files/:fileId/download', requireAuth, requireDurableEngineeringStorage, async (req: AuthRequest, res) => {
+    try {
+      const object = await getDurableEngineeringWorkspaceObject(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.projectId, req.params.fileId,
+      );
+      if (!object) { res.status(404).json({ error: 'Workspace file not found.' }); return; }
+      const signed = createNeonStoragePresignedUrl({
+        method: 'GET', bucket: storageBucket, objectKey: object.objectKey, expiresInSeconds: 120,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ url: signed.url, expiresAt: signed.expiresAt, contentType: object.contentType });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message : 'Workspace download is unavailable.' });
+    }
+  });
 
   app.put('/api/engineering/tasks/:workItemId/dependencies', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
