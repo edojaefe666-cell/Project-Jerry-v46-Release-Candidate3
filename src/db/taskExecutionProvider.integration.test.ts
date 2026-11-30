@@ -332,6 +332,59 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       reason:'Integration test owner resumed after provider reconciliation case',
     });
 
+    // A provider may ignore AbortSignal and still return a success-looking
+    // receipt after the owner commits emergency stop. Jerry must not accept
+    // that late receipt as a verified success; the remote outcome is uncertain.
+    const lateReceipt=await admitAndClaim('owner-stop-late-provider-receipt');
+    let lateReceiptCalls=0;
+    const lateReceiptOutcome=await runClaimedTaskExecution({
+      pool,claim:lateReceipt.claim,
+      workerId:'fake-provider-worker-late-receipt-after-stop',
+      providerName:'deterministic-test-provider',
+      leaseDurationMs:3_000,
+      provider:{
+        execute:async()=>{
+          lateReceiptCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:lateReceipt.ownerUid,
+            reason:'Integration test owner stop before late fake receipt',
+          });
+          // Deliberately ignore the signal and return a receipt after the
+          // cancellation poll has had time to observe the durable stop.
+          await new Promise(resolve=>setTimeout(resolve,700));
+          return {externalReference:'late-receipt-must-not-be-accepted'};
+        },
+      },
+    });
+    assert.equal(lateReceiptCalls,1);
+    assert.equal(lateReceiptOutcome.status,'reconciliation_required',
+      'A success-looking receipt arriving after stop must not be recorded as success.');
+    const lateReceiptRow=await pool.query(
+      'SELECT status,external_reference,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [lateReceipt.executionId],
+    );
+    assert.equal(lateReceiptRow.rows[0].status,'reconciliation_required');
+    assert.equal(lateReceiptRow.rows[0].external_reference,null);
+    assert.equal(lateReceiptRow.rows[0].finished_at,null);
+    assert.equal(lateReceiptRow.rows[0].lease_token_sha256,null);
+    const lateReceiptTask=await pool.query(
+      'SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [lateReceipt.taskId,lateReceipt.tenantId],
+    );
+    assert.equal(lateReceiptTask.rows[0].status,'recovery_required');
+    const lateReceiptEvents=await pool.query(
+      'SELECT event_type,details_json FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [lateReceipt.executionId],
+    );
+    assert.deepEqual(lateReceiptEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','reconciliation_required',
+    ]);
+    assert.equal(lateReceiptEvents.rows.at(-1).details_json.dispatchStarted,true);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:lateReceipt.ownerUid,
+      reason:'Integration test owner resumed after late-receipt quarantine',
+    });
+
     // A non-cooperative adapter may ignore AbortSignal and never settle. Jerry
     // must stop awaiting it, persist quarantine, and never retry the execution.
     const ignoresStop=await admitAndClaim('owner-stop-noncooperative-provider');
