@@ -80,3 +80,22 @@ test('rejects duplicate identities, unsafe provenance, and out-of-range strength
     current: snapshot('snapshot-2', [valid]), comparedAt: '2026-11-30T00:00:00.000Z',
   }), /malformed/);
 });
+
+test('requires strict publication timestamps, chronological snapshots, and canonical URL uniqueness', () => {
+  const previous = snapshot('snapshot-1', [signal('one')]);
+  const current = snapshot('snapshot-2', [signal('one')]);
+  assert.throws(() => buildOpportunitySignalTrend({
+    previous, current: { ...current, observedAt: '11/30/2026' },
+    comparedAt: '2026-11-30T00:00:00.000Z',
+  }), /malformed/);
+  assert.throws(() => buildOpportunitySignalTrend({
+    previous, current: { ...current, observedAt: '2026-11-19T00:00:00.000Z' },
+    comparedAt: '2026-11-30T00:00:00.000Z',
+  }), /cannot precede/);
+  assert.throws(() => buildOpportunitySignalTrend({
+    previous: snapshot('snapshot-1', [signal('one', {
+      sourceUrls: ['https://publisher.example/report#top', 'https://publisher.example/report#copy'],
+    })]),
+    current, comparedAt: '2026-11-30T00:00:00.000Z',
+  }), /duplicate canonical source URLs/);
+});
