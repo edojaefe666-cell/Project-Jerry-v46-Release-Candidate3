@@ -10,7 +10,8 @@ export type WorkspaceTab =
   | 'voice_vision'
   | 'self_growth'
   | 'memory'
-  | 'approvals';
+  | 'approvals'
+  | 'engineering';
 
 export type CycleStageId =
   | 'discover'

@@ -27,6 +27,7 @@ import {
 } from './src/db/approvalStore.ts';
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
+import { defaultEngineeringTenantStore } from './src/lib/engineeringTenantStore.ts';
 import { db } from './src/db/index.ts';
 import { PostgresTaskRepository } from './src/db/taskRepository.ts';
 import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
@@ -211,6 +212,11 @@ async function startServer() {
   // epoch synchronizer fences stale local state across instances.
 
   const securityStore = new SecurityStore();
+  const engineeringForOwner = defaultEngineeringTenantStore();
+  const requireDurableEngineeringStorage = (_req: AuthRequest, res: express.Response, next: express.NextFunction): void => {
+    if (process.env.NODE_ENV === 'production' && (process.env.JERRY_ENGINEERING_STORAGE_DURABLE !== '1' || !process.env.JERRY_ENGINEERING_ROOT?.trim() || !process.env.JERRY_ENGINEERING_DATA_ROOT?.trim())) { res.status(503).json({ error: 'Engineering workspace storage is not configured as durable. Jerry will not accept records that could be lost on restart.' }); return; }
+    next();
+  };
 
   // PostgreSQL is the authoritative cross-instance owner latch. SQLite
   // mirrors that state and preserves local audit evidence; the environment
@@ -1405,6 +1411,114 @@ async function startServer() {
       res.status(503).json({ error: 'Emergency-stop state could not be safely updated. Execution remains blocked on this instance.' });
     }
   });
+
+  // Engineering records are isolated by authenticated owner. SQLite and workspace
+  // roots must live on persistent mounted storage in production deployments.
+  app.get('/api/engineering/agents', requireAuth, requireDurableEngineeringStorage, (_req: AuthRequest, res) => {
+    res.json({ agents: engineeringForOwner(_req.user!.uid).agents() });
+  });
+
+  app.get('/api/engineering/projects', requireAuth, requireDurableEngineeringStorage, (req: AuthRequest, res) => {
+    res.json({ projects: engineeringForOwner(req.user!.uid).listProjects().map(({ rootPath: _rootPath, ...project }) => project) });
+  });
+
+  app.post('/api/engineering/projects', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { name?: string; kind?: string; description?: string };
+      if (body.kind !== 'new' && body.kind !== 'existing') {
+        res.status(400).json({ error: 'Project kind must be new or existing.' }); return;
+      }
+      const project = engineeringForOwner(req.user!.uid).createProject({
+        name: String(body.name ?? ''), kind: body.kind, description: String(body.description ?? ''),
+      });
+      const { rootPath: _rootPath, ...publicProject } = project;
+      res.status(201).json({ project: publicProject });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering project.' });
+    }
+  });
+
+  app.get('/api/engineering/projects/:projectId', requireAuth, requireDurableEngineeringStorage, (req: AuthRequest, res) => {
+    try {
+      const control = engineeringForOwner(req.user!.uid);
+      const project = control.getProject(req.params.projectId);
+      if (!project) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      const workItems = control.listWorkItems(project.id).map(item => ({
+        ...item, dependsOn: control.listWorkDependencies(item.id),
+      }));
+      const { rootPath: _rootPath, ...publicProject } = project;
+      res.json({ project: publicProject, workItems, checkpoints: control.listCheckpoints(project.id), audit: control.listAudit(project.id) });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to read engineering project.' });
+    }
+  });
+
+  app.post('/api/engineering/projects/:projectId/tasks', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { title?: string; description?: string; agentRole?: string; approvalRequired?: boolean };
+      const control = engineeringForOwner(req.user!.uid);
+      if (!control.getProject(req.params.projectId)) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      const workItem = control.createWorkItem(req.params.projectId, {
+        title: String(body.title ?? ''), description: String(body.description ?? ''),
+        agentRole: String(body.agentRole ?? '') as import('./src/lib/engineeringControlPlane.ts').AgentRole,
+        approvalRequired: body.approvalRequired === true,
+      });
+      res.status(201).json({ workItem, dependsOn: [] });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering task.' });
+    }
+  });
+
+  app.put('/api/engineering/tasks/:workItemId/dependencies', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { dependsOn?: unknown };
+      if (!Array.isArray(body.dependsOn) || body.dependsOn.some(value => typeof value !== 'string')) {
+        res.status(400).json({ error: 'dependsOn must be an array of work-item IDs.' }); return;
+      }
+      const control = engineeringForOwner(req.user!.uid);
+      const item = control.getWorkItem(req.params.workItemId);
+      if (!item) { res.status(404).json({ error: 'Engineering task not found.' }); return; }
+      control.setWorkDependencies(item.id, body.dependsOn as string[]);
+      res.json({ workItem: control.getWorkItem(item.id), dependsOn: control.listWorkDependencies(item.id) });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to update engineering dependencies.' });
+    }
+  });
+
+  app.put('/api/engineering/tasks/:workItemId/status', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { status?: string; verification?: string };
+      if (body.status === 'running') {
+        res.status(409).json({ error: 'No connected engineering worker is registered. Jerry will keep this task queued rather than claim execution.' }); return;
+      }
+      const control = engineeringForOwner(req.user!.uid);
+      const item = control.getWorkItem(req.params.workItemId);
+      if (!item) { res.status(404).json({ error: 'Engineering task not found.' }); return; }
+      // The owner dashboard may pause or resume queued planning work only.
+      // Verification, completion, failure and worker lifecycle transitions are
+      // reserved for trusted execution/verification services, never client input.
+      if (body.status !== 'queued' && body.status !== 'paused') {
+        res.status(403).json({ error: 'This task transition is reserved for Jerry\'s trusted execution and verification services.' }); return;
+      }
+      const updated = control.setWorkStatus(item.id, body.status as import('./src/lib/engineeringControlPlane.ts').WorkStatus);
+      res.json({ workItem: updated });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to update engineering task.' });
+    }
+  });
+
+  app.post('/api/engineering/projects/:projectId/checkpoints', requireAuth, requireDurableEngineeringStorage, requireExecutionEnabled, (req: AuthRequest, res) => {
+    try {
+      const control = engineeringForOwner(req.user!.uid);
+      if (!control.getProject(req.params.projectId)) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      const body = req.body as { label?: string };
+      const checkpoint = control.createCheckpoint(req.params.projectId, String(body.label ?? ''));
+      res.status(201).json({ checkpoint });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create engineering checkpoint.' });
+    }
+  });
+
 
   app.get('/api/security/contacts', requireAuth, async (req: AuthRequest, res) => {
     res.json({ contacts: await listSharedContacts(req.user!.uid) });

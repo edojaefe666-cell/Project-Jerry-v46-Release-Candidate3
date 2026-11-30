@@ -41,3 +41,13 @@ Confidence is not proof. Jerry should preserve sources, test results, dates, ass
 ## Engineering orchestration integration
 
 The `createEngineeringWorkBreakdown` helper converts the integrated plan into dependency-aware work items for Jerry's engineering control plane. It creates requirements and architecture prerequisites, parallel specialist workstreams, cross-cutting security review, integration/acceptance verification and an evidence-based handover. Specialist assignments are coordination labels, not a claim that autonomous agents are connected. Work-item completion still requires verification evidence; external, production, physical and financial actions remain separately gated by owner approval.
+
+
+## Persistent engineering orchestration
+
+`materializeEngineeringWorkBreakdown` writes proposed work items into Jerry's isolated engineering project workspace and persists dependency edges in SQLite. It validates unique work keys and dependency references before creating work. Dependencies must remain within the same project; self-links, duplicate links and cycles are rejected. All created work remains queued until the control plane explicitly advances it. This is a local coordination workflow, not a claim that autonomous agents are connected.
+
+
+## Goal-to-engineering bridge
+
+`materializeApprovedGoal` connects Jerry's goal execution plan to the persistent engineering project workspace. It refuses proposed or otherwise unapproved goals, validates dependency identifiers and cycles before writing, maps task kinds to specialist roles, and persists dependency edges. Financial, deployment and external-action tasks remain awaiting separate owner approval. Materialization only creates queued work; it does not start specialists or execute tasks.

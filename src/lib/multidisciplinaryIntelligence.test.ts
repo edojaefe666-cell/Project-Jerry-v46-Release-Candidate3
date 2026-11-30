@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessTechnicalTask, getTechnicalDiscipline, TECHNICAL_DISCIPLINES } from './multidisciplinaryIntelligence.ts';
+import { assessTechnicalTask, createEngineeringWorkBreakdown, getTechnicalDiscipline, TECHNICAL_DISCIPLINES } from './multidisciplinaryIntelligence.ts';
 
 test('registers all seven requested technical disciplines', () => {
   assert.equal(TECHNICAL_DISCIPLINES.length, 7);
