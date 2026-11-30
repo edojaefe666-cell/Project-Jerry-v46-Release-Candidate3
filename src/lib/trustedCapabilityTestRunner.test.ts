@@ -46,13 +46,16 @@ test('trusted runner records malformed success reports as failed evidence', asyn
     });
     assert.equal(run.evidence.outcome, 'failed');
   }
+  assert.equal(accessorInvoked, false, 'report accessors must never execute');
 });
 
 test('trusted runner fails closed on circular, accessor, oversized, and non-JSON output', async () => {
   const circular: Record<string, unknown> = { passed: true, assertions: 1 };
   circular.self = circular;
-  const accessor = { passed: true, assertions: 1 };
-  Object.defineProperty(accessor, 'secret', { enumerable: true, get: () => 'side effect' });
+  let accessorInvoked = false;
+  const accessor: Record<string, unknown> = {};
+  Object.defineProperty(accessor, 'passed', { enumerable: true, get: () => { accessorInvoked = true; return true; } });
+  Object.defineProperty(accessor, 'assertions', { enumerable: true, get: () => { accessorInvoked = true; return 1; } });
   const invalidResults: unknown[] = [
     circular,
     accessor,
