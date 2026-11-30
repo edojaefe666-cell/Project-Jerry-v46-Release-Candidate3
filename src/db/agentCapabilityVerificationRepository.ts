@@ -12,17 +12,18 @@ import {
 export class PostgresAgentCapabilityVerificationRepository {
   constructor(private readonly pool: Pool = createPool()) {}
 
-  async record(evidence: CapabilityVerificationEvidence, id: UUID): Promise<CapabilityVerificationRecord> {
-    const record = createCapabilityVerificationRecord(evidence, id);
+  async record(evidence: CapabilityVerificationEvidence, id: UUID, attestationSignature: string): Promise<CapabilityVerificationRecord> {
+    const secret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET ?? '';
+    const record = createCapabilityVerificationRecord(evidence, id, attestationSignature, secret);
     await this.pool.query(
       `INSERT INTO jerry_agent_capability_verifications
        (verification_id,tenant_id,agent_id,capability_id,verifier_id,verifier_version,
-        test_run_id,test_suite_digest,test_output_digest,evidence_digest,outcome,status,
+        test_run_id,test_suite_digest,test_output_digest,evidence_digest,attestation_signature,outcome,status,
         verified_at,expires_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [record.id,record.tenantId,record.agentId,record.capabilityId,record.verifierId,
        record.verifierVersion,record.testRunId,record.testSuiteDigest,record.testOutputDigest,
-       record.evidenceDigest,record.outcome,record.status,record.verifiedAt,record.expiresAt],
+       record.evidenceDigest,record.attestationSignature,record.outcome,record.status,record.verifiedAt,record.expiresAt],
     );
     return record;
   }
@@ -32,7 +33,7 @@ export class PostgresAgentCapabilityVerificationRepository {
   ): Promise<CapabilityVerificationRecord | null> {
     const result = await this.pool.query(
       `SELECT verification_id,tenant_id,agent_id,capability_id,verifier_id,verifier_version,
-        test_run_id,test_suite_digest,test_output_digest,evidence_digest,outcome,status,
+        test_run_id,test_suite_digest,test_output_digest,evidence_digest,attestation_signature,outcome,status,
         verified_at,expires_at,revoked_at,revocation_reason
        FROM jerry_agent_capability_verifications
        WHERE tenant_id=$1 AND agent_id=$2 AND capability_id=$3
@@ -46,7 +47,7 @@ export class PostgresAgentCapabilityVerificationRepository {
       capabilityId: row.capability_id, verifierId: row.verifier_id,
       verifierVersion: row.verifier_version, testRunId: row.test_run_id,
       testSuiteDigest: row.test_suite_digest.trim(), testOutputDigest: row.test_output_digest.trim(),
-      evidenceDigest: row.evidence_digest.trim(), outcome: row.outcome, status: row.status,
+      evidenceDigest: row.evidence_digest.trim(), attestationSignature: row.attestation_signature.trim(), outcome: row.outcome, status: row.status,
       verifiedAt: new Date(row.verified_at).toISOString() as ISODateTime,
       expiresAt: new Date(row.expires_at).toISOString() as ISODateTime,
       revokedAt: row.revoked_at ? new Date(row.revoked_at).toISOString() as ISODateTime : null,
