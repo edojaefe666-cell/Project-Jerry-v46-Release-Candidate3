@@ -21,6 +21,11 @@ export interface BrainAgentRepositoryReader {
   listAvailable(tenantId: UUID, limit?: number): Promise<Agent[]>;
 }
 
+export interface BrainCapabilityVerificationReader {
+  /** Must return only the latest currently valid, cryptographically verified records for this tenant. */
+  listCurrentForTenant(tenantId: UUID): Promise<Array<{ agentId: UUID; capabilityId: string }>>;
+}
+
 export interface PreparedBrainRequest {
   task: ReturnType<typeof inferBrainTask>;
   specialist: string;
@@ -35,7 +40,7 @@ export interface PreparedBrainRequest {
  * and recent dialogue. Context is data only; immutable system policy is kept
  * in systemInstruction. This preparation step never dispatches tasks.
  */
-function prepareBrainRequestWithAgents(input: BrainRequestInput, trustedAgents: readonly Agent[]): PreparedBrainRequest {
+function prepareBrainRequestWithAgents(input: BrainRequestInput, trustedAgents: readonly Agent[], verifiedAgentCapabilities: ReadonlySet<string> = new Set()): PreparedBrainRequest {
   const message = input.message.trim();
   if (!message || message.length > 100_000) {
     throw new Error('Brain message must contain 1–100000 characters.');
@@ -57,6 +62,7 @@ function prepareBrainRequestWithAgents(input: BrainRequestInput, trustedAgents: 
     message,
     instruction.specialist,
     trustedAgents,
+    verifiedAgentCapabilities,
   );
   const recentConversation = history
     .map((turn) => (turn.role === 'user' ? 'Owner: ' : 'Jerry: ') + turn.content)
@@ -79,7 +85,7 @@ function prepareBrainRequestWithAgents(input: BrainRequestInput, trustedAgents: 
 
 /** Safe default: without a tenant-scoped repository, Brain sees no live agents. */
 export function prepareBrainRequest(input: BrainRequestInput): PreparedBrainRequest {
-  return prepareBrainRequestWithAgents(input, []);
+  return prepareBrainRequestWithAgents(input, [], new Set());
 }
 
 /**
@@ -91,14 +97,27 @@ export async function prepareTenantBrainRequest(
   input: BrainRequestInput,
   authenticatedTenantId: UUID,
   repository: BrainAgentRepositoryReader,
+  verificationRepository?: BrainCapabilityVerificationReader,
 ): Promise<PreparedBrainRequest> {
   if (typeof authenticatedTenantId !== 'string' || !authenticatedTenantId.trim()) {
     throw new Error('An authenticated Jerry tenant ID is required for agent discovery.');
   }
-  const agents = await repository.listAvailable(authenticatedTenantId, 100);
+  const [agents, verificationRows] = await Promise.all([
+    repository.listAvailable(authenticatedTenantId, 100),
+    verificationRepository
+      ? verificationRepository.listCurrentForTenant(authenticatedTenantId)
+      : Promise.resolve([]),
+  ]);
   if (!Array.isArray(agents) || agents.length > 100 ||
       agents.some(agent => agent.tenantId !== authenticatedTenantId || agent.entityType !== 'agent')) {
     throw new Error('Tenant-scoped agent repository returned an invalid result; workforce discovery failed closed.');
   }
-  return prepareBrainRequestWithAgents(input, agents);
+  const trustedAgentIds = new Set(agents.map(agent => agent.id));
+  if (!Array.isArray(verificationRows) || verificationRows.length > 10_000 ||
+      verificationRows.some(row => !row || !trustedAgentIds.has(row.agentId) ||
+        typeof row.capabilityId !== 'string' || !row.capabilityId.trim() || row.capabilityId.length > 128)) {
+    throw new Error('Tenant-scoped verification repository returned an invalid result; workforce discovery failed closed.');
+  }
+  const verifiedAgentCapabilities = new Set(verificationRows.map(row => `${row.agentId}:${row.capabilityId}`));
+  return prepareBrainRequestWithAgents(input, agents, verifiedAgentCapabilities);
 }
