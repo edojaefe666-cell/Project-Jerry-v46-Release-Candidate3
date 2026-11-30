@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
-import { verifyResearchClaim, type FactVerificationResult } from './researchEvidence.ts';
+import { verifyResearchClaim, type FactVerificationResult, type ResearchContextEvidence } from './researchEvidence.ts';
 import { resolveResearchPublisherIdentity } from './researchPublisherRegistry.ts';
 import { buildResearchMemoryEntry, createResearchMemoryId, type ResearchRetrievalSummary } from './researchMemory.ts';
 
@@ -65,11 +65,19 @@ function annotationMatchesExplicitPolarity(
   return samePolarity ? supportsClaim : contradictsClaim;
 }
 
-export interface ResearchContextRecord {
-  sourceUrl: string;
-  evidenceQuote: string;
-  contextBefore: string;
-  contextAfter: string;
+const MAX_CONTEXT_CHARS = 400;
+
+/** Extracts bounded verbatim context around one uniquely occurring quote. */
+function extractSourceContext(source: ResearchSource, quote: string): ResearchContextEvidence | null {
+  const start = source.content.indexOf(quote);
+  if (start < 0 || source.content.indexOf(quote, start + 1) !== -1) return null;
+  const end = start + quote.length;
+  return {
+    sourceUrl: source.url,
+    evidenceQuote: quote,
+    contextBefore: source.content.slice(Math.max(0, start - MAX_CONTEXT_CHARS), start),
+    contextAfter: source.content.slice(end, Math.min(source.content.length, end + MAX_CONTEXT_CHARS)),
+  };
 }
 
 export interface ResearchReviewResult {
@@ -111,7 +119,7 @@ export function buildLiveResearchReview(input: {
         !Array.isArray(record.evidence) || record.evidence.length > 20) {
       throw new Error(`Research claim ${index + 1} is malformed.`);
     }
-    const contextualEvidence: ResearchContextRecord[] = [];
+    const contextualEvidence: ResearchContextEvidence[] = [];
     const evidence = record.evidence.flatMap(item => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
       const annotation = item as Record<string, unknown>;
@@ -129,6 +137,8 @@ export function buildLiveResearchReview(input: {
           ) ||
           !Number.isFinite(annotation.relevance) ||
           (annotation.relevance as number) < 0 || (annotation.relevance as number) > 1) return [];
+      const context = extractSourceContext(source, quote);
+      if (context) contextualEvidence.push(context);
       const publisherIdentity = resolveResearchPublisherIdentity(source.url);
       return [{
         sourceUrl: source.url,
