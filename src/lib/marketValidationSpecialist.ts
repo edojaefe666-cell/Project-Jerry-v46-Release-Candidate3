@@ -101,6 +101,17 @@ function categorize(source: ResearchIntelligenceReport['sources'][number]): Mark
   const sourceText = `${source.title} ${source.content}`;
   return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(sourceText)));
 }
+function explicitlyMentionsMarket(source: ResearchIntelligenceReport['sources'][number], market: string): boolean {
+  const escaped = market.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\function categorize(source: ResearchIntelligenceReport['sources'][number]): MarketValidationCategory[] {
+  const sourceText = `${source.title} ${source.content}`;
+  return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(sourceText)));
+}
+');
+  if (!escaped) return false;
+  // Avoid false positives such as matching the market name "US" inside "business".
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'iu')
+    .test(`${source.title} ${source.content}`);
+}
 /** One bounded live search; source references remain leads, never verified market facts. */
 export async function runMarketValidationSpecialist(
   rawInput: MarketValidationInput,
@@ -159,8 +170,7 @@ export async function runMarketValidationSpecialist(
     };
   });
   const marketComparisons = input.compareMarkets!.map((market) => {
-    const marketToken = market.toLocaleLowerCase();
-    const matching = research.sources.filter((source) => `${source.title} ${source.content}`.toLocaleLowerCase().includes(marketToken));
+    const matching = research.sources.filter((source) => explicitlyMentionsMarket(source, market));
     return {
       market,
       coverage: matching.length === 0 ? 'no_source_leads' as const : matching.length === 1 ? 'limited_source_leads' as const : 'source_leads_found' as const,
