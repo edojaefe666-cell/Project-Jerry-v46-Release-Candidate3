@@ -99,6 +99,7 @@ import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { buildOpportunityAlertEvidenceEntries } from './src/lib/opportunityAlertEvidence.ts';
+import { parseOpportunityAlertEvidenceEntry } from './src/lib/opportunityAlertEvidenceHistory.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
@@ -1663,6 +1664,40 @@ async function startServer() {
       res.json({ schemaVersion: 1, generatedAt: new Date().toISOString(), days: rawDays, tokens, costs });
     } catch {
       res.status(503).json({ error: 'Provider usage ledger is unavailable. No budget adjustment was made.' });
+    }
+  });
+
+  // Read-only owner-scoped history for persisted Opportunity Radar evidence.
+  // Results are parsed from the authenticated owner's Knowledge & Experience memory only.
+  app.get('/api/jerry/opportunities/history', requireAuth, async (req: AuthRequest, res) => {
+    const rawLimit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) {
+      res.status(400).json({ error: 'Opportunity history limit must be an integer from 1 to 100.' });
+      return;
+    }
+    try {
+      const entries = await searchMemoryForUser(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.workspace',
+        { query: 'opportunity', category: 'lesson', area: 'knowledge_experience', limit: 1000 },
+      );
+      const records = entries.flatMap(entry => {
+        const record = parseOpportunityAlertEvidenceEntry(entry);
+        return record ? [record] : [];
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.json({
+        records: records.slice(0, rawLimit),
+        count: Math.min(records.length, rawLimit),
+        historyMayBeTruncated: entries.length === 1000,
+        ownerScoped: true,
+        sourceAuthenticityVerified: false,
+        signalScoresInferred: false,
+        externalActionsPerformed: false,
+      });
+    } catch {
+      res.status(503).json({ error: 'Opportunity evidence history is temporarily unavailable.' });
     }
   });
 
