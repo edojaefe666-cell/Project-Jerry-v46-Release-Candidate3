@@ -98,7 +98,7 @@ import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
 import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
-import { buildOpportunityAlertEvidenceEntries } from './src/lib/opportunityAlertEvidence.ts';
+import { buildOpportunityAlertEvidenceEntries, createOpportunityAlertStableId } from './src/lib/opportunityAlertEvidence.ts';
 import { compareOpportunityAlertEvidence, parseOpportunityAlertEvidenceEntry } from './src/lib/opportunityAlertEvidenceHistory.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
@@ -4294,12 +4294,40 @@ async function startServer() {
       }
       const persistedAlerts: OpportunityAlert[] = result.alerts.map((alert) => ({
         ...alert,
-        id: randomUUID(),
+        id: createOpportunityAlertStableId(req.user!.uid, alert),
         sourceReferences: alert.sourceReferences?.map((source) => ({ ...source })),
         verifiedSources: [],
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         status: 'new',
       }));
+      // Compare this scan with the owner's latest immutable evidence snapshot
+      // before writing the new one. Search failure does not invent a comparison.
+      let evidenceLineage: ReturnType<typeof compareOpportunityAlertEvidence>[] = [];
+      let evidenceLineageAvailable = true;
+      try {
+        const previousEntries = await searchMemoryForUser(
+          req.user!.uid, email,
+          { query: 'opportunity', category: 'lesson', area: 'knowledge_experience', limit: 1000 },
+        );
+        const previousRecords = previousEntries.flatMap(entry => {
+          const record = parseOpportunityAlertEvidenceEntry(entry);
+          return record ? [record] : [];
+        });
+        const currentEntries = buildOpportunityAlertEvidenceEntries(persistedAlerts, req.user!.uid);
+        const currentRecords = currentEntries.flatMap(entry => {
+          const record = parseOpportunityAlertEvidenceEntry(entry);
+          return record ? [record] : [];
+        });
+        for (const current of currentRecords) {
+          const previous = previousRecords
+            .filter(record => record.alertId === current.alertId && record.memoryId !== current.memoryId)
+            .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt))[0];
+          if (previous) evidenceLineage.push(compareOpportunityAlertEvidence(previous, current));
+        }
+      } catch {
+        evidenceLineageAvailable = false;
+        evidenceLineage = [];
+      }
       try {
         await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => ({
           ...state,
@@ -4346,6 +4374,8 @@ async function startServer() {
         failedResearchProviders: result.failedResearchProviders,
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         sources: result.sources,
+        evidenceLineage,
+        evidenceLineageAvailable,
       }));
     } catch (error) {
       if (execution.signal.aborted) { if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research request cancelled.' }); return; }
