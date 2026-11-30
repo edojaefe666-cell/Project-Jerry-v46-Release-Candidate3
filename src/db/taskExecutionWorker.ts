@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { consumeReservedApprovalInTransaction, getSharedApproval, releaseSharedApprovalReservation, type SharedHighImpactAction } from './approvalStore.ts';
+import { consumeReservedApprovalInTransaction, getSharedApproval, releaseSharedApprovalReservationInTransaction, type SharedHighImpactAction } from './approvalStore.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
-import { assertTaskExecutionSnapshotMatches } from '../lib/taskExecutionApproval.ts';
+import { assertTaskExecutionSnapshotMatches, buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { Task } from '../lib/orchestration/model.ts';
 
 export interface ClaimedTaskExecution {
@@ -30,6 +30,8 @@ export interface ClaimTaskExecutionOptions {
   workerId: string;
   leaseDurationMs?: number;
   now?: Date;
+  /** Restrict claims to actions with exactly one configured provider. */
+  allowedActions?: readonly string[];
 }
 
 /**
@@ -54,6 +56,13 @@ export async function claimNextTaskExecution(
   }
   const now = options.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error('A valid claim timestamp is required.');
+  if (options.allowedActions !== undefined &&
+      (!Array.isArray(options.allowedActions) ||
+       options.allowedActions.some(action => typeof action !== 'string' || !action.trim() || action.length > 128) ||
+       new Set(options.allowedActions).size !== options.allowedActions.length)) {
+    throw new Error('Worker claim action allowlist must contain unique, bounded action names.');
+  }
+  if (options.allowedActions && options.allowedActions.length === 0) return null;
 
   // Worker polling is also the lease-recovery trigger after process restarts.
   // Recovery only cancels pre-dispatch work or quarantines uncertain dispatches;
@@ -98,10 +107,11 @@ export async function claimNextTaskExecution(
               attempt_count,max_attempts
        FROM jerry_task_executions
        WHERE status='admitted' AND stop_epoch=$1 AND attempt_count < max_attempts
+         AND ($2::text[] IS NULL OR action = ANY($2::text[]))
        ORDER BY created_at,execution_id
        LIMIT 1
        FOR UPDATE SKIP LOCKED`,
-      [stopEpoch],
+      [stopEpoch, options.allowedActions ? [...options.allowedActions] : null],
     );
     if (candidate.rowCount !== 1) {
       await client.query('COMMIT');
@@ -326,7 +336,11 @@ export async function beginTaskExecution(
     throw new Error('Worker identity and the exact claimed lease credentials are required.');
   }
 
-  await validateClaimedTaskExecutionSnapshot(pool, claim);
+  const validatedTask = await validateClaimedTaskExecutionSnapshot(pool, claim);
+  const expectedApprovalScope = buildTaskExecutionApprovalScope({
+    task:validatedTask,ownerUid:claim.ownerUid,
+    action:claim.action as SharedHighImpactAction,payload:claim.payload,
+  });
   const client: PoolClient = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -339,18 +353,9 @@ export async function beginTaskExecution(
       return false;
     }
 
-    const approvalConsumed = await consumeReservedApprovalInTransaction(client, {
-      id: claim.approvalId,
-      ownerUid: claim.ownerUid,
-      action: claim.action as SharedHighImpactAction,
-      reservationId: claim.approvalReservationId,
-      scopeHash: claim.approvalScopeSha256,
-    });
-    if (!approvalConsumed) {
-      await client.query('ROLLBACK');
-      return false;
-    }
-
+    // Lock/update the execution row before the approval row. Recovery uses
+    // the same execution -> approval lock order when cancelling an expired
+    // claim, preventing a cross-transaction deadlock.
     const started = await client.query<{ tenant_id: string; attempt_count: number }>(
       `UPDATE jerry_task_executions
        SET status='executing',updated_at=clock_timestamp()
@@ -372,6 +377,19 @@ export async function beginTaskExecution(
       return false;
     }
 
+    const approvalConsumed = await consumeReservedApprovalInTransaction(client, {
+      id: claim.approvalId,
+      ownerUid: claim.ownerUid,
+      action: claim.action as SharedHighImpactAction,
+      reservationId: claim.approvalReservationId,
+      scopeHash: claim.approvalScopeSha256,
+      expectedScope:expectedApprovalScope,
+    });
+    if (!approvalConsumed) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
     const attempt = await client.query(
       `SELECT 1 FROM jerry_task_execution_attempts
        WHERE execution_id=$1 AND tenant_id=$2 AND attempt_number=$3
@@ -383,6 +401,76 @@ export async function beginTaskExecution(
       await client.query('ROLLBACK');
       return false;
     }
+
+    // The task's canonical state and transition audit must commit with approval
+    // consumption and execution_started. Lock it after execution -> approval,
+    // matching the recovery path's established lock order.
+    const taskRow = await client.query<{ task_json: Task | string; version: number; status: string }>(
+      `SELECT task_json,version,status
+       FROM jerry_tasks
+       WHERE task_id=$1 AND tenant_id=$2
+       FOR UPDATE`,
+      [claim.taskId,claim.tenantId],
+    );
+    if (taskRow.rowCount !== 1 || taskRow.rows[0].status !== 'queued' ||
+        Number(taskRow.rows[0].version) !== validatedTask.version) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const currentTask = typeof taskRow.rows[0].task_json === 'string'
+      ? JSON.parse(taskRow.rows[0].task_json) as Task
+      : taskRow.rows[0].task_json;
+    if (!currentTask || currentTask.entityType !== 'task' ||
+        currentTask.id !== claim.taskId || currentTask.tenantId !== claim.tenantId ||
+        currentTask.status !== 'queued' || currentTask.authorizationId !== claim.approvalId ||
+        currentTask.version !== validatedTask.version) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    // Recompute the complete approved task scope from the row held FOR UPDATE.
+    // Version checks alone do not detect out-of-band JSON edits that failed to
+    // increment the task version. Do not consume authority or transition the
+    // task unless the locked definition still exactly matches the admitted claim.
+    const lockedApprovalScope = buildTaskExecutionApprovalScope({
+      task: currentTask,
+      ownerUid: claim.ownerUid,
+      action: claim.action as SharedHighImpactAction,
+      payload: claim.payload,
+    });
+    if (JSON.stringify(lockedApprovalScope) !== JSON.stringify(expectedApprovalScope) ||
+        lockedApprovalScope.taskDefinitionSha256 !== claim.taskDefinitionSha256 ||
+        lockedApprovalScope.payloadSha256 !== claim.payloadSha256) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const transitionAt = new Date().toISOString();
+    const executingTask: Task = {
+      ...currentTask,
+      status: 'executing',
+      version: currentTask.version + 1,
+      startedAt: currentTask.startedAt ?? transitionAt as Task['startedAt'],
+      updatedAt: transitionAt as Task['updatedAt'],
+    };
+    const taskUpdated = await client.query(
+      `UPDATE jerry_tasks
+       SET status='executing',version=$3,task_json=$4::jsonb,updated_at=$5
+       WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'`,
+      [claim.taskId,claim.tenantId,executingTask.version,JSON.stringify(executingTask),
+       transitionAt,currentTask.version],
+    );
+    if (taskUpdated.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    await client.query(
+      `INSERT INTO jerry_task_transition_audit
+       (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+       VALUES($1,$2,$3,$4,'task.transition','queued','executing',$5,$6)`,
+      [claim.tenantId,claim.taskId,executingTask.version,workerId,transitionAt,
+       'Owner-approved execution started under the current worker lease'],
+    );
 
     await client.query(
       `INSERT INTO jerry_task_execution_events
@@ -404,7 +492,7 @@ export async function beginTaskExecution(
 
 
 export interface RecoverExpiredTaskExecutionsOptions {
-  /** Maximum number of expired leases to process in one short transaction. */
+  /** Maximum rows to process from each recovery category in one short transaction. */
   limit?: number;
 }
 
@@ -412,17 +500,21 @@ export interface RecoverExpiredTaskExecutionsResult {
   examined: number;
   cancelledBeforeDispatch: number;
   reconciliationRequired: number;
+  invalidAdmittedCancelled: number;
 }
 
 /**
- * Quarantine expired worker leases without ever replaying an external action.
+ * Recover invalid admitted authorizations and expired worker leases without
+ * ever replaying an external action.
  *
- * A claimed execution has not consumed its owner approval or crossed the
- * execution-start boundary, so it is cancelled and its exact reservation is
- * released. An executing execution with a provider-dispatch event is moved to
- * reconciliation_required because the provider may have accepted the request.
- * An executing execution without that event is safely cancelled: the worker
- * never reached the durable dispatch boundary.
+ * An admitted execution with invalid authorization is cancelled before claim;
+ * its exact unconsumed reservation is released and a still-queued task returns
+ * to waiting_for_approval. A claimed execution has not consumed its approval or
+ * crossed the execution-start boundary, so it is cancelled and its exact
+ * reservation is released. An executing execution with a provider-dispatch
+ * event is moved to reconciliation_required because the provider may have
+ * accepted the request. An executing execution without that event is safely
+ * cancelled: the worker never reached the durable dispatch boundary.
  */
 export async function recoverExpiredTaskExecutions(
   pool: Pool,
@@ -434,11 +526,147 @@ export async function recoverExpiredTaskExecutions(
   }
 
   const client = await pool.connect();
-  const released: Array<{ approvalId: string; ownerUid: string; reservationId: string }> = [];
   let cancelledBeforeDispatch = 0;
   let reconciliationRequired = 0;
+  let invalidAdmittedCancelled = 0;
   try {
     await client.query('BEGIN');
+
+    // An admitted row has not been claimed and cannot have dispatched. Sweep
+    // rows whose authorization was revoked, consumed unexpectedly, expired,
+    // detached from its reservation, or whose immutable scope digest changed.
+    // Lock execution first, then approval through the release helper, matching
+    // the established execution -> approval lock order.
+    const invalidAdmitted = await client.query<{
+      execution_id: string;
+      tenant_id: string;
+      owner_uid: string;
+      approval_id: string;
+      approval_reservation_id: string;
+      approval_scope_sha256: string;
+      task_id: string;
+      stop_epoch: string;
+    }>(
+      `SELECT execution.execution_id,execution.tenant_id,execution.owner_uid,
+              execution.approval_id,execution.approval_reservation_id,
+              execution.approval_scope_sha256,execution.task_id,execution.stop_epoch::text
+       FROM jerry_task_executions execution
+       LEFT JOIN jerry_security_approvals approval
+         ON approval.id=execution.approval_id AND approval.owner_uid=execution.owner_uid
+       WHERE execution.status='admitted'
+         AND (
+           approval.id IS NULL OR approval.status <> 'approved'
+           OR approval.consumed_at IS NOT NULL
+           OR approval.created_at <= clock_timestamp() - interval '15 minutes'
+           OR approval.reservation_id IS DISTINCT FROM execution.approval_reservation_id
+           OR approval.scope_hash IS DISTINCT FROM execution.approval_scope_sha256
+         )
+       ORDER BY execution.created_at,execution.execution_id
+       LIMIT $1
+       FOR UPDATE OF execution SKIP LOCKED`,
+      [limit],
+    );
+
+    for (const row of invalidAdmitted.rows) {
+      const changed = await client.query(
+        `UPDATE jerry_task_executions
+         SET status='cancelled',failure_code='owner_approval_invalid_before_claim',
+             lease_token_sha256=NULL,lease_expires_at=NULL,
+             finished_at=clock_timestamp(),updated_at=clock_timestamp()
+         WHERE execution_id=$1 AND tenant_id=$2 AND status='admitted'
+         RETURNING execution_id`,
+        [row.execution_id,row.tenant_id],
+      );
+      if (changed.rowCount !== 1) continue;
+
+      // Serialize against owner revocation using the same approval -> task
+      // lock order as revokeSharedApproval. Re-read under lock because the
+      // joined snapshot above may have raced a concurrent owner decision.
+      const lockedApproval = await client.query<{
+        status: string;
+        consumed_at: Date | null;
+        reservation_id: string | null;
+        scope_hash: string | null;
+        expired: boolean;
+      }>(
+        `SELECT status,consumed_at,reservation_id,scope_hash,
+                created_at <= clock_timestamp() - interval '15 minutes' AS expired
+         FROM jerry_security_approvals
+         WHERE id=$1 AND owner_uid=$2
+         FOR UPDATE`,
+        [row.approval_id,row.owner_uid],
+      );
+      const approvalRow = lockedApproval.rows[0];
+      const stillInvalid = !approvalRow ||
+        approvalRow.status !== 'approved' ||
+        approvalRow.consumed_at !== null ||
+        approvalRow.expired ||
+        approvalRow.reservation_id !== row.approval_reservation_id ||
+        approvalRow.scope_hash !== row.approval_scope_sha256;
+      if (!stillInvalid) {
+        throw new Error('Admitted execution authorization changed during recovery; transaction must be retried.');
+      }
+
+      const taskRow = await client.query<{ task_json: Record<string, unknown> | string }>(
+        `SELECT task_json FROM jerry_tasks
+         WHERE task_id=$1 AND tenant_id=$2
+         FOR UPDATE`,
+        [row.task_id,row.tenant_id],
+      );
+      const rawTask = taskRow.rows[0]?.task_json;
+      const task = typeof rawTask === 'string' ? JSON.parse(rawTask) : rawTask;
+      if (approvalRow && approvalRow.consumed_at === null &&
+          approvalRow.reservation_id === row.approval_reservation_id) {
+        const released = await releaseSharedApprovalReservationInTransaction(
+          client,row.approval_id,row.owner_uid,row.approval_reservation_id,
+        );
+        if (!released) {
+          throw new Error('Invalid admitted execution could not release its exact unconsumed approval reservation.');
+        }
+      }
+
+      if (task && task.status === 'queued' && task.authorizationId === row.approval_id) {
+        const now = new Date();
+        const nextTask = {
+          ...task,
+          status:'waiting_for_approval',
+          authorizationId:null,
+          version:Number(task.version)+1,
+          updatedAt:now.toISOString(),
+        };
+        const taskChanged = await client.query(
+          `UPDATE jerry_tasks
+           SET status='waiting_for_approval',version=$3,task_json=$4::jsonb,updated_at=$5
+           WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'
+           RETURNING task_id`,
+          [task.id,row.tenant_id,nextTask.version,JSON.stringify(nextTask),now,task.version],
+        );
+        if (taskChanged.rowCount !== 1) {
+          throw new Error('Queued task changed during invalid-approval recovery; transaction rolled back.');
+        }
+        await client.query(
+          `INSERT INTO jerry_task_transition_audit
+           (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+           VALUES($1,$2,$3,$4,'task.execution_authorization_invalidated','queued','waiting_for_approval',$5,$6)`,
+          [row.tenant_id,task.id,nextTask.version,task.updatedBy?.id ?? task.createdBy?.id,
+            now,'The execution authorization is no longer valid; owner approval is required again'],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO jerry_task_execution_events
+         (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,
+          worker_id,stop_epoch,details_json)
+         SELECT $1,$2,$3,attempt_count,fencing_token,'execution_cancelled',
+                'jerry-authorization-recovery',$4,
+                $5::jsonb
+         FROM jerry_task_executions WHERE execution_id=$2 AND tenant_id=$3`,
+        [randomUUID(),row.execution_id,row.tenant_id,Number(row.stop_epoch),
+          JSON.stringify({reason:'owner_approval_invalid_before_claim',automaticRetry:false})],
+      );
+      invalidAdmittedCancelled += 1;
+    }
+
     const expired = await client.query<{
       execution_id: string;
       tenant_id: string;
@@ -513,13 +741,84 @@ export async function recoverExpiredTaskExecutions(
       else {
         cancelledBeforeDispatch += 1;
         if (row.status === 'claimed') {
-          released.push({
-            approvalId:row.approval_id,
-            ownerUid:row.owner_uid,
-            reservationId:row.approval_reservation_id,
-          });
+          // The execution row is locked and cancellation succeeded. Release
+          // its unconsumed approval in this same database transaction.
+          const released = await releaseSharedApprovalReservationInTransaction(
+            client,row.approval_id,row.owner_uid,row.approval_reservation_id,
+          );
+          if (!released) {
+            throw new Error('Expired claimed execution could not release its exact unconsumed approval reservation.');
+          }
         }
       }
+
+      // Recovery must update the canonical task and its audit in the same
+      // transaction as the execution ledger. A claimed-but-not-started task
+      // returns to approval; an executing task is interrupted before dispatch
+      // or quarantined for owner recovery after dispatch.
+      const taskRow = await client.query<{ task_json: Task | string; version: number; status: string }>(
+        `SELECT task_json,version,status
+         FROM jerry_tasks
+         WHERE task_id=(SELECT task_id FROM jerry_task_executions WHERE execution_id=$1 AND tenant_id=$2)
+           AND tenant_id=$2
+         FOR UPDATE`,
+        [row.execution_id,row.tenant_id],
+      );
+      if (taskRow.rowCount !== 1) {
+        throw new Error('Expired execution has no canonical task; recovery transaction rolled back.');
+      }
+      const currentTask = typeof taskRow.rows[0].task_json === 'string'
+        ? JSON.parse(taskRow.rows[0].task_json) as Task
+        : taskRow.rows[0].task_json;
+      const expectedTaskStatus = row.status === 'claimed' ? 'queued' : 'executing';
+      if (!currentTask || currentTask.entityType !== 'task' ||
+          currentTask.tenantId !== row.tenant_id ||
+          currentTask.status !== expectedTaskStatus ||
+          currentTask.version !== Number(taskRow.rows[0].version)) {
+        throw new Error('Canonical task state conflicts with expired execution recovery; transaction rolled back.');
+      }
+      const nextTaskStatus: Task['status'] = row.status === 'claimed'
+        ? 'waiting_for_approval'
+        : dispatched ? 'recovery_required' : 'interrupted';
+      const transitionAt = new Date().toISOString();
+      const nextTask: Task = {
+        ...currentTask,
+        status: nextTaskStatus,
+        ...(row.status === 'claimed' ? { authorizationId: null } : {}),
+        version: currentTask.version + 1,
+        updatedAt: transitionAt as Task['updatedAt'],
+        failure: {
+          code: failureCode,
+          message: dispatched
+            ? 'Provider dispatch may have been accepted; owner reconciliation is required.'
+            : row.status === 'claimed'
+              ? 'Worker claim expired before execution began; owner approval is required again.'
+              : 'Worker lease expired before provider dispatch.',
+          retryable: false,
+          occurredAt: transitionAt,
+        },
+      };
+      const taskChanged = await client.query(
+        `UPDATE jerry_tasks
+         SET status=$3,version=$4,task_json=$5::jsonb,updated_at=$6
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$7 AND status=$8`,
+        [currentTask.id,row.tenant_id,nextTaskStatus,nextTask.version,JSON.stringify(nextTask),
+         transitionAt,currentTask.version,expectedTaskStatus],
+      );
+      if (taskChanged.rowCount !== 1) {
+        throw new Error('Canonical task changed during expired execution recovery; transaction rolled back.');
+      }
+      await client.query(
+        `INSERT INTO jerry_task_transition_audit
+         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+         VALUES($1,$2,$3,'jerry-lease-recovery','task.execution_recovered',$4,$5,$6,$7)`,
+        [row.tenant_id,currentTask.id,nextTask.version,expectedTaskStatus,nextTaskStatus,transitionAt,
+         dispatched
+           ? 'Provider dispatch began before lease expiry; owner reconciliation is required'
+           : row.status === 'claimed'
+             ? 'Worker claim expired before execution start; approval reservation released'
+             : 'Worker lease expired before provider dispatch; task interrupted safely'],
+      );
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -529,15 +828,10 @@ export async function recoverExpiredTaskExecutions(
     client.release();
   }
 
-  // Release only approvals that were never consumed by beginTaskExecution.
-  for (const reservation of released) {
-    await releaseSharedApprovalReservation(
-      reservation.approvalId,reservation.ownerUid,reservation.reservationId,
-    );
-  }
   return {
-    examined:cancelledBeforeDispatch + reconciliationRequired,
+    examined:cancelledBeforeDispatch + reconciliationRequired + invalidAdmittedCancelled,
     cancelledBeforeDispatch,
     reconciliationRequired,
+    invalidAdmittedCancelled,
   };
 }

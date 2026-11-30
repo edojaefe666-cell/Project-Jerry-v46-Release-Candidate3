@@ -73,6 +73,7 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
   if (/\/Encrypt\b/.test(source)) throw new Error('Encrypted PDFs are not supported. Export an unlocked copy first.');
   const warnings: string[] = [];
   const texts: string[] = [];
+  let totalDecodedStreamBytes = 0;
   const streamPattern = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   for (const match of source.matchAll(streamPattern)) {
     const streamStart = (match.index ?? 0) + match[0].indexOf(match[1]);
@@ -81,7 +82,9 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
     if (/\/FlateDecode\b/.test(dictionary)) {
       try {
         const raw = Buffer.from(bytes).subarray(streamStart, streamStart + Buffer.byteLength(match[1], 'latin1'));
-        decoded = inflateSync(raw, { maxOutputLength: 16 * 1024 * 1024 }).toString('latin1');
+        const remainingBudget = 32 * 1024 * 1024 - totalDecodedStreamBytes;
+        if (remainingBudget <= 0) throw new Error('PDF decompression budget exceeded.');
+        decoded = inflateSync(raw, { maxOutputLength: Math.min(16 * 1024 * 1024, remainingBudget) }).toString('latin1');
       } catch {
         warnings.push('A compressed PDF stream could not be decoded.');
         continue;
@@ -89,6 +92,8 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
     } else if (/\/(?:DCTDecode|JPXDecode|CCITTFaxDecode|JBIG2Decode)\b/.test(dictionary)) {
       continue;
     }
+    totalDecodedStreamBytes += Buffer.byteLength(decoded, 'latin1');
+    if (totalDecodedStreamBytes > 32 * 1024 * 1024) throw new Error('Decompressed PDF streams exceed the 32 MB safety budget.');
     const extracted = extractTextOperators(decoded);
     if (extracted) texts.push(extracted);
   }
@@ -100,45 +105,142 @@ export function extractPdfText(bytes: Uint8Array): ExtractedBookDocument {
 }
 
 
+function zipCrc32(buffer: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function unzipTextEntries(bytes: Uint8Array): Map<string, string> {
   const zip = Buffer.from(bytes);
+  const minimumEocdOffset = Math.max(0, zip.length - 65_557);
   let eocd = -1;
-  for (let offset = Math.max(0, zip.length - 65_557); offset <= zip.length - 22; offset += 1) {
-    if (zip.readUInt32LE(offset) === 0x06054b50) eocd = offset;
+  // Search backwards and accept only an EOCD whose declared comment reaches EOF.
+  for (let offset = zip.length - 22; offset >= minimumEocdOffset; offset -= 1) {
+    if (zip.readUInt32LE(offset) !== 0x06054b50) continue;
+    const commentLength = zip.readUInt16LE(offset + 20);
+    if (offset + 22 + commentLength === zip.length) { eocd = offset; break; }
   }
   if (eocd < 0) throw new Error('The selected EPUB/DOCX file is not a valid ZIP-based document.');
+  const diskNumber = zip.readUInt16LE(eocd + 4);
+  const directoryDisk = zip.readUInt16LE(eocd + 6);
+  const diskEntryCount = zip.readUInt16LE(eocd + 8);
   const entryCount = zip.readUInt16LE(eocd + 10);
+  const directorySize = zip.readUInt32LE(eocd + 12);
   const directoryOffset = zip.readUInt32LE(eocd + 16);
-  if (entryCount > 300 || directoryOffset >= zip.length) throw new Error('The book archive contains too many entries or an invalid directory.');
+  if (diskNumber !== 0 || directoryDisk !== 0 || diskEntryCount !== entryCount ||
+      entryCount === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
+    throw new Error('Multi-disk and ZIP64 book archives are not supported.');
+  }
+  const directoryEnd = directoryOffset + directorySize;
+  if (entryCount > 300 || directoryOffset > eocd || directoryEnd !== eocd) {
+    throw new Error('The book archive contains too many entries or an invalid directory boundary.');
+  }
   const entries = new Map<string, string>();
+  const names = new Set<string>();
+  const localRanges: Array<{ start: number; end: number }> = [];
   let cursor = directoryOffset;
   let totalUncompressed = 0;
   for (let index = 0; index < entryCount; index += 1) {
-    if (cursor + 46 > zip.length || zip.readUInt32LE(cursor) !== 0x02014b50) throw new Error('The book archive directory is malformed.');
+    if (cursor + 46 > directoryEnd || zip.readUInt32LE(cursor) !== 0x02014b50) {
+      throw new Error('The book archive directory is malformed.');
+    }
+    const flags = zip.readUInt16LE(cursor + 8);
     const method = zip.readUInt16LE(cursor + 10);
+    const expectedCrc = zip.readUInt32LE(cursor + 16);
     const compressedSize = zip.readUInt32LE(cursor + 20);
     const uncompressedSize = zip.readUInt32LE(cursor + 24);
     const nameLength = zip.readUInt16LE(cursor + 28);
     const extraLength = zip.readUInt16LE(cursor + 30);
     const commentLength = zip.readUInt16LE(cursor + 32);
+    const diskStart = zip.readUInt16LE(cursor + 34);
     const localOffset = zip.readUInt32LE(cursor + 42);
-    const name = zip.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8');
-    cursor += 46 + nameLength + extraLength + commentLength;
-    if (!name || name.startsWith('/') || name.split('/').includes('..')) throw new Error('The book archive contains an unsafe entry path.');
-    if (name.endsWith('/')) continue;
-    if (uncompressedSize > 16 * 1024 * 1024 || totalUncompressed + uncompressedSize > 32 * 1024 * 1024) throw new Error('The decompressed book archive exceeds the safe extraction limit.');
-    if (localOffset + 30 > zip.length || zip.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('The book archive entry header is invalid.');
+    const nameStart = cursor + 46;
+    const nameEnd = nameStart + nameLength;
+    const entryEnd = nameEnd + extraLength + commentLength;
+    if (!nameLength || entryEnd > directoryEnd || diskStart !== 0 ||
+        compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      throw new Error('The book archive contains unsupported or malformed entry metadata.');
+    }
+    const nameBytes = zip.subarray(nameStart, nameEnd);
+    let name: string;
+    try { name = new TextDecoder('utf-8', { fatal: true }).decode(nameBytes); }
+    catch { throw new Error('The book archive contains a filename with unsupported encoding.'); }
+    cursor = entryEnd;
+    if (!name || name.startsWith('/') || name.startsWith('\\') || /^[a-z]:/i.test(name) ||
+        name.includes('\u0000') || name.split(/[\\/]/).includes('..')) {
+      throw new Error('The book archive contains an unsafe entry path.');
+    }
+    if (names.has(name)) throw new Error('The book archive contains duplicate entry names.');
+    names.add(name);
+    if (flags & 0x0001 || flags & 0x0040) throw new Error('Encrypted book archive entries are not supported.');
+    if (uncompressedSize > 16 * 1024 * 1024 ||
+        totalUncompressed + uncompressedSize > 32 * 1024 * 1024) {
+      throw new Error('The decompressed book archive exceeds the safe extraction limit.');
+    }
+    if (localOffset + 30 > directoryOffset || zip.readUInt32LE(localOffset) !== 0x04034b50) {
+      throw new Error('The book archive entry header is invalid.');
+    }
+    const localFlags = zip.readUInt16LE(localOffset + 6);
+    const localMethod = zip.readUInt16LE(localOffset + 8);
+    const localCrc = zip.readUInt32LE(localOffset + 14);
+    const localCompressedSize = zip.readUInt32LE(localOffset + 18);
+    const localUncompressedSize = zip.readUInt32LE(localOffset + 22);
     const localNameLength = zip.readUInt16LE(localOffset + 26);
     const localExtraLength = zip.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
-    const compressed = zip.subarray(dataStart, dataStart + compressedSize);
+    const localNameStart = localOffset + 30;
+    const localNameEnd = localNameStart + localNameLength;
+    const dataStart = localNameEnd + localExtraLength;
+    const dataEnd = dataStart + compressedSize;
+    if (localFlags !== flags || localMethod !== method || localNameLength !== nameLength ||
+        localNameEnd > directoryOffset || !zip.subarray(localNameStart, localNameEnd).equals(nameBytes) ||
+        dataStart > directoryOffset || dataEnd > directoryOffset || dataEnd > zip.length) {
+      throw new Error('The book archive local and central entry headers do not agree.');
+    }
+    // Bit 3 permits a data descriptor after the compressed bytes. Validate
+    // that descriptor against the central directory and include it in overlap
+    // detection; otherwise require matching local-header integrity metadata.
+    let localRangeEnd = dataEnd;
+    if (flags & 0x0008) {
+      let descriptorOffset = dataEnd;
+      if (descriptorOffset + 12 > directoryOffset) {
+        throw new Error('The book archive data descriptor is truncated.');
+      }
+      if (zip.readUInt32LE(descriptorOffset) === 0x08074b50) descriptorOffset += 4;
+      if (descriptorOffset + 12 > directoryOffset ||
+          zip.readUInt32LE(descriptorOffset) !== expectedCrc ||
+          zip.readUInt32LE(descriptorOffset + 4) !== compressedSize ||
+          zip.readUInt32LE(descriptorOffset + 8) !== uncompressedSize) {
+        throw new Error('The book archive data descriptor does not match its central directory.');
+      }
+      localRangeEnd = descriptorOffset + 12;
+    } else if (localCrc !== expectedCrc || localCompressedSize !== compressedSize ||
+        localUncompressedSize !== uncompressedSize) {
+      throw new Error('The book archive local entry integrity metadata does not match.');
+    }
+    localRanges.push({ start: localOffset, end: localRangeEnd });
+    const compressed = zip.subarray(dataStart, dataEnd);
     let decoded: Buffer;
     if (method === 0) decoded = Buffer.from(compressed);
     else if (method === 8) decoded = inflateRawSync(compressed, { maxOutputLength: 16 * 1024 * 1024 });
-    else continue;
-    if (decoded.length !== uncompressedSize) throw new Error('A book archive entry failed its integrity-size check.');
+    else throw new Error(`Unsupported book archive compression method ${method}; refusing incomplete source coverage.`);
+    if (decoded.length !== uncompressedSize || zipCrc32(decoded) !== expectedCrc) {
+      throw new Error('A book archive entry failed its integrity check.');
+    }
     totalUncompressed += decoded.length;
-    if (/\.(?:xml|xhtml|html|htm|opf)$/i.test(name)) entries.set(name, decoded.toString('utf8'));
+    if (!name.endsWith('/') && /\\.(?:xml|xhtml|html|htm|opf)$/i.test(name)) {
+      entries.set(name, decoded.toString('utf8'));
+    }
+  }
+  if (cursor !== directoryEnd) throw new Error('The book archive directory contains unexpected trailing data.');
+  localRanges.sort((a, b) => a.start - b.start);
+  for (let index = 1; index < localRanges.length; index += 1) {
+    if (localRanges[index - 1].end > localRanges[index].start) {
+      throw new Error('The book archive contains overlapping local entries.');
+    }
   }
   return entries;
 }

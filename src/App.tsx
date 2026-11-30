@@ -22,7 +22,6 @@ import {
   createAutonomousTask,
   evaluateDailyGrowthProgression,
   executeLearnedDiscovery,
-  executeRevenueTask,
   mergeUniqueDailyDiscoveries,
   pickRotatingDailyWays,
   recoverInterruptedTasks,
@@ -322,32 +321,10 @@ export default function App() {
     }
   };
 
-  const handleApproveTaskFromOverview = (taskId: string) => {
-    commitState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: 'running',
-              lastCheckpoint: 'Explicitly authorized by owner; executing under idempotency lock.',
-              updatedAt: new Date().toISOString(),
-            }
-          : t
-      ),
-      memories: [
-        {
-          id: `mem-${Date.now()}`,
-          category: 'decision',
-          title: 'Authorized Financial Task Gate',
-          content: `Owner authorized task ${taskId} after reviewing financial commitment.`,
-          outcome: 'success',
-          tags: ['approval', 'governance'],
-          createdAt: new Date().toISOString(),
-        },
-        ...prev.memories,
-      ],
-    }));
+  // Overview is a navigation surface, not an authorization authority.
+  // Only the server-backed Approval Center may record an owner decision.
+  const handleApproveTaskFromOverview = (_taskId: string) => {
+    setActiveTab('approvals');
   };
 
   const handleAppendMessages = (newMessages: ChatMessage[]) => {
@@ -437,19 +414,21 @@ export default function App() {
       const res = await apiFetch('/api/jerry/execute-task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: target.title, description: target.description, category: target.category, expectedRevenueUsd, ...(approvalId ? { approvalId } : {}) }),
+        body: JSON.stringify({ taskId, expectedRevenueUsd, ...(approvalId ? { approvalId } : {}) }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json().catch(() => ({})) as {
+        state?: JerryState;
+        executionId?: string;
+        executionStatus?: string;
+        error?: string;
+      };
       if (!res.ok) return typeof data?.error === 'string' ? data.error : `Task execution was blocked (${res.status}).`;
-      const projectedRevenueUsd = typeof data.revenueGeneratedUsd === 'number' ? data.revenueGeneratedUsd : expectedRevenueUsd;
-      const output = data.deliverableOutput || `Executed "${target.title}". Any revenue amount remains projected until settlement is independently verified.`;
-      const { updatedTask } = executeRevenueTask(target, projectedRevenueUsd, output);
-      commitState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((t) => t.id === taskId ? updatedTask : t),
-        memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Completed Task: ${target.title}`, content: `${output} Projected revenue: $${projectedRevenueUsd.toLocaleString()} USD. No wallet settlement was created by this execution path.`, outcome: 'success', tags: ['task-execution', 'projected-revenue'], createdAt: new Date().toISOString() }, ...prev.memories],
-      }));
-      return output;
+      const canonicalTask = data.state?.tasks.find((task) => task.id === taskId);
+      if (!data.state || !data.executionId || data.executionStatus !== 'completed' || canonicalTask?.status !== 'completed') {
+        return 'Execution response did not contain a canonical server-confirmed completion record. Jerry did not change task state or record revenue.';
+      }
+      setState(normalizeJerryWalletState(data.state));
+      return `Server confirmed task completion (execution ${data.executionId}). Revenue remains unverified until independent settlement evidence is recorded.`;
     } catch {
       return 'Task execution is unavailable right now; no local financial or completion fallback was applied.';
     }
@@ -458,14 +437,14 @@ export default function App() {
   const handleExecuteLearnedDiscovery = async (discoveryId: string): Promise<string> => {
     const target = (state.dailyDiscoveries ?? []).find((d) => d.id === discoveryId);
     if (!target) return 'Discovery method not found.';
-    const { updatedDiscovery, earnedUsd } = executeLearnedDiscovery(target);
+    const { updatedDiscovery, estimatedDailyProfitPotentialUsd } = executeLearnedDiscovery(target);
     const nowIso = new Date().toISOString();
     commitState((prev) => ({
       ...prev,
       dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => d.id === discoveryId ? updatedDiscovery : d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed Learned Way: ${target.title}`, content: `${target.whyEasierAndFaster} Shortcut executed: ${target.executionShortcut} Estimated daily profit potential: +$${earnedUsd.toLocaleString()} USD. No wallet settlement was recorded.`, outcome: 'success', tags: ['new-way-execution', 'estimated-profit', 'daily-learning'], createdAt: nowIso }, ...prev.memories],
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed Learned Way: ${target.title} (potential only)`, content: `${target.whyEasierAndFaster} Shortcut executed: ${target.executionShortcut} Estimated daily profit potential: +${estimatedDailyProfitPotentialUsd.toLocaleString()} USD. Verified realized revenue is unchanged; no wallet settlement was recorded.`, outcome: 'success', tags: ['new-way-execution', 'estimated-profit', 'daily-learning'], createdAt: nowIso }, ...prev.memories],
     }));
-    return `Executed "${target.title}" (estimated +$${earnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
+    return `Executed "${target.title}" (estimated +${estimatedDailyProfitPotentialUsd.toLocaleString()}/day potential; verified realized revenue unchanged; no settlement recorded).`;
   };
 
   const handleExecuteDifferentDailyMix = async (): Promise<string> => {
@@ -493,18 +472,16 @@ export default function App() {
     }
 
     const results = chosen.map((item) => executeLearnedDiscovery(item, nowIso));
-    const totalEarnedUsd = results.reduce((sum, r) => sum + r.earnedUsd, 0);
+    const totalPotentialUsd = results.reduce((sum, r) => sum + r.estimatedDailyProfitPotentialUsd, 0);
     const updatedMap = new Map(results.map((r) => [r.updatedDiscovery.id, r.updatedDiscovery]));
-    const combinedTodayUsd = Math.round((growth.todayProfitUsd + totalEarnedUsd) * 100) / 100;
-    const beatByUsd = Math.round((combinedTodayUsd - growth.previousDayProfitUsd) * 100) / 100;
 
     commitState((prev) => ({
       ...prev,
       lastDailyProfitRunDate: todayIso,
       dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => updatedMap.get(d.id) ?? d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+$${totalEarnedUsd.toLocaleString()} estimated)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +$${totalEarnedUsd.toLocaleString()} USD (${beatByUsd >= 0 ? `+$${beatByUsd.toLocaleString()} above previous-day benchmark` : 'progressing toward daily growth target'}). No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+${totalPotentialUsd.toLocaleString()} potential)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +${totalPotentialUsd.toLocaleString()} USD. Verified realized revenue today remains +${growth.todayProfitUsd.toLocaleString()} USD; estimated potential is not counted toward realized profit or growth targets. No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
     }));
-    return `Executed ${chosen.length} learned ways (estimated +$${totalEarnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
+    return `Executed ${chosen.length} learned ways (estimated +${totalPotentialUsd.toLocaleString()}/day potential; verified realized revenue remains +${growth.todayProfitUsd.toLocaleString()}; no settlement recorded).`;
   };
 
   const handleQueueDiscoveryTask = (discovery: DailyMoneyDiscovery): { ok: boolean; error?: string } => {
@@ -691,26 +668,9 @@ export default function App() {
   };
 
   const handleRecoverInterrupted = () => {
-    const { updatedTasks, recoveredCount } = recoverInterruptedTasks(state.tasks);
-    if (recoveredCount > 0) {
-      commitState((prev) => ({
-        ...prev,
-        tasks: updatedTasks,
-        memories: [
-          {
-            id: `mem-${Date.now()}`,
-            category: 'workflow',
-            title: `Recovered ${recoveredCount} Interrupted Background Task(s)`,
-            content: 'Resumed from idempotent checkpoints without duplicate side effects.',
-            outcome: 'success',
-            tags: ['recovery', 'tasks'],
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.memories,
-        ],
-      }));
-    }
-    return recoveredCount;
+    // Recovery may only be performed by the server-owned execution/reconciliation
+    // workflow. A local checkpoint cannot prove that an external action is safe to retry.
+    return 0;
   };
 
   const handleUpdateTaskStatus = (
@@ -718,17 +678,14 @@ export default function App() {
     status: TaskExecutionStatus,
     checkpoint?: string
   ) => {
+    // Client state is never an authority for task admission, approval, execution,
+    // completion, or rejection. Those transitions require a server-owned record.
+    if (status !== 'interrupted') return;
     commitState((prev) => ({
       ...prev,
       tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status,
-              attempts: status === 'running' ? t.attempts + 1 : t.attempts,
-              lastCheckpoint: checkpoint ?? t.lastCheckpoint,
-              updatedAt: new Date().toISOString(),
-            }
+        t.id === taskId && (t.status === 'running' || t.status === 'interrupted')
+          ? { ...t, status, lastCheckpoint: checkpoint ?? t.lastCheckpoint, updatedAt: new Date().toISOString() }
           : t
       ),
     }));
@@ -846,7 +803,8 @@ export default function App() {
     if (state.lastDailyProfitRunDate === todayIso) {
       return `Today's daily profit execution plan (${todayIso}) has already been generated.`;
     }
-    const dailyRevenueUsd = 1125;
+    // A generated plan is not revenue. Keep all financial projections at zero
+    // until a source-backed opportunity estimate is explicitly calculated.
     const response = await apiFetch('/api/jerry/execute-task', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -857,16 +815,15 @@ export default function App() {
         expectedRevenueUsd: 0,
       }),
     });
-    const data = (await response.json()) as { deliverableOutput?: string; error?: string };
+    const data = (await response.json()) as { state?: JerryState; executionId?: string; executionStatus?: string; error?: string };
     if (!response.ok) throw new Error(data.error || 'Daily profit execution plan could not be generated.');
-    const nowIso = new Date().toISOString();
-    commitState((prev) => ({
-      ...prev,
-      lastDailyProfitRunDate: todayIso,
-      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: dailyRevenueUsd, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Completed ${todayIso}: generated projected $${dailyRevenueUsd.toLocaleString()} opportunity plan; settlement requires separate verified Bitcoin receipt.`, updatedAt: nowIso } : t),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected opportunity: $${dailyRevenueUsd.toLocaleString()}. No wallet or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected $${dailyRevenueUsd.toLocaleString()} opportunity; no financial settlement was recorded.`;
+    const canonicalTask = data.state?.tasks.find((task) => task.id === 'task-daily-100');
+    if (!data.state || !data.executionId || data.executionStatus !== 'completed' ||
+        canonicalTask?.status !== 'completed' || data.state.lastDailyProfitRunDate !== todayIso) {
+      throw new Error('No canonical server-confirmed daily plan completion was returned. Jerry did not mark the plan complete or create a success memory.');
+    }
+    setState(normalizeJerryWalletState(data.state));
+    return `Server confirmed daily plan completion (execution ${data.executionId}). No revenue was estimated or recorded; settlement still requires independent verification.`;
   };
 
   const handleDiscoverDailyWays = async (focusHint = ''): Promise<string> => {
@@ -1299,6 +1256,7 @@ export default function App() {
                   onUpdateTaskStatus={handleUpdateTaskStatus}
                   onExecuteTaskForIncome={handleExecuteTaskForIncome}
                   onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
+                  onServerState={setState}
                 />
               )}
 

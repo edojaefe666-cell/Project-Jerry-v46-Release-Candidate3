@@ -80,9 +80,9 @@ export function createIdempotencyKey(goalId: string, title: string): string {
 }
 
 export function shouldRequireExplicitApproval(
-  category: AutonomousTask['category'],
+  _category: AutonomousTask['category'],
   financialImpactUsd: number,
-  autonomyThresholdUsd: number,
+  _autonomyThresholdUsd: number,
   explicitSensitiveFlag = false
 ): { requiresApproval: boolean; reason?: string } {
   if (explicitSensitiveFlag) {
@@ -91,16 +91,14 @@ export function shouldRequireExplicitApproval(
       reason: 'Involves confidential information sharing or major objective modification.',
     };
   }
-  if (financialImpactUsd > autonomyThresholdUsd) {
+  // Jerry's owner policy requires explicit authorization for every non-zero
+  // financial commitment, regardless of task category or configured threshold.
+  // The threshold remains in the signature for backwards-compatible callers,
+  // but it cannot grant spending authority.
+  if (financialImpactUsd !== 0) {
     return {
       requiresApproval: true,
-      reason: `Financial commitment ($${financialImpactUsd.toLocaleString()}) exceeds autonomous threshold ($${autonomyThresholdUsd.toLocaleString()}).`,
-    };
-  }
-  if (category === 'financial' && financialImpactUsd > 0) {
-    return {
-      requiresApproval: true,
-      reason: 'Outgoing financial payment or transfer requires explicit owner approval.',
+      reason: 'Every non-zero financial commitment requires explicit owner approval before execution.',
     };
   }
   return { requiresApproval: false };
@@ -199,6 +197,17 @@ export interface AuthoritativeRevenueSummary {
  * valuation contribute. Reorged, rejected, pending, unvalued, and duplicate
  * records are excluded. On-chain tx hashes are the replay identity when present.
  */
+/** Only confirmed Bitcoin mainnet receipts with a verified txid count as realized revenue. */
+function hasVerifiedBitcoinRevenueEvidence(tx: WalletTransaction): boolean {
+  return tx.status === 'confirmed' &&
+    tx.type === 'business_revenue' &&
+    tx.asset === 'BTC' &&
+    tx.network === 'Bitcoin Mainnet' &&
+    tx.isVerifiedOnChain === true &&
+    typeof tx.txHash === 'string' &&
+    /^[0-9a-f]{64}$/i.test(tx.txHash.trim());
+}
+
 export function calculateAuthoritativeRevenueUsd(
   transactions: WalletTransaction[],
   referenceDateIso?: string,
@@ -227,7 +236,7 @@ export function calculateAuthoritativeRevenueUsd(
       || (period === 'month' && txDay.slice(0, 7) === refMonth)
       || (period === 'week' && !Number.isNaN(refMidnightMs) && !Number.isNaN(txMidnightMs) && (refMidnightMs - txMidnightMs) >= 0 && (refMidnightMs - txMidnightMs) < 7 * 86400000);
 
-    if (!inPeriod || tx.status !== 'confirmed' || tx.type !== 'business_revenue' || tx.asset !== 'BTC' || !Number.isFinite(tx.usdValue)) {
+    if (!inPeriod || !hasVerifiedBitcoinRevenueEvidence(tx) || !Number.isFinite(tx.usdValue)) {
       excludedCount += 1;
       continue;
     }
@@ -568,7 +577,7 @@ export function executeRevenueTask(
     deliverableOutput,
     lastCheckpoint:
       safeRevenue > 0
-        ? `Executed cleanly and recorded $${safeRevenue.toLocaleString()} business revenue in Jerry Wallet.`
+        ? `Executed cleanly; ${safeRevenue.toLocaleString()} remains projected revenue potential. No settlement was recorded.`
         : `Executed cleanly: ${deliverableOutput}`,
     updatedAt: now,
   };
@@ -1081,11 +1090,11 @@ export function executeLearnedDiscovery(
 ): {
   updatedDiscovery: DailyMoneyDiscovery;
   revenueTransaction: WalletTransaction | null;
-  earnedUsd: number;
+  estimatedDailyProfitPotentialUsd: number;
 } {
   const nowIso = referenceDateIso ?? new Date().toISOString();
   const refDay = nowIso.slice(0, 10);
-  const earnedUsd = Math.max(0, Math.round(discovery.estimatedDailyProfitUsd * 100) / 100);
+  const estimatedDailyProfitPotentialUsd = Math.max(0, Math.round(discovery.estimatedDailyProfitUsd * 100) / 100);
 
   const updatedDiscovery: DailyMoneyDiscovery = {
     ...discovery,
@@ -1103,7 +1112,7 @@ export function executeLearnedDiscovery(
   return {
     updatedDiscovery,
     revenueTransaction,
-    earnedUsd,
+    estimatedDailyProfitPotentialUsd,
   };
 }
 
@@ -1149,7 +1158,7 @@ export function evaluateDailyGrowthProgression(
     seen.add(identity);
     const day = tx.timestamp.slice(0, 10);
     ledgerDays.add(day);
-    if (tx.status === 'confirmed' && tx.type === 'business_revenue' && tx.asset === 'BTC' && Number.isFinite(tx.usdValue) && Number(tx.usdValue) > 0) {
+    if (hasVerifiedBitcoinRevenueEvidence(tx) && Number.isFinite(tx.usdValue) && Number(tx.usdValue) > 0) {
       txTotalsByDay.set(day, Math.round(((txTotalsByDay.get(day) ?? 0) + Number(tx.usdValue)) * 100) / 100);
     }
   }

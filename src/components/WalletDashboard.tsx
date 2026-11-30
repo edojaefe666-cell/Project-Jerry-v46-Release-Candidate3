@@ -65,7 +65,7 @@ export function WalletDashboard({
   dailyProfitThresholdUsd,
   weeklyProfitMinimumUsd = 5000,
   monthlyProfitMinimumUsd = 20000,
-  profitReserveUsd = 1450,
+  profitReserveUsd = 0,
   lastWalletSyncAt,
   onSubmitTransaction,
   onResolveTransaction,
@@ -172,7 +172,8 @@ export function WalletDashboard({
       amount: pendingConfirmation.amount,
       fee: pendingConfirmation.estimatedFee,
       counterparty: pendingConfirmation.destination,
-      status: 'confirmed',
+      // The server creates a pending authorization record; no broadcast or settlement has occurred.
+      status: 'pending_approval',
       note: pendingConfirmation.note,
     };
     try {
@@ -279,7 +280,7 @@ export function WalletDashboard({
         network,
         amount: parsedAmt,
         counterparty: incomeCounterparty.trim(),
-        note: incomeNote.trim() || (isVerifiedOnChain ? 'On-chain verified receipt' : 'Verified client settlement entry'),
+        note: incomeNote.trim() || (isVerifiedOnChain ? 'On-chain verified receipt' : 'Settlement submission awaiting verification'),
         txHash: cleanHash || undefined,
         isVerifiedOnChain,
       });

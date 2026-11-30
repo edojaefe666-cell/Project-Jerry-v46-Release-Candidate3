@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -11,7 +11,7 @@ import {
   runClaimedTaskExecution,
 } from './taskExecutionProvider.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
-import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
+import { createSharedApproval, decideSharedApproval, revokeSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
 const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
@@ -53,7 +53,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     reason:'Provider worker integration test setup; fake provider only',
   });
 
-  async function admitAndClaim(label: string) {
+  async function admitExecution(label: string) {
     const ownerUid = `provider-worker-${label}-${randomUUID()}`;
     const tenantId = await getTaskTenantForOwner(ownerUid, `${ownerUid}@example.invalid`);
     const owner = await pool.query(
@@ -99,13 +99,50 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
        `provider-exec-${randomUUID()}`,payloadSha256,JSON.stringify(payload),
        String(scope.taskDefinitionSha256),approved.id,reservationId,approved.scopeHash,control.epoch],
     );
+    return {
+      executionId,ownerUid,tenantId,taskId:task.id,
+      approvalId:approved.id,reservationId,
+    };
+  }
+
+  async function admitAndClaim(label: string) {
+    const admitted = await admitExecution(label);
     const claim = await claimNextTaskExecution(pool,{workerId:`fake-provider-worker-${label}`});
     assert.ok(claim);
-    assert.equal(claim.executionId,executionId);
-    return { claim, executionId, ownerUid };
+    assert.equal(claim.executionId,admitted.executionId);
+    return { ...admitted, claim };
   }
 
   try {
+    const tampered = await admitAndClaim('locked-task-snapshot-tamper');
+    await pool.query(
+      `UPDATE jerry_tasks
+       SET task_json=jsonb_set(task_json,'{title}',to_jsonb('Tampered after admission'::text))
+       WHERE task_id=$1 AND tenant_id=$2`,
+      [tampered.taskId,tampered.tenantId],
+    );
+    assert.equal(await beginTaskExecution(pool,tampered.claim,{
+      workerId:'fake-provider-worker-locked-task-snapshot-tamper',
+      leaseToken:tampered.claim.leaseToken,
+      fencingToken:tampered.claim.fencingToken,
+    }),false,'A task definition changed without a version increment must not cross execution start.');
+    const tamperedExecution=await pool.query(
+      'SELECT status FROM jerry_task_executions WHERE execution_id=$1',[tampered.executionId],
+    );
+    assert.equal(tamperedExecution.rows[0].status,'claimed',
+      'A failed locked-snapshot check must roll back the executing transition.');
+    const tamperedApproval=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1',[tampered.approvalId],
+    );
+    assert.equal(tamperedApproval.rows[0].consumed_at,null,
+      'A failed locked-snapshot check must not consume owner approval.');
+    assert.equal(tamperedApproval.rows[0].reservation_id,tampered.reservationId);
+    const tamperedTask=await pool.query(
+      'SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [tampered.taskId,tampered.tenantId],
+    );
+    assert.equal(tamperedTask.rows[0].status,'queued');
+
     const success = await admitAndClaim('success');
     let successCalls = 0;
     const successOutcome = await runClaimedTaskExecution({
@@ -136,6 +173,30 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(successRow.rows[0].status,'succeeded');
     assert.equal(successRow.rows[0].external_reference,`fake-receipt-${success.executionId}`);
     assert.equal(successRow.rows[0].result_json.accepted,true);
+    const startedTask=await pool.query(
+      'SELECT status,version,task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [success.taskId,success.tenantId],
+    );
+    assert.equal(startedTask.rows[0].status,'verifying',
+      'A provider receipt must advance the canonical task to independent verification.');
+    assert.equal(startedTask.rows[0].task_json.status,'verifying');
+    assert.equal(startedTask.rows[0].task_json.startedAt !== null,true);
+    const startTransitionAudit=await pool.query(
+      `SELECT from_status,to_status FROM jerry_task_transition_audit
+       WHERE task_id=$1 AND task_version=$2 AND action='task.transition'`,
+      [success.taskId,startedTask.rows[0].version - 1],
+    );
+    assert.deepEqual(startTransitionAudit.rows.map(row=>[row.from_status,row.to_status]),[
+      ['queued','executing'],
+    ]);
+    const outcomeTransitionAudit=await pool.query(
+      `SELECT from_status,to_status FROM jerry_task_transition_audit
+       WHERE task_id=$1 AND task_version=$2 AND action='task.execution_outcome'`,
+      [success.taskId,startedTask.rows[0].version],
+    );
+    assert.deepEqual(outcomeTransitionAudit.rows.map(row=>[row.from_status,row.to_status]),[
+      ['executing','verifying'],
+    ]);
     const successEvents=await pool.query(
       'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
       [success.executionId],
@@ -164,6 +225,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(rejectedRow.rows[0].status,'failed');
     assert.equal(rejectedRow.rows[0].failure_code,'provider_confirmed_not_accepted');
+    const rejectedTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [rejected.taskId,rejected.tenantId]);
+    assert.equal(rejectedTask.rows[0].status,'failed',
+      'Confirmed provider non-acceptance must transition the canonical task to failed.');
 
     const uncertain=await admitAndClaim('uncertain-timeout');
     let uncertainCalls=0;
@@ -186,6 +251,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(uncertainRow.rows[0].status,'reconciliation_required');
     assert.equal(uncertainRow.rows[0].failure_code,'Error');
     assert.equal(uncertainRow.rows[0].finished_at,null);
+    const uncertainTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [uncertain.taskId,uncertain.tenantId]);
+    assert.equal(uncertainTask.rows[0].status,'recovery_required',
+      'Uncertain provider outcomes must quarantine the canonical task for owner review.');
     const uncertainEvents=await pool.query(
       'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
       [uncertain.executionId],
@@ -263,6 +332,293 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       reason:'Integration test owner resumed after provider reconciliation case',
     });
 
+    // A provider may ignore AbortSignal and still return a success-looking
+    // receipt after the owner commits emergency stop. Jerry must not accept
+    // that late receipt as a verified success; the remote outcome is uncertain.
+    const lateReceipt=await admitAndClaim('owner-stop-late-provider-receipt');
+    let lateReceiptCalls=0;
+    const lateReceiptOutcome=await runClaimedTaskExecution({
+      pool,claim:lateReceipt.claim,
+      workerId:'fake-provider-worker-late-receipt-after-stop',
+      providerName:'deterministic-test-provider',
+      leaseDurationMs:3_000,
+      provider:{
+        execute:async()=>{
+          lateReceiptCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:lateReceipt.ownerUid,
+            reason:'Integration test owner stop before late fake receipt',
+          });
+          // Deliberately ignore the signal and return a receipt after the
+          // cancellation poll has had time to observe the durable stop.
+          await new Promise(resolve=>setTimeout(resolve,700));
+          return {externalReference:'late-receipt-must-not-be-accepted'};
+        },
+      },
+    });
+    assert.equal(lateReceiptCalls,1);
+    assert.equal(lateReceiptOutcome.status,'reconciliation_required',
+      'A success-looking receipt arriving after stop must not be recorded as success.');
+    const lateReceiptRow=await pool.query(
+      'SELECT status,external_reference,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [lateReceipt.executionId],
+    );
+    assert.equal(lateReceiptRow.rows[0].status,'reconciliation_required');
+    assert.equal(lateReceiptRow.rows[0].external_reference,null);
+    assert.equal(lateReceiptRow.rows[0].finished_at,null);
+    assert.equal(lateReceiptRow.rows[0].lease_token_sha256,null);
+    const lateReceiptTask=await pool.query(
+      'SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [lateReceipt.taskId,lateReceipt.tenantId],
+    );
+    assert.equal(lateReceiptTask.rows[0].status,'recovery_required');
+    const lateReceiptEvents=await pool.query(
+      'SELECT event_type,details_json FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [lateReceipt.executionId],
+    );
+    assert.deepEqual(lateReceiptEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','reconciliation_required',
+    ]);
+    assert.equal(lateReceiptEvents.rows.at(-1).details_json.dispatchStarted,true);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:lateReceipt.ownerUid,
+      reason:'Integration test owner resumed after late-receipt quarantine',
+    });
+
+    // A non-cooperative adapter may ignore AbortSignal and never settle. Jerry
+    // must stop awaiting it, persist quarantine, and never retry the execution.
+    const ignoresStop=await admitAndClaim('owner-stop-noncooperative-provider');
+    let ignoresStopCalls=0;
+    const ignoresStopOutcome=await runClaimedTaskExecution({
+      pool,claim:ignoresStop.claim,workerId:'fake-provider-worker-noncooperative-stop',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async()=>{
+          ignoresStopCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:ignoresStop.ownerUid,
+            reason:'Integration test owner stop with non-cooperative provider',
+          });
+          return new Promise<never>(()=>{});
+        },
+      },
+    });
+    assert.equal(ignoresStopCalls,1);
+    assert.equal(ignoresStopOutcome.status,'reconciliation_required');
+    const ignoresStopRow=await pool.query(
+      'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [ignoresStop.executionId],
+    );
+    assert.equal(ignoresStopRow.rows[0].status,'reconciliation_required');
+    assert.equal(ignoresStopRow.rows[0].finished_at,null);
+    assert.equal(ignoresStopRow.rows[0].lease_token_sha256,null);
+    const ignoresStopEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [ignoresStop.executionId],
+    );
+    assert.deepEqual(ignoresStopEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','reconciliation_required',
+    ]);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:ignoresStop.ownerUid,
+      reason:'Integration test owner resumed after non-cooperative provider quarantine',
+    });
+
+    // Owner revocation after claim but before execution start must win the
+    // approval-row race: no provider adapter may be invoked, and the claim is
+    // cancelled with its exact reservation released.
+    const revoked=await admitAndClaim('owner-revokes-claimed-approval');
+    const revokedApproval=await revokeSharedApproval(revoked.claim.approvalId,revoked.ownerUid);
+    assert.ok(revokedApproval);
+    assert.equal(revokedApproval.status,'rejected');
+    assert.equal(revokedApproval.consumedAt,undefined);
+    const revokedTask=await new PostgresTaskRepository(pool).get(
+      revoked.claim.taskId as UUID,revoked.claim.tenantId as UUID,
+    );
+    assert.equal(revokedTask?.status,'rejected',
+      'Revoking an unconsumed approval must reject its linked queued task atomically.');
+    let revokedProviderCalls=0;
+    const revokedOutcome=await runClaimedTaskExecution({
+      pool,claim:revoked.claim,workerId:'fake-provider-worker-revoked-approval',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        revokedProviderCalls += 1;
+        return {externalReference:'must-not-be-created-after-revocation'};
+      }},
+    });
+    assert.equal(revokedProviderCalls,0,
+      'A revoked approval must never authorize provider dispatch.');
+    assert.equal(revokedOutcome.status,'cancelled');
+    const revokedExecution=await pool.query(
+      'SELECT status,lease_token_sha256,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [revoked.executionId],
+    );
+    assert.equal(revokedExecution.rows[0].status,'cancelled');
+    assert.equal(revokedExecution.rows[0].lease_token_sha256,null);
+    assert.ok(revokedExecution.rows[0].finished_at);
+    const revokedReservation=await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [revoked.claim.approvalId,revoked.ownerUid],
+    );
+    assert.equal(revokedReservation.rows[0].status,'rejected');
+    assert.equal(revokedReservation.rows[0].consumed_at,null);
+    assert.equal(revokedReservation.rows[0].reservation_id,null,
+      'The pre-start cancellation must release the revoked approval reservation.');
+    const revokeAudit=await pool.query(
+      `SELECT 1 FROM jerry_security_approval_audit
+       WHERE owner_uid=$1 AND event='approval.revoked' AND details->>'id'=$2`,
+      [revoked.ownerUid,revoked.claim.approvalId],
+    );
+    assert.equal(revokeAudit.rowCount,1);
+
+    const expiredApproval=await admitAndClaim('expired-owner-approval');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET created_at=clock_timestamp()-interval '16 minutes' WHERE id=$1 AND owner_uid=$2",
+      [expiredApproval.claim.approvalId,expiredApproval.ownerUid],
+    );
+    let expiredApprovalProviderCalls=0;
+    const expiredApprovalOutcome=await runClaimedTaskExecution({
+      pool,claim:expiredApproval.claim,workerId:'fake-provider-worker-expired-approval',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        expiredApprovalProviderCalls += 1;
+        return {externalReference:'must-not-run-for-expired-approval'};
+      }},
+    });
+    assert.equal(expiredApprovalProviderCalls,0,
+      'An approval outside the 15-minute authorization window must not authorize dispatch.');
+    assert.equal(expiredApprovalOutcome.status,'cancelled');
+    const expiredApprovalState=await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredApproval.claim.approvalId,expiredApproval.ownerUid],
+    );
+    assert.equal(expiredApprovalState.rows[0].status,'approved');
+    assert.equal(expiredApprovalState.rows[0].consumed_at,null);
+    assert.equal(expiredApprovalState.rows[0].reservation_id,null);
+
+    // An admitted execution can remain unclaimed for longer than the
+    // approval TTL. Recovery must cancel its ledger row, return the task to
+    // waiting_for_approval, clear the stale authorization, and release only
+    // the exact unconsumed reservation.
+    const expiredAdmitted=await admitExecution('expired-owner-approval-before-claim');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET created_at=clock_timestamp()-interval '16 minutes' WHERE id=$1 AND owner_uid=$2",
+      [expiredAdmitted.approvalId,expiredAdmitted.ownerUid],
+    );
+    const expiredAdmittedRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(expiredAdmittedRecovery.invalidAdmittedCancelled,1);
+    const expiredAdmittedExecution=await pool.query(
+      'SELECT status,failure_code,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [expiredAdmitted.executionId],
+    );
+    assert.equal(expiredAdmittedExecution.rows[0].status,'cancelled');
+    assert.equal(expiredAdmittedExecution.rows[0].failure_code,'owner_approval_invalid_before_claim');
+    assert.ok(expiredAdmittedExecution.rows[0].finished_at);
+    const preClaimCancelEvent=await pool.query(
+      `SELECT attempt_number,fencing_token::text AS fencing_token,event_type
+       FROM jerry_task_execution_events WHERE execution_id=$1 AND event_type='execution_cancelled'`,
+      [expiredAdmitted.executionId],
+    );
+    assert.deepEqual(preClaimCancelEvent.rows,[{
+      attempt_number:0,fencing_token:'0',event_type:'execution_cancelled',
+    }],'A pre-claim cancellation must be recorded without fabricating an attempt or fencing token.');
+    const expiredAdmittedTask=await new PostgresTaskRepository(pool).get(
+      expiredAdmitted.taskId as UUID,expiredAdmitted.tenantId as UUID,
+    );
+    assert.equal(expiredAdmittedTask?.status,'waiting_for_approval');
+    assert.equal(expiredAdmittedTask?.authorizationId,null);
+    const expiredAdmittedApproval=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredAdmitted.approvalId,expiredAdmitted.ownerUid],
+    );
+    assert.equal(expiredAdmittedApproval.rows[0].consumed_at,null);
+    assert.equal(expiredAdmittedApproval.rows[0].reservation_id,null);
+    const expiredTaskAudit=await pool.query(
+      `SELECT 1 FROM jerry_task_transition_audit
+       WHERE tenant_id=$1 AND task_id=$2 AND action='task.execution_authorization_invalidated'
+         AND from_status='queued' AND to_status='waiting_for_approval'`,
+      [expiredAdmitted.tenantId,expiredAdmitted.taskId],
+    );
+    assert.equal(expiredTaskAudit.rowCount,1);
+    const repeatedExpiredRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(repeatedExpiredRecovery.invalidAdmittedCancelled,0,
+      'A second recovery pass must not duplicate task transitions or cancellation.');
+
+    // Race owner revocation against the admitted-row sweeper. Whichever
+    // transaction wins, a follow-up pass must converge to a cancelled
+    // execution, rejected task, and released unconsumed reservation.
+    const concurrentRevoke=await admitExecution('concurrent-revoke-admitted-execution');
+    await Promise.all([
+      revokeSharedApproval(concurrentRevoke.approvalId,concurrentRevoke.ownerUid),
+      recoverExpiredTaskExecutions(pool),
+    ]);
+    const converge=await recoverExpiredTaskExecutions(pool);
+    assert.ok(converge.invalidAdmittedCancelled <= 1);
+    const concurrentExecution=await pool.query(
+      'SELECT status FROM jerry_task_executions WHERE execution_id=$1',
+      [concurrentRevoke.executionId],
+    );
+    assert.equal(concurrentExecution.rows[0].status,'cancelled');
+    const concurrentTask=await new PostgresTaskRepository(pool).get(
+      concurrentRevoke.taskId as UUID,concurrentRevoke.tenantId as UUID,
+    );
+    assert.equal(concurrentTask?.status,'rejected');
+    const concurrentApproval=await pool.query(
+      'SELECT status,consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [concurrentRevoke.approvalId,concurrentRevoke.ownerUid],
+    );
+    assert.equal(concurrentApproval.rows[0].status,'rejected');
+    assert.equal(concurrentApproval.rows[0].consumed_at,null);
+    assert.equal(concurrentApproval.rows[0].reservation_id,null);
+
+    const superseded=await admitAndClaim('superseded-owner-approval-scope');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET scope_hash=$1 WHERE id=$2 AND owner_uid=$3",
+      [ '0'.repeat(64),superseded.claim.approvalId,superseded.ownerUid ],
+    );
+    let supersededProviderCalls=0;
+    const supersededOutcome=await runClaimedTaskExecution({
+      pool,claim:superseded.claim,workerId:'fake-provider-worker-superseded-approval',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        supersededProviderCalls += 1;
+        return {externalReference:'must-not-run-for-superseded-approval'};
+      }},
+    });
+    assert.equal(supersededProviderCalls,0,
+      'A superseded approval scope hash must not authorize dispatch.');
+    assert.equal(supersededOutcome.status,'cancelled');
+    const supersededState=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [superseded.claim.approvalId,superseded.ownerUid],
+    );
+    assert.equal(supersededState.rows[0].consumed_at,null);
+    assert.equal(supersededState.rows[0].reservation_id,null);
+
+    const changedScopeJson=await admitAndClaim('superseded-owner-approval-scope-json');
+    await pool.query(
+      "UPDATE jerry_security_approvals SET scope_json=scope_json || '{\"superseded\":true}'::jsonb WHERE id=$1 AND owner_uid=$2",
+      [changedScopeJson.claim.approvalId,changedScopeJson.ownerUid],
+    );
+    let changedScopeProviderCalls=0;
+    const changedScopeOutcome=await runClaimedTaskExecution({
+      pool,claim:changedScopeJson.claim,workerId:'fake-provider-worker-superseded-scope-json',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=>{
+        changedScopeProviderCalls += 1;
+        return {externalReference:'must-not-run-for-changed-scope-json'};
+      }},
+    });
+    assert.equal(changedScopeProviderCalls,0,
+      'A changed approval scope JSON must not authorize dispatch even if its stored digest is stale.');
+    assert.equal(changedScopeOutcome.status,'cancelled');
+    const changedScopeState=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [changedScopeJson.claim.approvalId,changedScopeJson.ownerUid],
+    );
+    assert.equal(changedScopeState.rows[0].consumed_at,null);
+    assert.equal(changedScopeState.rows[0].reservation_id,null);
+
     const expiredClaim=await admitAndClaim('recovery-expired-claim');
     await pool.query(
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
@@ -277,12 +633,27 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredClaimRow.rows[0].status,'cancelled');
     assert.equal(expiredClaimRow.rows[0].lease_token_sha256,null);
     assert.ok(expiredClaimRow.rows[0].finished_at);
+    const expiredClaimTask=await pool.query('SELECT status,task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [expiredClaim.taskId,expiredClaim.tenantId]);
+    assert.equal(expiredClaimTask.rows[0].status,'waiting_for_approval');
+    assert.equal(expiredClaimTask.rows[0].task_json.authorizationId,null,
+      'An expired pre-start claim must return the task to approval without retaining stale authorization.');
     const releasedApproval=await pool.query(
-      'SELECT reservation_id FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
       [expiredClaim.claim.approvalId,expiredClaim.ownerUid],
     );
     assert.equal(releasedApproval.rows[0].reservation_id,null,
       'A claim that never began must release its exact unconsumed owner approval reservation.');
+    assert.equal(releasedApproval.rows[0].consumed_at,null,
+      'A pre-start cancellation must not consume the owner approval.');
+    const releaseAudit=await pool.query(
+      `SELECT 1 FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='approval.reservation_released'
+         AND details->>'id'=$2 AND details->>'reservationId'=$3`,
+      [expiredClaim.ownerUid,expiredClaim.claim.approvalId,expiredClaim.claim.approvalReservationId],
+    );
+    assert.equal(releaseAudit.rowCount,1,
+      'The approval release audit event must commit with expired-claim cancellation.');
 
     const expiredBeforeDispatch=await admitAndClaim('recovery-executing-before-dispatch');
     assert.equal(await beginTaskExecution(pool,expiredBeforeDispatch.claim,{
@@ -302,6 +673,25 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     );
     assert.equal(beforeDispatchRow.rows[0].status,'cancelled');
     assert.ok(beforeDispatchRow.rows[0].finished_at);
+    const beforeDispatchTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [expiredBeforeDispatch.taskId,expiredBeforeDispatch.tenantId]);
+    assert.equal(beforeDispatchTask.rows[0].status,'interrupted',
+      'An executing task recovered before provider dispatch must be interrupted, not retried automatically.');
+    const consumedApproval=await pool.query(
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [expiredBeforeDispatch.claim.approvalId,expiredBeforeDispatch.ownerUid],
+    );
+    assert.equal(consumedApproval.rows[0].reservation_id,null);
+    assert.ok(consumedApproval.rows[0].consumed_at,
+      'An approval consumed at execution start must remain consumed after pre-dispatch recovery.');
+    const consumedReleaseAudit=await pool.query(
+      `SELECT 1 FROM jerry_security_audit
+       WHERE owner_uid=$1 AND event='approval.reservation_released'
+         AND details->>'id'=$2`,
+      [expiredBeforeDispatch.ownerUid,expiredBeforeDispatch.claim.approvalId],
+    );
+    assert.equal(consumedReleaseAudit.rowCount,0,
+      'Recovery must never release an approval already consumed at execution start.');
 
     const expiredAfterDispatch=await admitAndClaim('recovery-executing-after-dispatch');
     assert.equal(await beginTaskExecution(pool,expiredAfterDispatch.claim,{
@@ -333,6 +723,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(afterDispatchRow.rows[0].status,'reconciliation_required');
     assert.equal(afterDispatchRow.rows[0].finished_at,null);
     assert.equal(afterDispatchRow.rows[0].lease_token_sha256,null);
+    const afterDispatchTask=await pool.query('SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [expiredAfterDispatch.taskId,expiredAfterDispatch.tenantId]);
+    assert.equal(afterDispatchTask.rows[0].status,'recovery_required',
+      'An expired dispatched execution must quarantine the canonical task.');
     const recoveryEvents=await pool.query(
       'SELECT event_type,details_json FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
       [expiredAfterDispatch.executionId],
@@ -375,6 +769,47 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(heartbeatRow.rows[0].status,'reconciliation_required');
     assert.equal(heartbeatRow.rows[0].finished_at,null);
     assert.equal(heartbeatRow.rows[0].lease_token_sha256,null);
+
+    // A provider that ignores lease-loss cancellation must not pin the worker.
+    // The expired lease is recovered by a later poll and the old worker cannot
+    // write a terminal result using its stale lease/fencing credentials.
+    const staleWorker=await admitAndClaim('noncooperative-provider-lease-loss');
+    let staleProviderCalls=0;
+    const staleWorkerOutcome=await runClaimedTaskExecution({
+      pool,claim:staleWorker.claim,
+      workerId:'fake-provider-worker-noncooperative-lease-loss',
+      providerName:'deterministic-test-provider',
+      leaseDurationMs:1_000,
+      provider:{
+        execute:async()=>{
+          staleProviderCalls += 1;
+          await pool.query(
+            "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
+            [staleWorker.executionId],
+          );
+          return new Promise<never>(()=>{});
+        },
+      },
+    });
+    assert.equal(staleProviderCalls,1);
+    assert.equal(staleWorkerOutcome.status,'reconciliation_required');
+    const beforeRecovery=await pool.query(
+      'SELECT status,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [staleWorker.executionId],
+    );
+    assert.equal(beforeRecovery.rows[0].status,'executing',
+      'A worker without a valid lease must not write an outcome.');
+    assert.equal(beforeRecovery.rows[0].lease_token_sha256,staleWorker.claim.leaseToken
+      ? createHash('sha256').update(staleWorker.claim.leaseToken).digest('hex') : null);
+    const staleRecovery=await recoverExpiredTaskExecutions(pool);
+    assert.equal(staleRecovery.reconciliationRequired,1);
+    const afterRecovery=await pool.query(
+      'SELECT status,finished_at,lease_token_sha256 FROM jerry_task_executions WHERE execution_id=$1',
+      [staleWorker.executionId],
+    );
+    assert.equal(afterRecovery.rows[0].status,'reconciliation_required');
+    assert.equal(afterRecovery.rows[0].finished_at,null);
+    assert.equal(afterRecovery.rows[0].lease_token_sha256,null);
   } finally {
     await updateSharedExecutionControl({
       stopped:initialControl.stopped,actorUid:controlActorUid,

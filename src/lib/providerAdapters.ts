@@ -22,6 +22,8 @@ export interface ModelGenerationOptions {
   signal?: AbortSignal;
   ownerUid?: string;
   reserveOperation?: (ownerUid: string) => Promise<void>;
+  /** Additional per-attempt owner grant reservation; must run before every hosted provider request. */
+  reserveAuthorizedOperation?: (input: { ownerUid: string; provider: ModelProvider; model: string; estimatedCostMicroUsd: number }) => Promise<void>;
   reserveTokens?: typeof reserveProviderTokens;
   settleTokens?: typeof settleProviderTokens;
   withExecutionLease?: <T>(work: () => Promise<T>) => Promise<T>;
@@ -190,6 +192,18 @@ export async function generateWithModelFallback(options: ModelGenerationOptions)
           });
         } else if (process.env.NODE_ENV === 'production') {
           throw new Error('Authenticated owner identity is required for provider usage budgeting.');
+        }
+        // Reserve against the exact one-job authorization before any hosted model request.
+        // Missing explicit model pricing fails closed; no unpriced hosted request is admitted.
+        if (options.ownerUid && route.provider !== 'local' && options.reserveAuthorizedOperation) {
+          const pricing = options.pricing ?? parseProviderPricingFromEnvironment(process.env.JERRY_PROVIDER_MODEL_PRICING_JSON);
+          const modelPricing = pricing[`${route.provider}/${route.model}`];
+          if (!modelPricing) throw new Error('Exact model pricing is required for owner-authorized research refresh.');
+          const inputUpperBound = Buffer.byteLength(prompt + (options.systemInstruction ?? ''), 'utf8') + 512;
+          const estimatedCostMicroUsd = estimateProviderCostMicroUsd(inputUpperBound, 2048, modelPricing);
+          await options.reserveAuthorizedOperation({
+            ownerUid: options.ownerUid, provider: route.provider, model: route.model, estimatedCostMicroUsd,
+          });
         }
         // Count every actual provider attempt, including each fallback, against
         // the same owner-scoped daily operation ceiling before network execution.

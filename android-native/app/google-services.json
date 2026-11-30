@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "277603458649",
+    "project_id": "jerry-ai-8061a",
+    "storage_bucket": "jerry-ai-8061a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:277603458649:android:f2214c9d87895562381b48",
+        "android_client_info": {
+          "package_name": "com.projectjerry.android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBlvLE9-nTf2F4IMvHpqORT6lLCrhQH6Lk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

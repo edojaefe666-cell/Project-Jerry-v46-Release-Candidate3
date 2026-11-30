@@ -81,14 +81,19 @@ jobs:
       - name: Build Jerry web UI for Android asset origin
         env:
           VITE_BASE_PATH: "/public/"
-          VITE_API_BASE_URL: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
+          VITE_API_BASE_URL: ${{ vars.JERRY_BACKEND_ORIGIN }}
         run: |
           node --input-type=module -e '
-            const value = process.env.VITE_API_BASE_URL;
+            const value = (process.env.VITE_API_BASE_URL || "").trim();
+            if (!value) {
+              console.log("No verified backend origin configured; building an offline diagnostic APK. Backend API calls must remain fail-closed.");
+              process.exit(0);
+            }
             const url = new URL(value);
             if (url.protocol !== "https:" || url.username || url.password ||
-                url.pathname !== "/" || url.search || url.hash) {
-              throw new Error("JERRY_BACKEND_ORIGIN must be a clean HTTPS origin.");
+                url.pathname !== "/" || url.search || url.hash ||
+                url.hostname.endsWith(".invalid")) {
+              throw new Error("JERRY_BACKEND_ORIGIN must be a real, clean HTTPS origin.");
             }
             console.log("Android backend origin:", url.origin);
           '
@@ -112,6 +117,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      # Emit the actual Gradle signing certificate fingerprints so Firebase
+      # Google sign-in can be configured with the certificate used by this build.
+      # signingReport exposes public certificate fingerprints only, never keystore passwords.
+      - name: Report Android signing certificate fingerprints
+        working-directory: android-native
+        run: gradle --no-daemon :app:signingReport
 
       - name: Build debug and release APKs, run unit tests and lint
         working-directory: android-native

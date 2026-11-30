@@ -53,6 +53,15 @@ export function MemoryAndSystem({
   const [identityMessage, setIdentityMessage] = useState<string | null>(null);
   const [resetApprovalId, setResetApprovalId] = useState('');
   const [memoryExportStatus, setMemoryExportStatus] = useState<string | null>(null);
+  const [researchTopic, setResearchTopic] = useState('');
+  const [researchReviewStatus, setResearchReviewStatus] = useState<string | null>(null);
+  const [researchReviewClaims, setResearchReviewClaims] = useState<Array<{
+    claim: string;
+    assessment: 'corroborated' | 'conflicted' | 'insufficient';
+    confidence: 'low' | 'moderate' | 'high';
+    independentSourceCount: number;
+    reasons: string[];
+  }> | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -160,6 +169,44 @@ export function MemoryAndSystem({
     setMemContent('');
   };
 
+  const handleResearchReview = async (e: FormEvent) => {
+    e.preventDefault();
+    const topic = researchTopic.trim();
+    if (!topic) return;
+    setResearchReviewStatus('Retrieving sources and reviewing evidence…');
+    setResearchReviewClaims(null);
+    try {
+      const response = await apiFetch('/api/research/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic }),
+      });
+      const payload = await response.json() as {
+        error?: string;
+        review?: { claims?: Array<{
+          claim: string;
+          assessment: 'corroborated' | 'conflicted' | 'insufficient';
+          confidence: 'low' | 'moderate' | 'high';
+          independentSourceCount: number;
+          supportingSourceUrls: string[];
+          contradictingSourceUrls: string[];
+          reasons: string[];
+        }> };
+        persisted?: boolean;
+      };
+      if (!response.ok || !Array.isArray(payload.review?.claims)) {
+        throw new Error(payload.error || 'Jerry could not complete the research review.');
+      }
+      setResearchReviewClaims(payload.review.claims);
+      setResearchReviewStatus(payload.persisted
+        ? 'Review saved to your searchable Jerry Knowledge & Experience memory.'
+        : 'Review completed, but persistent saving was not confirmed.');
+      setResearchTopic('');
+    } catch (error) {
+      setResearchReviewStatus(error instanceof Error ? error.message : 'Research review failed.');
+    }
+  };
+
   const handleAvatarUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -190,6 +237,71 @@ export function MemoryAndSystem({
       <PrivateFileVault />
       <BookLearningStudio />
       <EncryptedMemoryVault />
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Live Research &amp; Evidence Learning</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Ask Jerry to retrieve current sources, map claims to those exact sources, assess corroboration or conflict, and save the review in owner-scoped persistent memory.
+          </p>
+        </div>
+        <form onSubmit={(e) => void handleResearchReview(e)} className="flex flex-col sm:flex-row gap-2">
+          <input
+            value={researchTopic}
+            onChange={(e) => setResearchTopic(e.target.value)}
+            maxLength={500}
+            required
+            aria-label="Research topic"
+            placeholder="What should Jerry research?"
+            className="flex-1 min-w-0 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+          />
+          <button type="submit" disabled={!researchTopic.trim() || researchReviewStatus === 'Retrieving sources and reviewing evidence…'} className="px-4 py-2 text-sm font-medium rounded-lg bg-slate-900 text-white disabled:opacity-50">
+            Review &amp; save
+          </button>
+        </form>
+        {researchReviewStatus && <p className="text-xs text-slate-600" role="status">{researchReviewStatus}</p>}
+        {researchReviewClaims && (
+          <div className="space-y-2" aria-label="Research evidence results">
+            {researchReviewClaims.map((claim, index) => (
+              <div key={index} className="border border-slate-200 rounded-lg p-3 space-y-1">
+                <p className="text-sm text-slate-800">{claim.claim}</p>
+                <p className="text-xs text-slate-500">
+                  Assessment: <strong className="capitalize">{claim.assessment}</strong>
+                  {' · '}Confidence: {claim.confidence}
+                  {' · '}Independent domains: {claim.independentSourceCount}
+                </p>
+                {claim.reasons.map((reason, reasonIndex) => (
+                  <p key={reasonIndex} className="text-xs text-slate-500">{reason}</p>
+                ))}
+                {(claim.supportingSourceUrls.length > 0 || claim.contradictingSourceUrls.length > 0) && (
+                  <div className="pt-1 space-y-1">
+                    {claim.supportingSourceUrls.length > 0 && (
+                      <p className="text-xs text-slate-600">
+                        Supporting sources: {claim.supportingSourceUrls.map((url, sourceIndex) => (
+                          <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="underline break-all mr-2">
+                            Source {sourceIndex + 1}
+                          </a>
+                        ))}
+                      </p>
+                    )}
+                    {claim.contradictingSourceUrls.length > 0 && (
+                      <p className="text-xs text-amber-700">
+                        Contradicting sources: {claim.contradictingSourceUrls.map((url, sourceIndex) => (
+                          <a key={url} href={url} target="_blank" rel="noopener noreferrer" className="underline break-all mr-2">
+                            Source {sourceIndex + 1}
+                          </a>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            <p className="text-xs text-amber-700">
+              Evidence triage is not proof. Treat conflicted and insufficient claims as unresolved and verify important decisions independently.
+            </p>
+          </div>
+        )}
+      </section>
       {/* Persistent Memory & Continuous Learning */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-4">

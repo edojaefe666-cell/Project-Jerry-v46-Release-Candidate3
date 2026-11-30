@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, deflateSync } from 'node:zlib';
 import { extractBookDocument, extractPdfText } from './bookDocumentExtraction.ts';
 
 function crc32(buffer: Buffer): number {
@@ -10,6 +10,33 @@ function crc32(buffer: Buffer): number {
     for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
   }
   return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeZipWithDataDescriptor(validDescriptor = true): Buffer {
+  const original = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A descriptor-backed Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const centralOffset = original.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(centralOffset > 0);
+  const fileNameLength = original.readUInt16LE(26);
+  const dataStart = 30 + fileNameLength;
+  const compressedSize = centralOffset - dataStart;
+  const uncompressedSize = original.readUInt32LE(22);
+  const crc = original.readUInt32LE(14);
+  const descriptor = Buffer.alloc(16);
+  descriptor.writeUInt32LE(0x08074b50, 0);
+  descriptor.writeUInt32LE(validDescriptor ? crc : (crc ^ 1), 4);
+  descriptor.writeUInt32LE(compressedSize, 8);
+  descriptor.writeUInt32LE(uncompressedSize, 12);
+  const result = Buffer.concat([original.subarray(0, centralOffset), descriptor, original.subarray(centralOffset)]);
+  result.writeUInt16LE(0x0008, 6);
+  result.writeUInt32LE(0, 14);
+  result.writeUInt32LE(0, 18);
+  result.writeUInt32LE(0, 22);
+  const shiftedCentralOffset = centralOffset + descriptor.length;
+  result.writeUInt16LE(0x0008, shiftedCentralOffset + 8);
+  const eocd = result.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(eocd > shiftedCentralOffset);
+  result.writeUInt32LE(shiftedCentralOffset, eocd + 16);
+  return result;
 }
 
 function makeZip(files: Array<[string, string]>): Buffer {
@@ -77,4 +104,112 @@ test('extracts EPUB chapters in spine order from compressed XHTML', () => {
   ]);
   const result = extractBookDocument({ bytes, fileName: 'book.epub', contentType: 'application/epub+zip' });
   assert.ok(result.text.indexOf('Second chapter') < result.text.indexOf('First chapter'));
+});
+
+test('rejects unsupported ZIP compression instead of silently claiming complete book coverage', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const centralOffset = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(centralOffset >= 0);
+  bytes.writeUInt16LE(99, 8);
+  bytes.writeUInt16LE(99, centralOffset + 10);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /Unsupported book archive compression method 99/);
+});
+
+
+test('rejects mismatched local and central ZIP headers', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  bytes.writeUInt16LE(0, 8); // local header says Store; central directory still says Deflate
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /local and central entry headers do not agree/);
+});
+
+test('rejects corrupt entry CRC even when both ZIP headers agree', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const centralOffset = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(centralOffset >= 0);
+  bytes.writeUInt32LE(0, 14);
+  bytes.writeUInt32LE(0, centralOffset + 16);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /failed its integrity check/);
+});
+
+test('rejects duplicate archive names instead of silently replacing source content', () => {
+  const xml = '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>';
+  const bytes = makeZip([['word/document.xml', xml], ['word/document.xml', xml]]);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /duplicate entry names/);
+});
+
+test('rejects multi-disk ZIP metadata and invalid central-directory boundaries', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(eocd >= 0);
+  const multiDisk = Buffer.from(bytes);
+  multiDisk.writeUInt16LE(1, eocd + 4);
+  assert.throws(() => extractBookDocument({
+    bytes: multiDisk, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /Multi-disk and ZIP64/);
+  const invalidDirectory = Buffer.from(bytes);
+  invalidDirectory.writeUInt32LE(invalidDirectory.readUInt32LE(eocd + 12) + 1, eocd + 12);
+  assert.throws(() => extractBookDocument({
+    bytes: invalidDirectory, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /invalid directory boundary/);
+});
+
+test('rejects Windows-style traversal paths in ZIP entries', () => {
+  const bytes = makeZip([['word\\..\\evil.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /unsafe entry path/);
+});
+
+
+test('bounds aggregate PDF stream decompression and reports skipped coverage', () => {
+  const chunks: Buffer[] = [Buffer.from('%PDF-1.4\\n', 'latin1')];
+  for (let index = 0; index < 3; index += 1) {
+    const payload = Buffer.from(
+      'BT (A selectable lesson from a bounded PDF stream.) Tj ET\\n' + 'x'.repeat(11 * 1024 * 1024),
+      'latin1',
+    );
+    chunks.push(
+      Buffer.from('<< /Filter /FlateDecode >>\\nstream\\n', 'latin1'),
+      deflateSync(payload),
+      Buffer.from('\\nendstream\\n', 'latin1'),
+    );
+  }
+  chunks.push(Buffer.from('%%EOF', 'latin1'));
+  const result = extractPdfText(Buffer.concat(chunks));
+  assert.match(result.text, /selectable lesson/);
+  assert.ok(result.warnings.some((warning) => /compressed PDF stream could not be decoded/i.test(warning)));
+  assert.ok(result.warnings.some((warning) => /Some PDF streams were skipped/i.test(warning)));
+});
+
+
+test('accepts a valid ZIP data descriptor and verifies its central-directory values', () => {
+  const bytes = makeZipWithDataDescriptor();
+  const result = extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+  assert.match(result.text, /descriptor-backed Word document/);
+});
+
+test('rejects a ZIP data descriptor whose CRC disagrees with the central directory', () => {
+  const bytes = makeZipWithDataDescriptor(false);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /data descriptor does not match/);
 });

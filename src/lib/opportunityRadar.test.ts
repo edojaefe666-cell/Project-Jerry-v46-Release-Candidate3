@@ -34,7 +34,7 @@ test('returns explicit unavailable status when live research credentials are mis
       search: async () => { throw new Error('Search must not run without credentials'); },
     }),
     (error: unknown) => error instanceof OpportunityRadarError &&
-      error.status === 503 && error.code === 'LIVE_RESEARCH_NOT_CONFIGURED',
+      error.status === 503 && error.code === 'MULTIPLE_LIVE_RESEARCH_PROVIDERS_REQUIRED',
   );
 });
 
@@ -130,4 +130,34 @@ test('propagates cancellation into research retrieval and model generation', asy
   await assert.rejects(resultPromise, /owner stop/);
   assert.equal(searchSignal, controller.signal);
   assert.equal(generateSignal, controller.signal);
+});
+
+
+test('runs Opportunity Radar with multiple providers and returns provider coverage', async () => {
+  const result = await runOpportunityRadar({
+    interests: ['AI services'], availableCapitalUsd: 1000, configuration,
+    researchProviders: [
+      { id: 'tavily', search: async () => [source] },
+      { id: 'brave', search: async () => [source, { ...source, url: 'https://second.example/report' }] },
+    ],
+    generate: async () => ({ text: validModelOutput, provider: 'google', model: 'test-model' }),
+  });
+  assert.deepEqual(result.researchProviders, ['tavily', 'brave']);
+  assert.deepEqual(result.successfulResearchProviders, ['tavily', 'brave']);
+  assert.deepEqual(result.failedResearchProviders, []);
+  assert.equal(result.sources.length, 2);
+});
+
+test('multi-provider Opportunity Radar preserves partial provider failure', async () => {
+  const result = await runOpportunityRadar({
+    interests: ['AI services'], availableCapitalUsd: 1000, configuration,
+    researchProviders: [
+      { id: 'tavily', search: async () => [source] },
+      { id: 'brave', search: async () => { throw new Error('secret upstream detail'); } },
+    ],
+    generate: async () => ({ text: validModelOutput, provider: 'google', model: 'test-model' }),
+  });
+  assert.deepEqual(result.researchProviders, ['tavily', 'brave']);
+  assert.deepEqual(result.successfulResearchProviders, ['tavily']);
+  assert.deepEqual(result.failedResearchProviders, [{ providerId: 'brave', reason: 'provider_request_failed' }]);
 });
