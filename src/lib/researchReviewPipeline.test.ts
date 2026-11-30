@@ -22,6 +22,10 @@ const review = buildLiveResearchReview({
   }],
 });
 assert.equal(review.claims[0].assessment, 'corroborated');
+assert.equal(review.claims[0].contextualEvidence.length, 2);
+assert.equal(review.claims[0].contextualEvidence[0].evidenceQuote.length > 0, true);
+assert.equal(typeof review.claims[0].contextualEvidence[0].contextBefore, 'string');
+assert.equal(typeof review.claims[0].contextualEvidence[0].contextAfter, 'string');
 assert.equal(review.claims[0].independentSourceCount, 2);
 assert.deepEqual(review.claims[0].supportingSourceUrls, [sources[0].url, sources[1].url].sort());
 const storedReview = JSON.parse(review.memoryEntry.content);
@@ -141,3 +145,40 @@ const multiProviderProvenance = buildLiveResearchReview({
 });
 const multiProviderManifest = JSON.parse(multiProviderProvenance.memoryEntry.content).sourceManifest;
 assert.deepEqual(multiProviderManifest.find((item: { url: string }) => item.url === sources[0].url).retrievedByProviders, ['provider-alpha', 'provider-beta']);
+
+
+const contextSource: ResearchSource = {
+  title: 'Contextual report',
+  url: 'https://context.example/report',
+  publishedDate: '2026-11-20T00:00:00.000Z',
+  content: 'Important qualification: figures are preliminary. Demand increased by twelve percent. However, the sample excludes rural customers and should not be generalized.',
+};
+const contextReview = buildLiveResearchReview({
+  id: 'research-context-1', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: [contextSource],
+  candidates: [{ claim: 'Demand increased by twelve percent.', evidence: [{
+    sourceUrl: contextSource.url,
+    evidenceQuote: 'Demand increased by twelve percent.',
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  }] }],
+});
+assert.equal(contextReview.claims[0].contextualEvidence.length, 1);
+assert.match(contextReview.claims[0].contextualEvidence[0].contextBefore, /figures are preliminary/);
+assert.match(contextReview.claims[0].contextualEvidence[0].contextAfter, /sample excludes rural customers/);
+
+const repeatedQuoteSource: ResearchSource = {
+  ...contextSource,
+  url: 'https://context.example/repeated',
+  content: 'Demand increased by twelve percent. An editor repeated this: Demand increased by twelve percent.',
+};
+const ambiguousContextReview = buildLiveResearchReview({
+  id: 'research-context-2', topic: 'Demand', createdAt: '2026-11-22T00:00:00.000Z',
+  sources: [repeatedQuoteSource],
+  candidates: [{ claim: 'Demand increased by twelve percent.', evidence: [{
+    sourceUrl: repeatedQuoteSource.url,
+    evidenceQuote: 'Demand increased by twelve percent.',
+    supportsClaim: true, contradictsClaim: false, relevance: 1,
+  }] }],
+});
+assert.equal(ambiguousContextReview.claims[0].assessment, 'insufficient');
+assert.equal(ambiguousContextReview.claims[0].contextualEvidence.length, 0);
