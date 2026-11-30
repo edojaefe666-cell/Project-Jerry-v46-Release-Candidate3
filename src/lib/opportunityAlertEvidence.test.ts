@@ -38,6 +38,9 @@ test('creates deterministic owner-bound IDs and rejects cross-owner ID reuse', (
   assert.equal(first.id, second.id);
   assert.notEqual(first.id, otherOwner.id);
   assert.equal(first.content, second.content);
+  const revised = buildOpportunityAlertEvidenceEntries([alert({ summary: 'A materially revised observation.' })], 'owner-1')[0];
+  assert.notEqual(first.id, revised.id, 'a changed observation must create a new immutable snapshot');
+  assert.notEqual(first.content, revised.content);
 });
 
 test('records missing source references as explicitly uncorroborated', () => {
