@@ -333,10 +333,22 @@ export async function recordDurableEngineeringCheckpoint(
   const user = await owner(uid, email);
   const manifestText = JSON.stringify(draft.manifest);
   const digest = createHash('sha256').update(manifestText, 'utf8').digest('hex');
+  const expectedObjectPrefix = `owners/${hashOwner(uid)}/engineering/${projectId}/checkpoints/${draft.id}/`;
+  const expectedWorkspacePrefix = `owners/${hashOwner(uid)}/engineering/${projectId}/workspace/`;
+  const manifestBytes = draft.manifest.objects.reduce((sum, item) => sum + item.byteSize, 0);
+  const invalidObject = draft.manifest.objects.some(item => {
+    const segments = item.relativePath.split('/');
+    return !item.relativePath || item.relativePath.length > 1024 || item.relativePath.startsWith('/') ||
+      item.relativePath.includes('\\\\') || /[\\x00-\\x1f\\x7f]/.test(item.relativePath) ||
+      segments.some(segment => !segment || segment === '.' || segment === '..') ||
+      !item.objectKey.startsWith(expectedWorkspacePrefix) || !/^[a-f0-9]{64}$/.test(item.sha256) ||
+      !Number.isSafeInteger(item.byteSize) || item.byteSize < 1 || item.byteSize > 512 * 1024;
+  });
   if (draft.manifest.projectId !== projectId || digest !== draft.manifestSha256 ||
-      draft.manifest.objects.length > 500 || !Number.isSafeInteger(draft.totalBytes) ||
-      draft.totalBytes < 0 || draft.totalBytes > 50 * 1024 * 1024 ||
-      !draft.objectPrefix.startsWith(`owners/${hashOwner(uid)}/engineering/${projectId}/checkpoints/${draft.id}/`)) {
+      !/^[a-f0-9]{32}$/.test(draft.id) || draft.label.length < 3 || draft.label.length > 120 ||
+      draft.manifest.objects.length > 500 || invalidObject || manifestBytes !== draft.totalBytes ||
+      !Number.isSafeInteger(draft.totalBytes) || draft.totalBytes < 0 || draft.totalBytes > 50 * 1024 * 1024 ||
+      draft.objectPrefix !== expectedObjectPrefix) {
     throw new Error('Checkpoint manifest integrity validation failed.');
   }
   return db.transaction(async tx => {
