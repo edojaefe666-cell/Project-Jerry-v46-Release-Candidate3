@@ -55,6 +55,21 @@ export function createCapabilityVerificationRecord(
   };
 }
 
+export function hasValidCapabilityEvidenceDigest(record: CapabilityVerificationRecord): boolean {
+  try {
+    const rebuilt = createCapabilityVerificationRecord({
+      tenantId: record.tenantId, agentId: record.agentId, capabilityId: record.capabilityId,
+      verifierId: record.verifierId, verifierVersion: record.verifierVersion,
+      testRunId: record.testRunId, testSuiteDigest: record.testSuiteDigest,
+      testOutputDigest: record.testOutputDigest, outcome: record.outcome,
+      verifiedAt: record.verifiedAt, expiresAt: record.expiresAt,
+    }, record.id);
+    return rebuilt.evidenceDigest === record.evidenceDigest;
+  } catch {
+    return false;
+  }
+}
+
 export function isCapabilityVerificationCurrent(
   record: CapabilityVerificationRecord,
   now: ISODateTime,
@@ -63,7 +78,7 @@ export function isCapabilityVerificationCurrent(
   expectedCapabilityId: string,
 ): boolean {
   const time = Date.parse(now);
-  return record.status === 'verified' && record.outcome === 'passed' &&
+  return hasValidCapabilityEvidenceDigest(record) && record.status === 'verified' && record.outcome === 'passed' &&
     record.revokedAt === null && record.tenantId === expectedTenantId &&
     record.agentId === expectedAgentId && record.capabilityId === expectedCapabilityId &&
     Number.isFinite(time) && time >= Date.parse(record.verifiedAt) && time < Date.parse(record.expiresAt);
