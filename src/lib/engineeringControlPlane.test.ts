@@ -26,12 +26,14 @@ test('approval-gated work cannot be queued by a caller-supplied boolean',()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 test('only the injected owner-approval verifier can release gated engineering work',()=>{
- const {dir,store,project}=setup((workItemId,approvalId)=>workItemId==='work'&&approvalId==='approval-1');
+ const {dir,store,project}=setup();
  const item=store.createWorkItem(project.id,{title:'Deploy product',description:'Deploy the public production application.',agentRole:'devops',approvalRequired:true});
  store.attachApproval(item.id,'approval-1');
  // The verifier binds the approval to the actual persisted work-item ID.
- const approvedStore=setup((workItemId,approvalId)=>workItemId===item.id&&approvalId==='approval-1');
+ let expectedWorkItemId='';
+ const approvedStore=setup((workItemId,approvalId)=>workItemId===expectedWorkItemId&&approvalId==='approval-1');
  const approvedItem=approvedStore.store.createWorkItem(approvedStore.project.id,{title:'Deploy product',description:'Deploy the public production application.',agentRole:'devops',approvalRequired:true});
+ expectedWorkItemId=approvedItem.id;
  approvedStore.store.attachApproval(approvedItem.id,'approval-1');
  const queued=approvedStore.store.approveWorkItem(approvedItem.id,'approval-1');
  assert.equal(queued?.status,'queued');
