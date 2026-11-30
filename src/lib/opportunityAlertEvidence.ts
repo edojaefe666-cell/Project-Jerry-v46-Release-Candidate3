@@ -20,7 +20,7 @@ export function buildOpportunityAlertEvidenceEntries(
         !alert.interestTopic.trim() || alert.interestTopic.length > 240 ||
         !['Business', 'Investment'].includes(alert.kind) ||
         typeof alert.createdAt !== 'string' || Number.isNaN(Date.parse(alert.createdAt)) ||
-        !Array.isArray(alert.sourceReferences) || alert.sourceReferences.length < 1 ||
+        (alert.sourceReferences !== undefined && (!Array.isArray(alert.sourceReferences) ||
         alert.sourceReferences.length > 10 ||
         alert.sourceReferences.some((source) => {
           if (!source || typeof source.title !== 'string' || !source.title.trim() ||
@@ -29,7 +29,7 @@ export function buildOpportunityAlertEvidenceEntries(
             const url = new URL(source.uri);
             return url.protocol !== 'https:' || Boolean(url.username || url.password);
           } catch { return true; }
-        })) {
+        }))) {
       throw new Error(`Opportunity alert ${index + 1} cannot be safely recorded as evidence.`);
     }
     seen.add(alert.id);
@@ -46,15 +46,16 @@ export function buildOpportunityAlertEvidenceEntries(
       capitalFit: alert.capitalFit ?? null,
       sourceSupportedObservations: alert.sourceSupportedObservations ?? [],
       estimatesAndAssumptions: alert.estimatesAndAssumptions ?? [],
-      sourceReferences: alert.sourceReferences.map((source) => ({
+      sourceReferences: (alert.sourceReferences ?? []).map((source) => ({
         title: source.title,
         uri: source.uri,
         publishedDate: source.publishedDate,
       })),
-      evidenceStatus: alert.evidenceStatus ?? 'source_referenced_model_analysis_not_independently_verified',
+      evidenceStatus: alert.evidenceStatus ?? (alert.sourceReferences?.length ? 'source_referenced_model_analysis_not_independently_verified' : 'no_retrieved_source_references'),
       recordedAt: new Date(alert.createdAt).toISOString(),
       limitations: [
         'Retrieved source references preserve provenance; they do not independently verify source authenticity or claim truth.',
+        ...(alert.sourceReferences?.length ? [] : ['No retrieved source references were attached; this alert is not source-corroborated.']),
         'Model-generated opportunity analysis and estimates are not independently verified facts.',
         'No calibrated signal direction, strength, confidence, probability, or profitability result is inferred by this record.',
         'This record does not authorize investment, spending, borrowing, outreach, or any external action.',
