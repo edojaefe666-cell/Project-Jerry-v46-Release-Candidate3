@@ -132,6 +132,21 @@ export function EngineeringDashboard() {
     finally { setBusy(false); }
   };
 
+  const downloadWorkspaceFile = async (file: WorkspaceObject) => {
+    if (!selectedId) return;
+    setBusy(true); setError('');
+    try {
+      const result = await apiJson<{ url: string }>('/api/engineering/projects/' + encodeURIComponent(selectedId) +
+        '/files/' + encodeURIComponent(file.id) + '/download');
+      const link = document.createElement('a');
+      link.href = result.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.click();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Workspace download failed.'); }
+    finally { setBusy(false); }
+  };
+
   const uploadWorkspaceFile = async (file?: File) => {
     if (!file || !selectedId) return;
     if (file.size < 1 || file.size > 512 * 1024) {
@@ -266,8 +281,10 @@ export function EngineeringDashboard() {
             <input type="file" onChange={event => { void uploadWorkspaceFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} disabled={busy || executionBlocked !== false} className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-cyan-500 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-slate-950 disabled:opacity-40" />
             <div className="space-y-1 border-t border-white/5 pt-2">
               {detail.workspaceObjects.map(file => <div key={file.id} className="flex items-center justify-between gap-2 text-xs">
-                <span className="truncate text-slate-200">{file.relativePath}</span>
-                <span className="shrink-0 text-slate-500">{Math.round(file.byteSize / 1024)} KB</span>
+                <span className="min-w-0 truncate text-slate-200">{file.relativePath}</span>
+                <span className="flex shrink-0 items-center gap-2 text-slate-500">{Math.round(file.byteSize / 1024)} KB
+                  <button type="button" onClick={() => void downloadWorkspaceFile(file)} disabled={busy} className="rounded border border-white/10 px-2 py-1 text-cyan-200 disabled:opacity-40">Download</button>
+                </span>
               </div>)}
               {detail.workspaceObjects.length === 0 && <p className="text-xs text-slate-500">No workspace files uploaded yet.</p>}
             </div>
