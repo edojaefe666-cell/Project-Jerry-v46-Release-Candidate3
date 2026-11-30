@@ -243,6 +243,8 @@ test('executeRevenueTask completes authorized work without manufacturing a crypt
   assert.equal(updatedTask.status, 'completed');
   assert.equal(updatedTask.realizedRevenueUsd, undefined);
   assert.equal(updatedTask.projectedRevenueUsd, 350);
+  assert.match(updatedTask.lastCheckpoint ?? '', /remains projected revenue potential/);
+  assert.doesNotMatch(updatedTask.lastCheckpoint ?? '', /recorded .*business revenue in Jerry Wallet/);
   assert.equal(revenueTransaction, null);
 
   const gated = INITIAL_JERRY_STATE.tasks.find((t) => t.status === 'awaiting_approval')!;
@@ -349,6 +351,8 @@ test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day 
         counterparty: 'Task Settlement: Pilot Deliverable',
         status: 'confirmed',
         note: 'Settled revenue task',
+        txHash: '1'.repeat(64),
+        isVerifiedOnChain: true,
       },
     ],
     1000,
@@ -693,6 +697,8 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
         counterparty: 'New Way Execution · Upgraded Kit',
         status: 'confirmed',
         note: 'Beating previous day profit',
+        txHash: '2'.repeat(64),
+        isVerifiedOnChain: true,
       },
     ],
     INITIAL_JERRY_STATE.dailyProfitHistory,
@@ -812,6 +818,38 @@ test('buildMonthlyTransactionsCsv filters transactions to current month and esca
 
 
 
+
+test('unverified or non-mainnet confirmed transactions never count as realized revenue or daily growth', () => {
+  const today = '2026-11-16';
+  const base: WalletTransaction = {
+    id: 'unverified-revenue',
+    timestamp: `${today}T12:00:00Z`,
+    type: 'business_revenue',
+    asset: 'BTC',
+    network: 'Bitcoin Mainnet',
+    amount: 0.01,
+    usdValue: 5000,
+    fee: 0,
+    counterparty: 'unverified customer',
+    status: 'confirmed',
+    note: 'flagged confirmed but not independently verified',
+    txHash: '3'.repeat(64),
+    isVerifiedOnChain: false,
+  };
+  const testnet = {
+    ...base,
+    id: 'testnet-revenue',
+    network: 'Bitcoin Testnet',
+    isVerifiedOnChain: true,
+    txHash: '4'.repeat(64),
+  };
+  const transactions = [base, testnet];
+  const revenue = calculateAuthoritativeRevenueUsd(transactions, `${today}T18:00:00Z`, 'day');
+  const growth = evaluateDailyGrowthProgression(transactions, [], 1000, `${today}T18:00:00Z`);
+  assert.equal(revenue.confirmedBusinessRevenueUsd, 0);
+  assert.equal(revenue.transactionCount, 0);
+  assert.equal(growth.todayProfitUsd, 0);
+});
 
 test('confirmed BTC revenue without authoritative USD valuation is excluded from USD profit totals', () => {
   const progress = evaluateDailyProfitGoal(0, [
