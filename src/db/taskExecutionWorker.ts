@@ -422,7 +422,7 @@ export async function beginTaskExecution(
 
 
 export interface RecoverExpiredTaskExecutionsOptions {
-  /** Maximum number of expired leases to process in one short transaction. */
+  /** Maximum rows to process from each recovery category in one short transaction. */
   limit?: number;
 }
 
@@ -434,14 +434,17 @@ export interface RecoverExpiredTaskExecutionsResult {
 }
 
 /**
- * Quarantine expired worker leases without ever replaying an external action.
+ * Recover invalid admitted authorizations and expired worker leases without
+ * ever replaying an external action.
  *
- * A claimed execution has not consumed its owner approval or crossed the
- * execution-start boundary, so it is cancelled and its exact reservation is
- * released. An executing execution with a provider-dispatch event is moved to
- * reconciliation_required because the provider may have accepted the request.
- * An executing execution without that event is safely cancelled: the worker
- * never reached the durable dispatch boundary.
+ * An admitted execution with invalid authorization is cancelled before claim;
+ * its exact unconsumed reservation is released and a still-queued task returns
+ * to waiting_for_approval. A claimed execution has not consumed its approval or
+ * crossed the execution-start boundary, so it is cancelled and its exact
+ * reservation is released. An executing execution with a provider-dispatch
+ * event is moved to reconciliation_required because the provider may have
+ * accepted the request. An executing execution without that event is safely
+ * cancelled: the worker never reached the durable dispatch boundary.
  */
 export async function recoverExpiredTaskExecutions(
   pool: Pool,
