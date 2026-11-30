@@ -527,9 +527,12 @@ export async function recoverExpiredTaskExecutions(
         if (row.status === 'claimed') {
           // The execution row is locked and cancellation succeeded. Release
           // its unconsumed approval in this same database transaction.
-          await releaseSharedApprovalReservationInTransaction(
+          const released = await releaseSharedApprovalReservationInTransaction(
             client,row.approval_id,row.owner_uid,row.approval_reservation_id,
           );
+          if (!released) {
+            throw new Error('Expired claimed execution could not release its exact unconsumed approval reservation.');
+          }
         }
       }
     }
