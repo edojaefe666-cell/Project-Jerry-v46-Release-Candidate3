@@ -76,10 +76,10 @@ function extractSourceContext(source: ResearchSource, quote: string): ResearchCo
   const contextAfter = source.content.slice(end, Math.min(source.content.length, end + MAX_CONTEXT_CHARS));
   const surrounding = `${contextBefore} ${contextAfter}`.toLowerCase();
   const contextFlags: ResearchContextEvidence['contextFlags'] = [];
-  if (/\\b(not|no|never|without|cannot|neither|nor)\\b/.test(surrounding)) contextFlags.push('nearby_negation');
-  if (/\\b(only|except|unless|however|although|but|subject to|excluding)\\b/.test(surrounding)) contextFlags.push('exception_or_contrast');
-  if (/\\b(preliminary|estimated?|approximate|limited|conditional|qualified|sample)\\b/.test(surrounding)) contextFlags.push('qualification');
-  if (/\\b(may|might|could|possibly|potentially|uncertain|unconfirmed|reportedly|allegedly)\\b/.test(surrounding)) contextFlags.push('uncertainty');
+  if (/\b(not|no|never|without|cannot|neither|nor)\b/.test(surrounding)) contextFlags.push('nearby_negation');
+  if (/\b(only|except|unless|however|although|but|subject to|excluding)\b/.test(surrounding)) contextFlags.push('exception_or_contrast');
+  if (/\b(preliminary|estimated?|approximate|limited|conditional|qualified|sample)\b/.test(surrounding)) contextFlags.push('qualification');
+  if (/\b(may|might|could|possibly|potentially|uncertain|unconfirmed|reportedly|allegedly)\b/.test(surrounding)) contextFlags.push('uncertainty');
   return { sourceUrl: source.url, evidenceQuote: quote, contextBefore, contextAfter, contextFlags };
 }
 
