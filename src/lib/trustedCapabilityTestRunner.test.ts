@@ -64,3 +64,22 @@ test('trusted runner rejects an unsafe verification lifetime', async () => {
     suite, tenantId, agentId, now, validityMs: 1, verifierSecret: secret,
   }), /validity window is invalid/);
 });
+
+test('trusted runner times out a hung suite and records failed evidence', async () => {
+  const run = await runTrustedCapabilitySuite({
+    suite: {
+      ...suite,
+      run: (signal) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }),
+    },
+    tenantId, agentId, now, timeoutMs: 5, verifierSecret: secret,
+  });
+  assert.equal(run.evidence.outcome, 'failed');
+});
+
+test('trusted runner rejects an invalid execution timeout', async () => {
+  await assert.rejects(() => runTrustedCapabilitySuite({
+    suite, tenantId, agentId, now, timeoutMs: 120_001, verifierSecret: secret,
+  }), /validity window is invalid/);
+});
