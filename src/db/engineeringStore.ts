@@ -208,6 +208,12 @@ export async function setDurableWorkStatus(
     if (item.status === 'awaiting_approval' && status === 'queued') {
       throw new Error('Pending work requires a separate owner approval decision.');
     }
+    // An approval-required task must never be re-queued by the dashboard after
+    // interruption or pause. Only a separate trusted approval workflow may
+    // release it, with a fresh owner decision bound to this exact work item.
+    if (item.approvalRequired && status === 'queued' && item.status !== 'queued') {
+      throw new Error('Approval-required work cannot be re-queued without a fresh owner approval.');
+    }
     const ownerTransitionAllowed =
       item.status === status ||
       (item.status === 'queued' && status === 'paused') ||
