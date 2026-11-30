@@ -139,6 +139,20 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
       /not awaiting this exact owner approval/i,
     );
 
+    const editedTask = await createDurableEngineeringWorkItem(ownerUid, ownerEmail, project.id, {
+      title: 'Publish approved website release',
+      description: 'Publish only the reviewed build.',
+      agentRole: 'devops',
+    });
+    const contentBoundApproval = await requestEngineeringTaskApproval(ownerUid, ownerEmail, editedTask.id);
+    assert.ok(await decideSharedApproval(contentBoundApproval.id, 'approved', ownerUid));
+    await db.update(engineeringWorkItems).set({ title: 'Publish a different release' })
+      .where(eq(engineeringWorkItems.id, editedTask.id));
+    await assert.rejects(
+      releaseEngineeringTaskWithApproval(ownerUid, ownerEmail, editedTask.id, contentBoundApproval.id),
+      /fresh, approved, unused authorization/i,
+    );
+
     await setDurableWorkDependencies(ownerUid, ownerEmail, approval.id, [first.id]);
     const items = await listDurableEngineeringWorkItems(ownerUid, ownerEmail, project.id);
     assert.deepEqual(items.find(item => item.id === approval.id)?.dependencies, [first.id]);
