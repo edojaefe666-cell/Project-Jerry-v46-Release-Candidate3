@@ -1,0 +1,114 @@
+export interface BusinessFeasibilityInputs {
+  currency: string;
+  startupCost: number;
+  monthlyFixedCosts: number;
+  pricePerUnit: number;
+  variableCostPerUnit: number;
+  expectedMonthlyUnits: number;
+  availableCapital: number;
+  /** Scenario multipliers are explicit assumptions, not market facts. */
+  scenarioMultipliers?: { downside: number; base: number; upside: number };
+}
+export interface BusinessScenario {
+  name: 'downside' | 'base' | 'upside';
+  monthlyUnits: number;
+  monthlyRevenue: number;
+  monthlyVariableCosts: number;
+  monthlyGrossProfit: number;
+  monthlyOperatingProfit: number;
+  startupPaybackMonths: number | null;
+}
+export interface BusinessFeasibility {
+  currency: string;
+  assumptions: BusinessFeasibilityInputs;
+  scenarios: BusinessScenario[];
+  unitEconomics: {
+    contributionPerUnit: number;
+    contributionMargin: number;
+    breakEvenUnits: number | null;
+    breakEvenRevenue: number | null;
+  };
+  capitalAssessment: {
+    startupCostWithinAvailableCapital: boolean;
+    capitalShortfall: number;
+    initialCapitalCoverage: number;
+  };
+  assessment: 'potentially_viable_under_base_assumptions' | 'not_viable_under_base_assumptions' | 'insufficient_unit_economics';
+  evidenceStatus: 'owner_supplied_assumptions_modelled_not_verified';
+  limitations: string[];
+}
+const DEFAULT_MULTIPLIERS = { downside: 0.6, base: 1, upside: 1.4 };
+function finiteNonNegative(value: number): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+function round(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+/**
+ * Deterministic feasibility calculator. It models owner-supplied assumptions only;
+ * it does not discover prices, validate demand, or forecast guaranteed returns.
+ */
+export function evaluateBusinessFeasibility(input: BusinessFeasibilityInputs): BusinessFeasibility {
+  if (!input || typeof input.currency !== 'string' || !/^[A-Z]{3}$/.test(input.currency) ||
+      !finiteNonNegative(input.startupCost) || !finiteNonNegative(input.monthlyFixedCosts) ||
+      !finiteNonNegative(input.pricePerUnit) || !finiteNonNegative(input.variableCostPerUnit) ||
+      !finiteNonNegative(input.expectedMonthlyUnits) || !finiteNonNegative(input.availableCapital) ||
+      input.expectedMonthlyUnits > 1_000_000_000) {
+    throw new Error('Business feasibility assumptions are invalid.');
+  }
+  const multipliers = input.scenarioMultipliers ?? DEFAULT_MULTIPLIERS;
+  if (!multipliers || !finiteNonNegative(multipliers.downside) ||
+      !finiteNonNegative(multipliers.base) || !finiteNonNegative(multipliers.upside) ||
+      multipliers.downside > 10 || multipliers.base > 10 || multipliers.upside > 10) {
+    throw new Error('Business scenario multipliers must be between zero and ten.');
+  }
+  const contribution = input.pricePerUnit - input.variableCostPerUnit;
+  const margin = input.pricePerUnit > 0 ? contribution / input.pricePerUnit : 0;
+  const breakEvenUnits = contribution > 0 ? Math.ceil(input.monthlyFixedCosts / contribution) : null;
+  const scenarios: BusinessScenario[] = (['downside', 'base', 'upside'] as const).map((name) => {
+    const monthlyUnits = input.expectedMonthlyUnits * multipliers[name];
+    const monthlyRevenue = monthlyUnits * input.pricePerUnit;
+    const monthlyVariableCosts = monthlyUnits * input.variableCostPerUnit;
+    const monthlyGrossProfit = monthlyRevenue - monthlyVariableCosts;
+    const monthlyOperatingProfit = monthlyGrossProfit - input.monthlyFixedCosts;
+    return {
+      name,
+      monthlyUnits: round(monthlyUnits),
+      monthlyRevenue: round(monthlyRevenue),
+      monthlyVariableCosts: round(monthlyVariableCosts),
+      monthlyGrossProfit: round(monthlyGrossProfit),
+      monthlyOperatingProfit: round(monthlyOperatingProfit),
+      startupPaybackMonths: monthlyOperatingProfit > 0
+        ? round(input.startupCost / monthlyOperatingProfit) : null,
+    };
+  });
+  const base = scenarios.find((scenario) => scenario.name === 'base')!;
+  const capitalShortfall = Math.max(0, input.startupCost - input.availableCapital);
+  return {
+    currency: input.currency,
+    assumptions: { ...input, scenarioMultipliers: { ...multipliers } },
+    scenarios,
+    unitEconomics: {
+      contributionPerUnit: round(contribution),
+      contributionMargin: round(margin * 100),
+      breakEvenUnits,
+      breakEvenRevenue: breakEvenUnits === null ? null : round(breakEvenUnits * input.pricePerUnit),
+    },
+    capitalAssessment: {
+      startupCostWithinAvailableCapital: capitalShortfall === 0,
+      capitalShortfall: round(capitalShortfall),
+      initialCapitalCoverage: input.startupCost === 0 ? 1 : round(input.availableCapital / input.startupCost),
+    },
+    assessment: contribution <= 0 ? 'insufficient_unit_economics'
+      : base.monthlyOperatingProfit > 0 ? 'potentially_viable_under_base_assumptions'
+      : 'not_viable_under_base_assumptions',
+    evidenceStatus: 'owner_supplied_assumptions_modelled_not_verified',
+    limitations: [
+      'All prices, costs, sales volumes and capital amounts are owner-supplied assumptions, not verified market data.',
+      'Scenario multipliers are illustrative sensitivities, not probability-weighted forecasts.',
+      'Taxes, financing costs, working capital, seasonality, refunds, payment fees and capacity constraints are excluded.',
+      'A positive modelled operating result does not establish customer demand, legal compliance or commercial viability.',
+      'Payback is a simple startup-cost-to-monthly-operating-profit calculation and is not a cash-flow forecast.',
+    ],
+  };
+}
