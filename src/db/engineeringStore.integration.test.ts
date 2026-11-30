@@ -84,6 +84,21 @@ test('durable engineering store persists owner-scoped projects, work, dependenci
     const checkpoint = await recordDurableEngineeringCheckpoint(ownerUid, ownerEmail, project.id, checkpointDraft);
     assert.equal(checkpoint.manifestSha256, checkpointDraft.manifestSha256);
     assert.equal((await listDurableEngineeringCheckpoints(ownerUid, ownerEmail, project.id)).length, 1);
+    const tamperedCheckpoint = {
+      ...checkpointDraft,
+      manifest: { ...checkpointDraft.manifest, createdAt: new Date(Date.now() + 60_000).toISOString() },
+    };
+    await assert.rejects(
+      recordDurableEngineeringCheckpoint(ownerUid, ownerEmail, project.id, tamperedCheckpoint),
+      /integrity validation failed/i,
+    );
+    await assert.rejects(
+      recordDurableEngineeringWorkspaceObject(ownerUid, ownerEmail, project.id, {
+        relativePath: 'docs\\\\..\\\\outside.txt', objectKey: workspacePrefix + randomUUID(),
+        contentType: 'text/plain', byteSize: workspaceBytes.length, sha256: workspaceSha256,
+      }),
+      /metadata is invalid/i,
+    );
 
     const first = await createDurableEngineeringWorkItem(ownerUid, ownerEmail, project.id, {
       title: 'Research the target market',
