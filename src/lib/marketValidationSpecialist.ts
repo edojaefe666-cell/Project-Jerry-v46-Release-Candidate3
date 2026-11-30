@@ -102,16 +102,13 @@ function categorize(source: ResearchIntelligenceReport['sources'][number]): Mark
   return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(sourceText)));
 }
 function explicitlyMentionsMarket(source: ResearchIntelligenceReport['sources'][number], market: string): boolean {
-  const escaped = market.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\function categorize(source: ResearchIntelligenceReport['sources'][number]): MarketValidationCategory[] {
-  const sourceText = `${source.title} ${source.content}`;
-  return CATEGORIES.filter((category) => RULES[category].some((pattern) => pattern.test(sourceText)));
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  const normalizedMarket = normalize(market);
+  if (!normalizedMarket) return false;
+  const normalizedText = ` ${normalize(`${source.title} ${source.content}`)} `;
+  return normalizedText.includes(` ${normalizedMarket} `);
 }
-');
-  if (!escaped) return false;
-  // Avoid false positives such as matching the market name "US" inside "business".
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'iu')
-    .test(`${source.title} ${source.content}`);
-}
+
 /** One bounded live search; source references remain leads, never verified market facts. */
 export async function runMarketValidationSpecialist(
   rawInput: MarketValidationInput,
