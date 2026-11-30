@@ -114,6 +114,35 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
   }
 
   try {
+    const tampered = await admitAndClaim('locked-task-snapshot-tamper');
+    await pool.query(
+      `UPDATE jerry_tasks
+       SET task_json=jsonb_set(task_json,'{title}',to_jsonb('Tampered after admission'::text))
+       WHERE task_id=$1 AND tenant_id=$2`,
+      [tampered.taskId,tampered.tenantId],
+    );
+    assert.equal(await beginTaskExecution(pool,tampered.claim,{
+      workerId:'fake-provider-worker-locked-task-snapshot-tamper',
+      leaseToken:tampered.claim.leaseToken,
+      fencingToken:tampered.claim.fencingToken,
+    }),false,'A task definition changed without a version increment must not cross execution start.');
+    const tamperedExecution=await pool.query(
+      'SELECT status FROM jerry_task_executions WHERE execution_id=$1',[tampered.executionId],
+    );
+    assert.equal(tamperedExecution.rows[0].status,'claimed',
+      'A failed locked-snapshot check must roll back the executing transition.');
+    const tamperedApproval=await pool.query(
+      'SELECT consumed_at,reservation_id FROM jerry_security_approvals WHERE id=$1',[tampered.approvalId],
+    );
+    assert.equal(tamperedApproval.rows[0].consumed_at,null,
+      'A failed locked-snapshot check must not consume owner approval.');
+    assert.equal(tamperedApproval.rows[0].reservation_id,tampered.reservationId);
+    const tamperedTask=await pool.query(
+      'SELECT status FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+      [tampered.taskId,tampered.tenantId],
+    );
+    assert.equal(tamperedTask.rows[0].status,'queued');
+
     const success = await admitAndClaim('success');
     let successCalls = 0;
     const successOutcome = await runClaimedTaskExecution({
