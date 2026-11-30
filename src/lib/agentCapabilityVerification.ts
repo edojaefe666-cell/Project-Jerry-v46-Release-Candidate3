@@ -85,15 +85,16 @@ export function hasValidCapabilityEvidenceDigest(record: CapabilityVerificationR
   } catch { return false; }
 }
 
-function calculateEvidenceDigest(record: CapabilityVerificationRecord): string {
-  const canonical = JSON.stringify({
-    tenantId: record.tenantId, agentId: record.agentId, capabilityId: record.capabilityId,
-    verifierId: record.verifierId, verifierVersion: record.verifierVersion,
-    testRunId: record.testRunId, testSuiteDigest: record.testSuiteDigest.toLowerCase(),
-    testOutputDigest: record.testOutputDigest.toLowerCase(), outcome: record.outcome,
-    verifiedAt: record.verifiedAt, expiresAt: record.expiresAt,
-  });
-  return createHash('sha256').update(canonical).digest('hex');
+export function hasValidCapabilityAttestation(
+  record: CapabilityVerificationRecord, secret: string,
+): boolean {
+  try {
+    if (secret.length < 32 || !/^[a-f0-9]{64}$/i.test(record.attestationSignature)) return false;
+    const expected = createHmac('sha256', secret).update(canonicalEvidence(record)).digest();
+    const supplied = Buffer.from(record.attestationSignature, 'hex');
+    return supplied.length === expected.length && timingSafeEqual(supplied, expected) &&
+      hasValidCapabilityEvidenceDigest(record);
+  } catch { return false; }
 }
 
 export function isCapabilityVerificationCurrent(
@@ -102,9 +103,10 @@ export function isCapabilityVerificationCurrent(
   expectedTenantId: UUID,
   expectedAgentId: UUID,
   expectedCapabilityId: string,
+  verifierSecret: string,
 ): boolean {
   const time = Date.parse(now);
-  return hasValidCapabilityEvidenceDigest(record) && record.status === 'verified' && record.outcome === 'passed' &&
+  return hasValidCapabilityAttestation(record, verifierSecret) && record.status === 'verified' && record.outcome === 'passed' &&
     record.revokedAt === null && record.tenantId === expectedTenantId &&
     record.agentId === expectedAgentId && record.capabilityId === expectedCapabilityId &&
     Number.isFinite(time) && time >= Date.parse(record.verifiedAt) && time < Date.parse(record.expiresAt);
