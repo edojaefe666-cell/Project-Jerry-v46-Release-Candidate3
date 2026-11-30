@@ -172,7 +172,8 @@ export function WalletDashboard({
       amount: pendingConfirmation.amount,
       fee: pendingConfirmation.estimatedFee,
       counterparty: pendingConfirmation.destination,
-      status: 'confirmed',
+      // The server creates a pending authorization record; no broadcast or settlement has occurred.
+      status: 'pending_approval',
       note: pendingConfirmation.note,
     };
     try {
