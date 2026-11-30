@@ -261,3 +261,19 @@ test('rejects duplicate canonical source URLs that differ only by fragment', () 
     previous, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
   }), /duplicate canonical source URLs/);
 });
+
+
+test('rejects malformed persisted conflict records instead of silently omitting them', () => {
+  const valid = makeReview('review-conflict-malformed', oldSources, [
+    claimWithConflict('Demand is increasing.', 'demand-alpha', 'demand-beta', 'contradiction_candidate'),
+  ], '2026-11-10T00:00:00.000Z');
+  const record = JSON.parse(valid.content);
+  record.claims[0].reconciliation.comparisons[0].leftAssertionId = 'invalid id with spaces';
+  const malformed = { ...valid, content: JSON.stringify(record) };
+  const refreshed = makeReview('review-conflict-next', newSources, [
+    claim('Demand is increasing.', 'insufficient'),
+  ], '2026-11-25T00:00:00.000Z');
+  assert.throws(() => buildResearchRefreshComparison({
+    previous: malformed, refreshed, refreshedAt: '2026-11-29T00:00:00.000Z',
+  }), /malformed conflict metadata/);
+});
