@@ -20,7 +20,16 @@ export interface FactVerificationInput {
   maxAgeDays?: number;
 }
 
+export interface ResearchContextEvidence {
+  sourceUrl: string;
+  evidenceQuote: string;
+  contextBefore: string;
+  contextAfter: string;
+}
+
 export interface FactVerificationResult {
+  /** Retrieved-page context is provenance for review, never an additional vote. */
+  contextualEvidence?: ResearchContextEvidence[];
   /** Bounded verbatim context around unique source quotations; empty for direct assessments without source extracts. */
   contextualEvidence: Array<{
     sourceUrl: string;
