@@ -19,6 +19,7 @@ export class PostgresAgentRepository {
 
   async register(agent: Agent): Promise<Agent> {
     if (agent.entityType !== 'agent' || agent.version !== 1 ||
+        agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
         !agent.agentKey.trim() || agent.agentKey.length > 128 ||
         !agent.name.trim() || agent.name.length > 200 ||
         !Array.isArray(agent.capabilityTags) || agent.capabilityTags.length > 100 ||
