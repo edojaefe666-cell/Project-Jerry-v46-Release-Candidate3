@@ -20,7 +20,7 @@ const alert = (overrides: Partial<OpportunityAlert> = {}): OpportunityAlert => (
 });
 
 test('preserves source provenance and analysis caveats without inventing signal scores', () => {
-  const [entry] = buildOpportunityAlertEvidenceEntries([alert()]);
+  const [entry] = buildOpportunityAlertEvidenceEntries([alert()], 'owner-1');
   const record = parseOpportunityAlertEvidenceEntry(entry);
   assert.ok(record);
   assert.equal(record.alertId, 'alert-2026-001');
@@ -32,7 +32,7 @@ test('preserves source provenance and analysis caveats without inventing signal 
 });
 
 test('records alerts without sources as explicitly uncorroborated instead of failing the scan', () => {
-  const [entry] = buildOpportunityAlertEvidenceEntries([alert({ sourceReferences: undefined })]);
+  const [entry] = buildOpportunityAlertEvidenceEntries([alert({ sourceReferences: undefined })], 'owner-1');
   const record = parseOpportunityAlertEvidenceEntry(entry);
   assert.ok(record);
   assert.equal(record.sourceReferences.length, 0);
@@ -44,14 +44,15 @@ test('uses deterministic memory identity and rejects duplicate alert IDs', () =>
   const first = buildOpportunityAlertEvidenceEntries([alert()])[0];
   const second = buildOpportunityAlertEvidenceEntries([alert()])[0];
   assert.equal(first.id, second.id);
+  assert.notEqual(first.id, buildOpportunityAlertEvidenceEntries([alert()], 'owner-2')[0].id);
   assert.equal(first.content, second.content);
-  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert(), alert()]), /safely recorded/);
+  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert(), alert()], 'owner-1'), /safely recorded/);
 });
 
 test('rejects unsafe source URLs and bounded malformed evidence records', () => {
   assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({
     sourceReferences: [{ title: 'Unsafe', uri: 'javascript:alert(1)', publishedDate: null }],
-  })]), /safely recorded/);
+  })], 'owner-1'), /safely recorded/);
   const [entry] = buildOpportunityAlertEvidenceEntries([alert()]);
   assert.equal(parseOpportunityAlertEvidenceEntry({ ...entry, content: '{broken' }), null);
   assert.equal(parseOpportunityAlertEvidenceEntry({ ...entry, content: 'x'.repeat(64_001) }), null);
@@ -59,6 +60,6 @@ test('rejects unsafe source URLs and bounded malformed evidence records', () => 
 });
 
 test('bounds evidence batch size and rejects invalid alert timestamps', () => {
-  assert.throws(() => buildOpportunityAlertEvidenceEntries(Array.from({ length: 21 }, (_, i) => alert({ id: `alert-${i}` }))), /at most 20/);
-  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ createdAt: 'not-a-date' })]), /safely recorded/);
+  assert.throws(() => buildOpportunityAlertEvidenceEntries(Array.from({ length: 21 }, (_, i) => alert({ id: `alert-${i}` })), 'owner-1'), /at most 20/);
+  assert.throws(() => buildOpportunityAlertEvidenceEntries([alert({ createdAt: 'not-a-date' })], 'owner-1'), /safely recorded/);
 });
