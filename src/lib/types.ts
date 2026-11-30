@@ -523,6 +523,11 @@ export interface OpportunityProjectProposal {
   evidenceStatus: string;
   sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
   /** Owner-entered research notes; a URL is a reference, not proof of independent verification. */
+  /** Owner-entered financial assumptions evaluated for this reviewed opportunity; advisory only. */
+  feasibilityAssessment?: {
+    assessedAt: string;
+    result: import('./businessFeasibilityEngine.ts').BusinessFeasibility;
+  };
   validationFindings?: Array<{
     id: string;
     observation: string;
