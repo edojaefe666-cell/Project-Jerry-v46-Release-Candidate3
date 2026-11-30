@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { runTrustedCapabilitySuite } from './trustedCapabilityTestRunner.ts';
+import type { UUID, ISODateTime } from './orchestration/model.ts';
+
+const tenantId = '11111111-1111-4111-8111-111111111111' as UUID;
+const agentId = '22222222-2222-4222-8222-222222222222' as UUID;
+const secret = 'trusted-runner-test-secret-with-at-least-32-bytes';
+const now = '2026-11-30T16:00:00.000Z' as ISODateTime;
+const suite = {
+  capabilityId: 'research_intelligence.01',
+  verifierId: 'jerry-ci:trusted-suite',
+  verifierVersion: '1.0.0',
+  suiteDigest: 'a'.repeat(64),
+  run: async () => ({ assertions: 4, passed: true }),
+};
+
+test('trusted runner derives passed evidence from its own executed suite', async () => {
+  const run = await runTrustedCapabilitySuite({ suite, tenantId, agentId, now, verifierSecret: secret });
+  assert.equal(run.evidence.outcome, 'passed');
+  assert.match(run.evidence.testOutputDigest, /^[a-f0-9]{64}$/);
+  assert.match(run.attestationSignature, /^[a-f0-9]{64}$/);
+  assert.equal(run.evidence.expiresAt, '2026-12-01T16:00:00.000Z');
+});
+
+test('trusted runner signs failed suite results instead of trusting a caller outcome', async () => {
+  const run = await runTrustedCapabilitySuite({
+    suite: { ...suite, run: async () => { throw new Error('assertion failed'); } },
+    tenantId, agentId, now, verifierSecret: secret,
+  });
+  assert.equal(run.evidence.outcome, 'failed');
+});
+
+test('trusted runner rejects missing secrets and malformed suite metadata', async () => {
+  await assert.rejects(() => runTrustedCapabilitySuite({
+    suite, tenantId, agentId, now, verifierSecret: 'short',
+  }), /configuration is invalid/);
+  await assert.rejects(() => runTrustedCapabilitySuite({
+    suite: { ...suite, suiteDigest: 'not-a-digest' }, tenantId, agentId, now, verifierSecret: secret,
+  }), /configuration is invalid/);
+});
+
+test('trusted runner rejects an unsafe verification lifetime', async () => {
+  await assert.rejects(() => runTrustedCapabilitySuite({
+    suite, tenantId, agentId, now, validityMs: 1, verifierSecret: secret,
+  }), /validity window is invalid/);
+});
