@@ -57,6 +57,32 @@ test('capability evidence is persisted, tenant-isolated and revocable', {
     assert.equal(verifications.isCurrent(loaded!, now, tenantId, agentId, evidence.capabilityId), true);
     const eligibleBeforeRevocation = await verifications.listCurrentForTenant(tenantId, now);
     assert.ok(eligibleBeforeRevocation.some(item => item.agentId === agentId && item.capabilityId === evidence.capabilityId));
+
+    // A newer failed run must supersede the older pass. The repository must
+    // never fall back to stale success when the latest evidence is a failure.
+    const failedAt = new Date(Date.parse(now) + 1_000).toISOString() as ISODateTime;
+    const failedEvidence = {
+      ...evidence,
+      testRunId: 'integration-failed-' + randomUUID(),
+      outcome: 'failed' as const,
+      verifiedAt: failedAt,
+      expiresAt: new Date(Date.parse(failedAt) + 60_000).toISOString() as ISODateTime,
+    };
+    const failedId = randomUUID() as UUID;
+    await verifications.record(
+      failedEvidence, failedId,
+      signCapabilityVerificationEvidence(failedEvidence, testSecret),
+    );
+    const latestFailure = await verifications.latest(tenantId, agentId, evidence.capabilityId);
+    assert.ok(latestFailure);
+    assert.equal(latestFailure!.id, failedId);
+    assert.equal(latestFailure!.status, 'failed');
+    assert.deepEqual(
+      await verifications.listCurrentForTenant(tenantId, failedAt),
+      [],
+      'a newer failed run must suppress the older successful verification',
+    );
+
     assert.equal(await verifications.latest(otherTenant, agentId, evidence.capabilityId), null);
     assert.deepEqual(await verifications.listCurrentForTenant(otherTenant, now), []);
     assert.equal(await verifications.revoke(otherTenant, verificationId, 'wrong tenant', now), false);
