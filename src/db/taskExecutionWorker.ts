@@ -430,6 +430,7 @@ export interface RecoverExpiredTaskExecutionsResult {
   examined: number;
   cancelledBeforeDispatch: number;
   reconciliationRequired: number;
+  invalidAdmittedCancelled: number;
 }
 
 /**
@@ -454,8 +455,80 @@ export async function recoverExpiredTaskExecutions(
   const client = await pool.connect();
   let cancelledBeforeDispatch = 0;
   let reconciliationRequired = 0;
+  let invalidAdmittedCancelled = 0;
   try {
     await client.query('BEGIN');
+
+    // An admitted row has not been claimed and cannot have dispatched. Sweep
+    // rows whose authorization was revoked, consumed unexpectedly, expired,
+    // detached from its reservation, or whose immutable scope digest changed.
+    // Lock execution first, then approval through the release helper, matching
+    // the established execution -> approval lock order.
+    const invalidAdmitted = await client.query<{
+      execution_id: string;
+      tenant_id: string;
+      owner_uid: string;
+      approval_id: string;
+      approval_reservation_id: string;
+      stop_epoch: string;
+      approval_consumed_at: Date | null;
+      approval_reservation_matches: boolean;
+    }>(
+      `SELECT execution.execution_id,execution.tenant_id,execution.owner_uid,
+              execution.approval_id,execution.approval_reservation_id,
+              execution.stop_epoch::text,
+              approval.consumed_at AS approval_consumed_at,
+              (approval.reservation_id=execution.approval_reservation_id) AS approval_reservation_matches
+       FROM jerry_task_executions execution
+       LEFT JOIN jerry_security_approvals approval
+         ON approval.id=execution.approval_id AND approval.owner_uid=execution.owner_uid
+       WHERE execution.status='admitted'
+         AND (
+           approval.id IS NULL OR approval.status <> 'approved'
+           OR approval.consumed_at IS NOT NULL
+           OR approval.created_at <= clock_timestamp() - interval '15 minutes'
+           OR approval.reservation_id IS DISTINCT FROM execution.approval_reservation_id
+           OR approval.scope_hash IS DISTINCT FROM execution.approval_scope_sha256
+         )
+       ORDER BY execution.created_at,execution.execution_id
+       LIMIT $1
+       FOR UPDATE OF execution SKIP LOCKED`,
+      [limit],
+    );
+
+    for (const row of invalidAdmitted.rows) {
+      const changed = await client.query(
+        `UPDATE jerry_task_executions
+         SET status='cancelled',failure_code='owner_approval_invalid_before_claim',
+             lease_token_sha256=NULL,lease_expires_at=NULL,
+             finished_at=clock_timestamp(),updated_at=clock_timestamp()
+         WHERE execution_id=$1 AND tenant_id=$2 AND status='admitted'
+         RETURNING execution_id`,
+        [row.execution_id,row.tenant_id],
+      );
+      if (changed.rowCount !== 1) continue;
+      await client.query(
+        `INSERT INTO jerry_task_execution_events
+         (event_id,execution_id,tenant_id,attempt_number,fencing_token,event_type,
+          worker_id,stop_epoch,details_json)
+         SELECT $1,$2,$3,attempt_count,fencing_token,'execution_cancelled',
+                'jerry-authorization-recovery',$4,
+                $5::jsonb
+         FROM jerry_task_executions WHERE execution_id=$2 AND tenant_id=$3`,
+        [randomUUID(),row.execution_id,row.tenant_id,Number(row.stop_epoch),
+          JSON.stringify({reason:'owner_approval_invalid_before_claim',automaticRetry:false})],
+      );
+      if (row.approval_reservation_matches && row.approval_consumed_at === null) {
+        const released = await releaseSharedApprovalReservationInTransaction(
+          client,row.approval_id,row.owner_uid,row.approval_reservation_id,
+        );
+        if (!released) {
+          throw new Error('Invalid admitted execution could not release its exact unconsumed approval reservation.');
+        }
+      }
+      invalidAdmittedCancelled += 1;
+    }
+
     const expired = await client.query<{
       execution_id: string;
       tenant_id: string;
@@ -550,8 +623,9 @@ export async function recoverExpiredTaskExecutions(
   }
 
   return {
-    examined:cancelledBeforeDispatch + reconciliationRequired,
+    examined:cancelledBeforeDispatch + reconciliationRequired + invalidAdmittedCancelled,
     cancelledBeforeDispatch,
     reconciliationRequired,
+    invalidAdmittedCancelled,
   };
 }
