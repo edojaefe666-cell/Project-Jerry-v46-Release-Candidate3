@@ -221,6 +221,7 @@ test('persists numeric value-disagreement candidates without resolving them', ()
     }],
   });
   const stored = JSON.parse(entry.content);
+  assert.equal(entry.outcome, 'correction');
   assert.equal(stored.claims[0].reconciliation.comparisons[0].status, 'value_disagreement_candidate');
   assert.equal(stored.claims[0].reconciliation.unresolvedCount, 1);
   assert.match(stored.claims[0].reconciliation.disclaimer, /human review/);
