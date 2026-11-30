@@ -572,10 +572,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(expiredClaimRow.rows[0].status,'cancelled');
     assert.equal(expiredClaimRow.rows[0].lease_token_sha256,null);
     assert.ok(expiredClaimRow.rows[0].finished_at);
-    const expiredClaimTask=await pool.query('SELECT status,authorization_id FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
+    const expiredClaimTask=await pool.query('SELECT status,task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2',
       [expiredClaim.taskId,expiredClaim.tenantId]);
     assert.equal(expiredClaimTask.rows[0].status,'waiting_for_approval');
-    assert.equal(expiredClaimTask.rows[0].authorization_id,null,
+    assert.equal(expiredClaimTask.rows[0].task_json.authorizationId,null,
       'An expired pre-start claim must return the task to approval without retaining stale authorization.');
     const releasedApproval=await pool.query(
       'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
