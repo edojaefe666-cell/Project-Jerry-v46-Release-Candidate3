@@ -8,6 +8,7 @@ type SourceVersion = {
   publisherDomain: string;
   publishedAt: string | null;
   contentSha256: string;
+  retrievedByProviders: string[];
 };
 type ClaimVersion = {
   claim: string;
@@ -27,6 +28,7 @@ function parseReview(entry: MemoryEntry, label: string): {
   reviewedAt: string;
   sourceManifest: SourceVersion[];
   claims: ClaimVersion[];
+  retrievalSummary: { providersAttempted: string[]; providersSucceeded: string[] } | null;
 } {
   if (!entry || entry.category !== 'lesson' || entry.area !== 'knowledge_experience' ||
       !entry.tags.includes('research') || !entry.tags.includes('evidence-review')) {
@@ -55,8 +57,14 @@ function parseReview(entry: MemoryEntry, label: string): {
     let url: URL;
     try { url = new URL(source.url); } catch { throw new Error(`${label} source ${index + 1} URL is invalid.`); }
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(`${label} source ${index + 1} URL is unsafe.`);
+    const retrievedByProviders = source.retrievedByProviders === undefined ? [] : source.retrievedByProviders;
+    if (!Array.isArray(retrievedByProviders) || retrievedByProviders.length > 8 ||
+        retrievedByProviders.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id))) {
+      throw new Error(`${label} source ${index + 1} provider metadata is malformed.`);
+    }
     return { title: source.title, url: source.url, publisherDomain: source.publisherDomain,
-      publishedAt: source.publishedAt as string | null, contentSha256: source.contentSha256 };
+      publishedAt: source.publishedAt as string | null, contentSha256: source.contentSha256,
+      retrievedByProviders: [...new Set(retrievedByProviders as string[])] };
   });
   if (new Set(sourceManifest.map(source => source.url)).size !== sourceManifest.length) {
     throw new Error(`${label} contains duplicate source URLs.`);
@@ -85,8 +93,28 @@ function parseReview(entry: MemoryEntry, label: string): {
     return { claim: claim.claim, assessment: claim.assessment as Assessment,
       confidence: claim.confidence as ClaimVersion['confidence'], conflictCandidates };
   });
+  const rawRetrieval = record.retrievalSummary;
+  let retrievalSummary: { providersAttempted: string[]; providersSucceeded: string[] } | null = null;
+  if (rawRetrieval !== null && rawRetrieval !== undefined) {
+    if (!rawRetrieval || typeof rawRetrieval !== 'object' || Array.isArray(rawRetrieval)) {
+      throw new Error(`${label} provider retrieval summary is malformed.`);
+    }
+    const summary = rawRetrieval as Record<string, unknown>;
+    if (!Array.isArray(summary.providersAttempted) || !Array.isArray(summary.providersSucceeded) ||
+        summary.providersAttempted.length > 8 || summary.providersSucceeded.length > 8 ||
+        summary.providersAttempted.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id)) ||
+        summary.providersSucceeded.some(id => typeof id !== 'string' || !summary.providersAttempted.includes(id)) ||
+        new Set(summary.providersAttempted).size !== summary.providersAttempted.length ||
+        new Set(summary.providersSucceeded).size !== summary.providersSucceeded.length) {
+      throw new Error(`${label} provider retrieval summary is malformed.`);
+    }
+    retrievalSummary = {
+      providersAttempted: [...summary.providersAttempted] as string[],
+      providersSucceeded: [...summary.providersSucceeded] as string[],
+    };
+  }
   return { id: entry.id, topic: record.topic, reviewedAt: record.reviewedAt,
-    sourceManifest, claims };
+    sourceManifest, claims, retrievalSummary };
 }
 
 function normalizeClaim(value: string): string {
@@ -227,6 +255,45 @@ export function buildResearchRefreshComparison(input: {
     })),
   ].sort((a, b) => a.claim.localeCompare(b.claim));
 
+  const summarizeCoverage = (review: ReturnType<typeof parseReview>) => ({
+    sourceCount: review.sourceManifest.length,
+    distinctPublisherDomains: new Set(review.sourceManifest.map(source => source.publisherDomain.toLowerCase())).size,
+    datedSourceCount: review.sourceManifest.filter(source => source.publishedAt !== null).length,
+    undatedSourceCount: review.sourceManifest.filter(source => source.publishedAt === null).length,
+    providersAttempted: review.retrievalSummary?.providersAttempted.length ?? 0,
+    providersSucceeded: review.retrievalSummary?.providersSucceeded.length ?? 0,
+    claimAssessments: {
+      corroborated: review.claims.filter(claim => claim.assessment === 'corroborated').length,
+      conflicted: review.claims.filter(claim => claim.assessment === 'conflicted').length,
+      insufficient: review.claims.filter(claim => claim.assessment === 'insufficient').length,
+    },
+    confidenceBands: {
+      low: review.claims.filter(claim => claim.confidence === 'low').length,
+      moderate: review.claims.filter(claim => claim.confidence === 'moderate').length,
+      high: review.claims.filter(claim => claim.confidence === 'high').length,
+    },
+  });
+  const previousCoverage = summarizeCoverage(previous);
+  const currentCoverage = summarizeCoverage(refreshed);
+  const evidenceCoverageTrend = {
+    previous: previousCoverage,
+    current: currentCoverage,
+    change: {
+      sourceCount: currentCoverage.sourceCount - previousCoverage.sourceCount,
+      distinctPublisherDomains: currentCoverage.distinctPublisherDomains - previousCoverage.distinctPublisherDomains,
+      datedSourceCount: currentCoverage.datedSourceCount - previousCoverage.datedSourceCount,
+      undatedSourceCount: currentCoverage.undatedSourceCount - previousCoverage.undatedSourceCount,
+      providersAttempted: currentCoverage.providersAttempted - previousCoverage.providersAttempted,
+      providersSucceeded: currentCoverage.providersSucceeded - previousCoverage.providersSucceeded,
+    },
+    limitations: [
+      'Distinct publisher-domain count is a coverage descriptor, not proof of independent ownership or editorial independence.',
+      'Search-provider counts describe retrieval paths, not independent publishers or corroborating evidence.',
+      'Assessment and confidence-band counts summarize stored model-assisted review labels; they are not probabilities or proof of truth.',
+      'Dated and undated counts use stored publication-date metadata and do not independently validate publication dates.',
+    ],
+  };
+
   const report = {
     recordType: 'research_refresh_comparison',
     topic: refreshed.topic,
@@ -236,6 +303,7 @@ export function buildResearchRefreshComparison(input: {
     sourceChanges,
     claimChanges,
     conflictChanges,
+    evidenceCoverageTrend,
     limitations: [
       'Conflict lineage matches normalized claim text and the sorted assertion-ID pair; regenerated IDs or materially reworded claims can break matching.',
       'A prior conflict absent from the refreshed review is not_observed_in_refresh, never resolved. Recurring candidates remain unresolved.',
