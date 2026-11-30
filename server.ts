@@ -43,6 +43,7 @@ import { searchLiveResearch } from './src/lib/liveResearch.ts';
 import { runResearchIntelligence } from './src/lib/researchIntelligenceSpecialist.ts';
 import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
 import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts';
+import { analyzeResearchSources } from './src/lib/researchAnalysisEngine.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
@@ -1792,6 +1793,7 @@ async function startServer() {
         query: body.query,
         signal: execution.signal,
       });
+      const analysis = analyzeResearchSources(report.sources);
       const currentUrls = new Set(report.sources.map((source) => source.url));
       const priorUrls = new Set(priorResearch.flatMap((archive) => archive.sources.map((source) => source.url)));
       const sourceComparison = {
@@ -1808,6 +1810,7 @@ async function startServer() {
         capabilityStatus: 'implemented_pending_verification',
         executionMode: 'read_only',
         report,
+        analysis,
         priorResearch,
         sourceComparison,
         memory: { archived: true, id: archived.id, category: archived.category, createdAt: archived.createdAt },
