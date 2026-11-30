@@ -379,9 +379,27 @@ export async function runClaimedTaskExecution(
   };
 
   try {
-    const started = await beginTaskExecution(pool,claim,{
-      workerId,leaseToken:claim.leaseToken,fencingToken:claim.fencingToken,
-    });
+    let started: boolean;
+    try {
+      started = await beginTaskExecution(pool,claim,{
+        workerId,leaseToken:claim.leaseToken,fencingToken:claim.fencingToken,
+      });
+    } catch (error) {
+      // Snapshot validation can fail before beginTaskExecution opens its
+      // transaction (for example, owner revocation or superseded scope).
+      // Cancel the still-claimed execution and release its exact reservation
+      // rather than leaving a live claim stranded until lease expiry.
+      const cancelled = await cancelClaimedBeforeStart(
+        pool,claim,workerId,safeFailureCode(error),
+      ).catch(() => false);
+      if (cancelled) {
+        return {
+          status:'cancelled',
+          reason:error instanceof Error ? error.message : 'Owner authorization is no longer valid.',
+        };
+      }
+      throw error;
+    }
     if (!started) {
       await cancelClaimedBeforeStart(pool,claim,workerId,'execution_start_guard_rejected')
         .catch(() => false);
