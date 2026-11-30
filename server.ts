@@ -99,7 +99,7 @@ import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { buildOpportunityAlertEvidenceEntries } from './src/lib/opportunityAlertEvidence.ts';
-import { parseOpportunityAlertEvidenceEntry } from './src/lib/opportunityAlertEvidenceHistory.ts';
+import { compareOpportunityAlertEvidence, parseOpportunityAlertEvidenceEntry } from './src/lib/opportunityAlertEvidenceHistory.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
@@ -1685,10 +1685,22 @@ async function startServer() {
         const record = parseOpportunityAlertEvidenceEntry(entry);
         return record ? [record] : [];
       });
+      // Memory search is newest-first; compare snapshots chronologically per alert.
+      const chronological = [...records].sort((a, b) =>
+        Date.parse(a.recordedAt) - Date.parse(b.recordedAt) || a.memoryId.localeCompare(b.memoryId));
+      const byAlert = new Map<string, typeof chronological>();
+      for (const record of chronological) {
+        const group = byAlert.get(record.alertId) ?? [];
+        group.push(record);
+        byAlert.set(record.alertId, group);
+      }
+      const evidenceLineage = [...byAlert.values()].flatMap(group =>
+        group.slice(1).map((record, index) => compareOpportunityAlertEvidence(group[index], record)));
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
       res.json({
         records: records.slice(0, rawLimit),
+        evidenceLineage: evidenceLineage.slice(0, rawLimit),
         count: Math.min(records.length, rawLimit),
         historyMayBeTruncated: entries.length === 1000,
         ownerScoped: true,
