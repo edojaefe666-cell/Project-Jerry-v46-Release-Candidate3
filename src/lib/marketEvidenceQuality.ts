@@ -44,8 +44,19 @@ function freshness(date: string | null, now: Date): { value: EvidenceFreshness; 
 function officialDomain(url: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
-    return /(^|\.)(gov|gov\.ng|edu|edu\.ng)$/.test(host.split('.').slice(-2).join('.')) ||
-      /(^|\.)(who\.int|un\.org|worldbank\.org|imf\.org|europa\.eu)$/.test(host);
+    const labels = host.split('.');
+    const suffix = labels.at(-1) ?? '';
+    const secondLevel = labels.at(-2) ?? '';
+    const governmentLabels = new Set(['gov', 'govt', 'government', 'gouv', 'gob', 'go', 'gc']);
+    const educationLabels = new Set(['edu', 'ac']);
+    const genericTlds = new Set(['com', 'org', 'net', 'info', 'biz', 'co']);
+    if (suffix === 'gov' || suffix === 'edu' || suffix === 'int') return true;
+    // Recognise common country-code government and education namespaces
+    // (for example gov.uk, gov.ng, gouv.fr, gob.mx, go.jp, edu.au, ac.in),
+    // but do not treat gov.com or edu.com as official by label alone.
+    if (suffix.length === 2 && !genericTlds.has(suffix) &&
+        (governmentLabels.has(secondLevel) || educationLabels.has(secondLevel))) return true;
+    return /(^|\.)(who\.int|un\.org|worldbank\.org|imf\.org|europa\.eu)$/.test(host);
   } catch { return false; }
 }
 /** Transparent evidence triage, not verification, truth scoring, or legal advice. */
