@@ -90,3 +90,60 @@ test('rejects unsupported ZIP compression instead of silently claiming complete 
     contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   }), /Unsupported book archive compression method 99/);
 });
+
+
+test('rejects mismatched local and central ZIP headers', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  bytes.writeUInt16LE(0, 8); // local header says Store; central directory still says Deflate
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /local and central entry headers do not agree/);
+});
+
+test('rejects corrupt entry CRC even when both ZIP headers agree', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const centralOffset = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(centralOffset >= 0);
+  bytes.writeUInt32LE(0, 14);
+  bytes.writeUInt32LE(0, centralOffset + 16);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /failed its integrity check/);
+});
+
+test('rejects duplicate archive names instead of silently replacing source content', () => {
+  const xml = '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>';
+  const bytes = makeZip([['word/document.xml', xml], ['word/document.xml', xml]]);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /duplicate entry names/);
+});
+
+test('rejects multi-disk ZIP metadata and invalid central-directory boundaries', () => {
+  const bytes = makeZip([['word/document.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  const eocd = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.ok(eocd >= 0);
+  const multiDisk = Buffer.from(bytes);
+  multiDisk.writeUInt16LE(1, eocd + 4);
+  assert.throws(() => extractBookDocument({
+    bytes: multiDisk, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /Multi-disk and ZIP64/);
+  const invalidDirectory = Buffer.from(bytes);
+  invalidDirectory.writeUInt32LE(invalidDirectory.readUInt32LE(eocd + 12) + 1, eocd + 12);
+  assert.throws(() => extractBookDocument({
+    bytes: invalidDirectory, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /invalid directory boundary/);
+});
+
+test('rejects Windows-style traversal paths in ZIP entries', () => {
+  const bytes = makeZip([['word\\..\\evil.xml', '<w:document><w:body><w:p><w:r><w:t>A durable lesson from a Word document.</w:t></w:r></w:p></w:body></w:document>']]);
+  assert.throws(() => extractBookDocument({
+    bytes, fileName: 'book.docx',
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }), /unsafe entry path/);
+});
