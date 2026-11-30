@@ -259,7 +259,8 @@ export async function recordDurableEngineeringWorkspaceObject(
   }
   return db.transaction(async tx => {
     const project = await tx.select({ id: engineeringProjects.id }).from(engineeringProjects)
-      .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id))).limit(1);
+      .where(and(eq(engineeringProjects.id, projectId), eq(engineeringProjects.userId, user.id)))
+      .limit(1).for('update');
     if (!project[0]) throw new Error('Engineering project not found.');
     const existing = await tx.select({
       count: sql<number>`count(*)::int`,
