@@ -247,11 +247,14 @@ export async function recordDurableEngineeringWorkspaceObject(
   const user = await owner(uid, email);
   const relativePath = input.relativePath.trim();
   const segments = relativePath.split('/');
+  const workspacePrefix = `owners/${hashOwner(uid)}/engineering/${projectId}/workspace/`;
+  const objectKeySuffix = input.objectKey.startsWith(workspacePrefix) ? input.objectKey.slice(workspacePrefix.length) : '';
   if (!relativePath || relativePath.length > 1024 || relativePath.startsWith('/') ||
       relativePath.includes('\\') || /[\x00-\x1f\x7f]/.test(relativePath) ||
       segments.some(segment => !segment || segment === '.' || segment === '..') ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(objectKeySuffix) ||
       !Number.isSafeInteger(input.byteSize) || input.byteSize < 1 || input.byteSize > 512 * 1024 ||
-      !/^[a-f0-9]{64}$/.test(input.sha256) || !input.objectKey.startsWith(`owners/${hashOwner(uid)}/engineering/${projectId}/workspace/`)) {
+      !/^[a-f0-9]{64}$/.test(input.sha256)) {
     throw new Error('Engineering workspace file metadata is invalid.');
   }
   return db.transaction(async tx => {
@@ -338,10 +341,13 @@ export async function recordDurableEngineeringCheckpoint(
   const manifestBytes = draft.manifest.objects.reduce((sum, item) => sum + item.byteSize, 0);
   const invalidObject = draft.manifest.objects.some(item => {
     const segments = item.relativePath.split('/');
+    const objectKeySuffix = item.objectKey.startsWith(expectedWorkspacePrefix)
+      ? item.objectKey.slice(expectedWorkspacePrefix.length) : '';
     return !item.relativePath || item.relativePath.length > 1024 || item.relativePath.startsWith('/') ||
       item.relativePath.includes('\\') || /[\x00-\x1f\x7f]/.test(item.relativePath) ||
       segments.some(segment => !segment || segment === '.' || segment === '..') ||
-      !item.objectKey.startsWith(expectedWorkspacePrefix) || !/^[a-f0-9]{64}$/.test(item.sha256) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(objectKeySuffix) ||
+      !/^[a-f0-9]{64}$/.test(item.sha256) ||
       !Number.isSafeInteger(item.byteSize) || item.byteSize < 1 || item.byteSize > 512 * 1024;
   });
   if (draft.manifest.projectId !== projectId || digest !== draft.manifestSha256 ||
