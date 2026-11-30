@@ -1565,6 +1565,7 @@ async function startServer() {
         }
         const relativePath = String(req.header('x-jerry-relative-path') ?? '');
         const objectKey = `owners/${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex')}/engineering/${req.params.projectId}/workspace/${randomUUID()}`;
+        uploadedObjectKey = objectKey;
         const signed = createNeonStoragePresignedUrl({
           method: 'PUT', bucket: storageBucket, objectKey, contentType, expiresInSeconds: 120,
         });
@@ -1572,8 +1573,7 @@ async function startServer() {
           method: 'PUT', headers: signed.headers, body: new Uint8Array(req.body),
           signal: AbortSignal.timeout(20_000),
         });
-        if (!uploaded.ok) { res.status(502).json({ error: 'Private workspace storage rejected the upload.' }); return; }
-        uploadedObjectKey = objectKey;
+        if (!uploaded.ok) throw new Error('Private workspace storage rejected the upload.');
         const sha256 = createHash('sha256').update(req.body).digest('hex');
         const object = await recordDurableEngineeringWorkspaceObject(
           req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.projectId,
@@ -1659,7 +1659,7 @@ async function startServer() {
         method: 'PUT', headers: signed.headers, body: manifestText,
         signal: AbortSignal.timeout(20_000),
       });
-      if (!uploaded.ok) { res.status(502).json({ error: 'Private storage rejected the checkpoint manifest.' }); return; }
+      if (!uploaded.ok) throw new Error('Private storage rejected the checkpoint manifest.');
       const checkpoint = await recordDurableEngineeringCheckpoint(
         req.user!.uid, req.user!.email ?? 'owner@jerry.local', req.params.projectId, draft,
       );
