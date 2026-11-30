@@ -12,11 +12,12 @@ export function createResearchIntelligenceVerificationSuite(): TrustedCapability
     verifierId: 'jerry-ci:research-intelligence',
     verifierVersion: '1.0.0',
     suiteDigest: createHash('sha256').update(contract).digest('hex'),
-    run: async () => {
+    run: async (signal) => {
       let calls = 0;
       const report = await runResearchIntelligence({
         query: 'Jerry research capability verification',
         apiKey: 'trusted-test-fixture-key',
+        signal,
         fetchImpl: async (_input, init) => {
           calls++;
           const request = JSON.parse(String(init?.body));
@@ -43,6 +44,7 @@ export function createResearchIntelligenceVerificationSuite(): TrustedCapability
         assumptions: { targetPriceUsd: 15, customerDemand: 'High demand expected' },
       }, {
         apiKey: 'trusted-test-fixture-key',
+        signal,
         fetchImpl: async (_input, init) => {
           marketCalls++;
           const request = JSON.parse(String(init?.body));
