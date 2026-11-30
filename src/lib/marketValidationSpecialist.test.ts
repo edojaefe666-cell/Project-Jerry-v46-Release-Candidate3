@@ -67,3 +67,12 @@ test('defaults the target geography to worldwide and rejects invalid USD assumpt
   assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', targetMarket: 'Global', sector: 'Retail', assumptions: { targetPriceUsd: -1 } }));
   assert.throws(() => validateMarketValidationInput({ businessDescription: 'x', sector: 'Retail', compareMarkets: ['A','B','C','D','E','F'] }));
 });
+
+
+test('market validation rejects impossible FX comparison dates', () => {
+  assert.throws(() => validateMarketValidationInput({
+    businessDescription: 'Online retail platform',
+    sector: 'retail',
+    fxAsOfDate: '2026-02-30',
+  }), /FX comparison date/);
+});
