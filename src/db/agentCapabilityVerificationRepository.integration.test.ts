@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createPool } from './index.ts';
+import { PostgresAgentRepository } from './agentRepository.ts';
+import { PostgresAgentCapabilityVerificationRepository } from './agentCapabilityVerificationRepository.ts';
+import { getTaskTenantForOwner } from './taskTenant.ts';
+import type { Agent, ISODateTime, UUID } from '../lib/orchestration/model.ts';
+
+const enabled = process.env.JERRY_AGENT_TEST_DATABASE === '1';
+const disposable = /test|tenant/i.test(process.env.SQL_DB_NAME ?? '');
+
+test('capability evidence is persisted, tenant-isolated and revocable', {
+  skip: !enabled ? 'Set JERRY_AGENT_TEST_DATABASE=1 for disposable PostgreSQL.' :
+    !disposable ? 'Requires disposable test/tenant database.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  const pool = createPool();
+  const agents = new PostgresAgentRepository(pool);
+  const verifications = new PostgresAgentCapabilityVerificationRepository(pool);
+  const ownerUid = 'agent-verification-' + randomUUID();
+  const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid');
+  const otherTenant = await getTaskTenantForOwner('other-' + randomUUID(), randomUUID() + '@example.invalid');
+  const id = randomUUID() as UUID;
+  const actor = { kind: 'owner' as const, id: randomUUID() as UUID };
+  const now = new Date().toISOString() as ISODateTime;
+  const agent: Agent = {
+    id, entityType: 'agent', schemaVersion: 1, createdAt: now, createdBy: actor,
+    updatedAt: now, updatedBy: actor, version: 1, tenantId, businessId: null,
+    correlationId: randomUUID() as UUID, causationId: null, archivedAt: null, metadata: {},
+    engineId: randomUUID() as UUID, agentKey: 'verify-' + randomUUID(),
+    name: 'Verification test agent', status: 'paused', capabilityTags: ['research_intelligence'],
+    executionMode: 'advisory', maxConcurrentTasks: 1,
+  };
+  const verificationId = randomUUID() as UUID;
+  const evidence = {
+    tenantId, agentId: id, capabilityId: 'research_intelligence.01',
+    verifierId: 'jerry-ci:integration-harness', verifierVersion: '1.0.0',
+    testRunId: 'integration-' + randomUUID(), testSuiteDigest: 'a'.repeat(64),
+    testOutputDigest: 'b'.repeat(64), outcome: 'passed' as const,
+    verifiedAt: now, expiresAt: new Date(Date.now() + 60_000).toISOString() as ISODateTime,
+  };
+  try {
+    await agents.register(agent);
+    const saved = await verifications.record(evidence, verificationId);
+    assert.equal(saved.status, 'verified');
+    const loaded = await verifications.latest(tenantId, id, evidence.capabilityId);
+    assert.ok(loaded);
+    assert.equal(verifications.isCurrent(loaded!, now, tenantId, id, evidence.capabilityId), true);
+    assert.equal(await verifications.latest(otherTenant, id, evidence.capabilityId), null);
+    assert.equal(await verifications.revoke(otherTenant, verificationId, 'wrong tenant', now), false);
+    assert.equal(await verifications.revoke(tenantId, verificationId, 'test revocation', now), true);
+    const revoked = await verifications.latest(tenantId, id, evidence.capabilityId);
+    assert.ok(revoked);
+    assert.equal(verifications.isCurrent(revoked!, now, tenantId, id, evidence.capabilityId), false);
+  } finally {
+    await pool.query('DELETE FROM jerry_agent_capability_verifications WHERE tenant_id=$1 AND agent_id=$2', [tenantId,id]);
+    await pool.query('DELETE FROM jerry_agents WHERE tenant_id=$1 AND agent_id=$2', [tenantId,id]);
+    await pool.end();
+  }
+});
