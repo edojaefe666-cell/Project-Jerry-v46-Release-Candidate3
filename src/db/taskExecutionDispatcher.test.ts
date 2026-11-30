@@ -145,3 +145,34 @@ test('worker configuration rejects malformed lease bounds and unsafe worker iden
     leaseDurationMs: 300000,
   });
 });
+
+
+test('worker runtime rejects invalid direct configuration before database access', async () => {
+  const pool = {
+    query() { throw new Error('Invalid worker configuration must fail before database access.'); },
+    connect() { throw new Error('Invalid worker configuration must fail before database access.'); },
+  } as unknown as Pool;
+  const registry = createTaskExecutionProviderRegistry();
+
+  for (const leaseDurationMs of [999, 300001, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await assert.rejects(
+      runTaskExecutionWorkerCycle({
+        pool,
+        registry,
+        config: { enabled: true, workerId: 'worker-a', leaseDurationMs },
+      }),
+      /lease/i,
+    );
+  }
+
+  for (const workerId of ['', '   ', 'w'.repeat(257)]) {
+    await assert.rejects(
+      runTaskExecutionWorkerCycle({
+        pool,
+        registry,
+        config: { enabled: true, workerId },
+      }),
+      /worker identity/i,
+    );
+  }
+});
