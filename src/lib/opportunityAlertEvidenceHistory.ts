@@ -29,8 +29,9 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
         typeof value.topic !== 'string' || !value.topic.trim() || value.topic.length > 240 ||
         typeof value.title !== 'string' || !value.title.trim() || value.title.length > 240 ||
         !['Business', 'Investment'].includes(String(value.kind)) ||
-        typeof value.summary !== 'string' || typeof value.profitabilityAnalysis !== 'string' ||
-        typeof value.riskAnalysis !== 'string' ||
+        typeof value.summary !== 'string' || value.summary.length > 6000 ||
+        typeof value.profitabilityAnalysis !== 'string' || value.profitabilityAnalysis.length > 6000 ||
+        typeof value.riskAnalysis !== 'string' || value.riskAnalysis.length > 6000 ||
         typeof value.estimatedCapitalUsd !== 'number' || !Number.isFinite(value.estimatedCapitalUsd) ||
         value.estimatedCapitalUsd < 0 ||
         !Array.isArray(value.sourceReferences) || value.sourceReferences.length > 10 ||
@@ -39,7 +40,7 @@ export function parseOpportunityAlertEvidenceEntry(entry: MemoryEntry): Opportun
           const item = source as Record<string, unknown>;
           if (typeof item.title !== 'string' || !item.title.trim() || item.title.length > 500 ||
               typeof item.uri !== 'string' || item.uri.length > 2048 ||
-              !(item.publishedDate === null || typeof item.publishedDate === 'string')) return true;
+              !(item.publishedDate === null || typeof item.publishedDate === 'string' && item.publishedDate.length <= 100)) return true;
           try {
             const url = new URL(item.uri);
             return url.protocol !== 'https:' || Boolean(url.username || url.password);
