@@ -39,6 +39,9 @@ test('market validation searches globally specified target market and compares U
   assert.equal(report.marketComparisons[1].coverage, 'limited_source_leads');
   assert.equal(report.convertedPriceObservations[0].estimatedAmountUsd, 0.98);
   assert.equal(report.evidenceStatus, 'live_search_leads_not_independently_verified');
+  assert.equal(report.evidenceQuality.categories.length, 4);
+  assert.ok(report.evidenceQuality.overallScore >= 0);
+  assert.ok(report.evidenceQuality.caveats.some((item) => /not probabilities/i.test(item)));
 });
 
 test('missing sources leave assumptions untested, not disproved', async () => {
