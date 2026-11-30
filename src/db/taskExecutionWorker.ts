@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { consumeReservedApprovalInTransaction, getSharedApproval, releaseSharedApprovalReservationInTransaction, type SharedHighImpactAction } from './approvalStore.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
-import { assertTaskExecutionSnapshotMatches } from '../lib/taskExecutionApproval.ts';
+import { assertTaskExecutionSnapshotMatches, buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
 import type { Task } from '../lib/orchestration/model.ts';
 
 export interface ClaimedTaskExecution {
@@ -336,7 +336,11 @@ export async function beginTaskExecution(
     throw new Error('Worker identity and the exact claimed lease credentials are required.');
   }
 
-  await validateClaimedTaskExecutionSnapshot(pool, claim);
+  const validatedTask = await validateClaimedTaskExecutionSnapshot(pool, claim);
+  const expectedApprovalScope = buildTaskExecutionApprovalScope({
+    task:validatedTask,ownerUid:claim.ownerUid,
+    action:claim.action as SharedHighImpactAction,payload:claim.payload,
+  });
   const client: PoolClient = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -379,6 +383,7 @@ export async function beginTaskExecution(
       action: claim.action as SharedHighImpactAction,
       reservationId: claim.approvalReservationId,
       scopeHash: claim.approvalScopeSha256,
+      expectedScope:expectedApprovalScope,
     });
     if (!approvalConsumed) {
       await client.query('ROLLBACK');
