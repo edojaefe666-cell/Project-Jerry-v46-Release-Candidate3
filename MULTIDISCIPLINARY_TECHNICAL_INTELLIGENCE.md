@@ -36,3 +36,8 @@ The `assessTechnicalKnowledge` helper distinguishes:
 - **Unverified** — the claim is empty or traceable evidence is missing.
 
 Confidence is not proof. Jerry should preserve sources, test results, dates, assumptions and known limitations with learning records; correct outdated conclusions when new evidence appears. This assessment is a basic gate, not a substitute for expert review or a complete scientific validation process.
+
+
+## Engineering orchestration integration
+
+The `createEngineeringWorkBreakdown` helper converts the integrated plan into dependency-aware work items for Jerry's engineering control plane. It creates requirements and architecture prerequisites, parallel specialist workstreams, cross-cutting security review, integration/acceptance verification and an evidence-based handover. Specialist assignments are coordination labels, not a claim that autonomous agents are connected. Work-item completion still requires verification evidence; external, production, physical and financial actions remain separately gated by owner approval.
