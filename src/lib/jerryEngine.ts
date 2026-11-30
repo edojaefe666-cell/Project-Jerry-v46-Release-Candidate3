@@ -80,7 +80,7 @@ export function createIdempotencyKey(goalId: string, title: string): string {
 }
 
 export function shouldRequireExplicitApproval(
-  category: AutonomousTask['category'],
+  _category: AutonomousTask['category'],
   financialImpactUsd: number,
   _autonomyThresholdUsd: number,
   explicitSensitiveFlag = false
