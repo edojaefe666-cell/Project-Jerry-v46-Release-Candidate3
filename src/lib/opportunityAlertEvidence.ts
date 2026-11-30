@@ -17,7 +17,7 @@ export function createOpportunityAlertStableId(
     throw new Error('A valid owner and opportunity identity are required.');
   }
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase()
-    .replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
   const identity = [ownerUid, alert.kind, normalize(alert.interestTopic), normalize(alert.title)].join(':');
   return `radar-${createHash('sha256').update(identity).digest('hex').slice(0, 48)}`;
 }
