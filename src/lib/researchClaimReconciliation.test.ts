@@ -18,11 +18,11 @@ const result = reconcileResearchAssertions([
   { id: 'a5', sourceUrl: 'https://forged.example/report', evidenceQuote: 'A fabricated passage about sales movement.', metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers' },
   { id: 'a6', sourceUrl: sources[4].url, evidenceQuote: sources[4].content, metricKey: 'retail sales', direction: 'increase', unit: 'percentage', period: 'Q3', population: 'surveyed retailers', numericValue: 14 },
   { id: 'a7', sourceUrl: sources[5].url, evidenceQuote: sources[5].content, metricKey: 'retail sales', direction: 'increase', unit: 'percentage points', period: 'Q3', population: 'surveyed retailers', numericValue: 3 },
-  { id: 'a8', sourceUrl: sources[4].url, evidenceQuote: sources[4].content, metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers', numericValue: Number.POSITIVE_INFINITY },
+  { id: 'a8', sourceUrl: sources[4].url, evidenceQuote: sources[4].content, metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers', numericValue: Number.POSITIVE_INFINITY },\n  { id: 'a9', sourceUrl: sources[0].url, evidenceQuote: sources[0].content, metricKey: 'retail sales', direction: 'increase', unit: 'percent', period: 'Q3', population: 'surveyed retailers', numericValue: 999 },
 ], sources);
 
 assert.deepEqual(result.acceptedAssertionIds, ['a1', 'a2', 'a3', 'a6', 'a7']);
-assert.deepEqual(result.rejectedAssertionIds, ['a4', 'a5', 'a8']);
+assert.deepEqual(result.rejectedAssertionIds, ['a4', 'a5', 'a8', 'a9']);
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a2')?.status, 'contradiction_candidate');
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a3')?.status, 'not_comparable');
 assert.equal(result.comparisons.find(x => x.leftAssertionId === 'a1' && x.rightAssertionId === 'a6')?.status, 'value_disagreement_candidate');
