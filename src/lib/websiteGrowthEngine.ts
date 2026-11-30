@@ -77,7 +77,7 @@ export function authorizeWebsiteBuild(plan:WebsitePlan,approvalId:string,verifyA
 }
 export function authorizeWebsitePublishing(plan:WebsitePlan,approvalId:string,quality:WebsiteQualityReport,verifyApproval:WebsiteOwnerApprovalVerifier):WebsitePlan {
  if(!plan.buildAuthorized) throw new Error('Website build permission is required first.');
- if(!quality||quality.releaseReady!==true||quality.score!==100||quality.gaps.length!==0) throw new Error('Website must pass evidence-backed release-readiness checks before publishing.');
+ if(!quality||quality.releaseReady!==true||quality.score!==100||!Array.isArray(quality.passed)||quality.passed.length!==10||!Array.isArray(quality.gaps)||quality.gaps.length!==0) throw new Error('Website must pass evidence-backed release-readiness checks before publishing.');
  requireVerifiedOwnerApproval(approvalId,'website_publish',{planId:plan.id,qualityScore:quality.score,passed:[...quality.passed].sort(),gaps:[...quality.gaps].sort()},verifyApproval);
  return {...plan,productionPublishAuthorized:true};
 }
@@ -95,9 +95,11 @@ export function evaluateWebsiteQuality(e:WebsiteQualityEvidence):WebsiteQualityR
 }
 export function createMarketingPlan(input:{product:string;audience:string;valueProposition:string;channels?:MarketingChannel[]}):MarketingPlan {
  const product=input.product.trim(),audience=input.audience.trim(),valueProposition=input.valueProposition.trim();
- if(product.length<2||audience.length<5||valueProposition.length<12) throw new Error('Product, target audience and a meaningful value proposition are required.');
- const channels:MarketingChannel[]=[...new Set<MarketingChannel>(input.channels??(['organic_search','content','email','social'] as MarketingChannel[]))];
+ if(product.length<2||product.length>200||audience.length<5||audience.length>1000||valueProposition.length<12||valueProposition.length>2000) throw new Error('Product, target audience and value proposition must be complete and within safe length limits.');
  const allowed:MarketingChannel[]=['organic_search','content','email','social','paid_search','paid_social','affiliate','partnerships','marketplaces'];
+ const requestedChannels=input.channels??(['organic_search','content','email','social'] as MarketingChannel[]);
+ if(!Array.isArray(requestedChannels)||requestedChannels.length>allowed.length) throw new Error('Select a bounded list of supported marketing channels.');
+ const channels:MarketingChannel[]=[...new Set<MarketingChannel>(requestedChannels)];
  if(!channels.length||channels.some(c=>!allowed.includes(c))) throw new Error('Select at least one supported marketing channel.');
  return {id:id('marketing'),product,audience,valueProposition,channels,campaignAssets:['Audience and competitor brief','Evidence-backed product positioning','Landing-page copy and calls to action','Channel-specific content calendar','Campaign creative and product descriptions','Conversion and attribution plan'],measurement:['Qualified visits','Lead or product-page conversion rate','Customer acquisition cost where spend is approved','Revenue and gross margin from verified records','Refunds, complaints and retention'],budgetMinorUnits:0,paidCampaignRequiresApproval:true,launchAuthorized:false,claimsRequireEvidence:true};
 }
