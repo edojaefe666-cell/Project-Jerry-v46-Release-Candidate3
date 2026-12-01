@@ -207,7 +207,7 @@ export async function runMarketValidationSpecialist(
   return {
     status: research.sourceCount ? 'completed' : 'no_sources',
     currency: 'USD',
-    geography: normalized.targetMarket ?? 'Worldwide',
+    geography: input.targetMarket ?? 'Worldwide',
     marketComparisons,
     convertedPriceObservations,
     evidenceQuality,
