@@ -43,7 +43,9 @@ test('persists only hashes and an encrypted verifier, then consumes once for exa
   const material = createOAuthPkceMaterial({ context: { ownerUid: 'owner-a', provider: 'google_search_console',
     integrationId: 'integration_123' }, redirectUri: 'https://jerry.example.com/oauth/google/callback',
     scopes: [OAUTH_READ_ONLY_SCOPES.google_search_console![0]], now: 1_800_000_000_000 });
-  await persistOAuthState({ material, database: database as never });
+  await assert.rejects(() => persistOAuthState({ material, authenticatedOwnerUid: 'owner-b', database: database as never }), /authenticated owner/);
+  assert.equal(state.row, undefined);
+  await persistOAuthState({ material, authenticatedOwnerUid: 'owner-a', database: database as never });
   assert.equal(state.row.state_sha256, material.stateSha256);
   assert.equal(state.row.nonce_sha256, material.nonceSha256);
   assert.equal(state.row.verifier_ciphertext.includes(material.codeVerifier), false);
