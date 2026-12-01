@@ -9,7 +9,18 @@ import {
 } from '../db/digitalDominanceDomainVerificationStore.ts';
 
 export const digitalDominanceDomainVerificationRouter = Router();
-digitalDominanceDomainVerificationRouter.use(requireAuth);
+digitalDominanceDomainVerificationRouter.use(requireAuth, (req: AuthRequest, res, next) => {
+  const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+  if (!configuredOwnerUid) {
+    res.status(503).json({ error: 'Jerry owner identity is not configured; domain management is disabled.' });
+    return;
+  }
+  if (req.user?.uid !== configuredOwnerUid) {
+    res.status(403).json({ error: 'Only the configured Jerry owner may manage verified domains.' });
+    return;
+  }
+  next();
+});
 
 function ownerUid(req: AuthRequest): string {
   const uid = req.user?.uid?.trim();
