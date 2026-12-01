@@ -56,3 +56,24 @@ test('rejects oversized feeds and DTD/entity declarations', async () => {
 test('enforces bounded timeout configuration', () => {
   assert.throws(() => createGoogleTrendsRssConnector(async () => ({ status: 200, body: rss }), { timeoutMs: 50 }));
 });
+
+test('keeps successful country feeds when another country is rate-limited', async () => {
+  const connector = createGoogleTrendsRssConnector(async url => {
+    if (new URL(url).searchParams.get('geo') === 'NG') return { status: 429, body: 'rate limited' };
+    return { status: 200, body: rss };
+  });
+  const docs = await connector.retrieve({
+    query: 'market demand', countryCodes: ['NG', 'US'], limit: 5,
+    since: '2026-11-01T00:00:00.000Z'
+  });
+  assert.equal(docs.length, 1);
+  assert.deepEqual(docs[0].countryCodes, ['US']);
+});
+
+test('fails the provider when every requested country feed fails', async () => {
+  const connector = createGoogleTrendsRssConnector(async () => ({ status: 503, body: 'unavailable' }));
+  await assert.rejects(() => connector.retrieve({
+    query: 'market demand', countryCodes: ['NG', 'US'], limit: 5,
+    since: '2026-11-01T00:00:00.000Z'
+  }));
+});
