@@ -112,9 +112,9 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # Allow more than the generic 45-second ADB probe timeout, and stream output
 # so a slow or wedged test reports its last visible progress in CI.
 instrumentation_log="$(mktemp)"
-if ! timeout --foreground 600s adb shell am instrument -w \
+if ! timeout --signal=TERM --kill-after=15s 420s adb shell am instrument -w \
   com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
-  echo "Android instrumentation command failed or exceeded its 240-second limit."
+  echo "Android instrumentation command failed or exceeded its 420-second limit."
   cat "$instrumentation_log"
   echo "Android 10 emulator state at instrumentation failure:"
   adb_safe devices -l || true
