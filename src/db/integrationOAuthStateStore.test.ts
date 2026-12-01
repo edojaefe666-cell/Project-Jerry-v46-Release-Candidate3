@@ -69,7 +69,7 @@ test('rejects cross-owner, cross-integration, wrong redirect and expired state',
   const material = createOAuthPkceMaterial({ context: { ownerUid: 'owner-a', provider: 'google_analytics',
     integrationId: 'integration_456' }, redirectUri: 'https://jerry.example.com/oauth/analytics/callback',
     scopes: [OAUTH_READ_ONLY_SCOPES.google_analytics![0]], now: 1_800_000_000_000 });
-  await persistOAuthState({ material, database: database as never });
+  await persistOAuthState({ material, authenticatedOwnerUid: 'owner-a', database: database as never });
   const common = { rawState: material.state, context: { provider: 'google_analytics' as const,
     integrationId: 'integration_456' }, now: 1_800_000_000_001, database: database as never };
   assert.equal(await consumeOAuthState({ ...common, authenticatedOwnerUid: 'owner-b',
