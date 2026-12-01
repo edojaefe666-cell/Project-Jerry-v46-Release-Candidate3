@@ -135,7 +135,12 @@ export class InMemoryGscCompetitorObservationRepository implements GscCompetitor
       const key = gscCompetitorOfferKey(item);
       if (!wanted.has(key)) continue;
       const current = latest.get(key);
-      if (!current || Date.parse(item.observedAt) > Date.parse(current.observedAt)) latest.set(key, item);
+      if (!current ||
+        Date.parse(item.observedAt) > Date.parse(current.observedAt) ||
+        (Date.parse(item.observedAt) === Date.parse(current.observedAt) &&
+          item.id.localeCompare(current.id) > 0)) {
+        latest.set(key, item);
+      }
     }
     return [...latest.values()];
   }
