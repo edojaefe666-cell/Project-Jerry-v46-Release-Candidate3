@@ -223,6 +223,68 @@ test('SEO audit API rejects insecure page URLs', async () => {
   assert.equal(pool.queries.length, 0);
 });
 
+
+test('social content API creates cited platform drafts but never publishes', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/social/content-plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contentRequest: {
+          brandName: 'Jerry Global',
+          offerName: 'Workflow Assistant',
+          audience: 'small business teams',
+          customerProblem: 'manual task coordination',
+          valueProposition: 'a clearer way to organize repeatable work',
+          callToAction: 'Join the early access list',
+          platforms: ['instagram', 'linkedin', 'x'],
+          facts: [{
+            claim: 'The prototype supports task lists and owner review.',
+            sourceUrl: 'https://example.com/product-notes',
+            observedAt: '2026-12-01T11:00:00.000Z'
+          }]
+        }
+      })
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as {
+      publishingAuthorized: boolean;
+      plan: { published: boolean; drafts: Array<{ platform: string; status: string; publishingAuthorized: boolean; sourceReferences: string[] }> };
+    };
+    assert.equal(payload.plan.drafts.length, 3);
+    assert.equal(payload.plan.published, false);
+    assert.equal(payload.publishingAuthorized, false);
+    assert.ok(payload.plan.drafts.every(draft => draft.status === 'draft' && !draft.publishingAuthorized));
+    assert.ok(payload.plan.drafts.every(draft => draft.sourceReferences.includes('https://example.com/product-notes')));
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
+test('social content API rejects unsourced claims and insecure source URLs', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/social/content-plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contentRequest: {
+          brandName: 'Jerry',
+          offerName: 'Tool',
+          audience: 'teams',
+          customerProblem: 'manual work',
+          valueProposition: 'simpler workflows',
+          callToAction: 'Learn more',
+          platforms: ['instagram'],
+          facts: [{ claim: 'A claim', sourceUrl: 'http://example.com', observedAt: '2026-12-01T11:00:00.000Z' }]
+        }
+      })
+    });
+    assert.equal(response.status, 400);
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
 test('router rejects oversized observation batches before database access', async () => {
   const pool = new FakePool();
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
