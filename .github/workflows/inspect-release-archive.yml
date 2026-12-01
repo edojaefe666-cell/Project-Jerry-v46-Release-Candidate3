@@ -201,6 +201,7 @@ jobs:
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         shell: bash
         run: |
+          set -o pipefail
           bunx tsc --ignoreConfig --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --allowImportingTsExtensions --esModuleInterop --types node \
             src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts \
             src/lib/gscCompetitorIntelligence.ts src/lib/gscCompetitorIntelligence.test.ts \
@@ -212,7 +213,7 @@ jobs:
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
             src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
             src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts src/db/gscCompetitorObservationRepository.pg.integration.test.ts \
-            src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts src/routes/gscCompetitorsRuntime.ts
+            src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts src/routes/gscCompetitorsRuntime.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-typecheck.log"
 
       - name: Bundle the integrated Express server entrypoint
         working-directory: archive-inspection/extracted/Project-Jerry-v46
@@ -280,6 +281,7 @@ jobs:
             archive-inspection/server-callback-context.txt
             archive-inspection/full-app-typecheck.log
             archive-inspection/gsc-tests.log
+            archive-inspection/gsc-typecheck.log
             archive-inspection/postgres-tests.log
             archive-inspection/application-migrations.log
             archive-inspection/full-app-tests.log
