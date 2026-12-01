@@ -23,7 +23,7 @@ export interface ResearchAnalysis {
 }
 const PRIMARY_HOST = /(^|\.)(gov|gov\.ng|edu|edu\.ng|int|who\.int|un\.org|worldbank\.org|imf\.org)$/i;
 const OPINION = /\b(i think|in my opinion|arguably|we believe|commentary|editorial)\b/i;
-const ESTIMATE = /\b(about|approximately|estimated?|estimate|forecast|projected?|roughly|around|up to|at least|could reach)\b/i;
+const ESTIMATE = /\b(about|approximately|estimate(?:s|d)?|forecast|projected?|roughly|around|up to|at least|could reach)\b/i;
 const SPECULATION = /\b(may|might|could|possibly|perhaps|potentially|speculat|uncertain|unconfirmed|rumou?r)\b/i;
 const NEGATION = /\b(no|not|never|none|without|cannot|can't|doesn't|isn't|aren't|won't|failed)\b/i;
 function sourcePriority(rawUrl: string): { priority: ResearchClaim['sourcePriority']; reason: string } {
