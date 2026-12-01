@@ -7,7 +7,7 @@ import {
 
 test('normalizes internationalized hostnames and removes a final DNS dot', () => {
   assert.equal(normalizePublicDomain('EXAMPLE.COM.'), 'example.com');
-  assert.equal(normalizePublicDomain('bücher.example'), 'xn--bcher-kva.example');
+  assert.equal(normalizePublicDomain('bücher.com'), 'xn--bcher-kva.com');
 });
 
 test('rejects URLs, IPs, local names, wildcards and malformed domains', () => {
