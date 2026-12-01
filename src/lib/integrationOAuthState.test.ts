@@ -15,7 +15,7 @@ test('creates independent high-entropy state, nonce and S256 PKCE challenge', ()
   assert.equal(a.stateSha256.length, 64);
   assert.equal(a.nonceSha256.length, 64);
   assert.equal(a.codeChallenge.length, 43);
-  assert.equal(a.expiresAt, '2026-12-01T00:10:00.000Z');
+  assert.equal(a.expiresAt, '2027-01-15T08:10:00.000Z');
 });
 
 test('accepts only exact HTTPS redirect URIs and allowlisted read-only scopes', () => {
