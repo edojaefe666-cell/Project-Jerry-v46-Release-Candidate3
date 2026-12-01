@@ -101,6 +101,14 @@ if ! timeout --foreground 240s adb shell am instrument -w \
   com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
   echo "Android instrumentation command failed or exceeded its 240-second limit."
   cat "$instrumentation_log"
+  echo "Android 10 emulator state at instrumentation failure:"
+  adb_safe devices -l || true
+  adb_safe shell getprop sys.boot_completed || true
+  adb_safe shell getprop init.svc.system_server || true
+  adb_safe shell getprop init.svc.bootanim || true
+  adb_safe shell dumpsys activity activities 2>&1 | tail -n 120 || true
+  echo "Focused Android runtime diagnostics:"
+  adb logcat -d -t 2400 2>&1 | grep -i -E 'JerryWebView|chromium|WebView|ActivityTaskManager|ActivityManager|system_server|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|cr_.*renderer|PackageManager' | tail -n 240 || true
   rm -f "$instrumentation_log"
   exit 1
 fi
