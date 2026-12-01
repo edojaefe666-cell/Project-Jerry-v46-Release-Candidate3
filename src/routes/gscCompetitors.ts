@@ -5,6 +5,7 @@ import {
   type GscPostgresPool
 } from '../db/gscCompetitorObservationRepository.ts';
 import { ingestGscCompetitorObservations } from '../lib/gscCompetitorLedger.ts';
+import { buildGscDailyOpportunityFeed, type GscDailyCandidate } from '../lib/gscDailyOpportunityEngine.ts';
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 
 export interface GscCompetitorRouterDependencies {
@@ -35,6 +36,29 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
 
   const router = Router();
   router.use(dependencies.requireAuth);
+
+  router.post('/opportunities/preview', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { candidates?: unknown } | null;
+    if (!body || !Array.isArray(body.candidates) ||
+        body.candidates.length < 1 || body.candidates.length > 200) {
+      response.status(400).json({ error: 'Submit between 1 and 200 opportunity candidates.' });
+      return;
+    }
+
+    try {
+      const generatedAt = new Date(dependencies.now?.() ?? Date.now()).toISOString();
+      const feed = buildGscDailyOpportunityFeed(body.candidates as GscDailyCandidate[], generatedAt);
+      response.json({ feed, executionAuthorized: false });
+    } catch {
+      response.status(400).json({ error: 'Opportunity candidates failed validation.' });
+    }
+  });
 
   router.get('/competitors', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
