@@ -30,6 +30,13 @@ jobs:
           sha256sum "$ZIP" | tee archive-inspection/archive-sha256.txt
           unzip -t "$ZIP" > archive-inspection/zip-integrity.txt
           unzip -Z1 "$ZIP" > archive-inspection/file-inventory.txt
+          unzip -q "$ZIP" -d archive-inspection/extracted
+          SOURCE_DIR="archive-inspection/extracted/Project-Jerry-v46"
+          test -f "$SOURCE_DIR/server.ts"
+          test -f "$SOURCE_DIR/src/db/index.ts"
+          test -f "$SOURCE_DIR/src/middleware/auth.ts"
+          grep -RniE '[a-f0-9]{64}' "$SOURCE_DIR" --include='*.md' --include='*.txt' > archive-inspection/release-hash-references.txt || true
+          zip -qr archive-inspection/reconciled-source.zip "$SOURCE_DIR"
           python3 - <<'PY'
           import json, pathlib, zipfile
           archive = pathlib.Path("Project-Jerry-v46-corrected-release-candidate.zip")
