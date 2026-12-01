@@ -1,4 +1,4 @@
-import { calculateGrowthReport, createSearchVisibilityPlan, type GrowthBrief, type GrowthMeasurement, type GrowthReport, type SearchVisibilityPlan } from './digitalDominanceEngine.ts';
+import { calculateGrowthReport, createSearchVisibilityPlan, type GrowthBrief, type GrowthMeasurement, type GrowthReport, type SearchVisibilityPlan, type SocialPlatform } from './digitalDominanceEngine.ts';
 
 export interface PropertyAuthorization {
   status: 'owner_verified' | 'delegated';
@@ -9,13 +9,13 @@ export interface GrowthProperty {
   propertyId: string;
   brief: GrowthBrief;
   authorization: PropertyAuthorization;
-  enabledSocialPlatforms: string[];
+  enabledSocialPlatforms: SocialPlatform[];
 }
 export interface PropertyGrowthPlan {
   propertyId: string;
   canonicalOrigin: string;
   plan: SearchVisibilityPlan;
-  socialPlatforms: string[];
+  socialPlatforms: SocialPlatform[];
   publishingEnabled: false;
   paidBudgetMinorUnits: 0;
 }
@@ -35,15 +35,16 @@ function originOf(url: string): string {
   if (parsed.username || parsed.password) throw new Error('Credentials are not allowed in property URLs.');
   return parsed.origin.toLowerCase();
 }
+const SUPPORTED_SOCIAL: SocialPlatform[] = ['facebook','instagram','tiktok','youtube','linkedin','x','pinterest'];
 function validateProperty(p: GrowthProperty): void {
   if (!p || !/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(p.propertyId))
     throw new Error('Property IDs must be stable, unique identifiers.');
   if (!p.authorization || !['owner_verified','delegated'].includes(p.authorization.status) ||
-      !p.authorization.approvalId.trim() || !p.authorization.approvedScope.trim())
-    throw new Error('A verifiable owner or delegated authorization record is required for every property.');
+      typeof p.authorization.approvalId !== 'string' || !p.authorization.approvalId.trim() || typeof p.authorization.approvedScope !== 'string' || !p.authorization.approvedScope.trim())
+    throw new Error('An owner or delegated authorization reference is required for every property.');
   if (p.authorization.approvedScope !== 'digital-growth:manage-property')
     throw new Error('Authorization must explicitly cover digital-growth:manage-property.');
-  if (!Array.isArray(p.enabledSocialPlatforms) || new Set(p.enabledSocialPlatforms).size !== p.enabledSocialPlatforms.length)
+  if (!p.brief || !Array.isArray(p.enabledSocialPlatforms) || p.enabledSocialPlatforms.some(platform => !SUPPORTED_SOCIAL.includes(platform)) || new Set(p.enabledSocialPlatforms).size !== p.enabledSocialPlatforms.length)
     throw new Error('Social platform permissions must be a unique list.');
   originOf(p.brief.websiteUrl);
 }
@@ -78,7 +79,7 @@ export function createPortfolioReport(rows: PropertyMeasurement[]): PortfolioRep
   const propertyReports: PortfolioReport['propertyReports'] = [];
   const totals = new Map<string, PortfolioReport['currencyTotals'][number]>();
   for (const row of rows) {
-    if (!row || !/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(row.propertyId) || ids.has(row.propertyId))
+    if (!row || typeof row.propertyId !== 'string' || !/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(row.propertyId) || !row.measurement || ids.has(row.propertyId))
       throw new Error('Each property may appear only once in a portfolio reporting period.');
     ids.add(row.propertyId);
     const report = calculateGrowthReport(row.measurement);
