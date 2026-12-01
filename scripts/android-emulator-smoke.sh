@@ -140,16 +140,25 @@ if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'
   exit 1
 fi
 
-launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
-  printf '%s\n' "$launch_output"
-  exit 1
-}
+# Do not use am start -W here: on API 29 it can report Status: timeout
+# while the Activity is still starting, even though the instrumentation runner
+# has already launched it. Start asynchronously and verify the process directly.
+launch_output="$(adb_safe shell am start -n com.projectjerry.android/.ui.MainActivity 2>&1)"
 printf '%s\n' "$launch_output"
-if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
-  echo "Jerry MainActivity did not report a successful launch."
+process_id=""
+for attempt in $(seq 1 30); do
+  process_id="$(adb_safe shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  if [[ -n "$process_id" ]]; then
+    break
+  fi
+  sleep 2
+done
+if [[ -z "$process_id" ]]; then
+  echo "Jerry MainActivity process did not start. Focused runtime diagnostics:"
+  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|ActivityTaskManager|ActivityManager|am_crash|ANR in' | tail -n 220 || true
+  adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
   exit 1
 fi
 sleep 5
-process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
-test -n "$process_id"
 echo "Jerry MainActivity process is running: $process_id"
+adb logcat -d -t 1200 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|ActivityTaskManager|ActivityManager' | tail -n 100 || true
