@@ -55,11 +55,10 @@ test('append uses a transaction and releases its connection after commit', async
   const pool = fakePool();
   const repository = new PostgresGscCompetitorObservationRepository(pool, 'owner-a');
   await repository.append([sample]);
-  assert.deepEqual(pool.calls.map(call => call.sql), [
-    'BEGIN',
-    assert.match(pool.calls[1].sql, /INSERT INTO jerry_gsc_competitor_observations/) && pool.calls[1].sql,
-    'COMMIT'
-  ]);
+  assert.equal(pool.calls[0].sql, 'BEGIN');
+  assert.match(pool.calls[1].sql, /INSERT INTO jerry_gsc_competitor_observations/);
+  assert.equal(pool.calls[2].sql, 'COMMIT');
+  assert.equal(pool.calls.length, 3);
   assert.equal(pool.released, true);
   assert.equal(pool.calls[1].values?.[0], 'owner-a');
   assert.equal(pool.calls[1].values?.[1], 'obs-1');
@@ -71,4 +70,30 @@ test('append rolls back and releases the connection when a unique insert fails',
   await assert.rejects(() => repository.append([sample]), /unique_violation/);
   assert.ok(pool.calls.some(call => call.sql === 'ROLLBACK'));
   assert.equal(pool.released, true);
+});
+
+
+test('empty lookups return without issuing database queries', async () => {
+  const pool = fakePool();
+  const repository = new PostgresGscCompetitorObservationRepository(pool, 'owner-a');
+  assert.deepEqual(await repository.findByIds([]), []);
+  assert.deepEqual(await repository.findLatestByOfferKeys([]), []);
+  assert.equal(pool.calls.length, 0);
+});
+
+test('latest-offer lookup is deterministic and owner-scoped', async () => {
+  const pool = fakePool();
+  const repository = new PostgresGscCompetitorObservationRepository(pool, 'owner-b');
+  await repository.findLatestByOfferKeys(['offer-a', 'offer-a']);
+  assert.match(pool.calls[0].sql, /DISTINCT ON \(offer_key\)/);
+  assert.match(pool.calls[0].sql, /ORDER BY offer_key, observed_at DESC, observation_id DESC/);
+  assert.deepEqual(pool.calls[0].values, ['owner-b', ['offer-a']]);
+});
+
+test('list rejects invalid limits before querying', async () => {
+  const pool = fakePool();
+  const repository = new PostgresGscCompetitorObservationRepository(pool, 'owner-a');
+  await assert.rejects(() => repository.list({ limit: 0 }), /between 1 and 1000/);
+  await assert.rejects(() => repository.list({ limit: 1001 }), /between 1 and 1000/);
+  assert.equal(pool.calls.length, 0);
 });
