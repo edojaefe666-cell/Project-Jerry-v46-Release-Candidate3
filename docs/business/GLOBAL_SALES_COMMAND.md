@@ -71,24 +71,31 @@ A repository port now accepts already-captured competitor observations, validate
 
 ### Runtime integration gate (not yet cleared)
 
-The exact tracked ZIP was inspected through a read-only GitHub Actions workflow. Its archive SHA-256 is `b829f0ccf720c18d86692d3527494c2d8e3eb76b6d7876a00fb1a62250f99ca5`; ZIP integrity validation passed. The workflow extracted the packaged app and confirmed the runtime paths and dependencies:
+The exact tracked ZIP was inspected through a read-only GitHub Actions workflow. Its archive SHA-256 is `b829f0ccf720c18d86692d3527494c2d8e3eb76b6d7876a00fb1a62250f99ca5`; ZIP integrity validation passed. The packaged app contains:
 
-- Server entrypoint: `server.ts` (Express + TypeScript via `tsx`).
-- Database factory: `src/db/index.ts`, exporting `createPool()` and Drizzle `db`.
-- PostgreSQL pool configuration uses `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, and `SQL_DB_NAME`.
-- Authentication: `src/middleware/auth.ts` delegates to `createRequireAuth` in `src/middleware/authCore.ts`; Firebase ID tokens are verified with revocation checking enabled, then the decoded token is assigned to `req.user`.
-- Owner identity: protected server routes read `req.user!.uid`; GSC must use that authenticated UID and must never accept an owner UID from request JSON.
-- The packaged app declares `pg`, `drizzle-orm`, `drizzle-kit`, `express`, and Firebase dependencies in its package manifest.
+- Express/TypeScript server entrypoint: `server.ts`.
+- PostgreSQL pool factory: `src/db/index.ts`, exporting `createPool()` and Drizzle `db`.
+- Pool configuration: `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, and `SQL_DB_NAME`.
+- Firebase authentication: `src/middleware/auth.ts` delegates to `createRequireAuth`; token verification checks revocation and assigns the decoded token to `req.user`.
+- Owner identity: protected server routes use `req.user!.uid`. The GSC API derives tenant scope only from that verified principal, never from request JSON or query parameters.
+- Migration runner: `scripts/apply-sql-migrations.ts` sorts `NNNN_*.sql` files, records them in `app_sql_migrations`, and applies each migration in a transaction under a PostgreSQL advisory lock.
 
-This resolves the earlier uncertainty about the contents of the archive, but does not yet prove that it is the same source revision as the active branch. The ZIP contains migrations `0001`–`0006`, while the active branch's tracked migration directory contains `0015_shared_provider_operations.sql` and the new GSC `0016` migration. The package source is therefore a historical packaged application snapshot until its full source and migration history are reconciled with the current branch. No source files have been copied over current branch code, no migration has been applied, and no production route has been wired.
+The active branch contains migration `0015_shared_provider_operations.sql` and GSC migration `0016_global_sales_competitor_ledger.sql`. The packaged ZIP contains only migrations `0001`–`0006`; it is a historical packaged snapshot whose source/migration history has not yet been reconciled with the active branch. Migration `0016` has not been applied.
 
-The read-only workflow produced an extracted-source artifact for detailed review. Its first run and extraction run completed successfully. The workflow uses only repository read permissions and short-lived GitHub artifact retention; it does not authenticate to cloud services, change databases, or deploy anything.
+### GSC runtime API and validation
 
-A combined validation workflow now overlays the GSC modules and migration onto a disposable extraction of this packaged application, installs its locked dependencies, runs a strict standalone TypeScript check for all GSC modules/tests, and executes all eight GSC test files. The latest verification completed the strict GSC typecheck and all 50 GSC unit/repository tests successfully. The PostgreSQL repository tests use a deterministic fake pool; they do not establish connectivity to a live database or prove that migration `0016` applies cleanly to the active database.
+Added these tracked integration files:
 
-The full packaged-app `bun run lint` diagnostic remains non-green because the archived application itself contains unrelated pre-existing TypeScript issues (including Drizzle/database typing mismatches, SQLite row casts, stale JerryState/ApprovalRequest types, WalletTransaction test references and auth-test response typing). The archived `server.ts` also contains two malformed escaped-backtick sequences in its production-startup error message; the validation workflow applies a disposable in-workspace correction solely so the TypeScript diagnostic can proceed. Neither the tracked ZIP nor production source is silently rewritten by that validation step. A permanent repair and full app typecheck are still required before release.
+- `src/routes/gscCompetitors.ts`: authenticated GET history and POST observation-ingestion endpoints, capped at 100 observations per request.
+- `src/routes/gscCompetitorsRuntime.ts`: binds the route to the application's existing singleton `createPool()` and Firebase `requireAuth` middleware.
+- `scripts/integrate-gsc-competitor-router.mjs`: guarded/idempotent server integration that imports the router at module scope and mounts it after JSON parsing; it also repairs the archived awaited workspace callback before bundling.
+- Route and integration-script regression tests cover tenant isolation, forged owner IDs, unauthenticated requests, request bounds, insertion order and patch idempotency.
 
-The next safe integration step is to compare the extracted app source and its migration runner against the current branch, identify the authoritative server/auth/database implementation for this release, then adapt GSC to that verified contract. Preserve the Firebase revocation check and derive `ownerUid` only from the verified request principal. Run PostgreSQL owner-isolation and transaction tests against an isolated test database before considering the migration for release.
+The latest extracted-application GitHub Actions run completed successfully: strict TypeScript checking of all GSC modules, tests and the runtime adapter passed; the integrated Express server bundled successfully; and all 59 tests passed (50 original GSC tests, four HTTP route tests and five integration-script tests). The full-app `bun run lint` still reports 57 pre-existing TypeScript diagnostics in the historical package, including stale `ApprovalRequest`/`JerryState`/wallet types and Drizzle/SQLite typing issues. No diagnostics in that run referenced the GSC modules, repository or route.
+
+Important release boundary: validation applies the tracked GSC files and integration script to a disposable extraction of the ZIP. Two malformed escaped-backtick sequences in archived `server.ts` are corrected only in that disposable validation workspace. The tracked ZIP itself has not been rewritten; no production server deployment, database connection, live PostgreSQL migration, or external sales action has occurred. The PostgreSQL repository tests use a deterministic fake pool and do not substitute for live owner-isolation/transaction tests.
+
+Next gate: reconcile the archived package with the active branch's source and migration history, persist the validated route integration in the authoritative release source, resolve the 57 inherited application type errors, then run isolated PostgreSQL migration and tenant-isolation tests before release. Preserve Firebase revocation checking and owner approval boundaries throughout.
 
 ### Migration sequence correction
 
