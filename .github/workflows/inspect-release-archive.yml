@@ -131,9 +131,27 @@ jobs:
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         run: bun install --frozen-lockfile
 
-      - name: Typecheck the combined application and GSC changes
+      - name: Record full application typecheck diagnostics
         working-directory: archive-inspection/extracted/Project-Jerry-v46
-        run: bun run lint 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/typecheck.log"
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run lint 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/full-app-typecheck.log"
+
+      - name: Strict typecheck of GSC modules and tests
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        shell: bash
+        run: |
+          bunx tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --allowImportingTsExtensions --types node \
+            src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts \
+            src/lib/gscCompetitorIntelligence.ts src/lib/gscCompetitorIntelligence.test.ts \
+            src/lib/gscCompetitorLedger.ts src/lib/gscCompetitorLedger.test.ts \
+            src/lib/gscDailyOpportunityEngine.ts src/lib/gscDailyOpportunityEngine.test.ts \
+            src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
+            src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
+            src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
+            src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts
 
       - name: Run all GSC unit and repository tests
         working-directory: archive-inspection/extracted/Project-Jerry-v46
