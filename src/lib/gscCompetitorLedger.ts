@@ -164,7 +164,10 @@ export class InMemoryGscCompetitorObservationRepository implements GscCompetitor
       .filter(item => !input.countryCode || item.countryCode === input.countryCode)
       .filter(item => !input.competitorName ||
         item.competitorName.toLocaleLowerCase('en-US') === input.competitorName.toLocaleLowerCase('en-US'))
-      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))
+      .sort((a, b) =>
+        Date.parse(b.observedAt) - Date.parse(a.observedAt) ||
+        b.id.localeCompare(a.id)
+      )
       .slice(0, input.limit ?? 1000);
   }
 }
