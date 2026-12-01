@@ -58,3 +58,9 @@ Track qualified opportunities per day, approved campaigns, conversion rate, paid
 ## Current implementation boundary
 
 This branch establishes domain types, validation, scoring and regression tests. It does not connect payment providers, publish campaigns, contact customers, incur costs or activate suppliers. Those integrations require separate review and scoped owner authorization.
+
+### Global competitor intelligence
+
+The competitor intelligence domain records timestamped public observations for competitor and supplier offers: country, currency, listed price, sales model, availability, source URL, published commission basis points, payout threshold, stated country eligibility and a bounded summary of public terms. It validates HTTPS provenance and observation timestamps, flags stale or incomplete records for review, blocks offers explicitly marked unavailable, and detects changes between successive snapshots (price, commission, availability, terms and country eligibility).
+
+These are public-page observations, not proof that an affiliate account or supplier relationship is available to Jerry. Missing country eligibility or partner terms must remain unknown and require review. The change detector emits research alerts only; it does not join programs, contact suppliers, alter prices, purchase inventory, publish campaigns or authorize spending. A provider/runtime ingestion adapter and independently reviewed source capture are still required before this engine can produce live competitor intelligence in Jerry.
