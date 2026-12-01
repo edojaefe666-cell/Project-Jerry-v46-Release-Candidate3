@@ -6,12 +6,14 @@ import {
   type DomainVerificationInstructions,
 } from '../lib/digitalDominanceDomainVerification.ts';
 
-type Queryable = { query: (sql: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }> };
+type QueryResult = { rows: any[]; rowCount?: number | null };
+type QueryClient = { query: (sql: string, params?: unknown[]) => Promise<QueryResult>; release: () => void };
+type Queryable = { query: (sql: string, params?: unknown[]) => Promise<QueryResult>; connect?: () => Promise<QueryClient> };
 const pool = createPool();
-let schemaReady = false;
+const schemaReadyClients = new WeakSet<object>();
 
 async function ensureSchema(client: Queryable = pool): Promise<void> {
-  if (schemaReady) return;
+  if (schemaReadyClients.has(client as object)) return;
   await client.query(`
     CREATE TABLE IF NOT EXISTS jerry_verified_domains (
       owner_uid text NOT NULL,
@@ -37,7 +39,7 @@ async function ensureSchema(client: Queryable = pool): Promise<void> {
       ON jerry_domain_verification_challenges(owner_uid, expires_at)
       WHERE consumed_at IS NULL;
   `);
-  if (client === pool) schemaReady = true;
+  schemaReadyClients.add(client as object);
 }
 
 export interface StoredDomainChallenge extends DomainVerificationChallenge {
@@ -54,6 +56,7 @@ export async function createStoredDomainVerificationChallenge(input: {
   propertyId: string;
   domain: string;
   now?: number;
+  database?: Queryable;
 }): Promise<CreatedDomainChallenge> {
   const ownerUid = input.authenticatedOwnerUid?.trim();
   const propertyId = input.propertyId?.trim();
@@ -61,10 +64,11 @@ export async function createStoredDomainVerificationChallenge(input: {
   if (!propertyId || propertyId.length > 180 || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(propertyId)) {
     throw new Error('A valid owner-scoped property ID is required.');
   }
-  await ensureSchema();
+  const database = input.database ?? pool;
+  await ensureSchema(database);
   const generated = createDomainVerificationChallenge({ ownerUid, domain: input.domain, now: input.now });
   const challenge: StoredDomainChallenge = { ...generated.challenge, propertyId };
-  await pool.query(
+  await database.query(
     `INSERT INTO jerry_domain_verification_challenges
       (challenge_id, owner_uid, property_id, domain, record_name, token_sha256, created_at, expires_at)
      VALUES ($1::uuid,$2,$3,$4,$5,$6,$7::timestamptz,$8::timestamptz)`,
@@ -85,12 +89,15 @@ export async function verifyAndConsumeStoredDomainChallenge(input: {
   challengeId: string;
   observedTxtRecords: readonly string[];
   now?: number;
+  database?: Queryable;
 }): Promise<{ verified: boolean; domain?: string }> {
   const ownerUid = input.authenticatedOwnerUid?.trim();
   const propertyId = input.propertyId?.trim();
   if (!ownerUid || !propertyId || !/^[0-9a-f-]{36}$/i.test(input.challengeId)) return { verified: false };
-  await ensureSchema();
-  const client = await pool.connect();
+  const database = input.database ?? pool;
+  await ensureSchema(database);
+  if (!database.connect) throw new Error('A transactional PostgreSQL connection is required.');
+  const client = await database.connect();
   try {
     await client.query('BEGIN');
     const result = await client.query(
@@ -151,12 +158,14 @@ export async function verifyAndConsumeStoredDomainChallenge(input: {
 export async function getVerifiedDomainForProperty(input: {
   authenticatedOwnerUid: string;
   propertyId: string;
+  database?: Queryable;
 }): Promise<{ domain: string; verifiedAt: string } | null> {
   const ownerUid = input.authenticatedOwnerUid?.trim();
   const propertyId = input.propertyId?.trim();
   if (!ownerUid || !propertyId) return null;
-  await ensureSchema();
-  const result = await pool.query(
+  const database = input.database ?? pool;
+  await ensureSchema(database);
+  const result = await database.query(
     `SELECT domain, verified_at FROM jerry_verified_domains
       WHERE owner_uid = $1 AND property_id = $2 LIMIT 1`,
     [ownerUid, propertyId],
