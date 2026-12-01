@@ -26,6 +26,10 @@
 
 Research → qualify evidence → rank opportunity → owner approval of offer/channel/budget → prepare campaign → owner-authorized execution → measure orders and costs → learn and improve.
 
+### Research connector boundary
+
+The first concrete demand-signal adapter consumes Google's public country-scoped Trending Now RSS feed (`https://trends.google.com/trending/rss?geo=CC`) through an injected HTTP client. It records topic title, source link, publication time and approximate traffic bucket. The feed is trend discovery only: it does not provide keyword history, exact search volume, query-specific results, proof of buyer intent or a forecast. Country feeds are isolated so one failed or rate-limited country does not discard successful countries. Every returned item remains unreviewed and must be checked against independent demand, competitor, pricing and regulatory evidence. The adapter enforces bounded timeouts through its HTTP-client contract, feed-size limits and safe XML handling; deployment must supply an HTTP client that actually enforces the timeout and response-size limit.
+
 The daily opportunity feed should include: customer/problem, offer, market, sales model, evidence/source, estimated economics, confidence, required approvals, next action and status. Estimates must be clearly labelled and never represented as guaranteed sales.
 
 ## Autonomy and owner-control policy
