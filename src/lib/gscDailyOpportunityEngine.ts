@@ -18,6 +18,8 @@ export interface GscRankedOpportunity {
   customerSegment: string;
   countryCode: string;
   disposition: GscOpportunityDisposition;
+  /** Feed qualification is never an authorization to execute or publish. */
+  executionAuthorized: false;
   score: number;
   estimatedRevenueMinor: number;
   estimatedCostMinor: number;
@@ -68,10 +70,14 @@ export function buildGscDailyOpportunityFeed(
   for (const candidate of candidates) {
     if (!candidate || !candidate.opportunity) throw new Error('Each candidate must include an opportunity.');
     validateGscOpportunity(candidate.opportunity);
-    if (!candidate.customerSegment.trim() || !ISO_COUNTRY.test(candidate.countryCode)) {
+    if (typeof candidate.customerSegment !== 'string' || !candidate.customerSegment.trim() ||
+        typeof candidate.countryCode !== 'string' || !ISO_COUNTRY.test(candidate.countryCode)) {
       throw new Error('Customer segment and uppercase two-letter country code are required.');
     }
-    if (!ISO_CURRENCY.test(candidate.currency) ||
+    if (!['verified', 'review_required', 'blocked'].includes(candidate.compliance)) {
+      throw new Error('Compliance state must be verified, review_required or blocked.');
+    }
+    if (typeof candidate.currency !== 'string' || !ISO_CURRENCY.test(candidate.currency) ||
         !Number.isSafeInteger(candidate.estimatedRevenueMinor) || candidate.estimatedRevenueMinor < 0 ||
         !Number.isSafeInteger(candidate.estimatedCostMinor) || candidate.estimatedCostMinor < 0) {
       throw new Error('Economics require a valid currency and non-negative integer minor units.');
@@ -130,6 +136,7 @@ export function buildGscDailyOpportunityFeed(
       customerSegment: candidate.customerSegment,
       countryCode: candidate.countryCode,
       disposition,
+      executionAuthorized: false,
       score,
       estimatedRevenueMinor: candidate.estimatedRevenueMinor,
       estimatedCostMinor: candidate.estimatedCostMinor,
