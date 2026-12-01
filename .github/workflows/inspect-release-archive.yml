@@ -9,6 +9,7 @@ on:
       - 'Project-Jerry-v46-corrected-release-candidate.zip'
       - 'src/lib/gsc*.ts'
       - 'src/db/gscCompetitorObservationRepository*'
+      - 'src/routes/gscCompetitors*.ts'
       - 'drizzle/0016_global_sales_competitor_ledger.sql'
   workflow_dispatch:
 
