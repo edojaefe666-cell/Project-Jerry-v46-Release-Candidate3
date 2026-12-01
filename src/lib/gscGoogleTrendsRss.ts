@@ -85,7 +85,7 @@ export function createGoogleTrendsRssConnector(
     allowedHosts: [GOOGLE_TRENDS_HOST],
     retrieve: async (request: GscConnectorRequest): Promise<readonly GscConnectorDocument[]> => {
       const countries = [...new Set(request.countryCodes)];
-      const feeds = await Promise.all(countries.map(async countryCode => {
+      const settledFeeds = await Promise.allSettled(countries.map(async countryCode => {
         if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error('Google Trends RSS requires ISO alpha-2 country codes.');
         const url = new URL(GOOGLE_TRENDS_FEED);
         url.searchParams.set('geo', countryCode);
@@ -96,6 +96,10 @@ export function createGoogleTrendsRssConnector(
         return { countryCode, items: parseGoogleTrendsRss(response.body).slice(0, request.limit) };
       }));
 
+      const feeds = settledFeeds.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      if (feeds.length === 0 && countries.length > 0) {
+        throw new Error('Google Trends RSS was unavailable for every requested country.');
+      }
       const accessedAt = new Date().toISOString();
       return feeds.flatMap(feed => feed.items.map((item, index) => ({
         id: feed.countryCode + ':' + index + ':' + encodeURIComponent(item.title.toLowerCase()),
