@@ -5,7 +5,7 @@ import { integrateGscCompetitorRouter } from './integrate-gsc-competitor-router.
 const fixture = `import express from 'express';
 const app = express();
 app.use(express.json({ limit: '12mb' }));
-idempotentWorkspaceCommand(uid, email, key, command, (current) => { const value = await loadValue(); });
+idempotentWorkspaceCommand(uid, email, key, command, (current) => { const journalBtcSatoshis = await loadValue(); });
 app.get('/health', (_req, res) => res.json({ ok: true }));
 `;
 
