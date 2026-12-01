@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { resolveTxt } from 'node:dns/promises';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { createSharedOwnerRateLimiter } from '../db/rateLimitStore.ts';
 import {
   createStoredDomainVerificationChallenge,
   getPendingDomainChallengeForProperty,
@@ -28,7 +29,7 @@ function ownerUid(req: AuthRequest): string {
   return uid;
 }
 
-digitalDominanceDomainVerificationRouter.post('/challenges', async (req: AuthRequest, res) => {
+digitalDominanceDomainVerificationRouter.post('/challenges', createSharedOwnerRateLimiter('digital-domain-proof', 20, 60 * 60 * 1000), async (req: AuthRequest, res) => {
   try {
     const result = await createStoredDomainVerificationChallenge({
       authenticatedOwnerUid: ownerUid(req),
@@ -49,7 +50,7 @@ digitalDominanceDomainVerificationRouter.post('/challenges', async (req: AuthReq
   }
 });
 
-digitalDominanceDomainVerificationRouter.post('/challenges/:challengeId/verify', async (req: AuthRequest, res) => {
+digitalDominanceDomainVerificationRouter.post('/challenges/:challengeId/verify', createSharedOwnerRateLimiter('digital-domain-proof', 20, 60 * 60 * 1000), async (req: AuthRequest, res) => {
   try {
     const uid = ownerUid(req);
     const propertyId = String(req.body?.propertyId ?? '');
