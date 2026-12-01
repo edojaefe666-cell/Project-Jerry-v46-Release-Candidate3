@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
+    // Android 10 WebView baseline; the post-build esbuild pass lowers newer JS syntax to Chrome 74.
+    build: { target: 'chrome74' },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
