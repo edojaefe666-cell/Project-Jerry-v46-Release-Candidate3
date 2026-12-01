@@ -6,7 +6,7 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
-    // Android 10 WebView baseline: transpile newer operators/syntax that caused blank-screen startup on the API 29 emulator.
+    // Android 10 WebView baseline: transpile syntax unsupported by older API 29 emulator WebViews.
     build: { target: 'chrome74' },
     plugins: [react(), tailwindcss()],
     resolve: {
