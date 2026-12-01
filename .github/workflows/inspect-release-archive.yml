@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           SOURCE_DIR="$GITHUB_WORKSPACE/archive-inspection/extracted/Project-Jerry-v46"
           cp src/lib/gsc*.ts "$SOURCE_DIR/src/lib/"
-          cp src/lib/globalSalesCommand.ts "$SOURCE_DIR/src/lib/"
+          cp src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts "$SOURCE_DIR/src/lib/"
           cp src/db/gscCompetitorObservationRepository* "$SOURCE_DIR/src/db/"
           cp drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
           test -f "$SOURCE_DIR/src/db/index.ts"
