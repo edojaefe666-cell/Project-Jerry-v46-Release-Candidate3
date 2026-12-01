@@ -110,6 +110,54 @@ test('router rejects requests without an authenticated Firebase principal', asyn
   assert.equal(pool.queries.length, 0);
 });
 
+
+test('daily opportunity preview ranks evidence-backed candidates without execution authority', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/opportunities/preview`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ownerUid: 'attacker',
+        candidates: [{
+          opportunity: {
+            id: 'opp-1',
+            title: 'SMB workflow automation software',
+            customerProblem: 'Small teams need simpler workflow automation',
+            market: 'Worldwide',
+            offerType: 'software',
+            salesModel: 'direct_digital',
+            evidence: [{
+              source: 'https://example.com/research',
+              observedAt: '2026-12-01T11:00:00.000Z',
+              confidence: 0.9
+            }],
+            approvalStatus: 'draft',
+            nextAction: 'Validate customer demand'
+          },
+          customerSegment: 'SMB',
+          countryCode: 'US',
+          compliance: 'verified',
+          estimatedRevenueMinor: 10000,
+          estimatedCostMinor: 2000,
+          currency: 'USD'
+        }]
+      })
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as {
+      executionAuthorized: boolean;
+      feed: { qualified: Array<{ opportunity: { id: string }; executionAuthorized: boolean }> };
+    };
+    assert.equal(payload.feed.qualified.length, 1);
+    assert.equal(payload.feed.qualified[0].opportunity.id, 'opp-1');
+    assert.equal(payload.feed.qualified[0].executionAuthorized, false);
+    assert.equal(payload.executionAuthorized, false);
+  });
+  assert.equal(pool.queries.length, 0);
+  assert.equal(pool.transactionQueries.length, 0);
+});
+
 test('router rejects oversized observation batches before database access', async () => {
   const pool = new FakePool();
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
