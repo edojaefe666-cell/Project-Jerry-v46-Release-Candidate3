@@ -1751,44 +1751,48 @@ async function startServer() {
       // for the entire verifier run and evidence write. This closes the race where
       // an owner stop could otherwise commit after the initial state read.
       const verificationLease = await acquireSharedExecutionLease();
+      let verificationResult: { status: number; body: Record<string, unknown> };
       try {
-        if (isEmergencyStopActive()) {
-          res.status(423).json({ error: 'Jerry emergency stop blocks capability verification.' });
-          return;
-        }
-      const capability = getWorkforceCapability('research_intelligence.01');
-      if (!capability || capability.status !== 'implemented_pending_verification') {
-        res.status(409).json({ error: 'Research capability is not eligible for verification.' });
-        return;
-      }
-      const agent = await new PostgresAgentRepository().get(body.agentId as UUID, body.tenantId as UUID);
-      if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
-          !capability.requiredTags.every(tag => agent.capabilityTags.includes(tag))) {
-        res.status(409).json({ error: 'Target must be a matching paused advisory agent in the specified tenant.' });
-        return;
-      }
-      const run = await runTrustedCapabilitySuite({
-        suite: createResearchIntelligenceVerificationSuite(),
-        tenantId: body.tenantId as UUID,
-        agentId: body.agentId as UUID,
-        verifierSecret,
-        timeoutMs: 30_000,
-      });
-      const saved = await new PostgresAgentCapabilityVerificationRepository().record(
-        run.evidence, randomUUID() as UUID, run.attestationSignature,
-      );
-      res.status(201).json({
-        verificationId: saved.id,
-        agentId: saved.agentId,
-        capabilityId: saved.capabilityId,
-        outcome: saved.outcome,
-        status: saved.status,
-        expiresAt: saved.expiresAt,
-        executionAllowed: false,
-      });
+        verificationResult = await (async () => {
+          if (isEmergencyStopActive()) {
+            return { status: 423, body: { error: 'Jerry emergency stop blocks capability verification.' } };
+          }
+          const capability = getWorkforceCapability('research_intelligence.01');
+          if (!capability || capability.status !== 'implemented_pending_verification') {
+            return { status: 409, body: { error: 'Research capability is not eligible for verification.' } };
+          }
+          const agent = await new PostgresAgentRepository().get(body.agentId as UUID, body.tenantId as UUID);
+          if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
+              !capability.requiredTags.every(tag => agent.capabilityTags.includes(tag))) {
+            return { status: 409, body: { error: 'Target must be a matching paused advisory agent in the specified tenant.' } };
+          }
+          const run = await runTrustedCapabilitySuite({
+            suite: createResearchIntelligenceVerificationSuite(),
+            tenantId: body.tenantId as UUID,
+            agentId: body.agentId as UUID,
+            verifierSecret,
+            timeoutMs: 30_000,
+          });
+          const saved = await new PostgresAgentCapabilityVerificationRepository().record(
+            run.evidence, randomUUID() as UUID, run.attestationSignature,
+          );
+          return {
+            status: 201,
+            body: {
+              verificationId: saved.id,
+              agentId: saved.agentId,
+              capabilityId: saved.capabilityId,
+              outcome: saved.outcome,
+              status: saved.status,
+              expiresAt: saved.expiresAt,
+              executionAllowed: false,
+            },
+          };
+        })();
       } finally {
         await verificationLease.release();
       }
+      res.status(verificationResult.status).json(verificationResult.body);
     } catch (error) {
       // Database/provider failures are server faults, not malformed client input.
       // Keep internal exception details out of this private endpoint response.
