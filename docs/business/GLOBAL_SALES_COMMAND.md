@@ -1,0 +1,56 @@
+# Global Sales Command (GSC)
+
+**Status:** Foundation implementation — proposal branch  
+**Mission:** One sales operation. Worldwide reach. Daily qualified sales opportunities.  
+**Owner:** Jerry's owner retains final authority.
+
+## Business configuration
+
+- Brands: owner personal brand and owner-controlled company brand.
+- Offer types: digital products and software.
+- Market: worldwide, with country-by-country legal, tax, privacy, consumer-protection and payment checks before launch.
+- Sales models: direct digital sales, affiliate, reseller and dropshipping.
+- Interface: mobile-first, accessible, low-bandwidth tolerant.
+- Autonomy: AI may research, draft, schedule and manage explicitly approved campaigns and workflows inside owner-defined limits.
+
+## Six connected engines
+
+1. **Product Intelligence** — discover and assess digital products, software, affiliate programs, reseller offers and dropship suppliers. Record source, terms, commission, refund rules, fulfilment, geographic restrictions and evidence freshness.
+2. **Sales Intelligence** — identify customer segments, intent, demand, competitor positioning, pricing and daily opportunities. Distinguish sourced facts from estimates.
+3. **Marketing Engine** — create channel-specific campaigns, landing-page copy, email/social assets, SEO briefs and experiments. Publish only to channels and accounts explicitly authorized by the owner.
+4. **Customer Engine** — capture consent-aware leads, manage enquiries, follow-ups, support queues and customer relationship history. Respect opt-outs and applicable privacy rules.
+5. **Commerce Engine** — product catalog, offer eligibility, checkout/payment-provider adapters, orders, affiliate attribution, commissions, refunds and fulfilment status. Never store raw card data.
+6. **Business Intelligence** — reconcile gross sales, refunds, fees, commissions, advertising costs and fulfilment costs; report net revenue and profit separately. Never label leads or pipeline as revenue.
+
+## Sales operating loop
+
+Research → qualify evidence → rank opportunity → owner approval of offer/channel/budget → prepare campaign → owner-authorized execution → measure orders and costs → learn and improve.
+
+The daily opportunity feed should include: customer/problem, offer, market, sales model, evidence/source, estimated economics, confidence, required approvals, next action and status. Estimates must be clearly labelled and never represented as guaranteed sales.
+
+## Autonomy and owner-control policy
+
+AI can independently perform non-binding research, analysis, drafting, classification, approved customer follow-up, reporting and execution of previously approved campaigns within their exact scope.
+
+Explicit owner approval is required before any spend, paid promotion, purchase, subscription, supplier commitment, contract, price/commission change with material financial effect, payout, refund outside policy, financial transfer, or activation of paid infrastructure. Approval must identify scope, amount or limit, destination, purpose and expiry.
+
+AI must not bypass authentication, grant itself permissions, change owner/security controls, impersonate customers, fabricate reviews/results, spam, scrape prohibited data, evade platform rules, or claim unsupported product capabilities. Respect platform terms, anti-spam rules, privacy/consent, IP rights, consumer protection, export/sanctions restrictions and local tax requirements.
+
+Emergency stop: stop new campaign execution and queued external actions; preserve records and audit evidence; do not allow agents or integrations to restart themselves.
+
+## Implementation phases
+
+- **Foundation:** typed business configuration, offer/opportunity records, approval boundaries, deterministic opportunity ranking and tests.
+- **Research adapters:** source registry, freshness, evidence quality and country/offer compliance checks.
+- **Commerce:** catalog, attribution, checkout adapters, order/refund/commission ledger and reconciliation.
+- **Marketing/customer workflows:** consent, channel permissions, campaign drafts, approval gates, opt-outs and audit trail.
+- **Mobile command center:** daily opportunities, pipeline, campaign approvals, orders and actual profit.
+- **Release:** security review, integration tests, Android 10 smoke test, accessible low-bandwidth UX and owner acceptance.
+
+## Initial success measures
+
+Track qualified opportunities per day, approved campaigns, conversion rate, paid orders, refund rate, net revenue, contribution margin, customer acquisition cost, repeat purchase rate and source freshness. Targets are owner-set; no income or ranking outcome is guaranteed.
+
+## Current implementation boundary
+
+This branch establishes domain types, validation, scoring and regression tests. It does not connect payment providers, publish campaigns, contact customers, incur costs or activate suppliers. Those integrations require separate review and scoped owner authorization.
