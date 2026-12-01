@@ -159,14 +159,18 @@ jobs:
           set -o pipefail
           node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
 
-      - name: Package reconciled source snapshot
-        shell: bash
-        run: zip -qr archive-inspection/reconciled-source.zip archive-inspection/extracted/Project-Jerry-v46 -x "*/node_modules/*"
-
-      - name: Upload inspection and verification reports
+      - name: Upload compact inspection and verification reports
         uses: actions/upload-artifact@v4
         with:
           name: jerry-release-archive-inspection
-          path: archive-inspection/
+          path: |
+            archive-inspection/archive-sha256.txt
+            archive-inspection/zip-integrity.txt
+            archive-inspection/file-inventory.txt
+            archive-inspection/release-hash-references.txt
+            archive-inspection/source-runtime-inspection.txt
+            archive-inspection/source-normalization.log
+            archive-inspection/full-app-typecheck.log
+            archive-inspection/gsc-tests.log
           if-no-files-found: error
           retention-days: 7
