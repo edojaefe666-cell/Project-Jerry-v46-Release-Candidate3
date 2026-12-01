@@ -92,8 +92,15 @@ export async function ingestGscCompetitorObservations(
   for (const item of chronological) {
     const key = gscCompetitorOfferKey(item);
     const prior = priorByOffer.get(key);
-    if (prior) changes.push(...detectGscCompetitorChanges([prior], [item], now));
+    const itemTime = Date.parse(item.observedAt);
+    const priorTime = prior ? Date.parse(prior.observedAt) : Number.NEGATIVE_INFINITY;
+    const isNewer = !prior || itemTime > priorTime ||
+      (itemTime === priorTime && item.id.localeCompare(prior.id) > 0);
     assessments.push(assessGscCompetitorObservation(item, now));
+    // Older snapshots remain in append-only history, but must never roll the
+    // comparison baseline backwards or generate a false reverse-change alert.
+    if (!isNewer) continue;
+    if (prior) changes.push(...detectGscCompetitorChanges([prior], [item], now));
     priorByOffer.set(key, item);
   }
 
