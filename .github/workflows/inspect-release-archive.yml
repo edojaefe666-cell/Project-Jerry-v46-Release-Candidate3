@@ -43,7 +43,8 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           output = pathlib.Path(sys.argv[2])
           targets = [
-              "src/db/index.ts", "src/db/schema.ts", "src/db/migrations.ts",\n              "src/db/drizzle.config.ts", "scripts/apply-sql-migrations.ts",
+              "src/db/index.ts", "src/db/schema.ts", "src/db/migrations.ts",
+              "src/db/drizzle.config.ts", "scripts/apply-sql-migrations.ts",
               "src/middleware/auth.ts", "src/middleware/authCore.ts",
               "server.ts", "drizzle.config.ts", "package.json",
           ]
