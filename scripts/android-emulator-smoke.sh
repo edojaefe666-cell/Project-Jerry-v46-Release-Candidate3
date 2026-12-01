@@ -70,21 +70,28 @@ gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
-  local apk="$1" attempt install_log install_status
+  local apk="$1" attempt remote_apk install_log push_status install_status
   install_log="$(mktemp)"
-  # Avoid adb's streaming install path: API 29's Package Installer can hang
-  # there on large APKs even while shell Package Manager probes still answer.
-  # Push the APK first, then ask Package Manager to install the on-device file.
+  remote_apk="/data/local/tmp/$(basename "$apk")"
   for attempt in $(seq 1 2); do
-    echo "Installing $(basename "$apk") with adb --no-streaming (attempt $attempt/2)..."
-    install_status=0
-    timeout --foreground 150s adb install --no-streaming -r "$apk" 2>&1 | tee "$install_log" || install_status=$?
-    if [[ "$install_status" -eq 0 ]]; then
-      rm -f "$install_log"
-      return 0
+    echo "Pushing $(basename "$apk") to the emulator (attempt $attempt/2)..."
+    push_status=0
+    timeout --foreground 150s adb push "$apk" "$remote_apk" 2>&1 | tee "$install_log" || push_status=$?
+    if [[ "$push_status" -eq 0 ]]; then
+      echo "Installing on-device APK with Package Manager..."
+      install_status=0
+      timeout --foreground 120s adb shell pm install -r "$remote_apk" 2>&1 | tee "$install_log" || install_status=$?
+      if [[ "$install_status" -eq 0 ]] && grep -q '^Success' "$install_log"; then
+        rm -f "$install_log"
+        return 0
+      fi
+    else
+      install_status="$push_status"
     fi
-    echo "APK install attempt $attempt failed (exit $install_status); collecting focused installer diagnostics."
+    echo "APK transfer/install attempt $attempt failed (exit $install_status); collecting focused diagnostics."
     cat "$install_log"
+    adb_safe shell df -h /data 2>&1 || true
+    adb_safe shell ls -lh "$remote_apk" 2>&1 || true
     adb_safe shell dumpsys package 2>&1 | tail -n 100 || true
     adb logcat -d -t 1000 2>&1 | grep -i -E 'PackageManager|PackageInstaller|installd|dex2oat|FATAL EXCEPTION|system_server|INSTALL_' | tail -n 120 || true
     if [[ "$attempt" -lt 2 ]]; then
@@ -93,7 +100,7 @@ install_with_retry() {
     fi
   done
   rm -f "$install_log"
-  echo "APK installation failed after two bounded non-streaming attempts: $apk"
+  echo "APK transfer/install failed after two bounded attempts: $apk"
   return 1
 }
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
