@@ -6,7 +6,7 @@ const IMPORT = "import { gscCompetitorRouter } from './src/routes/gscCompetitors
 const APP_ANCHOR = 'const app = express();';
 const JSON_ANCHOR = "app.use(express.json({ limit: '12mb' }));";
 const MOUNT = "app.use('/api/gsc', gscCompetitorRouter);";
-const BROKEN_ASYNC_CALLBACK = /(idempotentWorkspaceCommand\\s*\\(\\s*uid\\s*,\\s*email\\s*,\\s*key\\s*,\\s*command\\s*,\\s*)(\\(current\\)\\s*=>\\s*\\{)/g;
+const BROKEN_ASYNC_CALLBACK = /(idempotentWorkspaceCommand\s*\(\s*uid\s*,\s*email\s*,\s*key\s*,\s*command\s*,\s*)(\(current\)\s*=>\s*\{)/g;
 
 function count(source, value) {
   return source.split(value).length - 1;
