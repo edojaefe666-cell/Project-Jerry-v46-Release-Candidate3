@@ -6,6 +6,7 @@ import {
 } from '../db/gscCompetitorObservationRepository.ts';
 import { ingestGscCompetitorObservations } from '../lib/gscCompetitorLedger.ts';
 import { buildGscDailyOpportunityFeed, type GscDailyCandidate } from '../lib/gscDailyOpportunityEngine.ts';
+import { auditGscSeoPage, type GscSeoPageSnapshot } from '../lib/gscSeoAuditEngine.ts';
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 
 export interface GscCompetitorRouterDependencies {
@@ -36,6 +37,30 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
 
   const router = Router();
   router.use(dependencies.requireAuth);
+
+  router.post('/seo/audit', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { snapshot?: unknown } | null;
+    if (!body || !body.snapshot || typeof body.snapshot !== 'object' || Array.isArray(body.snapshot)) {
+      response.status(400).json({ error: 'A page snapshot object is required.' });
+      return;
+    }
+
+    try {
+      const audit = auditGscSeoPage(
+        body.snapshot as GscSeoPageSnapshot,
+        dependencies.now?.() ?? Date.now()
+      );
+      response.json({ audit, executionAuthorized: false });
+    } catch {
+      response.status(400).json({ error: 'SEO page snapshot failed validation.' });
+    }
+  });
 
   router.post('/opportunities/preview', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
