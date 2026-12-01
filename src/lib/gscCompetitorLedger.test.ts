@@ -88,6 +88,16 @@ test('in-memory latest lookup applies descending ID tie-break independent of ins
   assert.equal(latest[0].id, 'z-last-in-sort');
 });
 
+test('in-memory history listing orders equal timestamps by descending observation ID', async () => {
+  const repository = new InMemoryGscCompetitorObservationRepository();
+  await repository.append([
+    observation({ id: 'a-record', observedAt: '2026-12-01T11:30:00.000Z' }),
+    observation({ id: 'z-record', observedAt: '2026-12-01T11:30:00.000Z' })
+  ]);
+  const listed = await repository.list();
+  assert.deepEqual(listed.map(item => item.id), ['z-record', 'a-record']);
+});
+
 test('invalid observations are rejected without corrupting stored records', async () => {
   const repository = new InMemoryGscCompetitorObservationRepository();
   const result = await ingestGscCompetitorObservations(repository, [
