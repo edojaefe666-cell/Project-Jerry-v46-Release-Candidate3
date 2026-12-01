@@ -84,7 +84,12 @@ export async function ingestGscCompetitorObservations(
   const priorByOffer = new Map(latestByOffer.map(item => [gscCompetitorOfferKey(item), item]));
   const changes: GscCompetitorChange[] = [];
   const assessments: GscCompetitorAssessment[] = [];
-  for (const item of accepted) {
+  // Process snapshots chronologically so an out-of-order input batch still compares
+  // each observation with the immediately preceding known snapshot.
+  const chronological = [...accepted].sort((a, b) =>
+    Date.parse(a.observedAt) - Date.parse(b.observedAt) || a.id.localeCompare(b.id)
+  );
+  for (const item of chronological) {
     const key = gscCompetitorOfferKey(item);
     const prior = priorByOffer.get(key);
     if (prior) changes.push(...detectGscCompetitorChanges([prior], [item], now));
