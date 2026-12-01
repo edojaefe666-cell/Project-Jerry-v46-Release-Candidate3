@@ -206,6 +206,7 @@ jobs:
             src/lib/gscCompetitorIntelligence.ts src/lib/gscCompetitorIntelligence.test.ts \
             src/lib/gscCompetitorLedger.ts src/lib/gscCompetitorLedger.test.ts \
             src/lib/gscDailyOpportunityEngine.ts src/lib/gscDailyOpportunityEngine.test.ts \
+            src/lib/gscSeoAuditEngine.ts src/lib/gscSeoAuditEngine.test.ts \
             src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
             src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
