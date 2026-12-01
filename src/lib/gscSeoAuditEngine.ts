@@ -64,14 +64,19 @@ function requireHttpsUrl(value: string, field: string): URL {
  */
 export function validateGscSeoCrawlTarget(value: string): URL {
   const parsed = requireHttpsUrl(value, 'Crawl target');
-  const hostname = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+  const rawHostname = parsed.hostname.toLowerCase();
+  const hostname = rawHostname.endsWith('.') ? rawHostname.slice(0, -1) : rawHostname;
+  const labels = hostname.split('.');
+  const isIpv4Literal = labels.length === 4 && labels.every(label =>
+    label.length > 0 && [...label].every(character => character >= '0' && character <= '9')
+  );
   const blockedSuffixes = ['.localhost', '.local', '.internal', '.test', '.invalid'];
   if (parsed.port && parsed.port !== '443') {
     throw new Error('Crawl targets may use HTTPS port 443 only.');
   }
   if (!hostname.includes('.') || hostname === 'localhost' ||
       blockedSuffixes.some(suffix => hostname.endsWith(suffix)) ||
-      hostname.startsWith('[') || /^\\d+(?:\\.\\d+){3}$/.test(hostname)) {
+      hostname.startsWith('[') || isIpv4Literal) {
     throw new Error('Crawl target must use a public DNS hostname, not a local or IP-literal address.');
   }
   parsed.hash = '';
