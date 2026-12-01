@@ -109,6 +109,5 @@ test('crawl target policy rejects local hosts, IP literals and nonstandard ports
 });
 
 test('crawl target policy normalizes fragments but does not claim DNS safety', () => {
-  const { validateGscSeoCrawlTarget } = requireSeoPolicy();
-  assert.equal(validateGscSeoCrawlTarget('https://example.com/page#section').href, 'https://example.com/page');
+    assert.equal(validateGscSeoCrawlTarget('https://example.com/page#section').href, 'https://example.com/page');
 });
