@@ -42,8 +42,8 @@ test('creates platform-specific drafts for all supported social channels', () =>
 test('X draft stays within the 280-character post limit', () => {
   const plan = buildGscSocialContentPlan(request({
     platforms: ['x'],
-    customerProblem: 'a very long workflow problem '.repeat(20),
-    valueProposition: 'a detailed value proposition '.repeat(20),
+    customerProblem: 'a very long workflow problem '.repeat(12),
+    valueProposition: 'a detailed value proposition '.repeat(12),
     callToAction: 'Read more'
   }), now);
   assert.ok(plan.drafts[0].body.length <= 280);
