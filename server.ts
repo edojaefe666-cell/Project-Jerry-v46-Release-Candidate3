@@ -456,7 +456,7 @@ async function startServer() {
 
   app.get('/api/memory/recovery-envelope/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
       res.status(401).json({ error: 'Recent owner reauthentication is required to retrieve memory recovery data.' });
       return;
