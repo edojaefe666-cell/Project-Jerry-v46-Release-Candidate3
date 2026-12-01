@@ -42,9 +42,9 @@ export interface GscExecutionScope {
 
 /** Initial owner-selected business configuration; it grants no execution permissions. */
 export const GLOBAL_SALES_COMMAND_CONFIG: GscBusinessConfig = Object.freeze({
-  brands: ['personal', 'company'],
-  offerTypes: ['digital_product', 'software'],
-  salesModels: ['direct_digital', 'affiliate', 'reseller', 'dropshipping'],
+  brands: ['personal', 'company'] as const,
+  offerTypes: ['digital_product', 'software'] as const,
+  salesModels: ['direct_digital', 'affiliate', 'reseller', 'dropshipping'] as const,
   market: 'worldwide',
   mobileFirst: true
 });
