@@ -70,24 +70,32 @@ gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
-  local apk="$1" attempt
-  for attempt in $(seq 1 5); do
-    # Bound adb install itself: API 29 Package Installer can wedge even
-    # after Package Manager briefly reports ready. Never let one install
-    # consume the entire workflow's 20-minute smoke-test budget.
-    if timeout --foreground 90s adb install -r "$apk"; then
+  local apk="$1" attempt install_log install_status
+  install_log="$(mktemp)"
+  # Avoid adb's streaming install path: API 29's Package Installer can hang
+  # there on large APKs even while shell Package Manager probes still answer.
+  # Push the APK first, then ask Package Manager to install the on-device file.
+  for attempt in $(seq 1 2); do
+    echo "Installing $(basename "$apk") with adb --no-streaming (attempt $attempt/2)..."
+    install_status=0
+    timeout --foreground 150s adb install --no-streaming -r "$apk" 2>&1 | tee "$install_log" || install_status=$?
+    if [[ "$install_status" -eq 0 ]]; then
+      rm -f "$install_log"
       return 0
     fi
-    echo "APK install attempt $attempt failed or timed out; collecting state and waiting for Package Manager."
-    adb_safe devices -l || true
-    adb_safe shell getprop sys.boot_completed || true
-    wait_for_package_manager
-    sleep 2
+    echo "APK install attempt $attempt failed (exit $install_status); collecting focused installer diagnostics."
+    cat "$install_log"
+    adb_safe shell dumpsys package 2>&1 | tail -n 100 || true
+    adb logcat -d -t 1000 2>&1 | grep -i -E 'PackageManager|PackageInstaller|installd|dex2oat|FATAL EXCEPTION|system_server|INSTALL_' | tail -n 120 || true
+    if [[ "$attempt" -lt 2 ]]; then
+      wait_for_package_manager
+      sleep 2
+    fi
   done
-  echo "APK installation failed after five attempts: $apk"
+  rm -f "$install_log"
+  echo "APK installation failed after two bounded non-streaming attempts: $apk"
   return 1
 }
-
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # The Android shell can return exit code 0 even when instrumentation reports
