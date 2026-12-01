@@ -40,9 +40,10 @@ test('routes compliance uncertainty, stale evidence and negative economics to re
   const uncertain = candidate('gsc-review', { compliance: 'review_required' });
   const stale = candidate('gsc-stale', { opportunity: {
     ...candidate('unused').opportunity,
+    title: 'Legacy workflow software for small teams',
     evidence: [{source:'https://research.example/old', observedAt:'2026-10-01T00:00:00.000Z', confidence:0.95}]
   }});
-  const unprofitable = candidate('gsc-loss', { estimatedRevenueMinor: 1000, estimatedCostMinor: 1200 });
+  const unprofitable = candidate('gsc-loss', { opportunity: { ...candidate('unused').opportunity, title: 'Loss-making workflow software offer' }, estimatedRevenueMinor: 1000, estimatedCostMinor: 1200 });
   const feed = buildGscDailyOpportunityFeed([uncertain, stale, unprofitable], now);
   assert.equal(feed.needsReview.length, 3);
 });
