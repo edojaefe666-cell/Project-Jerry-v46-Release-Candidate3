@@ -71,16 +71,20 @@ A repository port now accepts already-captured competitor observations, validate
 
 ### Runtime integration gate (not yet cleared)
 
-The current GitHub branch does not expose a verifiable PostgreSQL pool factory at `src/db/index.ts` (the path referenced by the existing `src/db/providerOperationStore.ts` is absent when inspected on this branch). The application entrypoint and authenticated ingestion route are also not present as extracted source paths in this branch. The audited source-code report describes the main React/Express application as packaged in an archive and explicitly warns that archive contents are not proof of the exact GitHub runtime revision.
+The exact tracked ZIP was inspected through a read-only GitHub Actions workflow. Its archive SHA-256 is `b829f0ccf720c18d86692d3527494c2d8e3eb76b6d7876a00fb1a62250f99ca5`; ZIP integrity validation passed. The workflow extracted the packaged app and confirmed the runtime paths and dependencies:
 
-Therefore the GSC PostgreSQL adapter remains dependency-injected and intentionally unwired. Do not invent a pool factory, import an unverified database module, apply migration `0016`, or claim runtime persistence until the actual app source/runtime artifact and migration chain are available on the branch and reconciled. The next integration step is to bring the authoritative app source into the repository (or identify its exact tracked archive and build process), confirm the existing migration sequence and authenticated owner-session contract, then wire the adapter and run PostgreSQL tenant-isolation integration tests. The current commit has no reported PR workflow runs or combined status checks; unit tests have not been executed in this environment.
+- Server entrypoint: `server.ts` (Express + TypeScript via `tsx`).
+- Database factory: `src/db/index.ts`, exporting `createPool()` and Drizzle `db`.
+- PostgreSQL pool configuration uses `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, and `SQL_DB_NAME`.
+- Authentication: `src/middleware/auth.ts` delegates to `createRequireAuth` in `src/middleware/authCore.ts`; Firebase ID tokens are verified with revocation checking enabled, then the decoded token is assigned to `req.user`.
+- Owner identity: protected server routes read `req.user!.uid`; GSC must use that authenticated UID and must never accept an owner UID from request JSON.
+- The packaged app declares `pg`, `drizzle-orm`, `drizzle-kit`, `express`, and Firebase dependencies in its package manifest.
 
-### Authoritative application artifact identified
+This resolves the earlier uncertainty about the contents of the archive, but does not yet prove that it is the same source revision as the active branch. The ZIP contains migrations `0001`–`0006`, while the active branch's tracked migration directory contains `0015_shared_provider_operations.sql` and the new GSC `0016` migration. The package source is therefore a historical packaged application snapshot until its full source and migration history are reconciled with the current branch. No source files have been copied over current branch code, no migration has been applied, and no production route has been wired.
 
-Repository tree inspection confirmed that the branch tracks `Project-Jerry-v46-corrected-release-candidate.zip` (2,142,221 bytes; Git blob SHA `9a371f0f5c102e979f33cd31fd52ccb8410e4c48`). This is the packaged application artifact referenced by the source-code audit. The earlier statement that the app source was not present as individual tracked files remains correct, but the source archive itself is present.
+The read-only workflow produced an extracted-source artifact for detailed review. Its first run and extraction run completed successfully. The workflow uses only repository read permissions and short-lived GitHub artifact retention; it does not authenticate to cloud services, change databases, or deploy anything.
 
-The archive has not yet been extracted and compared against the audit's recorded SHA-256 in this integration session. The GitHub file connector exposes repository text and metadata but does not provide a usable binary archive in this workflow. Consequently, the archive's internal database factory, server entrypoint, auth middleware and migration sequence have not been re-inspected from the current branch artifact. No runtime integration or migration application is claimed. The safe next step is to obtain/extract this exact ZIP in a build environment, verify its SHA-256, inventory its actual source and migration files, and reconcile those files into a reviewed source branch before wiring the GSC repository.
-
+The next safe integration step is to compare the extracted app source and its migration runner against the current branch, identify the authoritative server/auth/database implementation for this release, then adapt GSC to that verified contract. Preserve the Firebase revocation check and derive `ownerUid` only from the verified request principal. Run PostgreSQL owner-isolation and transaction tests against an isolated test database before considering the migration for release.
 
 ### Migration sequence correction
 
