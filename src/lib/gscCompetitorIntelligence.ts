@@ -125,7 +125,7 @@ export function assessGscCompetitorObservation(
     disposition = item.availability === 'unavailable' ? 'blocked' : 'needs_review';
     reasons.push('Offer availability is not confirmed as available.');
   }
-  if (item.salesModel !== 'direct_digital' && item.termsSummary?.trim() === undefined) {
+  if (item.salesModel !== 'direct_digital' && !item.termsSummary?.trim()) {
     disposition = 'needs_review';
     reasons.push('Affiliate, reseller or supplier terms are not documented.');
   }
