@@ -143,7 +143,7 @@ jobs:
 
       - name: Package reconciled source snapshot
         shell: bash
-        run: zip -qr archive-inspection/reconciled-source.zip archive-inspection/extracted/Project-Jerry-v46
+        run: zip -qr archive-inspection/reconciled-source.zip archive-inspection/extracted/Project-Jerry-v46 -x "*/node_modules/*"
 
       - name: Upload inspection and verification reports
         uses: actions/upload-artifact@v4
