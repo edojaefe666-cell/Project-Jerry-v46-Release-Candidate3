@@ -7,15 +7,18 @@ on:
     paths:
       - '.github/workflows/inspect-release-archive.yml'
       - 'Project-Jerry-v46-corrected-release-candidate.zip'
+      - 'src/lib/gsc*.ts'
+      - 'src/db/gscCompetitorObservationRepository*'
+      - 'drizzle/0016_global_sales_competitor_ledger.sql'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  inspect:
+  inspect-and-verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Checkout exact branch revision
         uses: actions/checkout@v4
@@ -36,7 +39,6 @@ jobs:
           test -f "$SOURCE_DIR/src/db/index.ts"
           test -f "$SOURCE_DIR/src/middleware/auth.ts"
           grep -RniE '[a-f0-9]{64}' "$SOURCE_DIR" --include='*.md' --include='*.txt' > archive-inspection/release-hash-references.txt || true
-          zip -qr archive-inspection/reconciled-source.zip "$SOURCE_DIR"
           python3 - <<'PY'
           import json, pathlib, zipfile
           archive = pathlib.Path("Project-Jerry-v46-corrected-release-candidate.zip")
@@ -96,7 +98,40 @@ jobs:
               (out / "source-runtime-inspection.txt").write_text("\n".join(report), encoding="utf-8")
           PY
 
-      - name: Upload inspection report
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Overlay GSC changes onto the packaged application
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="$GITHUB_WORKSPACE/archive-inspection/extracted/Project-Jerry-v46"
+          cp src/lib/gsc*.ts "$SOURCE_DIR/src/lib/"
+          cp src/db/gscCompetitorObservationRepository* "$SOURCE_DIR/src/db/"
+          cp drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
+          test -f "$SOURCE_DIR/src/db/index.ts"
+          test -f "$SOURCE_DIR/src/middleware/authCore.ts"
+
+      - name: Install the packaged application's locked dependencies
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck the combined application and GSC changes
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        run: bun run lint 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/typecheck.log"
+
+      - name: Run all GSC unit and repository tests
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        run: |
+          set -o pipefail
+          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+
+      - name: Package reconciled source snapshot
+        shell: bash
+        run: zip -qr archive-inspection/reconciled-source.zip archive-inspection/extracted/Project-Jerry-v46
+
+      - name: Upload inspection and verification reports
         uses: actions/upload-artifact@v4
         with:
           name: jerry-release-archive-inspection
