@@ -20,8 +20,7 @@ async function ensureSchema(client: Queryable = pool): Promise<void> {
       property_id text NOT NULL,
       domain text NOT NULL,
       verified_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY(owner_uid, property_id),
-      UNIQUE(property_id)
+      PRIMARY KEY(owner_uid, property_id)
     );
     CREATE TABLE IF NOT EXISTS jerry_domain_verification_challenges (
       challenge_id uuid PRIMARY KEY,
