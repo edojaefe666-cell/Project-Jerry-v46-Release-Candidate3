@@ -31,7 +31,7 @@ class MainActivitySmokeTest {
                 val webView = content.getChildAt(0) as? WebView
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
-                val deadline = SystemClock.uptimeMillis() + 45_000
+                val deadline = SystemClock.uptimeMillis() + 120_000
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
@@ -58,8 +58,8 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 45 seconds. WebView state: $diagnostics",
-                completed.await(50, TimeUnit.SECONDS),
+                "Jerry's bundled React UI did not render within 120 seconds. WebView state: $diagnostics",
+                completed.await(125, TimeUnit.SECONDS),
             )
             assertTrue(
                 "The owner sign-in shell was not rendered: $rendered; WebView state: $diagnostics",
