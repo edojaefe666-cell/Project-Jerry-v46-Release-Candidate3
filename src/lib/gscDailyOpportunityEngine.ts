@@ -1,4 +1,4 @@
-import { GscOpportunity, validateGscOpportunity } from './globalSalesCommand.ts';
+import { GscEvidence, GscOpportunity, validateGscOpportunity } from './globalSalesCommand.ts';
 
 export type GscComplianceState = 'verified' | 'review_required' | 'blocked';
 export type GscOpportunityDisposition = 'qualified' | 'needs_review' | 'blocked';
@@ -93,13 +93,13 @@ export function buildGscDailyOpportunityFeed(
     }
     seen.add(key);
 
-    const timestamps = candidate.opportunity.evidence.map(item => Date.parse(item.observedAt));
+    const timestamps = candidate.opportunity.evidence.map((item: GscEvidence): number => Date.parse(item.observedAt));
     if (timestamps.some(timestamp => timestamp > now)) {
       throw new Error('Evidence timestamps cannot be in the future.');
     }
     const newest = Math.max(...timestamps);
     const ageHours = Math.max(0, (now - newest) / 3_600_000);
-    const averageConfidence = candidate.opportunity.evidence.reduce((sum, item) => sum + item.confidence, 0) /
+    const averageConfidence = candidate.opportunity.evidence.reduce((sum: number, item: GscEvidence) => sum + item.confidence, 0) /
       candidate.opportunity.evidence.length;
     const contribution = candidate.estimatedRevenueMinor - candidate.estimatedCostMinor;
     const reasons: string[] = [];
