@@ -94,7 +94,7 @@ export function buildGscDailyOpportunityFeed(
     seen.add(key);
 
     const timestamps = candidate.opportunity.evidence.map((item: GscEvidence): number => Date.parse(item.observedAt));
-    if (timestamps.some(timestamp => timestamp > now)) {
+    if (timestamps.some((timestamp: number) => timestamp > now)) {
       throw new Error('Evidence timestamps cannot be in the future.');
     }
     const newest = Math.max(...timestamps);
