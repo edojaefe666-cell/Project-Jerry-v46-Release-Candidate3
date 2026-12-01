@@ -6,8 +6,6 @@ import { PostgresGscCompetitorObservationRepository } from './gscCompetitorObser
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 
 const migrationPath = new URL('../../drizzle/0016_global_sales_competitor_ledger.sql', import.meta.url);
-const now = '2026-12-01T12:00:00.000Z';
-
 function observation(id: string, observedAt = '2026-12-01T11:00:00.000Z'): GscCompetitorOfferObservation {
   return {
     id,
