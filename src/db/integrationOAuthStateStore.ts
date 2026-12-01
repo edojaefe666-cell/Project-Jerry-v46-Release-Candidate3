@@ -34,9 +34,14 @@ function validateMaterial(material: OAuthPkceMaterial): void {
 /** Stores only state/nonce hashes and an encrypted PKCE verifier. */
 export async function persistOAuthState(input: {
   material: OAuthPkceMaterial;
+  authenticatedOwnerUid: string;
   database?: Queryable;
 }): Promise<void> {
   const material = input.material;
+  const authenticatedOwnerUid = input.authenticatedOwnerUid?.trim();
+  if (!authenticatedOwnerUid || authenticatedOwnerUid !== material.context.ownerUid) {
+    throw new Error('OAuth state owner must match the authenticated owner.');
+  }
   validateMaterial(material);
   const verifierEnvelope = encryptIntegrationCredential(material.context, material.codeVerifier);
   const database = input.database ?? pool;
