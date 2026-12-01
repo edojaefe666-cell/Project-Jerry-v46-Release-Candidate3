@@ -46,7 +46,7 @@ import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
 import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts';
 import { analyzeResearchSources } from './src/lib/researchAnalysisEngine.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
-import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
+import { prepareBrainRequest, prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -425,7 +425,7 @@ async function startServer() {
   // never a request field. Emergency-stop/execution policy applies to both.
   app.post('/api/memory/recovery-envelope', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
       res.status(401).json({ error: 'Recent owner reauthentication is required for memory recovery setup.' });
       return;
@@ -3484,7 +3484,7 @@ async function startServer() {
       const feasibilityBridge = feasibilityInputs
         ? buildMarketFeasibilityBridge(report, feasibilityInputs, selectedPriceObservationIndex)
         : undefined;
-      let rankingAssessment;
+      let rankingAssessment: ReturnType<typeof attachOpportunityRankingAssessment>['result'] | undefined;
       if (proposalId) {
         const email = req.user!.email;
         if (typeof email !== 'string' || !email.trim()) throw new Error('A verified owner email is required to save the ranking.');
