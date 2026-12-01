@@ -47,7 +47,9 @@ class MainActivitySmokeTest {
                                   catch (error) { return {src: script.src, error: String(error)}; }
                                 }));
                               }
-                              return JSON.stringify({
+                              const root = document.getElementById('root');
+                              const hasRenderedReactTree = !!(root && root.children.length > 0);
+                              return (hasRenderedReactTree ? 'JERRY_RENDERED:' : '') + JSON.stringify({
                                 href: location.href, title: document.title, ready: document.readyState,
                                 body: (document.body && document.body.innerText) || '',
                                 root: (document.getElementById('root') && document.getElementById('root').innerHTML.slice(0, 600)) || '',
@@ -63,7 +65,7 @@ class MainActivitySmokeTest {
                                 diagnostics.setLength(0)
                                 diagnostics.append(value)
                                 webView?.evaluateJavascript("if (window.__jerrySmokeAssetChecks) window.__jerrySmokeAssetChecks.then(result => window.__jerrySmokeAssetResults = result)", null)
-                                if (value.contains("JERRY")) {
+                                if (value.contains("JERRY_RENDERED:")) {
                                     rendered.append(value)
                                     completed.countDown()
                                     return@evaluateJavascript
@@ -86,7 +88,7 @@ class MainActivitySmokeTest {
             )
             assertTrue(
                 "The owner sign-in shell was not rendered: $rendered; WebView state: $diagnostics",
-                rendered.contains("JERRY"),
+                rendered.contains("JERRY_RENDERED:"),
             )
         } finally {
             probe?.let { handler.removeCallbacks(it) }
