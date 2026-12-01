@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import test from 'node:test';
+import { createPool } from './index.ts';
+import { PostgresGscCompetitorObservationRepository } from './gscCompetitorObservationRepository.ts';
+import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
+
+const migrationPath = new URL('../../drizzle/0016_global_sales_competitor_ledger.sql', import.meta.url);
+const now = '2026-12-01T12:00:00.000Z';
+
+function observation(id: string, observedAt = '2026-12-01T11:00:00.000Z'): GscCompetitorOfferObservation {
+  return {
+    id,
+    competitorName: 'Example competitor',
+    offerName: 'Example workflow software',
+    countryCode: 'US',
+    currency: 'USD',
+    priceMinor: 1200,
+    salesModel: 'direct_digital',
+    sourceUrl: 'https://example.com/pricing',
+    observedAt,
+    availability: 'available',
+    eligibleCountryCodes: ['US']
+  };
+}
+
+test('PostgreSQL migration, tenant isolation, ordering and atomic rollback', async () => {
+  const pool = createPool();
+  try {
+    await pool.query('DROP TABLE IF EXISTS jerry_gsc_competitor_observations CASCADE');
+    const migration = await fs.readFile(migrationPath, 'utf8');
+    await pool.query(migration);
+
+    const ownerA = new PostgresGscCompetitorObservationRepository(pool, 'firebase-owner-a');
+    const ownerB = new PostgresGscCompetitorObservationRepository(pool, 'firebase-owner-b');
+
+    await ownerA.append([
+      observation('snapshot-a'),
+      observation('snapshot-z')
+    ]);
+
+    const byIds = await ownerA.findByIds(['snapshot-a', 'snapshot-z']);
+    assert.equal(byIds.length, 2);
+    assert.deepEqual(await ownerB.findByIds(['snapshot-a', 'snapshot-z']), []);
+
+    const offerKey = [
+      'example competitor',
+      'example workflow software',
+      'us',
+      'usd'
+    ].join('|');
+    const latest = await ownerA.findLatestByOfferKeys([offerKey]);
+    assert.equal(latest.length, 1);
+    assert.equal(latest[0].id, 'snapshot-z');
+
+    const history = await ownerA.list({ countryCode: 'US', limit: 10 });
+    assert.deepEqual(history.map(item => item.id), ['snapshot-z', 'snapshot-a']);
+
+    await assert.rejects(
+      ownerA.append([observation('must-rollback'), observation('snapshot-a')])
+    );
+    assert.deepEqual(await ownerA.findByIds(['must-rollback']), []);
+    assert.equal((await ownerA.list({ competitorName: 'Example competitor', limit: 10 })).length, 2);
+  } finally {
+    await pool.query('DROP TABLE IF EXISTS jerry_gsc_competitor_observations CASCADE');
+    await pool.end();
+  }
+});
