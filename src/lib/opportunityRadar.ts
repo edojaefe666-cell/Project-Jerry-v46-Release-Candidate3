@@ -2,6 +2,7 @@ import type { ProviderConfiguration } from './modelRouter';
 import { searchLiveResearch, type LiveResearchResult } from './liveResearch';
 import { generateWithModelFallback, type ModelGenerationResult } from './providerAdapters';
 import { parseOpportunityScan } from './opportunityScan';
+import { analyzeResearchSources, type ResearchAnalysis } from './researchAnalysisEngine.ts';
 import { reserveConfiguredProviderOperation } from '../db/providerOperationStore.ts';
 import { withSharedExecutionLease } from '../db/executionControl.ts';
 import { assertHostedProviderSpendEnabled } from './providerSpendPolicy.ts';
@@ -39,6 +40,7 @@ export interface OpportunityRadarResult {
   alerts: OpportunityAlert[];
   modelUsed: string;
   sources: Array<{ title: string; uri: string; publishedDate: string | null }>;
+  evidenceAnalysis: ResearchAnalysis;
 }
 
 /** Runs the source-grounded research pipeline; dependencies are injectable for deterministic tests. */
@@ -113,5 +115,6 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
     alerts,
     modelUsed: generated.model,
     sources: research.sources.map(({ title, url, publishedDate }) => ({ title, uri: url, publishedDate })),
+    evidenceAnalysis: analyzeResearchSources(research.sources),
   };
 }

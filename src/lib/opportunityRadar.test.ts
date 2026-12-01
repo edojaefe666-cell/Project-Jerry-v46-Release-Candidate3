@@ -93,6 +93,9 @@ test('accepts source-matched findings and reports above-budget estimates without
   assert.deepEqual(result.alerts[0].verifiedSources, []);
   assert.equal(result.alerts[0].sourceReferences?.[0].uri, source.url);
   assert.equal(result.sources[0].uri, source.url);
+  assert.equal(result.evidenceAnalysis.sourceAssessment.length, 1);
+  assert.equal(result.evidenceAnalysis.confidence.level, 'low');
+  assert.ok(result.evidenceAnalysis.limitations.length >= 3);
 });
 
 test('rejects model findings that cite a URL not returned by research', async () => {
