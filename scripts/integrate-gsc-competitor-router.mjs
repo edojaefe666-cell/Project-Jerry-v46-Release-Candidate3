@@ -30,7 +30,7 @@ export function integrateGscCompetitorRouter(source) {
     throw new Error('Expected exactly one Express app and JSON middleware anchor; server layout needs review.');
   }
 
-  const withImport = source.replace(APP_ANCHOR, `${IMPORT}\n\n${APP_ANCHOR}`);
+  const withImport = `${IMPORT}\n${source}`;
   return withImport.replace(JSON_ANCHOR, `${JSON_ANCHOR}\n${MOUNT}`);
 }
 
