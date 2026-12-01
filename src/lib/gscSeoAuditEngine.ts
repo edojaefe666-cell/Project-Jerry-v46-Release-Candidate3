@@ -127,6 +127,15 @@ export function auditGscSeoPage(
     add('not_indexable', 'critical', 'The page is marked as non-indexable.',
       'Review robots directives and indexing intent before requesting indexing.');
   }
+  const snapshotAgeHours = Math.max(0, (now - Date.parse(snapshot.fetchedAt)) / 3_600_000);
+  if (snapshotAgeHours > 24 * 7) {
+    add('stale_snapshot', 'medium', `The page snapshot is ${Math.floor(snapshotAgeHours / 24)} days old.`,
+      'Refresh the page crawl and performance measurements before prioritizing changes; this audit may no longer reflect the live page.');
+  }
+  if (snapshot.canonicalUrl && new URL(snapshot.canonicalUrl).origin !== new URL(snapshot.url).origin) {
+    add('cross_origin_canonical', 'medium', 'The canonical URL points to a different origin.',
+      'Verify that cross-domain canonicalization is intentional and that the destination is the preferred equivalent page.');
+  }
   const title = snapshot.title?.trim() ?? '';
   if (!title) add('missing_title', 'high', 'The page has no title tag.',
     'Write a unique, descriptive title that clearly matches the page intent.');
