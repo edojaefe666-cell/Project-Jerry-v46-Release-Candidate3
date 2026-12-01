@@ -158,6 +158,71 @@ test('daily opportunity preview ranks evidence-backed candidates without executi
   assert.equal(pool.transactionQueries.length, 0);
 });
 
+
+test('SEO audit API returns actionable diagnostics without crawling or publishing', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/audit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        snapshot: {
+          url: 'https://example.com/landing',
+          fetchedAt: '2026-12-01T11:00:00.000Z',
+          statusCode: 200,
+          title: 'A useful landing page title for workflow software',
+          metaDescription: 'Discover a practical workflow software platform for teams that want to organize tasks and projects with less friction.',
+          canonicalUrl: 'https://example.com/landing',
+          robotsIndexable: true,
+          mobileFriendly: true,
+          h1Count: 1,
+          h2Count: 4,
+          wordCount: 850,
+          internalLinks: 5,
+          structuredDataTypes: ['SoftwareApplication']
+        }
+      })
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as {
+      executionAuthorized: boolean;
+      audit: { score: number; issues: unknown[]; executionAuthorized: boolean; disclaimer: string };
+    };
+    assert.equal(payload.audit.score, 100);
+    assert.deepEqual(payload.audit.issues, []);
+    assert.equal(payload.audit.executionAuthorized, false);
+    assert.equal(payload.executionAuthorized, false);
+    assert.match(payload.audit.disclaimer, /not a Google ranking prediction/);
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
+test('SEO audit API rejects insecure page URLs', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/audit`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        snapshot: {
+          url: 'http://example.com',
+          fetchedAt: '2026-12-01T11:00:00.000Z',
+          statusCode: 200,
+          robotsIndexable: true,
+          mobileFriendly: true,
+          h1Count: 1,
+          h2Count: 0,
+          wordCount: 300,
+          internalLinks: 1,
+          structuredDataTypes: []
+        }
+      })
+    });
+    assert.equal(response.status, 400);
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
 test('router rejects oversized observation batches before database access', async () => {
   const pool = new FakePool();
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
