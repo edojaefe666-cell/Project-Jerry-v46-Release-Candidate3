@@ -20,7 +20,7 @@ export function integrateGscCompetitorRouter(source) {
   let normalizedSource = source;
   const journalAwaitAt = normalizedSource.indexOf('const journalBtcSatoshis = await ');
   if (journalAwaitAt >= 0) {
-    const callbackStart = normalizedSource.lastIndexOf('idempotentWorkspaceCommand(', journalAwaitAt);
+    const callbackStart = normalizedSource.lastIndexOf('runIdempotentWorkspaceCommand(', journalAwaitAt);
     const callbackArrow = normalizedSource.indexOf('(current) => {', callbackStart);
     if (callbackStart < 0 || callbackArrow < callbackStart || callbackArrow > journalAwaitAt) {
       throw new Error('Could not safely locate the legacy async workspace callback.');
