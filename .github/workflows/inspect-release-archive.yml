@@ -10,6 +10,7 @@ on:
       - 'src/lib/gsc*.ts'
       - 'src/db/gscCompetitorObservationRepository*'
       - 'src/routes/gscCompetitors*.ts'
+      - 'src/routes/gscCompetitorsRuntime.ts'
       - 'drizzle/0016_global_sales_competitor_ledger.sql'
   workflow_dispatch:
 
@@ -142,7 +143,7 @@ jobs:
           cp src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts "$SOURCE_DIR/src/lib/"
           cp src/db/gscCompetitorObservationRepository* "$SOURCE_DIR/src/db/"
           mkdir -p "$SOURCE_DIR/src/routes"
-          cp src/routes/gscCompetitors*.ts "$SOURCE_DIR/src/routes/"
+          cp src/routes/gscCompetitors*.ts src/routes/gscCompetitorsRuntime.ts "$SOURCE_DIR/src/routes/"
           cp drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
           test -f "$SOURCE_DIR/src/db/index.ts"
           test -f "$SOURCE_DIR/src/middleware/authCore.ts"
@@ -185,7 +186,7 @@ jobs:
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
             src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
             src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts \
-            src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts
+            src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts src/routes/gscCompetitorsRuntime.ts
 
       - name: Run all GSC unit and repository tests
         working-directory: archive-inspection/extracted/Project-Jerry-v46
