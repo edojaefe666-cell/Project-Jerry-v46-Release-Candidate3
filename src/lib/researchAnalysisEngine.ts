@@ -70,11 +70,11 @@ export function analyzeResearchSources(sources: ResearchSource[]): ResearchAnaly
         typeof source.url !== 'string' || !/^https?:\/\//i.test(source.url)) continue;
     const priority = sourcePriority(source.url);
     sourceAssessment.push({ url: source.url, ...priority });
+    if (claims.length >= 40) continue;
     for (const text of sentences(source.content)) {
       claims.push({ text, kind: classify(text), sourceUrl: source.url, sourceTitle: source.title.slice(0, 240), sourcePriority: priority.priority });
       if (claims.length >= 40) break;
     }
-    if (claims.length >= 40) break;
   }
   const conflicts: ResearchConflict[] = [];
   for (let i = 0; i < claims.length && conflicts.length < 10; i++) {
