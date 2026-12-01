@@ -63,7 +63,14 @@ export function createResearchIntelligenceVerificationSuite(): TrustedCapability
           market.evidenceStatus !== 'live_search_leads_not_independently_verified' ||
           market.assumptionComparison.length !== 2 ||
           market.sections.some((section) => section.coverage === 'no_source_leads')) {
-        throw new Error('Global USD market-validation contract failed.');
+        throw new Error('Global USD market-validation contract failed: ' + JSON.stringify({
+          marketCalls,
+          currency: market.currency,
+          sourceCount: market.sourceCount,
+          evidenceStatus: market.evidenceStatus,
+          assumptionCount: market.assumptionComparison.length,
+          sectionCoverage: market.sections.map((section) => section.coverage),
+        }));
       }
       const convertedPrice = convertMarketPriceToUsd(
         { amount: 1500, currency: 'NGN', label: 'Fixture price', sourceUrl: 'https://example.test/pricing' },
