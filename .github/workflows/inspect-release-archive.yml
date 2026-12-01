@@ -130,7 +130,6 @@ jobs:
               report.extend(n for n in names if any(k in n.lower() for k in ("migration","drizzle","schema","database","db/")))
               (out / "source-runtime-inspection.txt").write_text("\n".join(report), encoding="utf-8")
           PY
-          node "$SOURCE_DIR/scripts/integrate-gsc-competitor-router.mjs" "$SOURCE_DIR/server.ts"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -163,6 +162,7 @@ jobs:
           source.write_text(text.replace(malformed, corrected), encoding="utf-8")
           report.write_text("Disposable validation-only correction of 2 malformed escaped-backtick sequences in archived server.ts. The tracked ZIP and repository source were not modified; permanent source repair remains required.\\n", encoding="utf-8")
           PY
+          node "$SOURCE_DIR/scripts/integrate-gsc-competitor-router.mjs" "$SOURCE_DIR/server.ts"
 
       - name: Install the packaged application's locked dependencies
         working-directory: archive-inspection/extracted/Project-Jerry-v46
