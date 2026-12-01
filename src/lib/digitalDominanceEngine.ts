@@ -66,7 +66,7 @@ export function createSearchVisibilityPlan(b:GrowthBrief):SearchVisibilityPlan {
     rankingGuarantee:false
   };
 }
-function normalize(s:string):string{return s.toLocaleLowerCase().normalize('NFKC').replace(/https?:\\/\\/\\S+/g,' ').replace(/[^\\p{L}\\p{N}]+/gu,' ').trim().replace(/\\s+/g,' ');}
+function normalize(s:string):string{return s.toLocaleLowerCase().normalize('NFKC').replace(/https?:\/\/\S+/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim().replace(/\s+/g,' ');}
 export function createSocialContentPack(input:{campaign:string;sourceIdea:string;variants:SocialPostVariant[]}):SocialContentPack {
   const campaign=text(input.campaign),sourceIdea=text(input.sourceIdea),variants=input.variants;
   if(campaign.length<3||sourceIdea.length<20||!Array.isArray(variants)||variants.length<2||variants.length>SOCIAL_PLATFORMS.length)
