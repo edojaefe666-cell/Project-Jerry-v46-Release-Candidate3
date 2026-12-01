@@ -91,3 +91,17 @@ test('duplicate and latest-offer lookups remain correct beyond the 1000-row disp
   assert.equal(next.changes[0].before, 2400);
   assert.equal(next.changes[0].after, 2600);
 });
+
+test('processes out-of-order batch snapshots chronologically for change alerts', async () => {
+  const repository = new InMemoryGscCompetitorObservationRepository();
+  await ingestGscCompetitorObservations(repository, [observation()], now);
+  const result = await ingestGscCompetitorObservations(repository, [
+    observation({ id: 'later', priceMinor: 1400, observedAt: '2026-12-01T11:40:00.000Z' }),
+    observation({ id: 'earlier', priceMinor: 1200, observedAt: '2026-12-01T11:20:00.000Z' })
+  ], now);
+  assert.deepEqual(result.changes.map(change => [change.before, change.after]), [
+    [1000, 1200],
+    [1200, 1400]
+  ]);
+  assert.equal(result.accepted, 2);
+});
