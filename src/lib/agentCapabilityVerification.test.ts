@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import {
   createCapabilityVerificationRecord, isCapabilityVerificationCurrent,
   signCapabilityVerificationEvidence,
+  type CapabilityVerificationEvidence,
 } from './agentCapabilityVerification.ts';
 import type { ISODateTime, UUID } from './orchestration/model.ts';
 
@@ -18,7 +19,7 @@ const base = {
   verifiedAt: '2026-11-30T10:00:00.000Z' as ISODateTime,
   expiresAt: '2026-12-01T10:00:00.000Z' as ISODateTime,
 };
-const signed = (evidence: typeof base) => signCapabilityVerificationEvidence(evidence, secret);
+const signed = (evidence: CapabilityVerificationEvidence) => signCapabilityVerificationEvidence(evidence, secret);
 
 test('verification is signed, evidence-bound, scoped and expires', () => {
   const record = createCapabilityVerificationRecord(base, randomUUID() as UUID, signed(base), secret);
