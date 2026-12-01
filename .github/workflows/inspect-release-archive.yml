@@ -43,7 +43,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           output = pathlib.Path(sys.argv[2])
           targets = [
-              "src/db/index.ts", "src/db/schema.ts", "src/db/migrations.ts",
+              "src/db/index.ts", "src/db/schema.ts", "src/db/migrations.ts",\n              "src/db/drizzle.config.ts", "scripts/apply-sql-migrations.ts",
               "src/middleware/auth.ts", "src/middleware/authCore.ts",
               "server.ts", "drizzle.config.ts", "package.json",
           ]
@@ -58,14 +58,14 @@ jobs:
                   continue
               source = path.read_text(encoding="utf-8", errors="replace").splitlines()
               selected = [(i + 1, line[:350]) for i, line in enumerate(source)
-                          if relative in ("package.json", "drizzle.config.ts") or any(n in line for n in needles)]
-              lines.append(f"\\n--- {relative} ({len(source)} lines) ---")
+                          if relative in ("package.json", "src/db/index.ts", "src/db/schema.ts", "src/db/drizzle.config.ts", "scripts/apply-sql-migrations.ts", "src/middleware/authCore.ts") or any(n in line for n in needles)]
+              lines.append(f"\n--- {relative} ({len(source)} lines) ---")
               if relative == "package.json":
                   lines.extend(source[:180])
               else:
                   for number, line in selected[:160]:
                       lines.append(f"{number}: {line}")
-          output.write_text("\\n".join(lines), encoding="utf-8")
+          output.write_text("\n".join(lines), encoding="utf-8")
           PY
           grep -RniE '[a-f0-9]{64}' "$SOURCE_DIR" --include='*.md' --include='*.txt' > archive-inspection/release-hash-references.txt || true
           python3 - <<'PY'
