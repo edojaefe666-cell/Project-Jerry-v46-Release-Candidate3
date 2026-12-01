@@ -18,11 +18,12 @@ function candidate(id: string, overrides: Partial<GscDailyCandidate> = {}): GscD
   };
 }
 
-test('ranks fresh, positive-contribution, compliance-verified opportunities', () => {
+test('ranks fresh, positive-contribution, compliance-verified opportunities without granting execution', () => {
   const feed = buildGscDailyOpportunityFeed([candidate('gsc-a')], now);
   assert.equal(feed.qualified.length, 1);
   assert.equal(feed.qualified[0].estimatedContributionMinor, 7000);
   assert.equal(feed.qualified[0].score > 0, true);
+  assert.equal(feed.qualified[0].executionAuthorized, false);
   assert.equal(feed.needsReview.length, 0);
 });
 
@@ -52,9 +53,10 @@ test('blocked compliance remains blocked and never appears in qualified feed', (
   assert.equal(feed.qualified.length, 0);
 });
 
-test('rejects malformed economics, mismatched currency and future evidence', () => {
+test('rejects malformed economics, currency, compliance and future evidence', () => {
   assert.throws(() => buildGscDailyOpportunityFeed([candidate('bad', { estimatedCostMinor: -1 })], now), /Economics/);
   assert.throws(() => buildGscDailyOpportunityFeed([candidate('bad-currency', { currency: 'US' })], now), /Economics/);
+  assert.throws(() => buildGscDailyOpportunityFeed([candidate('bad-compliance', { compliance: 'maybe' as GscDailyCandidate['compliance'] })], now), /Compliance/);
   const future = candidate('future', { opportunity: {
     ...candidate('unused').opportunity,
     evidence: [{source:'https://research.example/future', observedAt:'2026-12-02T00:00:00.000Z', confidence:0.8}]
