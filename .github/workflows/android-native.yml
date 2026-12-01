@@ -32,7 +32,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -150,7 +150,7 @@ jobs:
           df -h "$HOME"
 
       - name: Smoke test Jerry on an Android 10 emulator
-        timeout-minutes: 20
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -163,7 +163,7 @@ jobs:
           # userdata partition needs ~7.4 GB and aborts before ADB starts.
           # Keep the Android 10 test image within the available disk budget.
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2 -wipe-data
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           # Do not ask the emulator action to mutate global animation settings: on
           # this constrained API 29 image that ADB call can break the pipe after boot.
