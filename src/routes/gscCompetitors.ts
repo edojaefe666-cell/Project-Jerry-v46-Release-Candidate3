@@ -7,6 +7,7 @@ import {
 import { ingestGscCompetitorObservations } from '../lib/gscCompetitorLedger.ts';
 import { buildGscDailyOpportunityFeed, type GscDailyCandidate } from '../lib/gscDailyOpportunityEngine.ts';
 import { auditGscSeoPage, type GscSeoPageSnapshot } from '../lib/gscSeoAuditEngine.ts';
+import { buildGscSocialContentPlan, type GscSocialContentRequest } from '../lib/gscSocialContentEngine.ts';
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 
 export interface GscCompetitorRouterDependencies {
@@ -37,6 +38,30 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
 
   const router = Router();
   router.use(dependencies.requireAuth);
+
+  router.post('/social/content-plan', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { contentRequest?: unknown } | null;
+    if (!body || !body.contentRequest || typeof body.contentRequest !== 'object' || Array.isArray(body.contentRequest)) {
+      response.status(400).json({ error: 'A social content request object is required.' });
+      return;
+    }
+
+    try {
+      const plan = buildGscSocialContentPlan(
+        body.contentRequest as GscSocialContentRequest,
+        dependencies.now?.() ?? Date.now()
+      );
+      response.json({ plan, publishingAuthorized: false });
+    } catch {
+      response.status(400).json({ error: 'Social content request failed validation.' });
+    }
+  });
 
   router.post('/seo/audit', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
