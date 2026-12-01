@@ -5,6 +5,7 @@ import { integrateGscCompetitorRouter } from './integrate-gsc-competitor-router.
 const fixture = `import express from 'express';
 const app = express();
 app.use(express.json({ limit: '12mb' }));
+idempotentWorkspaceCommand(uid, email, key, command, (current) => { const value = await loadValue(); });
 app.get('/health', (_req, res) => res.json({ ok: true }));
 `;
 
@@ -15,6 +16,13 @@ test('mounts the authenticated GSC router after JSON parsing', () => {
   const importPosition = result.indexOf("import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';");
   assert.ok(importPosition >= 0 && importPosition < result.indexOf('const app = express();'));
   assert.ok(parser >= 0 && mount > parser);
+});
+
+
+test('repairs the archived async callback that contains await', () => {
+  const result = integrateGscCompetitorRouter(fixture);
+  assert.ok(result.includes('idempotentWorkspaceCommand(uid, email, key, command, async (current) => {'));
+  assert.ok(!result.includes('idempotentWorkspaceCommand(uid, email, key, command, (current) => {'));
 });
 
 test('integration is idempotent', () => {
