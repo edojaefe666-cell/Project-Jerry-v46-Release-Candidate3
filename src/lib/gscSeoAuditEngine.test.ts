@@ -82,3 +82,15 @@ test('rejects invalid performance metrics and unsafe future scoring time', () =>
   assert.throws(() => validateGscSeoPageSnapshot(snapshot({ lcpMs: Number.NaN }), now), /LCP/);
   assert.throws(() => auditGscSeoPage(snapshot(), Number.NaN), /timestamp|time/i);
 });
+
+
+test('flags stale snapshots and cross-origin canonical URLs for manual verification', () => {
+  const audit = auditGscSeoPage(snapshot({
+    fetchedAt: '2026-11-01T11:00:00.000Z',
+    canonicalUrl: 'https://cdn.example.net/products/workflow'
+  }), now);
+  const codes = new Set(audit.issues.map(issue => issue.code));
+  assert.ok(codes.has('stale_snapshot'));
+  assert.ok(codes.has('cross_origin_canonical'));
+  assert.equal(audit.executionAuthorized, false);
+});
