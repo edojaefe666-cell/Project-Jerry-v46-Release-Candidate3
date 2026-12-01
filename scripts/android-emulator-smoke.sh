@@ -105,7 +105,7 @@ if ! timeout --foreground 240s adb shell am instrument -w \
   adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
   adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
   adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-  adb logcat -d -t 2400 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager' | tail -n 260 || true
+  adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager' | tail -n 260 || true
   rm -f "$instrumentation_log"
   exit 1
 fi
