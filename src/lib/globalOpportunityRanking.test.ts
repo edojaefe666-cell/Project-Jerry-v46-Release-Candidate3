@@ -51,7 +51,7 @@ test('missing risk review lowers confidence and creates a concrete investigation
 test('rejects invalid currencies and risk scores', () => {
   assert.throws(() => rankGlobalBusinessOpportunity({
     opportunityId: 'opp-3', title: 'Bad', market: 'Worldwide',
-    marketValidation: { ...market, currency: 'NGN' } as MarketValidationReport, feasibility,
+    marketValidation: { ...market, currency: 'NGN' } as unknown as MarketValidationReport, feasibility,
   }));
   assert.throws(() => rankGlobalBusinessOpportunity({
     opportunityId: 'opp-4', title: 'Bad', market: 'Worldwide',
