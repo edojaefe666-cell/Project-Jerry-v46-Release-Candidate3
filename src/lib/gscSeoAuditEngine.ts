@@ -56,6 +56,28 @@ function requireHttpsUrl(value: string, field: string): URL {
   return parsed;
 }
 
+/**
+ * Conservative target policy for a future crawler. This rejects obvious local targets,
+ * but is not sufficient by itself to prevent DNS rebinding or private-address resolution.
+ * A network adapter must resolve and pin public IPs, re-check every redirect, and enforce
+ * response-size and timeout limits before any HTTP request is permitted.
+ */
+export function validateGscSeoCrawlTarget(value: string): URL {
+  const parsed = requireHttpsUrl(value, 'Crawl target');
+  const hostname = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+  const blockedSuffixes = ['.localhost', '.local', '.internal', '.test', '.invalid'];
+  if (parsed.port && parsed.port !== '443') {
+    throw new Error('Crawl targets may use HTTPS port 443 only.');
+  }
+  if (!hostname.includes('.') || hostname === 'localhost' ||
+      blockedSuffixes.some(suffix => hostname.endsWith(suffix)) ||
+      hostname.startsWith('[') || /^\\d+(?:\\.\\d+){3}$/.test(hostname)) {
+    throw new Error('Crawl target must use a public DNS hostname, not a local or IP-literal address.');
+  }
+  parsed.hash = '';
+  return parsed;
+}
+
 function validCount(value: number, max: number): boolean {
   return Number.isSafeInteger(value) && value >= 0 && value <= max;
 }
