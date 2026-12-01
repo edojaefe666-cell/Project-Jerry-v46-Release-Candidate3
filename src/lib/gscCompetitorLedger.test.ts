@@ -64,3 +64,30 @@ test('repository enforces unique IDs and bounded listing', async () => {
   await assert.rejects(() => repository.append([observation()]));
   await assert.rejects(() => repository.list({ limit: 0 }));
 });
+
+test('duplicate and latest-offer lookups remain correct beyond the 1000-row display limit', async () => {
+  const repository = new InMemoryGscCompetitorObservationRepository();
+  const history = Array.from({ length: 1005 }, (_, index) => observation({
+    id: `history-${index}`,
+    priceMinor: index === 1004 ? 2400 : 1000 + index,
+    observedAt: new Date(Date.parse('2026-11-01T00:00:00.000Z') + index * 1000).toISOString()
+  }));
+  await repository.append(history);
+
+  const duplicate = await ingestGscCompetitorObservations(repository, [
+    observation({ id: 'history-0', priceMinor: 9999 })
+  ], now);
+  assert.equal(duplicate.accepted, 0);
+  assert.equal(duplicate.rejected[0].reason, 'duplicate_observation_id');
+
+  const next = await ingestGscCompetitorObservations(repository, [
+    observation({
+      id: 'after-long-history',
+      priceMinor: 2600,
+      observedAt: '2026-12-01T11:30:00.000Z'
+    })
+  ], now);
+  assert.equal(next.accepted, 1);
+  assert.equal(next.changes[0].before, 2400);
+  assert.equal(next.changes[0].after, 2600);
+});
