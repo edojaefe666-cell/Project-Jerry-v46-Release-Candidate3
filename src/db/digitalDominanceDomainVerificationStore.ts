@@ -83,6 +83,39 @@ export async function createStoredDomainVerificationChallenge(input: {
  * The challenge is locked, checked and consumed atomically with the verified
  * property upsert; a replay or cross-owner/property attempt cannot succeed.
  */
+export async function getPendingDomainChallengeForProperty(input: {
+  authenticatedOwnerUid: string;
+  propertyId: string;
+  challengeId: string;
+  database?: Queryable;
+}): Promise<StoredDomainChallenge | null> {
+  const ownerUid = input.authenticatedOwnerUid?.trim();
+  const propertyId = input.propertyId?.trim();
+  if (!ownerUid || !propertyId || !/^[0-9a-f-]{36}$/i.test(input.challengeId)) return null;
+  const database = input.database ?? pool;
+  await ensureSchema(database);
+  const result = await database.query(
+    `SELECT challenge_id::text, owner_uid, property_id, domain, record_name,
+            token_sha256, created_at, expires_at
+       FROM jerry_domain_verification_challenges
+      WHERE challenge_id = $1::uuid AND owner_uid = $2 AND property_id = $3
+        AND consumed_at IS NULL AND expires_at > now()
+      LIMIT 1`,
+    [input.challengeId, ownerUid, propertyId],
+  );
+  const row = result.rows[0];
+  return row ? {
+    challengeId: row.challenge_id,
+    ownerUid: row.owner_uid,
+    propertyId: row.property_id,
+    domain: row.domain,
+    recordName: row.record_name,
+    tokenSha256: String(row.token_sha256).trim(),
+    createdAt: new Date(row.created_at).toISOString(),
+    expiresAt: new Date(row.expires_at).toISOString(),
+  } : null;
+}
+
 export async function verifyAndConsumeStoredDomainChallenge(input: {
   authenticatedOwnerUid: string;
   propertyId: string;
