@@ -40,7 +40,7 @@ test('uses a competitor benchmark only when an explicit observation index is sel
 });
 
 test('rejects invalid report and benchmark selections', () => {
-  assert.throws(() => buildMarketFeasibilityBridge({ ...report, currency: 'NGN' } as MarketValidationReport, inputs));
+  assert.throws(() => buildMarketFeasibilityBridge({ ...report, currency: 'NGN' } as unknown as MarketValidationReport, inputs));
   assert.throws(() => buildMarketFeasibilityBridge(report, inputs, 2));
   assert.throws(() => buildMarketFeasibilityBridge(report, inputs, -1));
 });
