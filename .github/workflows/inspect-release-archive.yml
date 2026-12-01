@@ -149,6 +149,8 @@ jobs:
           cp drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
           test -f "$SOURCE_DIR/src/db/index.ts"
           test -f "$SOURCE_DIR/src/middleware/authCore.ts"
+          test -f "$SOURCE_DIR/src/routes/gscCompetitorsRuntime.ts"
+          test -f "$SOURCE_DIR/scripts/integrate-gsc-competitor-router.mjs"
           python3 - "$SOURCE_DIR/server.ts" "$GITHUB_WORKSPACE/archive-inspection/source-normalization.log" <<'PY'
           import pathlib, sys
           source = pathlib.Path(sys.argv[1])
@@ -191,6 +193,12 @@ jobs:
             src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts \
             src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts src/routes/gscCompetitorsRuntime.ts
 
+      - name: Bundle the integrated Express server entrypoint
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        shell: bash
+        run: |
+          bunx esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile="$GITHUB_WORKSPACE/archive-inspection/server-integrated.mjs" 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/server-bundle.log"
+
       - name: Run all GSC unit and repository tests
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         run: |
@@ -211,5 +219,6 @@ jobs:
             archive-inspection/source-normalization.log
             archive-inspection/full-app-typecheck.log
             archive-inspection/gsc-tests.log
+            archive-inspection/server-bundle.log
           if-no-files-found: error
           retention-days: 7
