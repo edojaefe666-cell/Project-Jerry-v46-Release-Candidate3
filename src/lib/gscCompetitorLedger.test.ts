@@ -48,6 +48,36 @@ test('detects price and terms changes against the latest stored observation', as
   assert.equal(result.changes[0].after, 1300);
 });
 
+test('older snapshots are retained without rolling back the latest comparison baseline', async () => {
+  const repository = new InMemoryGscCompetitorObservationRepository();
+  await ingestGscCompetitorObservations(repository, [
+    observation({ id: 'latest', priceMinor: 1500, observedAt: '2026-12-01T11:50:00.000Z' })
+  ], now);
+  const result = await ingestGscCompetitorObservations(repository, [
+    observation({ id: 'late-arriving-old', priceMinor: 900, observedAt: '2026-12-01T11:10:00.000Z' })
+  ], now);
+  assert.equal(result.accepted, 1);
+  assert.deepEqual(result.changes, []);
+  assert.equal((await repository.findLatestByOfferKeys([
+    'example co|starter|ng|usd'
+  ]))[0].id, 'latest');
+  assert.equal((await repository.list()).length, 2);
+});
+
+test('same-time snapshots use the same descending ID tie-break as PostgreSQL', async () => {
+  const repository = new InMemoryGscCompetitorObservationRepository();
+  await ingestGscCompetitorObservations(repository, [
+    observation({ id: 'z-latest', priceMinor: 1500, observedAt: '2026-12-01T11:30:00.000Z' })
+  ], now);
+  const result = await ingestGscCompetitorObservations(repository, [
+    observation({ id: 'a-older-tie', priceMinor: 900, observedAt: '2026-12-01T11:30:00.000Z' })
+  ], now);
+  assert.deepEqual(result.changes, []);
+  assert.equal((await repository.findLatestByOfferKeys([
+    'example co|starter|ng|usd'
+  ]))[0].id, 'z-latest');
+});
+
 test('invalid observations are rejected without corrupting stored records', async () => {
   const repository = new InMemoryGscCompetitorObservationRepository();
   const result = await ingestGscCompetitorObservations(repository, [
