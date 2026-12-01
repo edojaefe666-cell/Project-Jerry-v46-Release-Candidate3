@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMultiPropertyGrowthPlans, createPortfolioReport, MULTI_PROPERTY_GROWTH_GUARDRAILS, type GrowthProperty } from './digitalDominancePortfolio.ts';
 
-const property=(id:string,url:string,currency='USD'):GrowthProperty=>({
+const property=(id:string,url:string):GrowthProperty=>({
  propertyId:id,
  brief:{websiteUrl:url,brand:id,industry:'Education',audience:'Independent learners and working professionals',targetMarkets:['Nigeria','United Kingdom'],languages:['en']},
  authorization:{status:'owner_verified',approvalId:'owner-approval-'+id,approvedScope:'digital-growth:manage-property'},
@@ -26,7 +26,10 @@ test('rejects missing or insufficient per-property authorization',()=>{
 test('rejects duplicate IDs, duplicate origins and insecure sites',()=>{
  assert.throws(()=>createMultiPropertyGrowthPlans([property('same-id','https://one.example'),property('same-id','https://two.example')]),/Duplicate property ID/);
  assert.throws(()=>createMultiPropertyGrowthPlans([property('brand-one','https://one.example/path'),property('brand-two','https://one.example/other')]),/Duplicate canonical website origin/);
- assert.throws(()=>createMultiPropertyGrowthPlans([property('brand-one','http://one.example')]),/HTTPS/);\n const invalid=property('brand-three','https://three.example');\n invalid.enabledSocialPlatforms=['unknown' as never];\n assert.throws(()=>createMultiPropertyGrowthPlans([invalid]),/Social platform permissions/);
+ assert.throws(()=>createMultiPropertyGrowthPlans([property('brand-one','http://one.example')]),/HTTPS/);
+ const invalid=property('brand-three','https://three.example');
+ invalid.enabledSocialPlatforms=['unknown' as never];
+ assert.throws(()=>createMultiPropertyGrowthPlans([invalid]),/Social platform permissions/);
 });
 
 test('reports keep currencies separate and prohibit duplicate property rows',()=>{
