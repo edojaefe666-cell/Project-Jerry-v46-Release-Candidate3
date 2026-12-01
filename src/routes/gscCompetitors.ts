@@ -46,6 +46,11 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     const limitValue = typeof request.query.limit === 'string'
       ? Number(request.query.limit)
       : undefined;
+    if (limitValue !== undefined && (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 1000)) {
+      response.status(400).json({ error: 'History limit must be between 1 and 1000.' });
+      return;
+    }
+
     const repository = new PostgresGscCompetitorObservationRepository(dependencies.pool, ownerUid);
     try {
       const observations = await repository.list({
@@ -59,7 +64,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       });
       response.json({ observations });
     } catch {
-      response.status(400).json({ error: 'Invalid competitor history query.' });
+      response.status(500).json({ error: 'Competitor history could not be loaded.' });
     }
   });
 
