@@ -6,8 +6,7 @@ const IMPORT = "import { gscCompetitorRouter } from './src/routes/gscCompetitors
 const APP_ANCHOR = 'const app = express();';
 const JSON_ANCHOR = "app.use(express.json({ limit: '12mb' }));";
 const MOUNT = "app.use('/api/gsc', gscCompetitorRouter);";
-const BROKEN_ASYNC_CALLBACK = 'idempotentWorkspaceCommand(uid, email, key, command, (current) => {';
-const FIXED_ASYNC_CALLBACK = 'idempotentWorkspaceCommand(uid, email, key, command, async (current) => {';
+const BROKEN_ASYNC_CALLBACK = /(idempotentWorkspaceCommand\\s*\\(\\s*uid\\s*,\\s*email\\s*,\\s*key\\s*,\\s*command\\s*,\\s*)(\\(current\\)\\s*=>\\s*\\{)/g;
 
 function count(source, value) {
   return source.split(value).length - 1;
@@ -19,13 +18,12 @@ export function integrateGscCompetitorRouter(source) {
     throw new Error('A non-empty Express server source is required.');
   }
 
-  const brokenCallbackCount = count(source, BROKEN_ASYNC_CALLBACK);
-  const fixedCallbackCount = count(source, FIXED_ASYNC_CALLBACK);
-  if (brokenCallbackCount > 1 || fixedCallbackCount > 1 || (brokenCallbackCount && fixedCallbackCount)) {
+  const brokenCallbacks = [...source.matchAll(BROKEN_ASYNC_CALLBACK)];
+  if (brokenCallbacks.length > 1) {
     throw new Error('Unexpected duplicate legacy workspace callback; refusing an unsafe repair.');
   }
-  const normalizedSource = brokenCallbackCount === 1
-    ? source.replace(BROKEN_ASYNC_CALLBACK, FIXED_ASYNC_CALLBACK)
+  const normalizedSource = brokenCallbacks.length === 1
+    ? source.replace(BROKEN_ASYNC_CALLBACK, '$1async $2')
     : source;
 
   const hasImport = normalizedSource.includes(IMPORT);
