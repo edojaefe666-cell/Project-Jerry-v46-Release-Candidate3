@@ -876,12 +876,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Log.i("JerryLifecycle", "onCreate:start")
         super.onCreate(savedInstanceState)
+        Log.i("JerryLifecycle", "onCreate:after-super")
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain("localhost")
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
+        Log.i("JerryLifecycle", "onCreate:asset-loader-ready")
 
         webView = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -984,6 +987,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        Log.i("JerryLifecycle", "onCreate:webview-configured")
+
         // WebMessageListener enforces both the trusted origin and main-frame caller.
         // Unlike addJavascriptInterface, it does not expose a callable object to every frame.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -1022,8 +1027,11 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        Log.i("JerryLifecycle", "onCreate:before-set-content-view")
         setContentView(webView)
+        Log.i("JerryLifecycle", "onCreate:after-set-content-view")
         webView.loadUrl("https://localhost/public/index.html")
+        Log.i("JerryLifecycle", "onCreate:after-load-url")
     }
 
     override fun onStart() {
