@@ -12,7 +12,8 @@ test('mounts the authenticated GSC router after JSON parsing', () => {
   const result = integrateGscCompetitorRouter(fixture);
   const parser = result.indexOf("app.use(express.json({ limit: '12mb' }));");
   const mount = result.indexOf("app.use('/api/gsc', gscCompetitorRouter);");
-  assert.ok(result.includes("import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';"));
+  const importPosition = result.indexOf("import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';");
+  assert.ok(importPosition >= 0 && importPosition < result.indexOf('const app = express();'));
   assert.ok(parser >= 0 && mount > parser);
 });
 
