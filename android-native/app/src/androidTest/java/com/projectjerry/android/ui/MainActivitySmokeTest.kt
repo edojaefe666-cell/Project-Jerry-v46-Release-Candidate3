@@ -35,11 +35,34 @@ class MainActivitySmokeTest {
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "JSON.stringify({href:location.href,title:document.title,ready:document.readyState,body:(document.body && document.body.innerText) || '',html:(document.documentElement && document.documentElement.outerHTML ? document.documentElement.outerHTML.substring(0,1600) : '')})"
+                            """
+                            (() => {
+                              if (!window.__jerrySmokeProbeStarted) {
+                                window.__jerrySmokeProbeStarted = true;
+                                window.__jerrySmokeErrors = [];
+                                window.addEventListener('error', event => window.__jerrySmokeErrors.push(String(event.message || event.error || 'resource error')));
+                                window.addEventListener('unhandledrejection', event => window.__jerrySmokeErrors.push(String(event.reason || 'unhandled rejection')));
+                                window.__jerrySmokeAssetChecks = Promise.all(Array.from(document.scripts).filter(script => script.src).map(async script => {
+                                  try { const response = await fetch(script.src); const source = await response.text(); return {src: script.src, status: response.status, ok: response.ok, bytes: source.length, preview: source.slice(0, 180)}; }
+                                  catch (error) { return {src: script.src, error: String(error)}; }
+                                }));
+                              }
+                              return JSON.stringify({
+                                href: location.href, title: document.title, ready: document.readyState,
+                                body: (document.body && document.body.innerText) || '',
+                                root: (document.getElementById('root') && document.getElementById('root').innerHTML.slice(0, 600)) || '',
+                                scripts: Array.from(document.scripts).map(script => ({src: script.src, type: script.type})),
+                                resources: performance.getEntriesByType('resource').map(entry => ({name: entry.name, duration: Math.round(entry.duration), bytes: entry.transferSize || 0})),
+                                assetChecks: window.__jerrySmokeAssetResults || null, errors: window.__jerrySmokeErrors || [],
+                                html: (document.documentElement && document.documentElement.outerHTML ? document.documentElement.outerHTML.substring(0, 1600) : '')
+                              });
+                            })()
+                            """.trimIndent()
                         ) { value ->
                             if (value != null) {
                                 diagnostics.setLength(0)
                                 diagnostics.append(value)
+                                webView?.evaluateJavascript("if (window.__jerrySmokeAssetChecks) window.__jerrySmokeAssetChecks.then(result => window.__jerrySmokeAssetResults = result)", null)
                                 if (value.contains("JERRY")) {
                                     rendered.append(value)
                                     completed.countDown()
