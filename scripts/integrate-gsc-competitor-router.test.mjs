@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { integrateGscCompetitorRouter } from './integrate-gsc-competitor-router.mjs';
+
+const fixture = `import express from 'express';
+const app = express();
+app.use(express.json({ limit: '12mb' }));
+app.get('/health', (_req, res) => res.json({ ok: true }));
+`;
+
+test('mounts the authenticated GSC router after JSON parsing', () => {
+  const result = integrateGscCompetitorRouter(fixture);
+  const parser = result.indexOf("app.use(express.json({ limit: '12mb' }));");
+  const mount = result.indexOf("app.use('/api/gsc', gscCompetitorRouter);");
+  assert.ok(result.includes("import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';"));
+  assert.ok(parser >= 0 && mount > parser);
+});
+
+test('integration is idempotent', () => {
+  const once = integrateGscCompetitorRouter(fixture);
+  assert.equal(integrateGscCompetitorRouter(once), once);
+});
+
+test('refuses a server with ambiguous or missing insertion anchors', () => {
+  assert.throws(() => integrateGscCompetitorRouter('const app = express();'), /exactly one Express app/);
+  assert.throws(() => integrateGscCompetitorRouter(fixture + "\n" + "const app = express();"), /exactly one Express app/);
+});
+
+test('refuses partial or duplicated prior integration', () => {
+  const partial = fixture + "\napp.use('/api/gsc', gscCompetitorRouter);";
+  assert.throws(() => integrateGscCompetitorRouter(partial), /partially present or duplicated/);
+  const duplicate = fixture + "\n" + "import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';";
+  assert.throws(() => integrateGscCompetitorRouter(duplicate), /partially present or duplicated/);
+});
