@@ -14,8 +14,8 @@ export default defineConfig(() => {
     },
     build: {
       // Android 10 devices ship a range of older Chromium WebViews.
-      // Keep the bundled app compatible with Chrome 74 syntax rather than
-      // Vite's moving modern-browser default.
+      // Keep the bundle aligned with Android 10; the post-build esbuild pass
+      // explicitly lowers optional chaining and other newer syntax to Chrome 74.
       target: 'chrome74',
       cssTarget: 'chrome74',
     },
