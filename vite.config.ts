@@ -6,8 +6,8 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
-    // Android 10 WebView baseline; the post-build esbuild pass also lowers newer JS syntax.
-    build: { target: 'chrome74', cssTarget: 'chrome74' },
+    // Android 10 WebView baseline: transpile syntax unsupported by older API 29 emulator WebViews.
+    build: { target: 'chrome74' },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
