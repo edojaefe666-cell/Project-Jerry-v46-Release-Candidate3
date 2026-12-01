@@ -140,6 +140,8 @@ jobs:
           cp src/lib/gsc*.ts "$SOURCE_DIR/src/lib/"
           cp src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts "$SOURCE_DIR/src/lib/"
           cp src/db/gscCompetitorObservationRepository* "$SOURCE_DIR/src/db/"
+          mkdir -p "$SOURCE_DIR/src/routes"
+          cp src/routes/gscCompetitors*.ts "$SOURCE_DIR/src/routes/"
           cp drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
           test -f "$SOURCE_DIR/src/db/index.ts"
           test -f "$SOURCE_DIR/src/middleware/authCore.ts"
@@ -173,7 +175,7 @@ jobs:
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         shell: bash
         run: |
-          bunx tsc --ignoreConfig --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --allowImportingTsExtensions --types node \
+          bunx tsc --ignoreConfig --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --allowImportingTsExtensions --esModuleInterop --types node \
             src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts \
             src/lib/gscCompetitorIntelligence.ts src/lib/gscCompetitorIntelligence.test.ts \
             src/lib/gscCompetitorLedger.ts src/lib/gscCompetitorLedger.test.ts \
@@ -181,13 +183,14 @@ jobs:
             src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
             src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
-            src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts
+            src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts \
+            src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts
 
       - name: Run all GSC unit and repository tests
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         run: |
           set -o pipefail
-          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
 
       - name: Upload compact inspection and verification reports
         uses: actions/upload-artifact@v4
