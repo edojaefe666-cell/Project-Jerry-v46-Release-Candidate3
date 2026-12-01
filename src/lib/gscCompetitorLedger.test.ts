@@ -78,6 +78,16 @@ test('same-time snapshots use the same descending ID tie-break as PostgreSQL', a
   ]))[0].id, 'z-latest');
 });
 
+test('in-memory latest lookup applies descending ID tie-break independent of insertion order', async () => {
+  const repository = new InMemoryGscCompetitorObservationRepository();
+  await repository.append([
+    observation({ id: 'a-first-in-sort', priceMinor: 900, observedAt: '2026-12-01T11:30:00.000Z' }),
+    observation({ id: 'z-last-in-sort', priceMinor: 1500, observedAt: '2026-12-01T11:30:00.000Z' })
+  ]);
+  const latest = await repository.findLatestByOfferKeys(['example co|starter|ng|usd']);
+  assert.equal(latest[0].id, 'z-last-in-sort');
+});
+
 test('invalid observations are rejected without corrupting stored records', async () => {
   const repository = new InMemoryGscCompetitorObservationRepository();
   const result = await ingestGscCompetitorObservations(repository, [
