@@ -12,6 +12,13 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      // Android 10 devices ship a range of older Chromium WebViews.
+      // Keep the bundled app compatible with Chrome 74 syntax rather than
+      // Vite's moving modern-browser default.
+      target: 'chrome74',
+      cssTarget: 'chrome74',
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
