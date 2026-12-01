@@ -1,0 +1,98 @@
+name: Inspect Jerry Release Archive
+
+on:
+  push:
+    branches:
+      - feature/global-sales-command-foundation
+    paths:
+      - '.github/workflows/inspect-release-archive.yml'
+      - 'Project-Jerry-v46-corrected-release-candidate.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+
+      - name: Verify and inspect packaged application
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="Project-Jerry-v46-corrected-release-candidate.zip"
+          test -s "$ZIP"
+          mkdir -p archive-inspection
+          sha256sum "$ZIP" | tee archive-inspection/archive-sha256.txt
+          unzip -t "$ZIP" > archive-inspection/zip-integrity.txt
+          unzip -Z1 "$ZIP" > archive-inspection/file-inventory.txt
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          archive = pathlib.Path("Project-Jerry-v46-corrected-release-candidate.zip")
+          out = pathlib.Path("archive-inspection")
+          patterns = (
+              "createPool", "new Pool", "Pool(", "DATABASE_URL",
+              "express-session", "firebase-admin", "verifyIdToken",
+              "Authorization", "req.user", "session.user", "ownerUid",
+              "owner_uid", "drizzle", "migrations"
+          )
+          with zipfile.ZipFile(archive) as z:
+              names = z.namelist()
+              report = []
+              packages = []
+              source_candidates = []
+              for name in names:
+                  lower = name.lower()
+                  if lower.endswith("package.json"):
+                      try:
+                          pkg = json.loads(z.read(name))
+                          packages.append({
+                              "path": name,
+                              "name": pkg.get("name"),
+                              "scripts": pkg.get("scripts", {}),
+                              "dependencies": {
+                                  k:v for k,v in {**pkg.get("dependencies",{}), **pkg.get("devDependencies",{})}.items()
+                                  if any(x in k.lower() for x in ("pg", "drizzle", "firebase", "express", "auth"))
+                              }
+                          })
+                      except Exception as e:
+                          report.append(f"PACKAGE_PARSE_ERROR {name}: {e}")
+                  if lower.endswith((".ts",".tsx",".js",".jsx",".mjs",".cjs",".sql")):
+                      source_candidates.append(name)
+              report.append("=== PACKAGE METADATA ===")
+              report.append(json.dumps(packages, indent=2))
+              report.append("=== RELEVANT SOURCE MATCHES (bounded excerpts) ===")
+              hits = 0
+              for name in source_candidates:
+                  try:
+                      raw = z.read(name)
+                      if len(raw) > 1_000_000:
+                          continue
+                      text = raw.decode("utf-8", errors="replace")
+                      lines = text.splitlines()
+                      selected = [(i+1,line[:400]) for i,line in enumerate(lines)
+                                  if any(p.lower() in line.lower() for p in patterns)]
+                      if selected:
+                          report.append(f"--- {name} ---")
+                          for number,line in selected[:30]:
+                              report.append(f"{number}: {line}")
+                          hits += len(selected)
+                  except Exception:
+                      continue
+              report.append(f"Total matching lines (capped per file): {hits}")
+              report.append("=== MIGRATION / DATABASE FILE CANDIDATES ===")
+              report.extend(n for n in names if any(k in n.lower() for k in ("migration","drizzle","schema","database","db/")))
+              (out / "source-runtime-inspection.txt").write_text("\n".join(report), encoding="utf-8")
+          PY
+
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-release-archive-inspection
+          path: archive-inspection/
+          if-no-files-found: error
+          retention-days: 7
