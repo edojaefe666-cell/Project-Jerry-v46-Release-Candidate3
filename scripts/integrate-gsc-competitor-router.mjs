@@ -26,7 +26,7 @@ export function integrateGscCompetitorRouter(source) {
       throw new Error('Could not safely locate the legacy async workspace callback.');
     }
     const beforeArrow = normalizedSource.slice(callbackStart, callbackArrow);
-    if (!/\\basync\\s*$/.test(beforeArrow)) {
+    if (!/\basync\s*$/.test(beforeArrow)) {
       normalizedSource = normalizedSource.slice(0, callbackArrow) + 'async ' + normalizedSource.slice(callbackArrow);
     }
   }
