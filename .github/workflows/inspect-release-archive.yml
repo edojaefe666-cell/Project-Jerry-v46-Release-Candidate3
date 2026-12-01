@@ -128,6 +128,10 @@ jobs:
               report.append(f"Total matching lines (capped per file): {hits}")
               report.append("=== MIGRATION / DATABASE FILE CANDIDATES ===")
               report.extend(n for n in names if any(k in n.lower() for k in ("migration","drizzle","schema","database","db/")))
+              server = z.read("Project-Jerry-v46/server.ts").decode("utf-8", errors="replace").splitlines()
+              context = ["Archived server.ts lines 755-775:"]
+              context.extend(f"{i+1}: {line}" for i, line in enumerate(server[754:775], start=754))
+              (out / "server-callback-context.txt").write_text("\n".join(context), encoding="utf-8")
               (out / "source-runtime-inspection.txt").write_text("\n".join(report), encoding="utf-8")
           PY
 
@@ -206,6 +210,7 @@ jobs:
           node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
 
       - name: Upload compact inspection and verification reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: jerry-release-archive-inspection
@@ -217,6 +222,7 @@ jobs:
             archive-inspection/source-runtime-inspection.txt
             archive-inspection/runtime-integration-review.txt
             archive-inspection/source-normalization.log
+            archive-inspection/server-callback-context.txt
             archive-inspection/full-app-typecheck.log
             archive-inspection/gsc-tests.log
             archive-inspection/server-bundle.log
