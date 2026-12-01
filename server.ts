@@ -1855,7 +1855,8 @@ async function startServer() {
   // Search results are source leads, not verified facts; no external actions occur.
   app.post('/api/brain/research', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
     const body = req.body as { query?: unknown };
-    if (typeof body?.query !== 'string' || !body.query.trim() || body.query.length > 500) {
+    const researchQuery = typeof body?.query === 'string' ? body.query.trim() : '';
+    if (!researchQuery || researchQuery.length > 500) {
       res.status(400).json({ error: 'Research query must contain 1–500 characters.' });
       return;
     }
@@ -1872,10 +1873,10 @@ async function startServer() {
       const ownerUid = req.user!.uid;
       const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const previousEntries = await withSharedExecutionLease(() =>
-        searchMemoryForUser(ownerUid, ownerEmail, { query: body.query, category: 'lesson', limit: 20 }));
+        searchMemoryForUser(ownerUid, ownerEmail, { query: researchQuery, category: 'lesson', limit: 20 }));
       const priorResearch = buildPriorResearchContext(previousEntries);
       const report = await runResearchIntelligence({
-        query: body.query,
+        query: researchQuery,
         signal: execution.signal,
       });
       const analysis = analyzeResearchSources(report.sources);
