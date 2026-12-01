@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { auditGscSeoPage, validateGscSeoPageSnapshot, type GscSeoPageSnapshot } from './gscSeoAuditEngine.ts';
+import { auditGscSeoPage, validateGscSeoPageSnapshot, validateGscSeoCrawlTarget, type GscSeoPageSnapshot } from './gscSeoAuditEngine.ts';
 
 const now = Date.parse('2026-12-01T12:00:00.000Z');
 
@@ -93,4 +93,22 @@ test('flags stale snapshots and cross-origin canonical URLs for manual verificat
   assert.ok(codes.has('stale_snapshot'));
   assert.ok(codes.has('cross_origin_canonical'));
   assert.equal(audit.executionAuthorized, false);
+});
+
+
+test('crawl target policy rejects local hosts, IP literals and nonstandard ports', () => {
+  for (const target of [
+    'https://localhost/admin',
+    'https://service.internal/data',
+    'https://127.0.0.1/',
+    'https://[::1]/',
+    'https://example.com:8443/'
+  ]) {
+    assert.throws(() => validateGscSeoCrawlTarget(target));
+  }
+});
+
+test('crawl target policy normalizes fragments but does not claim DNS safety', () => {
+  const { validateGscSeoCrawlTarget } = requireSeoPolicy();
+  assert.equal(validateGscSeoCrawlTarget('https://example.com/page#section').href, 'https://example.com/page');
 });
