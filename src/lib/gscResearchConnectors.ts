@@ -3,7 +3,7 @@ import type { GscResearchSource, GscSourceKind } from './gscResearchSourceRegist
 export interface GscConnectorDefinition {
   id: string;
   publisher: string;
-  kind: GscResearchSourceKind;
+  kind: GscSourceKind;
   allowedHosts: readonly string[];
   /** Provider-specific retrieval is injected; this module never performs network I/O. */
   retrieve: (request: GscConnectorRequest) => Promise<readonly GscConnectorDocument[]>;
