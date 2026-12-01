@@ -25,6 +25,10 @@ function observation(id: string, observedAt = '2026-12-01T11:00:00.000Z'): GscCo
 test('PostgreSQL migration, tenant isolation, ordering and atomic rollback', async () => {
   const pool = createPool();
   try {
+    const providerMigration = await pool.query<{ exists: boolean }>(
+      "SELECT to_regclass('public.jerry_provider_daily_operations') IS NOT NULL AS exists"
+    );
+    assert.equal(providerMigration.rows[0]?.exists, true, 'migration 0015 should be applied before GSC migration 0016');
     await pool.query('DROP TABLE IF EXISTS jerry_gsc_competitor_observations CASCADE');
     const migration = await fs.readFile(migrationPath, 'utf8');
     await pool.query(migration);
