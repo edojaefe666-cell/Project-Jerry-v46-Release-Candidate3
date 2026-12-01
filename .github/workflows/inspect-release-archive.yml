@@ -230,10 +230,12 @@ jobs:
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test_password
           SQL_DB_NAME: jerry_gsc_test
+          SQL_ADMIN_USER: jerry_test
+          SQL_ADMIN_PASSWORD: jerry_test_password
         shell: bash
         run: |
           set -o pipefail
-          bun run db:migrate 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/application-migrations.log"
+          bun run db:test:push 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/application-migrations.log"
 
       - name: Run packaged application test suite against ephemeral PostgreSQL
         working-directory: archive-inspection/extracted/Project-Jerry-v46
