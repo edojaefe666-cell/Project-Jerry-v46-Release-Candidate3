@@ -66,7 +66,7 @@ test('persists owner/property-bound challenge with hash only and returns DNS ins
   assert.equal(result.instructions.recordType, 'TXT');
   assert.equal(state.challenge.token_sha256.length, 64);
   assert.equal('recordValue' in state.challenge, false);
-  assert.ok(state.statements.some(sql => sql.includes('CREATE TABLE IF NOT EXISTS jerry_domain_verification_challenges')));
+  assert.equal(state.statements.some(sql => sql.includes('CREATE TABLE') || sql.includes('CREATE INDEX')), false);
 });
 
 test('atomically consumes exact TXT proof and stores verified property ownership', async () => {
