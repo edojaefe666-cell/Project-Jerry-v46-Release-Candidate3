@@ -512,7 +512,7 @@ async function startServer() {
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const signature = req.header('x-jerry-device-signature') ?? '';
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     const rawBody = req.rawBody;
     const hasTransferEncoding = Boolean(req.headers['transfer-encoding']);
@@ -560,7 +560,7 @@ async function startServer() {
   // device whose signing key created the one-use request challenge.
   app.post('/api/memory/key-envelopes', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     if (!proofChallenge || proofChallenge.method !== 'POST' ||
@@ -626,7 +626,7 @@ async function startServer() {
 
   app.get('/api/memory/key-envelopes/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     const keyVersion = Number(req.params.keyVersion);
@@ -868,7 +868,7 @@ async function startServer() {
       return;
     }
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     if (!proofChallenge || proofChallenge.method !== 'POST' ||
@@ -1065,7 +1065,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const challenge = await getDeviceApprovalChallengeForUser(ownerUid, ownerEmail, body.challengeId);
       if (!challenge || !challenge.approverSigningPublicKey) {
         res.status(409).json({ error: 'Approval challenge is missing, expired, consumed, or no longer valid.' });
@@ -1128,7 +1128,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const challenge = await getFirstDeviceBootstrapChallenge(ownerUid, ownerEmail, body.challengeId);
       if (!challenge?.approverSigningPublicKey) {
         res.status(409).json({ error: 'First-device challenge is missing, expired, consumed, or bootstrap is no longer available.' });
@@ -1205,7 +1205,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const metadata = await getStorageObjectByIdForUser(ownerUid, ownerEmail, objectId);
       if (!metadata) {
         res.status(404).json({ error: 'File not found.' });
@@ -1823,7 +1823,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
       const ownerActor = { kind: 'owner' as const, id: tenantId, displayName: ownerEmail };
       const agent = createOwnerRegisteredAgent({
@@ -1870,7 +1870,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const previousEntries = await withSharedExecutionLease(() =>
         searchMemoryForUser(ownerUid, ownerEmail, { query: body.query, category: 'lesson', limit: 20 }));
       const priorResearch = buildPriorResearchContext(previousEntries);
@@ -1947,7 +1947,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
       const preparedBrain = await prepareTenantBrainRequest(
         { message: body.prompt },
