@@ -6,6 +6,8 @@ const IMPORT = "import { gscCompetitorRouter } from './src/routes/gscCompetitors
 const APP_ANCHOR = 'const app = express();';
 const JSON_ANCHOR = "app.use(express.json({ limit: '12mb' }));";
 const MOUNT = "app.use('/api/gsc', gscCompetitorRouter);";
+const BROKEN_ASYNC_CALLBACK = 'idempotentWorkspaceCommand(uid, email, key, command, (current) => {';
+const FIXED_ASYNC_CALLBACK = 'idempotentWorkspaceCommand(uid, email, key, command, async (current) => {';
 
 function count(source, value) {
   return source.split(value).length - 1;
@@ -17,20 +19,29 @@ export function integrateGscCompetitorRouter(source) {
     throw new Error('A non-empty Express server source is required.');
   }
 
-  const hasImport = source.includes(IMPORT);
-  const hasMount = source.includes(MOUNT);
+  const brokenCallbackCount = count(source, BROKEN_ASYNC_CALLBACK);
+  const fixedCallbackCount = count(source, FIXED_ASYNC_CALLBACK);
+  if (brokenCallbackCount > 1 || fixedCallbackCount > 1 || (brokenCallbackCount && fixedCallbackCount)) {
+    throw new Error('Unexpected duplicate legacy workspace callback; refusing an unsafe repair.');
+  }
+  const normalizedSource = brokenCallbackCount === 1
+    ? source.replace(BROKEN_ASYNC_CALLBACK, FIXED_ASYNC_CALLBACK)
+    : source;
+
+  const hasImport = normalizedSource.includes(IMPORT);
+  const hasMount = normalizedSource.includes(MOUNT);
   if (hasImport || hasMount) {
-    if (hasImport && hasMount && count(source, IMPORT) === 1 && count(source, MOUNT) === 1) {
-      return source;
+    if (hasImport && hasMount && count(normalizedSource, IMPORT) === 1 && count(normalizedSource, MOUNT) === 1) {
+      return normalizedSource;
     }
     throw new Error('GSC router integration is partially present or duplicated; refusing an unsafe patch.');
   }
 
-  if (count(source, APP_ANCHOR) !== 1 || count(source, JSON_ANCHOR) !== 1) {
+  if (count(normalizedSource, APP_ANCHOR) !== 1 || count(normalizedSource, JSON_ANCHOR) !== 1) {
     throw new Error('Expected exactly one Express app and JSON middleware anchor; server layout needs review.');
   }
 
-  const withImport = `${IMPORT}\n${source}`;
+  const withImport = `${IMPORT}\n${normalizedSource}`;
   return withImport.replace(JSON_ANCHOR, `${JSON_ANCHOR}\n${MOUNT}`);
 }
 
