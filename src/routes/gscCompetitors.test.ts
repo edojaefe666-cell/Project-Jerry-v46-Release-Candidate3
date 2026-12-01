@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { createServer, type AddressInfo } from 'node:http';
+import test from 'node:test';
+import express, { type RequestHandler } from 'express';
+import type { AuthRequest } from '../middleware/authCore.ts';
+import { createGscCompetitorRouter } from './gscCompetitors.ts';
+
+type QueryRecord = { sql: string; values: unknown[] };
+
+class FakePool {
+  readonly queries: QueryRecord[] = [];
+  readonly transactionQueries: QueryRecord[] = [];
+
+  async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
+    this.queries.push({ sql, values });
+    return { rows: [] as Row[] };
+  }
+
+  async connect() {
+    return {
+      query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
+        this.transactionQueries.push({ sql, values });
+        return { rows: [] as Row[] };
+      },
+      release: () => undefined
+    };
+  }
+}
+
+async function withApi(
+  pool: FakePool,
+  auth: RequestHandler,
+  run: (baseUrl: string) => Promise<void>
+): Promise<void> {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/gsc', createGscCompetitorRouter({
+    pool,
+    requireAuth: auth,
+    now: () => Date.parse('2026-12-01T12:00:00.000Z')
+  }));
+  const server = createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+const verifiedOwnerAuth: RequestHandler = (request, _response, next) => {
+  (request as AuthRequest).user = { uid: 'firebase-owner-123' } as NonNullable<AuthRequest['user']>;
+  next();
+};
+
+test('competitor history derives tenant scope from verified principal, not query parameters', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/competitors?ownerUid=attacker&limit=20`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { observations: [] });
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.match(pool.queries[0].sql, /owner_uid=\$1/);
+});
+
+test('observation ingestion ignores a forged body owner UID and cannot authorize execution', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/competitors/observations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ownerUid: 'attacker',
+        observations: [{
+          id: 'obs-1',
+          competitorName: 'Example competitor',
+          offerName: 'Example software',
+          countryCode: 'US',
+          currency: 'USD',
+          priceMinor: 1200,
+          salesModel: 'direct_digital',
+          sourceUrl: 'https://example.com/pricing',
+          observedAt: '2026-12-01T11:00:00.000Z',
+          availability: 'available',
+          eligibleCountryCodes: ['US']
+        }]
+      })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { accepted: number; executionAuthorized: boolean };
+    assert.equal(payload.accepted, 1);
+    assert.equal(payload.executionAuthorized, false);
+  });
+  const insert = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_competitor_observations'));
+  assert.ok(insert);
+  assert.equal(insert.values[0], 'firebase-owner-123');
+});
+
+test('router rejects requests without an authenticated Firebase principal', async () => {
+  const pool = new FakePool();
+  const noPrincipal: RequestHandler = (_request, _response, next) => next();
+  await withApi(pool, noPrincipal, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/competitors`);
+    assert.equal(response.status, 401);
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
+test('router rejects oversized observation batches before database access', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/competitors/observations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ observations: Array.from({ length: 101 }, (_, index) => ({ id: String(index) })) })
+    });
+    assert.equal(response.status, 400);
+  });
+  assert.equal(pool.queries.length, 0);
+  assert.equal(pool.transactionQueries.length, 0);
+});
