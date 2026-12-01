@@ -1,8 +1,8 @@
 import {
   gscCompetitorOfferKey,
   type GscCompetitorObservationRepository
-} from './gscCompetitorLedger.ts';
-import type { GscCompetitorOfferObservation } from './gscCompetitorIntelligence.ts';
+} from '../lib/gscCompetitorLedger.ts';
+import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 
 type QueryResult<Row> = { rows: Row[] };
 type Queryable = {
