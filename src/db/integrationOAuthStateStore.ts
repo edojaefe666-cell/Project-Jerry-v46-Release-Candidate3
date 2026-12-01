@@ -3,7 +3,8 @@ import {
   encryptIntegrationCredential, decryptIntegrationCredential,
   type IntegrationCredentialContext, type EncryptedIntegrationCredential,
 } from '../lib/integrationCredentialCrypto.ts';
-import { OAUTH_READ_ONLY_SCOPES, type OAuthPkceMaterial } from '../lib/integrationOAuthState.ts';
+import { createHash } from 'node:crypto';
+import { OAUTH_READ_ONLY_SCOPES, sha256Hex, type OAuthPkceMaterial } from '../lib/integrationOAuthState.ts';
 
 type QueryResult = { rows: any[]; rowCount?: number | null };
 type QueryClient = { query: (sql: string, params?: unknown[]) => Promise<QueryResult>; release: () => void };
@@ -12,7 +13,13 @@ const pool = createPool();
 
 function validateMaterial(material: OAuthPkceMaterial): void {
   const allowed = OAUTH_READ_ONLY_SCOPES[material.context.provider];
-  if (!allowed || !material.scopes.length || material.scopes.some(scope => !allowed.includes(scope)) ||
+  const expectedChallenge = typeof material.codeVerifier === 'string'
+    ? createHash('sha256').update(material.codeVerifier, 'ascii').digest('base64url') : '';
+  if (!allowed || typeof material.state !== 'string' || material.state.length < 32 ||
+      typeof material.nonce !== 'string' || material.nonce.length < 32 ||
+      typeof material.codeVerifier !== 'string' || !/^[A-Za-z0-9_-]{43,128}$/.test(material.codeVerifier) ||
+      material.stateSha256 !== sha256Hex(material.state) || material.nonceSha256 !== sha256Hex(material.nonce) ||
+      material.codeChallenge !== expectedChallenge || !material.scopes.length || material.scopes.some(scope => !allowed.includes(scope)) ||
       new Set(material.scopes).size !== material.scopes.length ||
       !/^[a-f0-9]{64}$/.test(material.stateSha256) ||
       !/^[a-f0-9]{64}$/.test(material.nonceSha256) ||
@@ -72,7 +79,6 @@ export async function consumeOAuthState(input: {
   const client = await database.connect();
   try {
     await client.query('BEGIN');
-    const { createHash } = await import('node:crypto');
     const stateHash = createHash('sha256').update(input.rawState, 'utf8').digest('hex');
     const result = await client.query(
       `SELECT * FROM jerry_integration_oauth_states
