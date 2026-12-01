@@ -19,7 +19,8 @@
     "db:migrate": "node --import tsx scripts/apply-sql-migrations.ts",
     "check:release-lock": "node scripts/check-release-lock-consistency.mjs",
     "test:digital-portfolio": "node --import tsx --test src/lib/digitalDominancePortfolio.test.ts",
-    "test:digital-brain": "node --import tsx --test src/lib/digitalDominanceBrain.test.ts",\n  "test:digital-domain-verification": "node --import tsx --test src/lib/digitalDominanceDomainVerification.test.ts"
+    "test:digital-brain": "node --import tsx --test src/lib/digitalDominanceBrain.test.ts",
+    "test:digital-domain-verification": "node --import tsx --test src/lib/digitalDominanceDomainVerification.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
