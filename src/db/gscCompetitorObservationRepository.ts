@@ -9,7 +9,7 @@ type Queryable = {
   query<Row = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
 };
 type PgClient = Queryable & { release(): void };
-type PgPool = Queryable & { connect(): Promise<PgClient> };
+export type GscPostgresPool = Queryable & { connect(): Promise<PgClient> };
 
 type StoredRow = { payload: GscCompetitorOfferObservation };
 
@@ -26,7 +26,7 @@ function requireOwnerUid(value: string): string {
 export class PostgresGscCompetitorObservationRepository implements GscCompetitorObservationRepository {
   private readonly ownerUid: string;
 
-  constructor(private readonly pool: PgPool, ownerUid: string) {
+  constructor(private readonly pool: GscPostgresPool, ownerUid: string) {
     if (!pool || typeof pool.connect !== 'function') throw new Error('A PostgreSQL pool is required.');
     this.ownerUid = requireOwnerUid(ownerUid);
   }
