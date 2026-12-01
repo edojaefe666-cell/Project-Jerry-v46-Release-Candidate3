@@ -5,8 +5,12 @@ import { createResearchIntelligenceVerificationSuite } from './researchIntellige
 import type { ISODateTime, UUID } from './orchestration/model.ts';
 
 test('Research Intelligence trusted suite produces signed passing evidence', async () => {
+  const suite = createResearchIntelligenceVerificationSuite();
+  // Execute the deterministic contract directly first so a fixture failure
+  // retains its actionable reason instead of becoming only a failed digest.
+  await suite.run(new AbortController().signal);
   const result = await runTrustedCapabilitySuite({
-    suite: createResearchIntelligenceVerificationSuite(),
+    suite,
     tenantId: '11111111-1111-4111-8111-111111111111' as UUID,
     agentId: '22222222-2222-4222-8222-222222222222' as UUID,
     verifierSecret: 'research-specialist-test-secret-at-least-32-bytes',
