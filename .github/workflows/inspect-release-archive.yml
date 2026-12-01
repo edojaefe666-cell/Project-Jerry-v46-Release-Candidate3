@@ -21,7 +21,21 @@ permissions:
 jobs:
   inspect-and-verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jerry_test
+          POSTGRES_PASSWORD: jerry_test_password
+          POSTGRES_DB: jerry_gsc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jerry_test -d jerry_gsc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout exact branch revision
         uses: actions/checkout@v4
@@ -194,7 +208,7 @@ jobs:
             src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
             src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
-            src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts \
+            src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts src/db/gscCompetitorObservationRepository.pg.integration.test.ts \
             src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts src/routes/gscCompetitorsRuntime.ts
 
       - name: Bundle the integrated Express server entrypoint
@@ -208,6 +222,18 @@ jobs:
         run: |
           set -o pipefail
           node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+
+      - name: Run real PostgreSQL migration and repository integration test
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test_password
+          SQL_DB_NAME: jerry_gsc_test
+        shell: bash
+        run: |
+          set -o pipefail
+          node --import tsx --test src/db/gscCompetitorObservationRepository.pg.integration.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/postgres-tests.log"
 
       - name: Upload compact inspection and verification reports
         if: always()
@@ -225,6 +251,7 @@ jobs:
             archive-inspection/server-callback-context.txt
             archive-inspection/full-app-typecheck.log
             archive-inspection/gsc-tests.log
+            archive-inspection/postgres-tests.log
             archive-inspection/server-bundle.log
           if-no-files-found: error
           retention-days: 7
