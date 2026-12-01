@@ -11,6 +11,7 @@ on:
       - 'src/db/gscCompetitorObservationRepository*'
       - 'src/routes/gscCompetitors*.ts'
       - 'src/routes/gscCompetitorsRuntime.ts'
+      - 'scripts/integrate-gsc-competitor-router*'
       - 'drizzle/0016_global_sales_competitor_ledger.sql'
   workflow_dispatch:
 
@@ -129,6 +130,7 @@ jobs:
               report.extend(n for n in names if any(k in n.lower() for k in ("migration","drizzle","schema","database","db/")))
               (out / "source-runtime-inspection.txt").write_text("\n".join(report), encoding="utf-8")
           PY
+          node "$SOURCE_DIR/scripts/integrate-gsc-competitor-router.mjs" "$SOURCE_DIR/server.ts"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -144,6 +146,7 @@ jobs:
           cp src/db/gscCompetitorObservationRepository* "$SOURCE_DIR/src/db/"
           mkdir -p "$SOURCE_DIR/src/routes"
           cp src/routes/gscCompetitors*.ts src/routes/gscCompetitorsRuntime.ts "$SOURCE_DIR/src/routes/"
+          cp scripts/integrate-gsc-competitor-router* "$SOURCE_DIR/scripts/"
           cp drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
           test -f "$SOURCE_DIR/src/db/index.ts"
           test -f "$SOURCE_DIR/src/middleware/authCore.ts"
@@ -192,7 +195,7 @@ jobs:
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         run: |
           set -o pipefail
-          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
 
       - name: Upload compact inspection and verification reports
         uses: actions/upload-artifact@v4
