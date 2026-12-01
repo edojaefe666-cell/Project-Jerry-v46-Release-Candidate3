@@ -1,4 +1,4 @@
-import type { GscResearchSource, GscResearchSourceKind } from './gscResearchSourceRegistry.ts';
+import type { GscResearchSource, GscSourceKind } from './gscResearchSourceRegistry.ts';
 
 export interface GscConnectorDefinition {
   id: string;
@@ -71,6 +71,7 @@ function normalizeDocument(
   doc: GscConnectorDocument,
   now: number
 ): GscNormalizedResearchItem | GscConnectorFailure {
+  if (!doc || typeof doc !== 'object') return { providerId: provider.id, reason: 'invalid_document' };
   let url: URL;
   try {
     url = new URL(doc.url);
