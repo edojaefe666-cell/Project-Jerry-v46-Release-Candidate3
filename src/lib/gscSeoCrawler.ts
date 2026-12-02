@@ -128,7 +128,7 @@ export async function crawlGscSeoPage(
       throw new Error(`Crawler requires HTTP 200; received ${response.statusCode}.`);
     }
     const contentType = header(response.headers, 'content-type') ?? '';
-    if (!/^text\/(?:html|xhtml\+xml)(?:\s*;|$)/i.test(contentType.trim())) {
+    if (!/^(?:text\\/html|application\\/xhtml\\+xml)(?:\\s*;|$)/i.test(contentType.trim())) {
       throw new Error('Crawler accepts HTML content types only.');
     }
     const declaredLength = header(response.headers, 'content-length');
