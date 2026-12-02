@@ -118,7 +118,7 @@ run_instrumentation_class() {
     return 1
   fi
   if grep -q 'FAILURES!!!' "$output_file" ||
-     ! grep -Eq '^OK \\([0-9]+ tests?\\)$' "$output_file"; then
+     ! grep -Eq '^OK \([0-9]+ tests?\)$' "$output_file"; then
     echo "Instrumentation class did not report a complete passing JUnit summary: $class_name"
     cat "$output_file"
     adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
