@@ -46,6 +46,7 @@ test('persists only hashes and an encrypted verifier, then consumes once for exa
   await assert.rejects(() => persistOAuthState({ material, authenticatedOwnerUid: 'owner-b', database: database as never }), /authenticated owner/);
   assert.equal(state.row, undefined);
   await persistOAuthState({ material, authenticatedOwnerUid: 'owner-a', database: database as never });
+  assert.ok(state.row, 'OAuth state row must be persisted');
   assert.equal(state.row.state_sha256, material.stateSha256);
   assert.equal(state.row.nonce_sha256, material.nonceSha256);
   assert.equal(state.row.verifier_ciphertext.includes(material.codeVerifier), false);
