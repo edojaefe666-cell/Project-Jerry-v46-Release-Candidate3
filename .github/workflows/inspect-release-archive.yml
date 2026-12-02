@@ -209,6 +209,7 @@ jobs:
             src/lib/gscDailyOpportunityEngine.ts src/lib/gscDailyOpportunityEngine.test.ts \
             src/lib/gscSeoAuditEngine.ts src/lib/gscSeoAuditEngine.test.ts \
             src/lib/gscSeoCrawlPolicy.ts src/lib/gscSeoCrawlPolicy.test.ts \
+            src/lib/gscSeoDnsPolicy.ts src/lib/gscSeoDnsPolicy.test.ts \
             src/lib/gscSocialContentEngine.ts src/lib/gscSocialContentEngine.test.ts \
             src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
@@ -226,7 +227,7 @@ jobs:
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         run: |
           set -o pipefail
-          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscSeoAuditEngine.test.ts src/lib/gscSeoCrawlPolicy.test.ts src/lib/gscSocialContentEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscSeoAuditEngine.test.ts src/lib/gscSeoCrawlPolicy.test.ts src/lib/gscSeoDnsPolicy.test.ts src/lib/gscSocialContentEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
 
       - name: Apply packaged application SQL migrations to ephemeral PostgreSQL
         working-directory: archive-inspection/extracted/Project-Jerry-v46
