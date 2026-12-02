@@ -89,6 +89,10 @@ test('unsupported key versions fail closed', () => {
 });
 
 test('versioned keyring decrypts retained old versions and encrypts with the active version', () => {
+  const previousKey = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
+  const previousVersion = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION;
+  const previousKeyring = process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
+  try {
   const oldKey = randomBytes(32);
   const newKey = randomBytes(32);
   process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = JSON.stringify({
@@ -110,9 +114,18 @@ test('versioned keyring decrypts retained old versions and encrypts with the act
     2: newKey.toString('base64url'),
   });
   assert.throws(() => decryptIntegrationCredential(context, oldEnvelope), /key version is unavailable/);
+  } finally {
+    if (previousKey === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY; else process.env.JERRY_INTEGRATION_ENCRYPTION_KEY = previousKey;
+    if (previousVersion === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION; else process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = previousVersion;
+    if (previousKeyring === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING; else process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = previousKeyring;
+  }
 });
 
 test('malformed keyrings and missing active versions fail closed', () => {
+  const previousKey = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
+  const previousVersion = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION;
+  const previousKeyring = process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
+  try {
   process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = '{not-json';
   process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '1';
   delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
@@ -122,4 +135,9 @@ test('malformed keyrings and missing active versions fail closed', () => {
     2: randomBytes(32).toString('base64url'),
   });
   assert.throws(() => encryptIntegrationCredential(context, 'secret'), /key version is unavailable/);
+  } finally {
+    if (previousKey === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY; else process.env.JERRY_INTEGRATION_ENCRYPTION_KEY = previousKey;
+    if (previousVersion === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION; else process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = previousVersion;
+    if (previousKeyring === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING; else process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = previousKeyring;
+  }
 });
