@@ -46,10 +46,11 @@ test('persists only hashes and an encrypted verifier, then consumes once for exa
   await assert.rejects(() => persistOAuthState({ material, authenticatedOwnerUid: 'owner-b', database: database as never }), /authenticated owner/);
   assert.equal(state.row, undefined);
   await persistOAuthState({ material, authenticatedOwnerUid: 'owner-a', database: database as never });
-  assert.ok(state.row, 'OAuth state row must be persisted');
-  assert.equal(state.row.state_sha256, material.stateSha256);
-  assert.equal(state.row.nonce_sha256, material.nonceSha256);
-  assert.equal(state.row.verifier_ciphertext.includes(material.codeVerifier), false);
+  const persistedRow = (state as unknown as { row?: Record<string, any> }).row;
+  assert.ok(persistedRow, 'OAuth state row must be persisted');
+  assert.equal(persistedRow.state_sha256, material.stateSha256);
+  assert.equal(persistedRow.nonce_sha256, material.nonceSha256);
+  assert.equal(persistedRow.verifier_ciphertext.includes(material.codeVerifier), false);
   const consumed = await consumeOAuthState({ rawState: material.state, authenticatedOwnerUid: 'owner-a',
     context: { provider: 'google_search_console', integrationId: 'integration_123' },
     exactRedirectUri: material.redirectUri, now: 1_800_000_000_001, database: database as never });
