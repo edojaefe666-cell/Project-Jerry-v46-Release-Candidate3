@@ -132,12 +132,12 @@ run_instrumentation_class() {
   fi
   instrumentation_output="$(cat "$instrumentation_log")"
   rm -f "$instrumentation_log"
-  if printf '%s\\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
+  if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
     echo "Android instrumentation reported failures in $test_class."
     adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
     return 1
   fi
-  if ! printf '%s\\n' "$instrumentation_output" | grep -Eq '^OK \\([0-9]+ tests?\\)$'; then
+  if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
     echo "Android instrumentation did not report a complete passing summary for $test_class."
     return 1
   fi
