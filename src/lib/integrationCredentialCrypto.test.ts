@@ -16,6 +16,8 @@ const context: IntegrationCredentialContext = {
 function withKey(run: () => void): void {
   const previousKey = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
   const previousVersion = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION;
+  const previousKeyring = process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
+  delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
   process.env.JERRY_INTEGRATION_ENCRYPTION_KEY = randomBytes(32).toString('base64url');
   process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '1';
   try {
@@ -25,6 +27,8 @@ function withKey(run: () => void): void {
     else process.env.JERRY_INTEGRATION_ENCRYPTION_KEY = previousKey;
     if (previousVersion === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION;
     else process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = previousVersion;
+    if (previousKeyring === undefined) delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
+    else process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = previousKeyring;
   }
 }
 
@@ -63,6 +67,8 @@ test('credential ciphertext authentication rejects tampering', () => {
 test('missing key configuration fails closed', () => {
   const previousKey = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
   const previousVersion = process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION;
+  const previousKeyring = process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
+  delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING;
   delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
   delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION;
   try {
@@ -70,6 +76,7 @@ test('missing key configuration fails closed', () => {
   } finally {
     if (previousKey !== undefined) process.env.JERRY_INTEGRATION_ENCRYPTION_KEY = previousKey;
     if (previousVersion !== undefined) process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = previousVersion;
+    if (previousKeyring !== undefined) process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = previousKeyring;
   }
 });
 
@@ -79,4 +86,40 @@ test('unsupported key versions fail closed', () => {
     process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '2';
     assert.throws(() => decryptIntegrationCredential(context, envelope), /key version is unavailable/);
   });
+});
+
+test('versioned keyring decrypts retained old versions and encrypts with the active version', () => {
+  const oldKey = randomBytes(32);
+  const newKey = randomBytes(32);
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = JSON.stringify({
+    1: oldKey.toString('base64url'),
+    2: newKey.toString('base64url'),
+  });
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '1';
+  delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
+  const oldEnvelope = encryptIntegrationCredential(context, 'older-secret');
+  assert.equal(oldEnvelope.keyVersion, 1);
+
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '2';
+  const newEnvelope = encryptIntegrationCredential(context, 'new-secret');
+  assert.equal(newEnvelope.keyVersion, 2);
+  assert.equal(decryptIntegrationCredential(context, oldEnvelope), 'older-secret');
+  assert.equal(decryptIntegrationCredential(context, newEnvelope), 'new-secret');
+
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = JSON.stringify({
+    2: newKey.toString('base64url'),
+  });
+  assert.throws(() => decryptIntegrationCredential(context, oldEnvelope), /key version is unavailable/);
+});
+
+test('malformed keyrings and missing active versions fail closed', () => {
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = '{not-json';
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '1';
+  delete process.env.JERRY_INTEGRATION_ENCRYPTION_KEY;
+  assert.throws(() => encryptIntegrationCredential(context, 'secret'), /keyring JSON is invalid/);
+
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEYRING = JSON.stringify({
+    2: randomBytes(32).toString('base64url'),
+  });
+  assert.throws(() => encryptIntegrationCredential(context, 'secret'), /key version is unavailable/);
 });
