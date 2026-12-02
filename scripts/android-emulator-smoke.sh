@@ -43,26 +43,34 @@ if [[ "$package_manager_ready" != "true" ]]; then
   exit 1
 fi
 
-# Gradle runs while the emulator is alive and can coincide with delayed
-# system-service startup on constrained API 29 images. Re-check Package
-# Manager immediately before installs, not only once before the build.
+# Require three consecutive healthy package/storage probes. API 29 images can
+# briefly list packages while PackageManagerInternal is still unavailable,
+# causing PackageInstaller to crash during APK staging.
 wait_for_package_manager() {
-  local attempt package_list
+  local attempt package_list stable=0
   for attempt in $(seq 1 60); do
     package_list="$(adb_safe shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
     if printf '%s\n' "$package_list" | grep -q '^package:' &&
-       adb_safe shell pm path android >/dev/null 2>&1; then
-      echo "Package Manager is ready (attempt $attempt)."
-      return 0
+       adb_safe shell pm path android >/dev/null 2>&1 &&
+       adb_safe shell dumpsys mount >/dev/null 2>&1; then
+      stable=$((stable + 1))
+      if [[ "$stable" -ge 3 ]]; then
+        echo "Package Manager and storage services are stable (3 probes; attempt $attempt)."
+        return 0
+      fi
+    else
+      stable=0
     fi
-    echo "Waiting for Package Manager after emulator activity (attempt $attempt/60)..."
-    sleep 3
+    echo "Waiting for stable Package Manager/storage services (attempt $attempt/60)..."
+    sleep 5
   done
-  echo "Package Manager is unavailable; collecting focused diagnostics."
+  echo "Package Manager/storage services did not stabilize; collecting diagnostics."
   adb_safe devices -l || true
   adb_safe shell getprop sys.boot_completed || true
   adb_safe shell service check package || true
-  adb logcat -d -t 500 | grep -i -E 'PackageManager|system_server|FATAL EXCEPTION|am_crash' | tail -n 100 || true
+  adb_safe shell service check mount || true
+  adb_safe shell dumpsys activity services 2>&1 | tail -n 100 || true
+  adb logcat -d -t 1200 | grep -i -E 'PackageManager|PackageInstaller|StorageManager|system_server|FATAL EXCEPTION|am_crash' | tail -n 180 || true
   return 1
 }
 
@@ -90,37 +98,46 @@ install_with_retry() {
 
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-# The Android shell can return exit code 0 even when instrumentation reports
-# JUnit failures. Inspect the runner output explicitly so a red test cannot
-# be hidden behind a successful adb process exit code.
-# Instrumentation includes Android Keystore/ECDH/AES-GCM integration tests.
-# Allow more than the generic 45-second ADB probe timeout, and stream output
-# so a slow or wedged test reports its last visible progress in CI.
-instrumentation_log="$(mktemp)"
-if ! timeout --foreground 240s adb shell am instrument -w \
-  com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
-  echo "Android instrumentation command failed or exceeded its 240-second limit."
-  cat "$instrumentation_log"
-  echo "Focused WebView, app-process and Android runtime diagnostics:"
-  adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
-  adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
-  adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-  adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager' | tail -n 260 || true
-  rm -f "$instrumentation_log"
-  exit 1
-fi
-instrumentation_output="$(cat "$instrumentation_log")"
-rm -f "$instrumentation_log"
-if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
-  echo "Android instrumentation reported one or more failed tests."
-  echo "Focused WebView and application diagnostics:"
-  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
-  exit 1
-fi
-if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
-  echo "Android instrumentation did not report a complete passing test summary."
-  exit 1
-fi
+# Run each test class separately. A single instrumentation process made the
+# WebView startup test compete with native Keystore tests and obscured which
+# test stalled. Keep strict per-class timeouts and preserve diagnostics.
+run_instrumentation_class() {
+  local class_name="$1" timeout_seconds="$2" label="$3"
+  local output_file
+  output_file="$(mktemp)"
+  echo "Running Android instrumentation class: $class_name (timeout ${timeout_seconds}s)"
+  if ! timeout --foreground "${timeout_seconds}s" adb shell am instrument -w -e class "$class_name" \
+    com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
+    echo "Instrumentation class failed or timed out: $class_name"
+    echo "Focused device diagnostics:"
+    adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
+    adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
+    adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
+    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore' | tail -n 300 || true
+    rm -f "$output_file"
+    return 1
+  fi
+  if grep -q 'FAILURES!!!' "$output_file" ||
+     ! grep -Eq '^OK \([0-9]+ tests?\)$' "$output_file"; then
+    echo "Instrumentation class did not report a complete passing JUnit summary: $class_name"
+    cat "$output_file"
+    adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
+    rm -f "$output_file"
+    return 1
+  fi
+  echo "Instrumentation class passed: $label"
+  rm -f "$output_file"
+}
+
+run_instrumentation_class \
+  com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest 120 \
+  "device memory exchange keystore"
+run_instrumentation_class \
+  com.projectjerry.android.security.DeviceSigningKeyStoreTest 120 \
+  "device signing keystore"
+run_instrumentation_class \
+  com.projectjerry.android.ui.MainActivitySmokeTest 180 \
+  "bundled Jerry WebView UI"
 
 launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
   printf '%s\n' "$launch_output"
