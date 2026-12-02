@@ -85,7 +85,7 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 45 seconds. WebView state: $diagnostics",
+                "Jerry's bundled React UI did not render within 120 seconds. WebView state: $diagnostics",
                 completed.await(125, TimeUnit.SECONDS),
             )
             assertTrue(
