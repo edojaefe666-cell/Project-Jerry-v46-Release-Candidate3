@@ -163,7 +163,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(await claimNextTaskExecution(pool,{workerId:'worker-must-not-claim-during-stop'}),null,
       'A queued task must not be claimed while the shared emergency stop is active.');
     const stoppedQueueRow = await pool.query(
-      'SELECT status,stop_epoch FROM jerry_task_executions WHERE execution_id=$1',
+      'SELECT status,stop_epoch,failure_code,finished_at FROM jerry_task_executions WHERE execution_id=$1',
       [queuedAtStop.executionId],
     );
     assert.equal(stoppedQueueRow.rows[0].status,'cancelled',
