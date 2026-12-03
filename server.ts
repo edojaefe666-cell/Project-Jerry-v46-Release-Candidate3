@@ -57,6 +57,7 @@ import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
 import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
 import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
 import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
+import { listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser } from './src/db/seoContentDraftStore.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2072,6 +2073,21 @@ async function startServer() {
     }
   });
 
+  // Read-only, configured-owner-scoped SEO draft history.
+  app.get('/api/brain/seo/content/drafts', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit = normalizeSeoDraftHistoryLimit(req.query.limit);
+    if (limit === null) {
+      res.status(400).json({ error: 'SEO draft history limit must be an integer from 1 to 50.' });
+      return;
+    }
+    try {
+      const drafts = await listSeoContentDraftsForUser(req.user!.uid, typeof req.user!.email === 'string' ? req.user!.email : '', limit);
+      res.json({ drafts, ownerScoped: true, readOnly: true });
+    } catch {
+      res.status(500).json({ error: 'SEO content draft history could not be loaded.' });
+    }
+  });
+
   // Produces article and social drafts from owner-supplied evidence only; never approves or publishes.
   app.post('/api/brain/seo/content/draft', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
     const validation = validateSeoContentProduction(req.body);
@@ -2081,7 +2097,8 @@ async function startServer() {
     }
     try {
       const draft = produceSeoContentDraft(validation.input);
-      res.json({ draft, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
+      const savedDraft = await saveSeoContentDraftForUser(req.user!.uid, typeof req.user!.email === 'string' ? req.user!.email : '', randomUUID(), draft);
+      res.json({ draft, savedDraft, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
     } catch {
       res.status(500).json({ error: 'SEO content draft could not be generated safely.' });
     }
