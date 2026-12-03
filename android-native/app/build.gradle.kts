@@ -7,6 +7,10 @@ val releaseStoreFile = System.getenv("JERRY_ANDROID_KEYSTORE_FILE")
 val releaseStorePassword = System.getenv("JERRY_ANDROID_STORE_PASSWORD")
 val releaseKeyAlias = System.getenv("JERRY_ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
+// Public recovery verification material only; the server private key never enters Android builds.
+val recoveryPublicKeyDerBase64 = System.getenv("JERRY_ANDROID_RECOVERY_PUBLIC_KEY_DER_BASE64")?.trim().orEmpty()
+val recoveryKeyId = System.getenv("JERRY_ANDROID_RECOVERY_KEY_ID")?.trim().orEmpty()
+val recoveryIssuer = System.getenv("JERRY_ANDROID_RECOVERY_ISSUER")?.trim().orEmpty()
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() && !it.contains("placeholder", ignoreCase = true) }
 
@@ -14,7 +18,12 @@ android {
     namespace = "com.projectjerry.android"
     compileSdk = 35
 
+    buildFeatures { buildConfig = true }
+
     defaultConfig {
+        buildConfigField("String", "JERRY_RECOVERY_PUBLIC_KEY_DER_BASE64", "\\\"$recoveryPublicKeyDerBase64\\\"")
+        buildConfigField("String", "JERRY_RECOVERY_KEY_ID", "\\\"$recoveryKeyId\\\"")
+        buildConfigField("String", "JERRY_RECOVERY_ISSUER", "\\\"$recoveryIssuer\\\"")
         applicationId = "com.projectjerry.android"
         minSdk = 29
         targetSdk = 35
