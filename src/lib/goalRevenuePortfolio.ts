@@ -77,10 +77,20 @@ export function summarizeGoalRevenuePortfolio(input: {
   ownerLedger: OwnerLedgerSummary;
 }): GoalRevenuePortfolio {
   const { goals, tasks, ventures, proposals, ownerLedger } = input;
+  const totals = ownerLedger?.totals;
+  const ledgerAmounts = totals ? [
+    totals.verifiedSettledReceiptsUsd, totals.refundsAndChargebacksUsd,
+    totals.providerAndBankFeesUsd, totals.operatingExpensesUsd,
+    totals.taxObligationsUsd, totals.protectedReservesUsd,
+    totals.existingCommitmentsUsd, ownerLedger.operatingProfitUsd,
+    ownerLedger.availableSurplusUsd,
+  ] : [];
   if (![goals, tasks, ventures, proposals].every(Array.isArray) ||
-      !ownerLedger || !ownerLedger.totals ||
+      !ownerLedger || !totals || typeof totals.reconciled !== 'boolean' ||
       !Number.isSafeInteger(ownerLedger.eventCount) || ownerLedger.eventCount < 0 ||
-      !Number.isFinite(Date.parse(ownerLedger.asOf))) {
+      !Number.isSafeInteger(totals.pendingEventCount) || totals.pendingEventCount < 0 ||
+      !Number.isFinite(Date.parse(ownerLedger.asOf)) ||
+      ledgerAmounts.some(value => !finiteUsd(value))) {
     throw new Error('Goal revenue portfolio snapshot is invalid.');
   }
 
@@ -111,8 +121,10 @@ export function summarizeGoalRevenuePortfolio(input: {
     const forecasts = linkedVentures
       .map(venture => venture.projectedMonthlyProfitUsd)
       .filter(finiteUsd);
-    const projectedMonthlyProfitUsd = linkedVentures.length > 0 && forecasts.length === linkedVentures.length
-      ? forecasts.reduce((sum, value) => sum + value, 0)
+    const forecastTotal = forecasts.reduce((sum, value) => sum + value, 0);
+    const projectedMonthlyProfitUsd = linkedVentures.length > 0 &&
+      forecasts.length === linkedVentures.length && finiteUsd(forecastTotal)
+      ? forecastTotal
       : null;
     return {
       goalId: goal.id,
@@ -128,7 +140,6 @@ export function summarizeGoalRevenuePortfolio(input: {
     };
   });
 
-  const totals = ownerLedger.totals;
   return {
     asOf: ownerLedger.asOf,
     goals: items,
