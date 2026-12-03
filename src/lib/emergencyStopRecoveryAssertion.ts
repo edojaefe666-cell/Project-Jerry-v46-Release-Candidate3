@@ -29,6 +29,24 @@ function base64Url(value: Buffer | string): string {
   return Buffer.from(value).toString('base64url');
 }
 
+function isSafeHttpsIssuer(value: string): boolean {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 256 ||
+      value.trim() !== value || /[\\s\\u0000-\\u001f\\u007f]/.test(value)) {
+    return false;
+  }
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' &&
+      url.hostname.length > 0 &&
+      url.username.length === 0 &&
+      url.password.length === 0 &&
+      url.search.length === 0 &&
+      url.hash.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 function loadSigningKey(pem: string, publicPem: string): KeyObject {
   if (typeof pem !== 'string' || !pem.includes('PRIVATE KEY')) {
     throw new Error('Emergency-stop recovery signing key is not configured.');
