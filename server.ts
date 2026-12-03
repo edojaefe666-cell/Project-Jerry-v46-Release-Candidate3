@@ -1942,9 +1942,16 @@ async function startServer() {
       const previousEntries = await withSharedExecutionLease(() =>
         searchMemoryForUser(ownerUid, ownerEmail, { query: researchQuery, category: 'lesson', limit: 20 }));
       const priorResearch = buildPriorResearchContext(previousEntries);
-      const report = await runResearchIntelligence({
-        query: researchQuery,
-        signal: execution.signal,
+      // Tavily is an external hosted provider: require owner-enabled spend,
+      // reserve the provider operation, and hold shared STOP admission through retrieval.
+      assertHostedProviderSpendEnabled('Tavily research intelligence');
+      const report = await withSharedExecutionLease(async () => {
+        if (execution.signal.aborted) throw new Error('Jerry research was cancelled before source retrieval.');
+        await reserveConfiguredProviderOperation(ownerUid);
+        return runResearchIntelligence({
+          query: researchQuery,
+          signal: execution.signal,
+        });
       });
       const analysis = analyzeResearchSources(report.sources);
       const currentUrls = new Set(report.sources.map((source) => source.url));
