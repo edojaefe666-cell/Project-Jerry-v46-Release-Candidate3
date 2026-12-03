@@ -109,7 +109,7 @@ export default function App() {
     try {
       const response = await apiFetch('/api/security/emergency-stop', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'stop',
           reason: 'Owner engaged the Android device emergency stop.',
