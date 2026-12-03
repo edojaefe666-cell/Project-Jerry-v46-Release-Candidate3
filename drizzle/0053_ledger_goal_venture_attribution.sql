@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS ledger_transactions_owner_venture_revenue_idx
 
 -- Append-only owner audit trail for manual attribution and reassignment.
 CREATE TABLE IF NOT EXISTS ledger_transaction_attribution_audit (
-  id bigserial PRIMARY KEY,
+  id serial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   tx_ref text NOT NULL,
   previous_goal_id text,
