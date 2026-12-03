@@ -129,37 +129,15 @@ class EmergencyStopControllerTest {
         } catch (_: EmergencyStopActiveException) { }
     }
 
-    @Test fun localRecoveryRequiresPositiveVerifiedCloudEpoch() {
+    @Test fun controllerExposesNoLocalResumeMethod() {
         val stop = controller(FakeStore("STOPPED_V1"))
-        try {
-            stop.activateAfterVerifiedCloudRecovery(0L)
-            throw AssertionError("A missing cloud epoch must not unlock the device")
-        } catch (_: IllegalArgumentException) { }
         assertTrue(stop.isStopped())
-    }
-
-    @Test fun localRecoveryPersistsActiveBeforeAllowingDispatch() {
-        val store = FakeStore("STOPPED_V1")
-        val stop = controller(store)
-        stop.activateAfterVerifiedCloudRecovery(7L)
-        assertTrue(store.value == "ACTIVE_V1")
-        assertFalse(stop.isStopped())
-        var dispatched = false
-        stop.withDispatchAllowed { dispatched = true }
-        assertTrue(dispatched)
-    }
-
-    @Test fun localRecoveryPersistenceFailureKeepsProcessLatchStopped() {
-        val store = FakeStore("STOPPED_V1").apply { failWrites = true }
-        val stop = controller(store)
-        try {
-            stop.activateAfterVerifiedCloudRecovery(7L)
-            throw AssertionError("Failed persistence must prevent local recovery")
-        } catch (_: IllegalStateException) { }
-        assertTrue(stop.isStopped())
+        val resumeMethods = EmergencyStopController::class.java.declaredMethods
+            .filter { it.name.contains("activate", ignoreCase = true) || it.name.contains("resume", ignoreCase = true) }
+        assertTrue("No caller-accessible local resume method may exist before signed native proof is implemented", resumeMethods.isEmpty())
         try {
             stop.withDispatchAllowed { throw AssertionError("Stopped dispatch must not run") }
-            throw AssertionError("Dispatch must remain blocked after failed recovery")
+            throw AssertionError("Dispatch should remain blocked")
         } catch (_: EmergencyStopActiveException) { }
     }
 
