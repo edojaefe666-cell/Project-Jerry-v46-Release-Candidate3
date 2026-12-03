@@ -1,5 +1,6 @@
 import { assessSeoContentQuality } from './seoContentQuality.ts';
 import type { SearchIntent } from './seoKeywordResearch.ts';
+import type { SeoClaimEvidenceRecord } from './seoClaimEvidence.ts';
 export type ProductionPlatform = 'linkedin' | 'x' | 'facebook' | 'instagram';
 export interface ProductionInput {
   topic: { id: string; title: string; primaryKeyword: string; intent: SearchIntent; platform: 'website' | ProductionPlatform };
@@ -7,6 +8,7 @@ export interface ProductionInput {
   context: string;
   platforms: ProductionPlatform[];
   internalPages: Array<{ url: string; label: string; topic: string }>;
+  sources?: SeoClaimEvidenceRecord[];
 }
 export interface SeoContentDraft {
   topicId: string;
@@ -15,6 +17,7 @@ export interface SeoContentDraft {
   article: { title: string; h1: string; slug: string; metaTitle: string; metaDescription: string; markdown: string };
   socialVariants: Array<{ platform: ProductionPlatform; copy: string; suggestedHashtags: string[] }>;
   internalLinks: Array<{ url: string; label: string; reason: string }>;
+  evidenceLedger: SeoClaimEvidenceRecord[];
   qualityChecks: string[];
   limitations: string[];
   qualityAssessment: import('./seoContentQuality.ts').SeoContentQualityAssessment;
@@ -61,7 +64,9 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
     status: 'draft',
     article: { title, h1: title, slug: slugify(title), metaTitle: title.slice(0, 60), metaDescription: clean(input.brief.suggestedMetaDescription || `A practical, evidence-led resource about ${keyword}.`).slice(0, 160), markdown },
     socialVariants, internalLinks,
+    evidenceLedger: input.sources ?? [],
     qualityChecks: [
+      'Review the claim evidence ledger and confirm each source is current, authoritative and directly supports its claim.',
       'Verify every factual, legal, pricing, product and performance claim against current primary sources.',
       'Add original expertise, examples and evidence; remove every author placeholder.',
       'Check search intent, originality, accessibility, grammar and readability.',
@@ -73,6 +78,7 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
       'Draft structure and copy are generated only from supplied topic, brief and context; no live research or source verification was performed.',
       'No search-volume, ranking, traffic, conversion or revenue outcome is predicted.',
       'Internal-link suggestions use only owner-supplied page records.',
+      'Evidence ledger references are owner-supplied only; URLs were not opened and claims were not independently verified.',
     ],
     policy: { approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true },
   };
