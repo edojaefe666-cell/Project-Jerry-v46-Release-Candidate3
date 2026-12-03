@@ -1,4 +1,5 @@
 import { createPublicKey, verify as verifySignature } from 'node:crypto';
+import { matchesOAuthNonce } from './integrationOAuthState.ts';
 
 export interface GoogleOAuthTokenResponse {
   access_token: string;
@@ -86,7 +87,7 @@ export async function verifyGoogleIdToken(input: {
       !Number.isSafeInteger(claims.exp) || (claims.exp as number) <= now ||
       !Number.isSafeInteger(claims.iat) || (claims.iat as number) > now + 60 ||
       (claims.exp as number) - (claims.iat as number) > 2 * 60 * 60 ||
-      typeof claims.nonce !== 'string' || typeof claims.sub !== 'string' ||
+      typeof claims.nonce !== 'string' || !matchesOAuthNonce(input.expectedNonceSha256, claims.nonce) || typeof claims.sub !== 'string' ||
       claims.sub.length < 1 || claims.sub.length > 255) {
     throw new Error('Google identity token claims are invalid.');
   }
@@ -101,7 +102,7 @@ export async function exchangeGoogleAuthorizationCode(input: {
   clientSecret: string;
   fetcher?: FetchLike;
 }): Promise<GoogleOAuthTokenResponse> {
-  if (typeof input.code !== 'string' || input.code.length < 8 || input.code.length > 4096 ||
+  if (typeof input.code !== 'string' || input.code.length < 8 || input.code.length > 4096 || /[^\\x21-\\x7E]/.test(input.code) ||
       !/^[A-Za-z0-9._~-]{43,128}$/.test(input.codeVerifier) ||
       !input.redirectUri.startsWith('https://') || !input.clientId || !input.clientSecret) {
     throw new Error('Google authorization exchange input is invalid.');
