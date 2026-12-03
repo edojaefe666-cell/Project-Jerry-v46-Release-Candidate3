@@ -122,3 +122,41 @@ test('does not expose financial totals from an unreconciled owner ledger', () =>
   assert.equal(result.ownerLedger.availableSurplusUsd, 0);
   assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
 });
+
+
+test('reports attributed revenue only from unique posted-journal evidence and keeps forecasts separate', () => {
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal],
+    tasks: [],
+    ventures: [venture],
+    proposals: [proposal],
+    ownerLedger: ledger,
+    attributedSettlements: [{
+      transactionId: 'btc-receipt-1',
+      goalId: goal.id,
+      ventureId: venture.id,
+      usdRevenue: 125.75,
+      journalEntryId: 'journal-1',
+    }],
+  });
+  assert.equal(result.goals[0].verifiedGoalRevenueUsd, 125.75);
+  assert.equal(result.goals[0].verifiedVentureRevenueUsd, 125.75);
+  assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
+  assert.equal(result.goals[0].revenueAttribution, 'verified_journal_attributed');
+  assert.match(result.attributionDisclaimer, /posted, unreversed/);
+});
+
+test('rejects duplicate, unlinked, malformed or unsafe attributed settlement evidence', () => {
+  const base = {
+    transactionId: 'btc-receipt-1', goalId: goal.id, ventureId: venture.id,
+    usdRevenue: 10, journalEntryId: 'journal-1',
+  };
+  const summarize = (rows: typeof base[]) => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [proposal],
+    ownerLedger: ledger, attributedSettlements: rows,
+  });
+  assert.throws(() => summarize([base, { ...base, journalEntryId: 'journal-2' }]), /duplicate journal evidence/);
+  assert.throws(() => summarize([{ ...base, goalId: 'foreign-goal' }]), /duplicate journal evidence/);
+  assert.throws(() => summarize([{ ...base, usdRevenue: Number.MAX_SAFE_INTEGER }]), /duplicate journal evidence/);
+  assert.throws(() => summarize([{ ...base, journalEntryId: '' }]), /duplicate journal evidence/);
+});
