@@ -107,6 +107,7 @@ import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
+import { attributeVerifiedBusinessRevenueForUser, listVerifiedBusinessRevenueAttributionsForUser } from './src/db/ledgerRevenueAttribution.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
 import {
@@ -2893,6 +2894,50 @@ async function startServer() {
         return;
       }
       res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
+    }
+  });
+
+  app.get('/api/wallet/revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const attributions = await listVerifiedBusinessRevenueAttributionsForUser({
+        uid: req.user!.uid, email,
+      });
+      res.json({ attributions, count: attributions.length });
+    } catch (error) {
+      console.error('Verified revenue attribution listing failed:', error);
+      res.status(500).json({ error: 'Verified revenue attribution listing failed.' });
+    }
+  });
+
+  app.post('/api/wallet/revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        transactionId?: unknown; goalId?: unknown; ventureId?: unknown;
+      };
+      if (typeof body.transactionId !== 'string' ||
+          (body.goalId !== undefined && body.goalId !== null && typeof body.goalId !== 'string') ||
+          (body.ventureId !== undefined && body.ventureId !== null && typeof body.ventureId !== 'string')) {
+        res.status(400).json({ error: 'Transaction, goal and venture identifiers are invalid.' });
+        return;
+      }
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const result = await attributeVerifiedBusinessRevenueForUser({
+        uid: req.user!.uid,
+        email,
+        transactionId: body.transactionId,
+        goalId: body.goalId as string | null | undefined,
+        ventureId: body.ventureId as string | null | undefined,
+      });
+      res.json({ attribution: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/required|invalid|does not belong|different goal|not found|unavailable|only confirmed|does not exist|journal record|persisted ledger evidence/i.test(message)) {
+        res.status(422).json({ error: message });
+        return;
+      }
+      console.error('Verified revenue attribution failed:', error);
+      res.status(500).json({ error: 'Verified revenue attribution failed.' });
     }
   });
 
