@@ -13,3 +13,10 @@ test('rejects attempts to edit approval flags, evidence or oversized article con
  assert.equal(validateSeoDraftRevision(draft,{approved:true,article:draft.article}).ok,false);
  assert.equal(validateSeoDraftRevision(draft,{article:{...draft.article,markdown:'x'.repeat(50001)}}).ok,false);
 });
+
+test('any article edit resets approval and publication authorization to draft',()=>{
+ const approved={...draft,status:'publication_authorized' as const};
+ const result=validateSeoDraftRevision(approved,{article:{...draft.article,markdown:'# Revised content\n\nNew owner edit.'}});
+ assert.equal(result.ok,true);
+ if(result.ok)assert.equal(result.draft.status,'draft');
+});
