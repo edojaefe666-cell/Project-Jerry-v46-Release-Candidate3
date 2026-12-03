@@ -3054,7 +3054,7 @@ async function startServer() {
       res.status(200).json({
         portfolio,
         financialExecutionAuthorized: false,
-        note: 'Verified goal and venture revenue combines owner-attributed Bitcoin settlements with verified Paystack, Flutterwave, Stripe and PayPal receipts carrying durable USD valuation evidence. Pending, reversed and unvalued receipts are excluded. No financial action is authorized.',
+        note: 'Verified goal and venture revenue combines owner-attributed Bitcoin settlements with verified Paystack, Flutterwave, Stripe and PayPal receipts carrying durable USD valuation evidence. Pending and unvalued receipts are excluded; verified refund and chargeback amounts are deducted from gross receipts to calculate net revenue. No financial action is authorized.',
       });
     } catch (error) {
       console.error('Goal-to-revenue portfolio read failed:', error);
