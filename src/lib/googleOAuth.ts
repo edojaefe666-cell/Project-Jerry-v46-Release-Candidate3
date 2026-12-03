@@ -102,7 +102,7 @@ export async function exchangeGoogleAuthorizationCode(input: {
   clientSecret: string;
   fetcher?: FetchLike;
 }): Promise<GoogleOAuthTokenResponse> {
-  if (typeof input.code !== 'string' || input.code.length < 8 || input.code.length > 4096 || /[^\\x21-\\x7E]/.test(input.code) ||
+  if (typeof input.code !== 'string' || input.code.length < 8 || input.code.length > 4096 || /[^\x21-\x7E]/.test(input.code) ||
       !/^[A-Za-z0-9._~-]{43,128}$/.test(input.codeVerifier) ||
       !input.redirectUri.startsWith('https://') || !input.clientId || !input.clientSecret) {
     throw new Error('Google authorization exchange input is invalid.');
