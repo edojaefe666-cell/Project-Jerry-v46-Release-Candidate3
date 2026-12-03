@@ -114,11 +114,13 @@ export function summarizeGoalRevenuePortfolio(input: {
   const attributedByGoal = new Map<string, number>();
   const attributedByVenture = new Map<string, number>();
   const attributedTransactionIds = new Set<string>();
+  const attributedJournalEntryIds = new Set<string>();
   if (attributedSettlements !== undefined) {
     for (const settlement of attributedSettlements) {
       if (!settlement || typeof settlement.transactionId !== 'string' || !settlement.transactionId.trim() ||
           attributedTransactionIds.has(settlement.transactionId) ||
           typeof settlement.journalEntryId !== 'string' || !settlement.journalEntryId.trim() ||
+          attributedJournalEntryIds.has(settlement.journalEntryId) ||
           !finiteUsd(settlement.usdRevenue) || settlement.usdRevenue <= 0 ||
           !Number.isSafeInteger(Math.round(settlement.usdRevenue * 100)) ||
           (!settlement.goalId && !settlement.ventureId) ||
@@ -128,11 +130,12 @@ export function summarizeGoalRevenuePortfolio(input: {
       }
       if (settlement.goalId && settlement.ventureId) {
         const linkedVenture = ventures.find(venture => venture.id === settlement.ventureId);
-        if (linkedVenture?.linkedGoalId && linkedVenture.linkedGoalId !== settlement.goalId) {
-          throw new Error('Attributed revenue links a venture to a different goal.');
+        if (linkedVenture?.linkedGoalId !== settlement.goalId) {
+          throw new Error('Attributed revenue links a venture to a different goal or an unlinked venture.');
         }
       }
       attributedTransactionIds.add(settlement.transactionId);
+      attributedJournalEntryIds.add(settlement.journalEntryId);
       const cents = Math.round(settlement.usdRevenue * 100);
       if (settlement.goalId) {
         const next = (attributedByGoal.get(settlement.goalId) ?? 0) + cents;
@@ -189,7 +192,14 @@ export function summarizeGoalRevenuePortfolio(input: {
       verifiedGoalRevenueUsd: attributedSettlements === undefined ? null :
         (attributedByGoal.get(goal.id) ?? 0) / 100,
       verifiedVentureRevenueUsd: attributedSettlements === undefined ? null :
-        linkedVentures.reduce((sum, venture) => sum + (attributedByVenture.get(venture.id) ?? 0), 0) / 100,
+        (() => {
+          const totalCents = linkedVentures.reduce((sum, venture) => {
+            const next = sum + (attributedByVenture.get(venture.id) ?? 0);
+            if (!Number.isSafeInteger(next)) throw new Error('Goal venture revenue total exceeds safe accounting precision.');
+            return next;
+          }, 0);
+          return totalCents / 100;
+        })(),
       revenueAttribution: attributedSettlements === undefined
         ? 'not_available_in_owner_ledger'
         : 'verified_journal_attributed',
