@@ -406,12 +406,13 @@ class MainActivity : AppCompatActivity() {
             EmergencyStopStatus.RUNNING -> {
                 try {
                     emergencyStopController.engage("Owner pressed the native STOP JERRY control")
-                    webView.stopLoading()
                     Toast.makeText(this, "Jerry stopped. External app requests are blocked.", Toast.LENGTH_LONG).show()
                 } catch (_: Exception) {
                     Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified.", Toast.LENGTH_LONG).show()
+                } finally {
+                    webView.stopLoading()
+                    refreshEmergencyStopButton()
                 }
-                refreshEmergencyStopButton()
             }
             EmergencyStopStatus.STOPPED -> {
                 AlertDialog.Builder(this)
