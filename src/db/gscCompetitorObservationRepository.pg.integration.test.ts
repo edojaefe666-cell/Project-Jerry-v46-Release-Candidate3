@@ -66,8 +66,9 @@ test('PostgreSQL migration, tenant isolation, ordering and atomic rollback', asy
     assert.equal(await approvalOwnerA.consumeApprovedRequest(claim), true);
     assert.equal(await approvalOwnerA.consumeApprovedRequest(claim), true);
     assert.equal(await approvalOwnerA.consumeApprovedRequest(claim), false, 'request quota must be atomic and bounded');
-    assert.equal(await approvalOwnerA.revoke('approval-owner-a-001', Date.parse('2026-12-01T11:45:00.000Z')), false,
-      'an exhausted approval remains non-consumable and is not silently revocable as active');
+    assert.equal(await approvalOwnerA.revoke('approval-owner-a-001', Date.parse('2026-12-01T11:45:00.000Z')), true,
+      'the owner can revoke an active approval even after its quota is exhausted');
+    assert.equal(await approvalOwnerA.consumeApprovedRequest(claim), false, 'revoked approvals must remain unusable');
 
     const byIds = await ownerA.findByIds(['snapshot-a', 'snapshot-z']);
     assert.equal(byIds.length, 2);
