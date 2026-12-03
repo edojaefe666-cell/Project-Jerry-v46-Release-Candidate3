@@ -96,6 +96,50 @@ export default function App() {
   const [backendProbeAttempt, setBackendProbeAttempt] = useState(0);
   const [workspaceLoadError, setWorkspaceLoadError] = useState(false);
   const autoSummaryTriggeredRef = useRef(false);
+  const pendingCloudEmergencyStop = useRef(false);
+  const [cloudEmergencyStopStatus, setCloudEmergencyStopStatus] = useState<string | null>(null);
+
+  const synchronizeEmergencyStopToCloud = useCallback(async () => {
+    if (!idToken) {
+      pendingCloudEmergencyStop.current = true;
+      setCloudEmergencyStopStatus('Device stop is active. Sign in to synchronize the cloud emergency stop.');
+      return;
+    }
+    pendingCloudEmergencyStop.current = false;
+    try {
+      const response = await apiFetch('/api/security/emergency-stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({
+          action: 'stop',
+          reason: 'Owner engaged the Android device emergency stop.',
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.executionBlocked !== true) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'Cloud stop was not confirmed.');
+      }
+      setCloudEmergencyStopStatus('Cloud emergency stop confirmed. Android device stop remains engaged.');
+    } catch (error) {
+      pendingCloudEmergencyStop.current = true;
+      setCloudEmergencyStopStatus(error instanceof Error
+        ? `Device stop is active, but cloud synchronization failed: ${error.message}`
+        : 'Device stop is active, but cloud synchronization could not be confirmed.');
+    }
+  }, [idToken]);
+
+  useEffect(() => {
+    const handleDeviceEmergencyStop = (event: Event) => {
+      const detail = (event as CustomEvent<{ stopped?: boolean }>).detail;
+      if (detail?.stopped === true) void synchronizeEmergencyStopToCloud();
+    };
+    window.addEventListener('jerry-emergency-stop', handleDeviceEmergencyStop);
+    return () => window.removeEventListener('jerry-emergency-stop', handleDeviceEmergencyStop);
+  }, [synchronizeEmergencyStopToCloud]);
+
+  useEffect(() => {
+    if (idToken && pendingCloudEmergencyStop.current) void synchronizeEmergencyStopToCloud();
+  }, [idToken, synchronizeEmergencyStopToCloud]);
 
   useEffect(() => {
     let active = true;
@@ -1237,6 +1281,7 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
+          {cloudEmergencyStopStatus && <div role="status" className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{cloudEmergencyStopStatus}</div>}
           {authError && (
             <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
               {authError}
