@@ -4306,6 +4306,12 @@ async function startServer() {
       const tenantId = await getTaskTenantForOwner(
         req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
       );
+      const workforcePlan = await prepareTenantBrainRequest(
+        { message: `${title}\n${description}`.trim() },
+        tenantId,
+        new PostgresAgentRepository(),
+        new PostgresAgentCapabilityVerificationRepository(),
+      );
       const now = new Date().toISOString() as ISODateTime;
       const ownerActor = { kind: 'owner' as const, id: tenantId };
       const task: Task = {
@@ -4322,7 +4328,12 @@ async function startServer() {
         correlationId: randomUUID() as UUID,
         causationId: null,
         archivedAt: null,
-        metadata: {},
+        metadata: {
+          brainSpecialist: workforcePlan.specialist,
+          workforceRoutingStatus: workforcePlan.workforcePlan.status,
+          eligibleVerifiedAgentCount: workforcePlan.workforcePlan.eligibleAgentCount,
+          workforceDispatchAllowed: false,
+        },
         goalId: null,
         milestoneId: null,
         parentTaskId: null,
@@ -4356,6 +4367,7 @@ async function startServer() {
       const persisted = await taskRepository.create(task);
       res.status(200).json({
         task: persisted,
+        workforcePlan: workforcePlan.workforcePlan,
         replayed: persisted.id !== task.id,
         executionStatus: 'not_started',
       });
