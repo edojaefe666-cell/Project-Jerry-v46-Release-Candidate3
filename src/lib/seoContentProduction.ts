@@ -17,7 +17,7 @@ export interface SeoContentDraft {
   limitations: string[];
   policy: { approved: false; published: false; scheduledExternally: false; ownerReviewRequired: true };
 }
-const slugify = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72) || 'article';
+const slugify = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72) || 'article';
 const clean = (value: string) => value.trim().replace(/\s+/g, ' ');
 /** Produces a transparent, evidence-aware first draft. It never invents research findings or publishes. */
 export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft {
