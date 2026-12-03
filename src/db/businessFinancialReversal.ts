@@ -198,13 +198,15 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw new Error('Original receipt owner is invalid.');
     await client.query('SELECT pg_advisory_xact_lock($1::integer)', [ownerId]);
     const duplicate = await client.query(
-      `SELECT id,metadata->>'sourceReceiptEventId' AS receipt_event_id
+      `SELECT id,amount_minor::text,currency,provider_reference,metadata->>'sourceReceiptEventId' AS receipt_event_id
          FROM jerry_business_financial_events WHERE user_id=$1 AND idempotency_key=$2 FOR SHARE`,
       [ownerId, idempotencyKey],
     );
     if (duplicate.rows[0]) {
       const prior = duplicate.rows[0];
-      if (String(prior.receipt_event_id ?? '') !== String(receipt.id)) {
+      if (String(prior.receipt_event_id ?? '') !== String(receipt.id) ||
+          String(prior.amount_minor) !== amountMinor.toString() || prior.currency !== input.currency ||
+          String(prior.provider_reference) !== refundReference) {
         throw new Error('Refund idempotency key is already bound to a different receipt.');
       }
       await client.query('COMMIT');
