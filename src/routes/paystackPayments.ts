@@ -46,6 +46,10 @@ paystackPaymentsRouter.post('/orders', requireAuth, async (req: AuthRequest, res
 });
 
 paystackPaymentsRouter.get('/refunds/review', requireAuth, async (req: AuthRequest, res) => {
+  if (!req.user?.email) {
+    res.status(403).json({ error: 'A verified owner email is required for refund review.' });
+    return;
+  }
   try {
     const items = await listPaystackRefundsForOwnerReview({
       uid: req.user!.uid,
@@ -60,6 +64,10 @@ paystackPaymentsRouter.get('/refunds/review', requireAuth, async (req: AuthReque
 });
 
 paystackPaymentsRouter.post('/refunds/:refundEventId/link', requireAuth, async (req: AuthRequest, res) => {
+  if (!req.user?.email) {
+    res.status(403).json({ error: 'A verified owner email is required for refund review.' });
+    return;
+  }
   const body = req.body as Record<string, unknown> | undefined;
   if (!body || typeof body !== 'object' || Array.isArray(body) ||
       Object.keys(body).some((key) => key !== 'confirm') || body.confirm !== 'LINK_VERIFIED_REFUND') {
