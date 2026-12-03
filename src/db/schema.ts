@@ -306,6 +306,20 @@ export const seoAuditRecords = pgTable('seo_audit_records', {
   ownerUrlCreatedIndex: index('seo_audit_records_owner_url_created_idx').on(table.userId, table.pageUrl, table.createdAt),
 }));
 
+
+export const seoContentDraftRecords = pgTable('seo_content_draft_records', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  topicId: text('topic_id').notNull(),
+  primaryKeyword: text('primary_keyword').notNull(),
+  title: text('title').notNull(),
+  draftJson: jsonb('draft_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_content_draft_records_owner_created_idx').on(table.userId, table.createdAt, table.id),
+  ownerKeywordIndex: index('seo_content_draft_records_owner_keyword_idx').on(table.userId, table.primaryKeyword, table.createdAt),
+}));
+
 export const memoryEntries = pgTable('memory_entries', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
