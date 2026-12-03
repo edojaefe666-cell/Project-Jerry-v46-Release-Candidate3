@@ -39,7 +39,7 @@ function isSafeHttpsIssuer(value: string): boolean {
     return url.protocol === 'https:' &&
       url.hostname.length > 0 &&
       (url.port === '' || (Number(url.port) >= 1 && Number(url.port) <= 65535)) &&
-      !value.includes('\\\\') &&
+      !value.includes(String.fromCharCode(92)) &&
       url.username.length === 0 &&
       url.password.length === 0 &&
       url.search.length === 0 &&
