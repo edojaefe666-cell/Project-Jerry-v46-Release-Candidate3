@@ -7,11 +7,15 @@ import org.junit.Test
 class EmergencyStopControllerTest {
     private class FakeStore(var value: String? = null) : EmergencyStopStateStore {
         var failReads = false
+        var failWrites = false
         override fun read(): String? {
             if (failReads) error("storage unavailable")
             return value
         }
-        override fun write(value: String) { this.value = value }
+        override fun write(value: String) {
+            if (failWrites) error("storage write failed")
+            this.value = value
+        }
     }
 
     @Test fun missingStateFailsClosed() {
