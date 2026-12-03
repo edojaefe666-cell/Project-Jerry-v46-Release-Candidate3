@@ -421,9 +421,9 @@ export const seoPublishingVaultRotations = pgTable('seo_publishing_vault_rotatio
 
 export const seoPublishingVaultRotationEvents = pgTable('seo_publishing_vault_rotation_events', {
   id: text('id').primaryKey(),
-  rotationId: text('rotation_id').references(() => seoPublishingVaultRotations.rotationId, { onDelete: 'cascade' }).notNull(),
-  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
-  ownerUid: text('owner_uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
+  rotationId: text('rotation_id').references(() => seoPublishingVaultRotations.rotationId).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid).notNull(),
   eventType: text('event_type').notNull(),
   details: jsonb('details').notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
