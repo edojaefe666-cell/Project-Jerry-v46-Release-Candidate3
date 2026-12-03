@@ -16,6 +16,7 @@ const opportunityRadar = fs.readFileSync(path.join(root, 'src/lib/opportunityRad
 const providerUsageStore = fs.readFileSync(path.join(root, 'src/db/providerUsageStore.ts'), 'utf8');
 const providerCostStore = fs.readFileSync(path.join(root, 'src/db/providerCostStore.ts'), 'utf8');
 const providerAdapters = fs.readFileSync(path.join(root, 'src/lib/providerAdapters.ts'), 'utf8');
+const paystackPaymentsRoute = fs.readFileSync(path.join(root, 'src/routes/paystackPayments.ts'), 'utf8');
 const providerSpendPolicy = fs.readFileSync(path.join(root, 'src/lib/providerSpendPolicy.ts'), 'utf8');
 const environmentExample = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
 const apiClient = fs.readFileSync(path.join(root, 'src/lib/apiClient.ts'), 'utf8');
@@ -76,6 +77,13 @@ test('Android device stop synchronizes to the authoritative shared cloud emergen
   assert.doesNotMatch(appComponent, /jerry-native-emergency-stop-request/);
   assert.match(appComponent, /jerry-emergency-stop-cloud-result/);
   assert.match(androidMainActivity, /postDelayed\([\s\S]*?RETRY CLOUD STOP[\s\S]*?15_000/);
+});
+
+test('Paystack external initialization is admitted through the shared emergency-stop lease', () => {
+  assert.match(paystackPaymentsRoute, /withSharedExecutionLease/);
+  assert.match(paystackPaymentsRoute, /withSharedExecutionLease\(\(\) => initializePaystackTransaction/);
+  assert.match(paystackPaymentsRoute, /preparePaystackPaymentOrderInitialization/);
+  assert.match(paystackPaymentsRoute, /const secretKey = process\.env\.PAYSTACK_SECRET_KEY/);
 });
 
 test('production security middleware disables fingerprinting and sets browser hardening headers', () => {
