@@ -129,8 +129,6 @@ export function GoalRevenuePortfolioPanel(props: {
   ), [transactions, attributedTransactionIds]);
 
   const selectedVenture = ventures.find(item => item.id === selectedVentureId);
-  const resolvedGoalId = selectedGoalId || selectedVenture?.linkedGoalId || '';
-
   const handleAttribute = async () => {
     if (!selectedTransactionId || (!selectedGoalId && !selectedVentureId)) {
       setNotice('Choose a verified receipt and at least one goal or venture.');
