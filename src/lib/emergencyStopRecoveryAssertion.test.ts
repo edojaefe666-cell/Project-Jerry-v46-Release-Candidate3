@@ -48,6 +48,26 @@ test('issues a verifiable ES256 assertion bound to owner, device and committed e
   }, Buffer.from(parts[2], 'base64url')), true);
 });
 
+test('shared Android ES256 fixture remains valid for the server signing contract', () => {
+  const publicKeyPem = `-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt
+6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==
+-----END PUBLIC KEY-----`;
+  const token = 'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImplcnJ5LXJlY292ZXJ5LXRlc3Qta2V5LXYxIn0.eyJpc3MiOiJodHRwczovL2plcnJ5LmV4YW1wbGUiLCJhdWQiOiJjb20ucHJvamVjdGplcnJ5LmFuZHJvaWQvZW1lcmdlbmN5LXN0b3AtbG9jYWwtcmVjb3ZlcnkiLCJwdXJwb3NlIjoiamVycnktbG9jYWwtZW1lcmdlbmN5LXN0b3AtcmVjb3ZlcnktdjEiLCJvd25lclVpZCI6ImZpcmViYXNlLW93bmVyLXVpZCIsImRldmljZUlkIjoiZGV2aWNlX3JlZ2lzdHJhdGlvbl8xMjM0NTYiLCJyZXF1ZXN0SWQiOiIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsIm5vbmNlIjoiQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQSIsInN0b3BFcG9jaCI6MTcsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwMDYwLCJqdGkiOiJzaGFyZWQtdGVzdC12ZWN0b3ItdG9rZW4tMTIzNDU2In0.Aam0o9LV1FsSPM7a44pq08TOxMulmKCJMAgnC6yD92aWKiWu4I8ua1hOoRf02DpEMdcalu1oleYztT03iPbloA';
+  const parts = token.split('.');
+  assert.equal(parts.length, 3);
+  const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+  const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  assert.equal(header.kid, 'jerry-recovery-test-key-v1');
+  assert.equal(claims.ownerUid, 'firebase-owner-uid');
+  assert.equal(claims.deviceId, 'device_registration_123456');
+  assert.equal(claims.stopEpoch, 17);
+  assert.equal(verify('sha256', Buffer.from(parts.slice(0, 2).join('.'), 'ascii'), {
+    key: createPublicKey(publicKeyPem),
+    dsaEncoding: 'ieee-p1363',
+  }, Buffer.from(parts[2], 'base64url')), true);
+});
+
 test('rejects malformed bindings and invalid signing configuration', () => {
   assert.throws(() => issueEmergencyStopRecoveryAssertion({ ...input, stopEpoch: 0 }, config));
   assert.throws(() => issueEmergencyStopRecoveryAssertion({ ...input, requestId: 'not-a-request' }, config));
