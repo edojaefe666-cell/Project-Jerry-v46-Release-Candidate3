@@ -115,7 +115,7 @@ export function GoalRevenuePortfolioPanel(props: {
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
-    ]).then(async ([portfolioResponse, attributionResponse]) => {
+    ]).then(async ([portfolioResponse, attributionResponse, providerResponse]) => {
       const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
         portfolioResponse.json().catch(() => ({})),
         attributionResponse.json().catch(() => ({})),
