@@ -128,6 +128,16 @@ test('private voicemail playback holds the shared emergency-stop lease during ob
   assert.ok(route.indexOf('decryptVoicemailAudio') > lease, 'decryption and response must remain inside the lease');
 });
 
+test('Jerry device presence heartbeat is suspended atomically by the shared emergency stop', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/presence/heartbeat'");
+  const end = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/voice/token'", start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'presence updates must be serialized with emergency stop');
+  assert.ok(route.indexOf('INSERT INTO jerry_phone_device_presence') > lease);
+  assert.match(route, /stopped \? 423 : 503/);
+  assert.match(route, /device presence updates are suspended/);
+});
 test('Jerry Phone holds the shared stop lease through incoming voice instruction delivery', () => {
   const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voice/inbound'");
   const end = jerryPhoneRoute.indexOf('/** Mark the inbound call complete', start);
