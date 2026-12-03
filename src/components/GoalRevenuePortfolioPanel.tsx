@@ -117,17 +117,20 @@ export function GoalRevenuePortfolioPanel(props: {
     () => new Set(attributions.map(item => item.transactionId)),
     [attributions],
   );
-  const eligibleTransactions = useMemo(() => transactions.filter(tx =>
+  const verifiedTransactions = useMemo(() => transactions.filter(tx =>
     tx.type === 'business_revenue' &&
     tx.asset === 'BTC' &&
     tx.network === 'Bitcoin Mainnet' &&
     tx.status === 'confirmed' &&
     tx.isVerifiedOnChain === true &&
     Number.isFinite(tx.usdValue) &&
-    (tx.usdValue ?? 0) > 0 &&
-    !attributedTransactionIds.has(tx.id)
-  ), [transactions, attributedTransactionIds]);
-
+    (tx.usdValue ?? 0) > 0
+  ), [transactions]);
+  const eligibleTransactions = useMemo(
+    () => verifiedTransactions.filter(tx => !attributedTransactionIds.has(tx.id)),
+    [verifiedTransactions, attributedTransactionIds],
+  );
+  const selectedAttribution = attributions.find(item => item.transactionId === selectedTransactionId);
   const selectedVenture = ventures.find(item => item.id === selectedVentureId);
   const handleAttribute = async () => {
     if (!selectedTransactionId || (!selectedGoalId && !selectedVentureId)) {
@@ -154,7 +157,9 @@ export function GoalRevenuePortfolioPanel(props: {
       if (!response.ok || !payload.attribution) {
         throw new Error(payload.error || 'Revenue attribution was rejected.');
       }
-      setNotice('Verified receipt attributed successfully. The portfolio has been refreshed.');
+      setNotice(payload.attribution.replayed
+        ? 'This receipt already had the selected attribution. No change was needed.'
+        : 'Verified receipt attribution saved. The change is recorded in the owner audit trail and the portfolio has been refreshed.');
       setSelectedTransactionId('');
       setSelectedGoalId('');
       setSelectedVentureId('');
@@ -206,11 +211,22 @@ export function GoalRevenuePortfolioPanel(props: {
             <div className="grid gap-2 md:grid-cols-3">
               <label className="space-y-1 text-[10px] text-slate-600">
                 <span>Verified receipt</span>
-                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={selectedTransactionId} onChange={event => setSelectedTransactionId(event.target.value)}>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={selectedTransactionId} onChange={event => {
+                  const nextId = event.target.value;
+                  const existing = attributions.find(item => item.transactionId === nextId);
+                  setSelectedTransactionId(nextId);
+                  setSelectedGoalId(existing?.goalId ?? '');
+                  setSelectedVentureId(existing?.ventureId ?? '');
+                }}>
                   <option value="">Select a receipt</option>
-                  {eligibleTransactions.map(tx => (
-                    <option key={tx.id} value={tx.id}>{tx.id.slice(0, 18)} · {usd(tx.usdValue ?? 0)}</option>
-                  ))}
+                  {verifiedTransactions.map(tx => {
+                    const current = attributions.find(item => item.transactionId === tx.id);
+                    return (
+                      <option key={tx.id} value={tx.id}>
+                        {tx.id.slice(0, 18)} · {usd(tx.usdValue ?? 0)}{current ? ' · currently attributed' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </label>
               <label className="space-y-1 text-[10px] text-slate-600">
@@ -231,9 +247,9 @@ export function GoalRevenuePortfolioPanel(props: {
             {selectedVenture?.linkedGoalId && <p className="text-[10px] text-slate-500">Selected venture is linked to goal {goals.find(goal => goal.id === selectedVenture.linkedGoalId)?.title ?? selectedVenture.linkedGoalId}.</p>}
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => void handleAttribute()} disabled={saving || !selectedTransactionId || (!selectedGoalId && !selectedVentureId)} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
-                {saving ? 'Attributing…' : 'Attribute verified receipt'}
+                {saving ? 'Saving…' : selectedAttribution ? 'Update attribution' : 'Attribute verified receipt'}
               </button>
-              <span className="text-[10px] text-slate-500">{eligibleTransactions.length} eligible, currently unattributed receipt(s)</span>
+              <span className="text-[10px] text-slate-500">{eligibleTransactions.length} eligible, unattributed receipt(s) · {attributions.length} currently attributed</span>
             </div>
             {notice && <p role="status" className="text-xs text-slate-600">{notice}</p>}
             {eligibleTransactions.length === 0 && <p className="text-[10px] text-slate-500">No eligible unattributed Bitcoin business receipts are available in this workspace.</p>}
