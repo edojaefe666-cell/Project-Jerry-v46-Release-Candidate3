@@ -560,66 +560,6 @@ export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): 
 
 
 /**
- * Owner-scoped, read-only review queue derived from immutable Paystack refund
- * evidence. Only verified USD refunds lacking a reversal link are listed;
- * pending NGN refunds remain outside USD accounting and this queue.
- */
-export async function listPaystackRefundsRequiringOwnerReview(ownerUid: string): Promise<Array<{
-  refundEventId: string;
-  refundReference: string;
-  transactionReference: string;
-  amountMinor: string;
-  currency: 'USD';
-  occurredAt: string;
-  receiptEventId: string;
-  receiptAmountMinor: string;
-  reasonCode: 'verified_refund_not_linked';
-}>> {
-  const uid = requiredText(ownerUid, 'owner UID', 256);
-  const result = await pool.query(
-    `SELECT refund.id AS refund_event_id,
-            refund.provider_reference AS refund_reference,
-            refund.metadata->>'transactionReference' AS transaction_reference,
-            refund.amount_minor::text AS amount_minor,
-            refund.occurred_at,
-            receipt.id AS receipt_event_id,
-            receipt.amount_minor::text AS receipt_amount_minor
-       FROM jerry_business_financial_events refund
-       JOIN users owner ON owner.id=refund.user_id
-       JOIN jerry_business_financial_events receipt
-         ON receipt.user_id=refund.user_id
-        AND receipt.source='paystack'
-        AND receipt.event_type='receipt'
-        AND receipt.provider_reference=refund.metadata->>'transactionReference'
-        AND receipt.metadata->>'providerTransactionId'=refund.metadata->>'providerTransactionId'
-      WHERE owner.uid=$1
-        AND refund.source='paystack'
-        AND refund.event_type='refund'
-        AND refund.status='verified'
-        AND refund.currency='USD'
-        AND NOT EXISTS (
-          SELECT 1 FROM jerry_business_financial_event_reversals link
-           WHERE link.user_id=refund.user_id
-             AND link.reversal_event_id=refund.id
-        )
-      ORDER BY refund.occurred_at ASC, refund.id ASC
-      LIMIT 100`,
-    [uid],
-  );
-  return result.rows.map((row) => ({
-    refundEventId: String(row.refund_event_id),
-    refundReference: String(row.refund_reference),
-    transactionReference: String(row.transaction_reference),
-    amountMinor: String(row.amount_minor),
-    currency: 'USD' as const,
-    occurredAt: new Date(row.occurred_at).toISOString(),
-    receiptEventId: String(row.receipt_event_id),
-    receiptAmountMinor: String(row.receipt_amount_minor),
-    reasonCode: 'verified_refund_not_linked' as const,
-  }));
-}
-
-/**
  * Persist an independently API-verified Paystack refund as immutable owner
  * accounting evidence. USD refunds are linked to their verified USD receipt;
  * NGN refunds remain pending and are deliberately excluded from USD revenue
