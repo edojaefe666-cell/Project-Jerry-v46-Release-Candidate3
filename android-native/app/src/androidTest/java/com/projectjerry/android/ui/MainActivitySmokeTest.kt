@@ -32,7 +32,7 @@ class MainActivitySmokeTest {
         try {
             scenario.onActivity { activity ->
                 val content = activity.findViewById<ViewGroup>(android.R.id.content)
-                val webView = content.getChildAt(0) as? WebView
+                val webView = content.findViewWithTag<WebView>("jerry_web_view")
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
                 val deadline = SystemClock.uptimeMillis() + 15_000
@@ -88,18 +88,18 @@ class MainActivitySmokeTest {
         var restarted: ActivityScenario<MainActivity>? = null
         try {
             first = ActivityScenario.launch(MainActivity::class.java)
-            first.onActivity { activity ->
+            first!!.onActivity { activity ->
                 val root = activity.findViewById<ViewGroup>(android.R.id.content)
                 val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
                 assertNotNull("Native emergency stop control must be visible", stopButton)
                 stopButton.performClick()
                 assertEquals("JERRY STOPPED", stopButton.text.toString())
             }
-            first.close()
+            first!!.close()
             first = null
 
             restarted = ActivityScenario.launch(MainActivity::class.java)
-            restarted.onActivity { activity ->
+            restarted!!.onActivity { activity ->
                 val root = activity.findViewById<ViewGroup>(android.R.id.content)
                 val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
                 assertNotNull(stopButton)
