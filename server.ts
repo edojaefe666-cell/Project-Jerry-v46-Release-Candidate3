@@ -72,7 +72,7 @@ import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
 import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser, isActiveDeviceForUser } from './src/db/deviceRegistrationStore.ts';
-import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes, memoryRotationSnapshots, memoryRotationSnapshotRecords, seoPublishingVaultRotations } from './src/db/schema.ts';
+import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes, memoryRotationSnapshots, memoryRotationSnapshotRecords, seoPublishingVaultRotations, seoPublishingVaultRotationEvents } from './src/db/schema.ts';
 import {
   createDeviceHttpRequestChallengeForUser,
   getDeviceHttpRequestChallengeForUser,
@@ -91,6 +91,8 @@ import {
 import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
+import { assessSeoPublishingVaultRotationRetry } from './src/lib/seoPublishingVaultRotationAudit.ts';
+import { parseSeoPublishingVaultKeyring } from './src/lib/seoPublishingTokenVaultKeyring.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
 import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
 import { getProviderCostAudit } from './src/db/providerCostStore.ts';
@@ -2163,6 +2165,95 @@ async function startServer() {
       });
     } catch {
       res.status(500).json({ error: 'Vault rotation status could not be retrieved safely.' });
+    }
+  });
+
+  // Owner-only retry assessment. This is advisory and read-only with respect
+  // to token records: it never resumes a rotation or changes the persisted target key.
+  app.get('/api/brain/seo/publishing/vault-rotations/:rotationId/retry-eligibility', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const [rotation] = await db.select({
+        rotationId: seoPublishingVaultRotations.rotationId,
+        toKeyVersion: seoPublishingVaultRotations.toKeyVersion,
+        status: seoPublishingVaultRotations.status,
+        updatedAt: seoPublishingVaultRotations.updatedAt,
+        userId: seoPublishingVaultRotations.userId,
+      }).from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1);
+      if (!rotation) { res.status(404).json({ error: 'Vault rotation not found for this owner.' }); return; }
+      let availableKeyVersions: number[] = [];
+      try {
+        const keyring = parseSeoPublishingVaultKeyring(
+          process.env.JERRY_SEO_PUBLISHING_VAULT_KEYS,
+          process.env.JERRY_SEO_PUBLISHING_VAULT_ACTIVE_VERSION,
+        );
+        availableKeyVersions = [...keyring.keys.keys()];
+      } catch {
+        // Fail closed: missing or malformed key configuration makes retry ineligible.
+      }
+      const assessment = assessSeoPublishingVaultRotationRetry({
+        status: rotation.status as 'running' | 'completed' | 'failed',
+        updatedAtMs: rotation.updatedAt.getTime(),
+        nowMs: Date.now(),
+        targetKeyVersion: rotation.toKeyVersion,
+        availableKeyVersions,
+      });
+      await db.insert(seoPublishingVaultRotationEvents).values({
+        id: randomUUID(),
+        rotationId,
+        userId: rotation.userId,
+        ownerUid,
+        eventType: 'retry_eligibility_checked',
+        details: {
+          eligible: assessment.eligible,
+          reasonCode: assessment.reasonCode,
+          targetKeyVersion: rotation.toKeyVersion,
+        },
+        createdAt: new Date(),
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        retry: assessment,
+        executionTriggered: false,
+        targetKeyChanged: false,
+        tokenMaterialExposed: false,
+        providerContacted: false,
+      });
+    } catch {
+      res.status(500).json({ error: 'Vault rotation retry eligibility could not be assessed safely.' });
+    }
+  });
+
+  // Append-only owner audit history; event details are allowlisted metadata only.
+  app.get('/api/brain/seo/publishing/vault-rotations/:rotationId/events', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const events = await db.select({
+        id: seoPublishingVaultRotationEvents.id,
+        eventType: seoPublishingVaultRotationEvents.eventType,
+        details: seoPublishingVaultRotationEvents.details,
+        createdAt: seoPublishingVaultRotationEvents.createdAt,
+      }).from(seoPublishingVaultRotationEvents).where(and(
+        eq(seoPublishingVaultRotationEvents.rotationId, rotationId),
+        eq(seoPublishingVaultRotationEvents.ownerUid, ownerUid),
+      )).orderBy(asc(seoPublishingVaultRotationEvents.createdAt)).limit(100);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ events, appendOnly: true, tokenMaterialExposed: false });
+    } catch {
+      res.status(500).json({ error: 'Vault rotation audit history could not be loaded.' });
     }
   });
 
