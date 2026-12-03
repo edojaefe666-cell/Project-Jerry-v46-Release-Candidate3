@@ -595,11 +595,12 @@ export async function recordVerifiedPaystackRefund(input: {
   const evidenceReference = `paystack:refund:${refund.refundId}`;
   const idempotencyKey = `paystack:refund:${refund.refundId}`;
   const verifiedAt = new Date();
+  // Keep the evidence digest stable across webhook retries; ingestion time is
+  // metadata, not part of the provider's independently verified financial fact.
   const evidenceSha256 = sha256(JSON.stringify({
     provider: 'paystack',
     refund,
     signatureKeyId,
-    verifiedAt: verifiedAt.toISOString(),
   }));
 
   const persisted = await inTransaction(async (client) => {
