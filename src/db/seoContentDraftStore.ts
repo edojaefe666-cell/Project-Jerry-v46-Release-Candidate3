@@ -43,7 +43,7 @@ export async function appendSeoContentDraftRevisionForUser(
     const [parent] = await tx.select({ id: seoContentDraftRecords.id })
       .from(seoContentDraftRecords)
       .where(and(eq(seoContentDraftRecords.id, draftId), eq(seoContentDraftRecords.userId, user.id)))
-      .limit(1);
+      .for('update').limit(1);
     if (!parent) throw new Error('SEO draft not found for this owner.');
     const [latest] = await tx.select({ revisionNumber: seoContentDraftRevisions.revisionNumber })
       .from(seoContentDraftRevisions)
@@ -54,6 +54,11 @@ export async function appendSeoContentDraftRevisionForUser(
     const [revision] = await tx.insert(seoContentDraftRevisions).values({
       id: revisionId, draftId, userId: user.id, revisionNumber, draftJson: draft,
     }).returning();
+    await tx.insert(seoContentEditorialEvents).values({
+      id: `${revisionId}-edit`, draftId, userId: user.id, actorUid: uid,
+      eventType: 'revision_created', revisionNumber,
+      details: { statusResetToDraft: true, reason: 'Any content edit invalidates prior review and publication authorization.' },
+    });
     await tx.update(seoContentDraftRecords).set({
       topicId: draft.topicId, primaryKeyword: draft.primaryKeyword, title: draft.article.title, draftJson: draft,
     }).where(and(eq(seoContentDraftRecords.id, draftId), eq(seoContentDraftRecords.userId, user.id)));
