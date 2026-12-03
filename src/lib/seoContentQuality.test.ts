@@ -26,3 +26,9 @@ test('a populated evidence ledger remains unverified until owner review',()=>{
  assert.equal(draft.qualityAssessment.readiness,'needs_work');
  assert.ok(draft.qualityAssessment.findings.some(x=>x.includes('independently confirm')));
 });
+
+test('owner-attested source records clear only the evidence-review finding',()=>{
+ const draft=produceSeoContentDraft({...input,sources:[{claim:'Service availability',sourceTitle:'Official page',sourceUrl:'https://example.com',publishedAt:'2026-11-20',verification:'owner_attested'}]});
+ assert.equal(draft.qualityAssessment.checks.evidenceLedgerPresent,true);
+ assert.ok(!draft.qualityAssessment.findings.some(x=>x.includes('must independently confirm')));
+});
