@@ -476,22 +476,24 @@ jerryPhoneRouter.get('/voicemails/:callId/audio', requireAuth, async (req: AuthR
       res.status(404).json({ error: 'Voicemail not found.' });
       return;
     }
-    const bucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
-    const signed = createNeonStoragePresignedUrl({
-      method: 'GET', bucket, objectKey: result.rows[0].object_key as string, expiresInSeconds: 60,
+    await withSharedExecutionLease(async () => {
+      const bucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
+      const signed = createNeonStoragePresignedUrl({
+        method: 'GET', bucket, objectKey: result.rows[0].object_key as string, expiresInSeconds: 60,
+      });
+      const stored = await fetch(signed.url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
+      if (!stored.ok) {
+        res.status(503).json({ error: 'Jerry voicemail storage is unavailable.' });
+        return;
+      }
+      const envelope = await readBoundedResponse(stored, 8_000_000);
+      const audio = decryptVoicemailAudio(envelope, key);
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Content-Disposition', 'inline; filename="jerry-voicemail.mp3"');
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(audio);
     });
-    const stored = await fetch(signed.url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
-    if (!stored.ok) {
-      res.status(503).json({ error: 'Jerry voicemail storage is unavailable.' });
-      return;
-    }
-    const envelope = await readBoundedResponse(stored, 8_000_000);
-    const audio = decryptVoicemailAudio(envelope, key);
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Content-Disposition', 'inline; filename="jerry-voicemail.mp3"');
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.status(200).send(audio);
   } catch {
     res.status(503).json({ error: 'Jerry voicemail playback is temporarily unavailable.' });
   }
