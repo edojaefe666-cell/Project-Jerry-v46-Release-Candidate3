@@ -30,7 +30,7 @@ interface EmergencyStopStore {
 
 class EmergencyStopController(
     private val store: EmergencyStopStore,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) {
     private val lock = Any()
 
