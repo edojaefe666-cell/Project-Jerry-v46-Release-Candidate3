@@ -16,7 +16,7 @@ export function normalizeSeoDraftHistoryLimit(value: unknown): number | null {
 export async function saveSeoContentDraftForUser(uid: string, email: string, id: string, draft: SeoContentDraft): Promise<StoredSeoContentDraft> {
   const user = await getOrCreateUser(uid, email);
   const rows = await db.insert(seoContentDraftRecords).values({
-    id, userId: user.id, topicId: draft.topicId, primaryKeyword: draft.article.metaTitle,
+    id, userId: user.id, topicId: draft.topicId, primaryKeyword: draft.primaryKeyword,
     title: draft.article.title, draftJson: draft,
   }).returning();
   if (!rows[0]) throw new Error('SEO content draft insert returned no record.');
