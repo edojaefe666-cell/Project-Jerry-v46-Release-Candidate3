@@ -49,6 +49,13 @@ interface ProviderReceipt {
   auditId: string | null;
 }
 
+interface PaystackRefundReviewItem {
+  refundEventId: string; refundReference: string; transactionReference: string;
+  providerTransactionId: string; amountMinor: string; verifiedAt: string;
+  receiptEventId: string | null; receiptAmountMinor: string | null;
+  cumulativeReversedMinor: string; remainingReceiptMinor: string | null; canLink: boolean;
+}
+
 interface GoalRevenuePortfolioResponse {
   portfolio: {
     asOf: string;
@@ -80,6 +87,9 @@ export function GoalRevenuePortfolioPanel(props: {
   const [data, setData] = useState<GoalRevenuePortfolioResponse['portfolio'] | null>(null);
   const [attributions, setAttributions] = useState<Attribution[]>([]);
   const [providerEvents, setProviderEvents] = useState<ProviderReceipt[]>([]);
+  const [refundReviews, setRefundReviews] = useState<PaystackRefundReviewItem[]>([]);
+  const [refundReviewSavingId, setRefundReviewSavingId] = useState<string | null>(null);
+
   const [selectedProviderEventId, setSelectedProviderEventId] = useState('');
   const [providerGoalId, setProviderGoalId] = useState('');
   const [providerVentureId, setProviderVentureId] = useState('');
@@ -93,15 +103,17 @@ export function GoalRevenuePortfolioPanel(props: {
   const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [portfolioResponse, attributionResponse, providerResponse] = await Promise.all([
+    const [portfolioResponse, attributionResponse, providerResponse, refundResponse] = await Promise.all([
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/wallet/paystack-refund-review', { method: 'GET', cache: 'no-store' }),
     ]);
-    const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
+    const [portfolioPayload, attributionPayload, providerPayload, refundPayload] = await Promise.all([
       portfolioResponse.json().catch(() => ({})),
       attributionResponse.json().catch(() => ({})),
       providerResponse.json().catch(() => ({})),
+      refundResponse.json().catch(() => ({})),
     ]);
     if (!portfolioResponse.ok || !portfolioPayload.portfolio) {
       throw new Error(portfolioPayload.error || 'Goal revenue portfolio is unavailable.');
@@ -113,6 +125,8 @@ export function GoalRevenuePortfolioPanel(props: {
     setAttributions(attributionPayload.attributions as Attribution[]);
     if (!providerResponse.ok || !Array.isArray(providerPayload.events)) throw new Error(providerPayload.error || 'Provider receipts are unavailable.');
     setProviderEvents(providerPayload.events as ProviderReceipt[]);
+    if (!refundResponse.ok || !Array.isArray(refundPayload.refunds)) throw new Error(refundPayload.error || 'Paystack refund review is unavailable.');
+    setRefundReviews(refundPayload.refunds as PaystackRefundReviewItem[]);
   }, []);
 
   useEffect(() => {
@@ -121,7 +135,7 @@ export function GoalRevenuePortfolioPanel(props: {
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
-    ]).then(async ([portfolioResponse, attributionResponse, providerResponse]) => {
+    ]).then(async ([portfolioResponse, attributionResponse, providerResponse, refundResponse]) => {
       const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
         portfolioResponse.json().catch(() => ({})),
         attributionResponse.json().catch(() => ({})),
@@ -136,10 +150,14 @@ export function GoalRevenuePortfolioPanel(props: {
       if (!providerResponse.ok || !Array.isArray(providerPayload.events)) {
         throw new Error(providerPayload.error || 'Provider receipts are unavailable.');
       }
+      if (!refundResponse.ok || !Array.isArray(refundPayload.refunds)) {
+        throw new Error(refundPayload.error || 'Paystack refund review is unavailable.');
+      }
       if (current) {
         setData(portfolioPayload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
         setAttributions(attributionPayload.attributions as Attribution[]);
         setProviderEvents(providerPayload.events as ProviderReceipt[]);
+        setRefundReviews(refundPayload.refunds as PaystackRefundReviewItem[]);
       }
     }).catch(reason => {
       if (current) setError(reason instanceof Error ? reason.message : 'Portfolio unavailable.');
@@ -147,6 +165,25 @@ export function GoalRevenuePortfolioPanel(props: {
     return () => { current = false; };
   }, []);
 
+
+  const handlePaystackRefundReview = async (refundEventId: string) => {
+    setRefundReviewSavingId(refundEventId);
+    setNotice(null);
+    try {
+      const response = await apiFetch('/api/wallet/paystack-refund-review/link', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refundEventId }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.reversal) throw new Error(payload.error || 'Refund reconciliation was rejected.');
+      setNotice('Verified Paystack refund linked to its original receipt. Net revenue has been reconciled.');
+      await refresh();
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'Refund reconciliation failed.');
+    } finally {
+      setRefundReviewSavingId(null);
+    }
+  };
 
   const selectedProviderEvent = providerEvents.find(item => item.financialEventId === selectedProviderEventId);
   const handleProviderAttribute = async () => {
@@ -374,6 +411,29 @@ export function GoalRevenuePortfolioPanel(props: {
               </button>
               <span className="text-[10px] text-slate-500">{providerEvents.filter(item => !item.goalId && !item.ventureId).length} unassigned · {providerEvents.length} verified provider receipts</span>
             </div>
+          </div>
+          <div className="rounded-lg border border-amber-200 p-3 space-y-3">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-800">Paystack refund reconciliation · owner review</h3>
+              <p className="mt-1 text-[10px] text-slate-500">Independently verified USD refunds remain outside net revenue until you confirm their original receipt link. NGN refunds remain pending and excluded from USD reporting.</p>
+            </div>
+            {refundReviews.length === 0 && <p className="text-[10px] text-slate-500">No unlinked verified USD Paystack refunds currently require owner review.</p>}
+            {refundReviews.map(item => (
+              <article key={item.refundEventId} className="rounded-md border border-slate-100 p-2 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="text-[10px] text-slate-600">
+                    <p className="font-semibold text-slate-800">Refund {item.refundReference}</p>
+                    <p>Original transaction: {item.transactionReference}</p>
+                    <p>Refund amount: {usd(Number(item.amountMinor) / 100)} · verified {new Date(item.verifiedAt).toLocaleString()}</p>
+                    <p>{item.receiptEventId ? `Original receipt found · ${usd(Number(item.receiptAmountMinor) / 100)} · already reversed ${usd(Number(item.cumulativeReversedMinor) / 100)}` : 'Original receipt not uniquely matched'}</p>
+                  </div>
+                  <button type="button" onClick={() => void handlePaystackRefundReview(item.refundEventId)} disabled={!item.canLink || refundReviewSavingId !== null} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
+                    {refundReviewSavingId === item.refundEventId ? 'Reconciling…' : 'Confirm receipt link'}
+                  </button>
+                </div>
+                {!item.canLink && <p className="text-[10px] text-amber-700">Linking is blocked: verify the original receipt and remaining refundable balance before manual accounting review.</p>}
+              </article>
+            ))}
           </div>
           <div className="space-y-2">
             {data.goals.length === 0 && <p className="text-xs text-slate-500">No goals have been added yet.</p>}
