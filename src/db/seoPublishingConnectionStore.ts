@@ -86,7 +86,7 @@ export async function consumeSeoPublishingOAuthStateForUser(
 export async function recordSeoPublishingConnectionForUser(
   uid: string, email: string, input: {
     id: string; platform: SeoPublishingOAuthPlatform; siteIdentifier: string;
-    grantedScopes: string[]; tokenVaultReference: string;
+    grantedScopes: string[]; tokenVaultReference: string; consumedOAuthStateHash: string;
     tokenExpiresAt?: Date | null; lastVerifiedAt?: Date | null;
   },
 ): Promise<StoredSeoPublishingConnection> {
@@ -95,8 +95,23 @@ export async function recordSeoPublishingConnectionForUser(
   const scopes = normalizeSeoPublishingScopes(input.grantedScopes);
   const vaultRef = validateSeoPublishingVaultReference(input.tokenVaultReference);
   const user = await getOrCreateUser(uid, email);
+  if (!/^[a-f0-9]{64}$/.test(input.consumedOAuthStateHash)) {
+    throw new Error('A consumed, owner-bound OAuth state is required to record a publishing connection.');
+  }
   const now = new Date();
   return db.transaction(async tx => {
+    const [state] = await tx.update(seoPublishingOAuthStates)
+      .set({ connectionRecordedAt: now })
+      .where(and(
+        eq(seoPublishingOAuthStates.stateHash, input.consumedOAuthStateHash),
+        eq(seoPublishingOAuthStates.userId, user.id),
+        eq(seoPublishingOAuthStates.ownerUid, uid),
+        eq(seoPublishingOAuthStates.platform, input.platform),
+        isNull(seoPublishingOAuthStates.connectionRecordedAt),
+        gt(seoPublishingOAuthStates.expiresAt, now),
+      ))
+      .returning({ stateHash: seoPublishingOAuthStates.stateHash });
+    if (!state) throw new Error('OAuth state is missing, unconsumed, expired, mismatched, or already used to record a connection.');
     const [row] = await tx.insert(seoPublishingConnections).values({
       id: input.id, userId: user.id, platform: input.platform, siteIdentifier,
       grantedScopes: scopes, status: 'connected', tokenVaultRef: vaultRef,
