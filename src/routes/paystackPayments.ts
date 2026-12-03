@@ -12,8 +12,9 @@ import {
   recordVerifiedPaystackSettlement,
   recordVerifiedPaystackRefund,
   finishPaystackWebhookReceipt,
+  recordVerifiedPaystackRefund,
 } from '../db/paystackPaymentOrderStore.ts';
-import { recordVerifiedPaystackRefundForUser } from '../db/businessFinancialReversal.ts';
+
 
 export const paystackPaymentsRouter = Router();
 
@@ -145,15 +146,7 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
         currency: refund.currency,
         secretKey,
       });
-      await recordVerifiedPaystackRefundForUser({
-        refundReference: verified.refundReference,
-        transactionReference: verified.transactionReference,
-        refundId: verified.refundId,
-        providerTransactionId: verified.providerTransactionId,
-        amountMinor: verified.amountMinor,
-        originalTransactionAmountMinor: verified.originalTransactionAmountMinor,
-        currency: verified.currency,
-      });
+      await recordVerifiedPaystackRefund({ refund: verified, signatureKeyId: keyId });
       await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
       res.sendStatus(200);
     } catch {
