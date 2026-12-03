@@ -1,4 +1,4 @@
-import { createPrivateKey, randomBytes, sign, type KeyObject } from 'node:crypto';
+import { createPrivateKey, createPublicKey, randomBytes, sign, type KeyObject } from 'node:crypto';
 
 const MAX_ASSERTION_TTL_SECONDS = 60;
 
@@ -15,6 +15,7 @@ export interface EmergencyStopRecoverySigningConfig {
   keyId: string;
   issuer: string;
   audience: string;
+  publicKeyPem: string;
   nowSeconds?: number;
 }
 
@@ -28,7 +29,7 @@ function base64Url(value: Buffer | string): string {
   return Buffer.from(value).toString('base64url');
 }
 
-function loadSigningKey(pem: string): KeyObject {
+function loadSigningKey(pem: string, publicPem: string): KeyObject {
   if (typeof pem !== 'string' || !pem.includes('PRIVATE KEY')) {
     throw new Error('Emergency-stop recovery signing key is not configured.');
   }
@@ -36,6 +37,19 @@ function loadSigningKey(pem: string): KeyObject {
   if (key.asymmetricKeyType !== 'ec' ||
       key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
     throw new Error('Emergency-stop recovery signing key must be an EC P-256 key.');
+  }
+  if (!publicPem.includes('PUBLIC KEY')) {
+    throw new Error('Emergency-stop recovery public-key pin is not configured.');
+  }
+  const publicKey = createPublicKey(publicPem);
+  if (publicKey.type !== 'public' || publicKey.asymmetricKeyType !== 'ec' ||
+      publicKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+    throw new Error('Emergency-stop recovery public key must be EC P-256.');
+  }
+  const derived = createPublicKey(key).export({ type: 'spki', format: 'der' });
+  const configured = publicKey.export({ type: 'spki', format: 'der' });
+  if (!Buffer.from(derived).equals(Buffer.from(configured))) {
+    throw new Error('Emergency-stop recovery public key does not match the signing key.');
   }
   return key;
 }
@@ -70,7 +84,7 @@ export function issueEmergencyStopRecoveryAssertion(
     throw new Error('Emergency-stop recovery assertion signing configuration is invalid.');
   }
 
-  const key = loadSigningKey(config.privateKeyPem);
+  const key = loadSigningKey(config.privateKeyPem, config.publicKeyPem);
   const expiresAt = now + MAX_ASSERTION_TTL_SECONDS;
   const header = { alg: 'ES256', typ: 'JWT', kid: config.keyId };
   // Keep claim names in lockstep with EmergencyStopRecoveryAssertionVerifier.
