@@ -4350,9 +4350,9 @@ async function startServer() {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
       ? req.body as Record<string, unknown>
       : {};
-    const allowedFields = new Set(['title', 'description', 'kind', 'priority', 'dependencyTaskIds']);
+    const allowedFields = new Set(['title', 'description', 'kind', 'priority', 'dependencyTaskIds', 'dueAt']);
     if (Object.keys(body).some((key) => !allowedFields.has(key))) {
-      res.status(400).json({ error: 'Only title, description, kind, priority and dependencyTaskIds are accepted.' });
+      res.status(400).json({ error: 'Only title, description, kind, priority, dependencyTaskIds and dueAt are accepted.' });
       return;
     }
     const title = typeof body.title === 'string' ? body.title.trim() : '';
@@ -4360,11 +4360,16 @@ async function startServer() {
     const kind = body.kind;
     const priority = body.priority === undefined ? 3 : body.priority;
     const dependencyTaskIds = body.dependencyTaskIds === undefined ? [] : body.dependencyTaskIds;
+    const dueAt = body.dueAt === undefined || body.dueAt === null ? null : body.dueAt;
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (!Array.isArray(dependencyTaskIds) || dependencyTaskIds.length > 50 ||
         dependencyTaskIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
         new Set(dependencyTaskIds).size !== dependencyTaskIds.length) {
       res.status(400).json({ error: 'dependencyTaskIds must contain up to 50 unique task UUIDs.' });
+      return;
+    }
+    if (dueAt !== null && (typeof dueAt !== 'string' || !Number.isFinite(Date.parse(dueAt)) || new Date(dueAt).toISOString() !== dueAt)) {
+      res.status(400).json({ error: 'dueAt must be null or a valid ISO 8601 timestamp.' });
       return;
     }
     const idempotencyHeader = req.headers['idempotency-key'];
@@ -4409,6 +4414,7 @@ async function startServer() {
           brainSpecialist: workforcePlan.specialist,
           workforceRoutingStatusAtCreation: 'planning_only',
           workforceDispatchAllowed: false,
+          ...(dueAt ? { dueAt } : {}),
         },
         goalId: null,
         milestoneId: null,
