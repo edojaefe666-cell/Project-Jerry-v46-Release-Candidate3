@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.Gravity
+import android.widget.Button
+import android.widget.FrameLayout
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.ConsoleMessage
@@ -56,6 +59,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
+    private lateinit var emergencyStopButton: Button
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val authRequestInProgress = AtomicBoolean(false)
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
@@ -149,6 +153,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun engageDeviceEmergencyStop() {
+        emergencyStopController.engage()
+        try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
+        activeVoiceCall = null
+        PendingJerryCallInvites.clearAll()
+        NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+        getSharedPreferences(
+            JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
+            MODE_PRIVATE
+        ).edit().putBoolean(JerryTwilioMessagingService.VOICE_REGISTRATION_STALE, true).commit()
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = "JERRY STOPPED"
+            emergencyStopButton.isEnabled = false
+        }
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local'}}))",
+                null
+            )
+        }
+    }
+
     /**
      * Device-key commands are accepted only through the trusted main-frame
      * WebMessageListener registered for https://localhost.
@@ -174,16 +200,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "engageEmergencyStop" -> {
-                    emergencyStopController.engage()
-                    try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
-                    activeVoiceCall = null
-                    getSharedPreferences(
-                        com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
-                        MODE_PRIVATE
-                    ).edit().putBoolean(
-                        com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
-                        true
-                    ).commit()
+                    engageDeviceEmergencyStop()
                     replyProxy.postMessage(
                         JSONObject().put("ok", true).put("requestId", requestId)
                             .put("stopped", emergencyStopController.isStopped())
@@ -1059,7 +1076,27 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        setContentView(webView)
+        val root = FrameLayout(this)
+        root.addView(webView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        emergencyStopButton = Button(this).apply {
+            text = if (emergencyStopController.isStopped()) "JERRY STOPPED" else "STOP JERRY"
+            isEnabled = !emergencyStopController.isStopped()
+            contentDescription = "Engage Jerry's device emergency stop"
+            setOnClickListener { engageDeviceEmergencyStop() }
+        }
+        val stopButtonParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = (12 * resources.displayMetrics.density).toInt()
+            marginEnd = (12 * resources.displayMetrics.density).toInt()
+        }
+        root.addView(emergencyStopButton, stopButtonParams)
+        setContentView(root)
         webView.loadUrl("https://localhost/public/index.html")
     }
 
