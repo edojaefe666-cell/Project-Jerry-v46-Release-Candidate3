@@ -5,7 +5,6 @@ import {
   createSeoPublishingVaultReference,
   decryptSeoPublishingTokenSet,
   encryptSeoPublishingTokenSet,
-  parseSeoPublishingVaultKey,
   validateSeoPublishingVaultReferenceShape,
   type EncryptedSeoPublishingToken,
   type SeoPublishingTokenContext,
