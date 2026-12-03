@@ -394,6 +394,27 @@ export const seoPublishingTokenVaultRecords = pgTable('seo_publishing_token_vaul
   ownerLookupIndex: index('seo_publishing_token_vault_owner_lookup_idx').on(table.userId, table.reference),
 }));
 
+
+export const seoPublishingVaultRotations = pgTable('seo_publishing_vault_rotations', {
+  rotationId: text('rotation_id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
+  fromKeyVersion: integer('from_key_version').notNull(),
+  toKeyVersion: integer('to_key_version').notNull(),
+  status: text('status').notNull().default('running'),
+  cursorReference: text('cursor_reference'),
+  processedCount: integer('processed_count').notNull().default(0),
+  verifiedCount: integer('verified_count').notNull().default(0),
+  lastErrorCode: text('last_error_code'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => ({
+  ownerStatusIndex: index('seo_publishing_vault_rotations_owner_status_idx').on(table.userId, table.status, table.updatedAt),
+  versionCheck: check('seo_publishing_vault_rotations_version_check', sql`${table.fromKeyVersion} > 0 AND ${table.toKeyVersion} > 0 AND ${table.fromKeyVersion} <> ${table.toKeyVersion}`),
+  statusCheck: check('seo_publishing_vault_rotations_status_check', sql`${table.status} IN ('running','completed','failed')`),
+}));
+
 export const seoPublishingConnectionEvents = pgTable('seo_publishing_connection_events', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
