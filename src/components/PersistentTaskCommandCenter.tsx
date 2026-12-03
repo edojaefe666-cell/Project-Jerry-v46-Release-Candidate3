@@ -30,6 +30,7 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<TaskKind>('research');
   const [priority, setPriority] = useState('3');
+  const [dependencyTaskIds, setDependencyTaskIds] = useState<string[]>([]);
 
   const loadTasks = useCallback(async () => {
     if (!idToken) { setTasks([]); setError('Sign in to load your private durable task records.'); return; }
@@ -94,12 +95,12 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
       const response = await apiFetch('/api/jerry/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}`, 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({ title: title.trim(), description: description.trim(), kind, priority: Number(priority) }),
+        body: JSON.stringify({ title: title.trim(), description: description.trim(), kind, priority: Number(priority), dependencyTaskIds }),
       });
       const payload = await response.json() as CreatePayload;
       if (!response.ok || !payload.task) throw new Error(payload.error || 'Task was not saved.');
       setNotice(payload.replayed ? 'Existing task returned safely for this idempotent request.' : 'Task saved to your private PostgreSQL task registry. It is discovered/planning-only; no agent was dispatched.');
-      setTitle(''); setDescription('');
+      setTitle(''); setDescription(''); setDependencyTaskIds([]);
       await loadTasks();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Task creation failed.');
@@ -161,6 +162,28 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
             <button type="submit" disabled={!idToken || saving || !title.trim()} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50">
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Save task
             </button>
+          </div>
+          <div className="sm:col-span-12 rounded-lg border border-slate-200 p-3">
+            <div className="text-xs font-medium text-slate-700">Prerequisite tasks (finish-to-start)</div>
+            <p className="mt-1 text-[11px] text-slate-500">Optional. This task will remain blocked from downstream admission until every selected prerequisite is completed and verified.</p>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {tasks.filter(task => !['completed', 'cancelled', 'rejected'].includes(task.status)).map(task => (
+                <label key={task.id} className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={dependencyTaskIds.includes(task.id)}
+                    onChange={event => setDependencyTaskIds(current => event.target.checked
+                      ? [...current, task.id]
+                      : current.filter(id => id !== task.id))}
+                    className="mt-0.5 rounded border-slate-300"
+                  />
+                  <span><span className="font-medium">{task.title}</span><span className="ml-1 text-slate-500">· {task.status.replace(/_/g, ' ')}</span></span>
+                </label>
+              ))}
+              {tasks.filter(task => !['completed', 'cancelled', 'rejected'].includes(task.status)).length === 0 && (
+                <p className="text-[11px] text-slate-500">No existing prerequisite tasks. Save this task first, then create other tasks that depend on it.</p>
+              )}
+            </div>
           </div>
           <label className="sm:col-span-12 text-xs font-medium text-slate-700">Description / expected outcome
             <textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={2} placeholder="Describe the intended result, constraints and evidence needed. Do not include passwords or secrets." className="mt-1 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
