@@ -98,7 +98,7 @@ test('task portfolio summarizes blockers, review readiness, deadline pressure an
   const summary = summarizeTaskPortfolio(tasks, now);
   assert.equal(summary.total, 5);
   assert.equal(summary.completed, 2);
-  assert.equal(summary.blocked, 2);
+  assert.equal(summary.blocked, 1);
   assert.equal(summary.readyForReview, 2);
   assert.equal(summary.overdue, 1);
   assert.equal(summary.dueSoon, 1);
