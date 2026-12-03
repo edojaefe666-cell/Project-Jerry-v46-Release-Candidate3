@@ -43,6 +43,9 @@ import com.twilio.voice.Voice
 import com.projectjerry.android.call.JerryTwilioMessagingService
 import com.projectjerry.android.call.PendingJerryCallInvites
 import com.projectjerry.android.security.DeviceSigningKeyStore
+import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.EmergencyStopActiveException
+import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -56,6 +59,9 @@ class MainActivity : AppCompatActivity() {
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val authRequestInProgress = AtomicBoolean(false)
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
+    private val emergencyStopController by lazy {
+        EmergencyStopController(AndroidKeystoreEmergencyStopStateStore(applicationContext))
+    }
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
     private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
@@ -157,7 +163,37 @@ class MainActivity : AppCompatActivity() {
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
             when (message.optString("type")) {
+                "getEmergencyStopStatus" -> {
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId)
+                            .put("stopped", emergencyStopController.isStopped())
+                            .put("scope", "android-device-local")
+                            .put("dispatchGuardIntegrated", true)
+                            .toString()
+                    )
+                    true
+                }
+                "engageEmergencyStop" -> {
+                    emergencyStopController.engage()
+                    try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
+                    activeVoiceCall = null
+                    getSharedPreferences(
+                        com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
+                        MODE_PRIVATE
+                    ).edit().putBoolean(
+                        com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
+                        true
+                    ).commit()
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId)
+                            .put("stopped", emergencyStopController.isStopped())
+                            .put("scope", "android-device-local")
+                            .toString()
+                    )
+                    true
+                }
                 "registerIncomingVoice" -> {
+                    emergencyStopController.requireDispatchAllowed()
                     val accessToken = message.optString("accessToken")
                     require(accessToken.length in 100..16_384) { "A short-lived incoming-only voice token is required." }
                     val tokenParts = accessToken.split('.')
@@ -235,6 +271,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "acceptIncomingVoice" -> {
+                    emergencyStopController.requireDispatchAllowed()
                     val callSid = message.optString("callSid")
                     require(callSid.matches(Regex("CA[0-9a-fA-F]{32}"))) { "Incoming call ID is invalid." }
                     require(PendingJerryCallInvites.find(callSid) != null) { "This incoming call is no longer available." }
