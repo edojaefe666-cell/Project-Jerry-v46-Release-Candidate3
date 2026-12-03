@@ -7,7 +7,7 @@ type CalendarItem = { id:string; date:string; platform:'website'|'linkedin'|'x'|
 type CalendarResponse = { calendar?: { items:CalendarItem[]; warnings:string[]; policy:{scheduledExternally:boolean;published:boolean;approvalRequired:boolean} }; error?:string };
 type SavedDraft = { id:string; createdAt:string; draft:SeoContentDraft };
 type DraftResponse = { draft?:SeoContentDraft; savedDraft?:SavedDraft; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
-type DraftHistoryResponse = { drafts?:SavedDraft[]; ownerScoped?:boolean; readOnly?:boolean; error?:string };
+type DraftHistoryResponse = { drafts?:SavedDraft[]; ownerScoped?:boolean; readOnly?:boolean; error?:string };\ntype RevisionResponse = { revision?:{revisionNumber:number;draft:SeoContentDraft}; revisions?:Array<{revisionNumber:number;createdAt:string}>; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
 export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }) {
   const [startDate,setStartDate]=useState(()=>new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10));
   const [weeks,setWeeks]=useState<2|4>(2);
@@ -17,7 +17,7 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
   const [warnings,setWarnings]=useState<string[]>([]);
   const [drafts,setDrafts]=useState<Record<string,SeoContentDraft>>({});
   const [savedDrafts,setSavedDrafts]=useState<SavedDraft[]>([]);
-  const [selectedSavedDraftId,setSelectedSavedDraftId]=useState<string|null>(null);
+  const [selectedSavedDraftId,setSelectedSavedDraftId]=useState<string|null>(null);\n  const [editingMarkdown,setEditingMarkdown]=useState('');\n  const [revisionHistory,setRevisionHistory]=useState<Array<{revisionNumber:number;createdAt:string}>>([]);\n  const [revisionSaving,setRevisionSaving]=useState(false);
   const [historyLoading,setHistoryLoading]=useState(true);
   const [draftLoading,setDraftLoading]=useState<string|null>(null);
   const [contentContext,setContentContext]=useState('');
@@ -34,6 +34,20 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
     }).catch(e=>{if(active)setError(e instanceof Error?e.message:'Saved draft history could not be loaded.');}).finally(()=>{if(active)setHistoryLoading(false);});
     return ()=>{active=false;};
   },[]);
+  const loadRevisions=async(draftId:string)=>{
+    try{const response=await apiFetch(`/api/brain/seo/content/drafts/${encodeURIComponent(draftId)}/revisions?limit=20`);const payload=await response.json() as RevisionResponse;if(!response.ok||payload.ownerScoped!==true||payload.readOnly!==true)throw new Error(payload.error||'Revision history unavailable.');setRevisionHistory(payload.revisions??[]);}catch(e){setError(e instanceof Error?e.message:'Revision history unavailable.');}
+  };
+  const saveRevision=async(entry:SavedDraft)=>{
+    setRevisionSaving(true);setError(null);
+    try{
+      const response=await apiFetch(`/api/brain/seo/content/drafts/${encodeURIComponent(entry.id)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({article:{...entry.draft.article,markdown:editingMarkdown}})});
+      const payload=await response.json() as RevisionResponse;
+      if(!response.ok||!payload.revision||payload.draftOnly!==true||payload.approved!==false||payload.published!==false||payload.scheduledExternally!==false||payload.ownerReviewRequired!==true)throw new Error(payload.error||'Revision save failed.');
+      setSavedDrafts(old=>old.map(item=>item.id===entry.id?{...item,draft:payload.revision!.draft}:item));
+      await loadRevisions(entry.id);
+    }catch(e){setError(e instanceof Error?e.message:'Revision save failed.');}
+    finally{setRevisionSaving(false);}
+  };
   const toggle=(platform:string)=>setPlatforms(old=>old.includes(platform)?old.filter(x=>x!==platform):[...old,platform]);
   const generate=async()=>{
     setLoading(true);setError(null);setItems([]);setDrafts({});
@@ -96,8 +110,8 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
       <ul className="list-disc space-y-1 pl-5 text-[11px] text-amber-800">{warnings.map(w=><li key={w}>{w}</li>)}</ul></>}
     <section className="rounded-xl border border-slate-200 p-4">
       <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Saved draft archive</h3><span className="text-[10px] text-slate-500">Owner-scoped · newest first</span></div>
-      {historyLoading?<p className="mt-2 text-xs text-slate-500">Loading saved drafts…</p>:savedDrafts.length===0?<p className="mt-2 text-xs text-slate-500">No saved content drafts yet.</p>:<ul className="mt-2 space-y-2">{savedDrafts.map(entry=><li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2"><span className="text-xs font-medium text-slate-800">{entry.draft.article.title}</span><div className="flex items-center gap-2"><span className="text-[10px] text-slate-500">{new Date(entry.createdAt).toLocaleString()} · Draft</span><button type="button" onClick={()=>setSelectedSavedDraftId(old=>old===entry.id?null:entry.id)} className="rounded-md border border-slate-300 px-2 py-1 text-[10px] font-semibold">{selectedSavedDraftId===entry.id?'Hide':'View'}</button></div></li>)}</ul>}
-      {savedDrafts.filter(entry=>entry.id===selectedSavedDraftId).map(entry=><article key={entry.id} className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3"><h4 className="text-sm font-semibold">{entry.draft.article.title}</h4><p className="text-xs text-slate-600">/{entry.draft.article.slug} · {entry.draft.primaryKeyword}</p><p className="text-xs text-slate-600">{entry.draft.article.metaDescription}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-[11px]">{entry.draft.article.markdown}</pre>{entry.draft.socialVariants.map(variant=><div key={variant.platform} className="rounded-lg bg-white p-3"><p className="text-[10px] font-semibold uppercase">{variant.platform}</p><p className="mt-1 text-xs">{variant.copy}</p></div>)}<p className="text-[10px] font-semibold text-amber-800">Draft only · not approved, scheduled or published</p></article>)}
+      {historyLoading?<p className="mt-2 text-xs text-slate-500">Loading saved drafts…</p>:savedDrafts.length===0?<p className="mt-2 text-xs text-slate-500">No saved content drafts yet.</p>:<ul className="mt-2 space-y-2">{savedDrafts.map(entry=><li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2"><span className="text-xs font-medium text-slate-800">{entry.draft.article.title}</span><div className="flex items-center gap-2"><span className="text-[10px] text-slate-500">{new Date(entry.createdAt).toLocaleString()} · Draft</span><button type="button" onClick={()=>{const next=selectedSavedDraftId===entry.id?null:entry.id;setSelectedSavedDraftId(next);if(next){setEditingMarkdown(entry.draft.article.markdown);void loadRevisions(entry.id);} }} className="rounded-md border border-slate-300 px-2 py-1 text-[10px] font-semibold">{selectedSavedDraftId===entry.id?'Hide':'View'}</button></div></li>)}</ul>}
+      {savedDrafts.filter(entry=>entry.id===selectedSavedDraftId).map(entry=><article key={entry.id} className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3"><h4 className="text-sm font-semibold">{entry.draft.article.title}</h4><p className="text-xs text-slate-600">/{entry.draft.article.slug} · {entry.draft.primaryKeyword}</p><p className="text-xs text-slate-600">{entry.draft.article.metaDescription}</p><label className="block text-xs font-semibold">Editable article markdown<textarea value={editingMarkdown} onChange={e=>setEditingMarkdown(e.target.value)} maxLength={50000} rows={14} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-[11px] font-normal"/></label><div className="flex flex-wrap items-center gap-2"><button type="button" disabled={revisionSaving||editingMarkdown===entry.draft.article.markdown} onClick={()=>void saveRevision(entry)} className="rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{revisionSaving?'Saving revision…':'Save new revision'}</button><span className="text-[10px] text-slate-500">{revisionHistory.length} saved revision(s)</span></div><ol className="list-decimal space-y-1 pl-5 text-[10px] text-slate-500">{revisionHistory.map(rev=><li key={rev.revisionNumber}>Revision {rev.revisionNumber} · {new Date(rev.createdAt).toLocaleString()}</li>)}</ol>{entry.draft.socialVariants.map(variant=><div key={variant.platform} className="rounded-lg bg-white p-3"><p className="text-[10px] font-semibold uppercase">{variant.platform}</p><p className="mt-1 text-xs">{variant.copy}</p></div>)}<p className="text-[10px] font-semibold text-amber-800">Draft only · not approved, scheduled or published</p></article>)}
     </section>
   </section>;
 }
