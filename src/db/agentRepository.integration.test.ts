@@ -38,6 +38,8 @@ test('PostgreSQL agent repository persists owner agents and prevents cross-tenan
   const tenantId = await getTaskTenantForOwner(ownerUid, ownerUid + '@example.invalid');
   const otherTenantId = await getTaskTenantForOwner('other-' + randomUUID(), randomUUID() + '@example.invalid');
   const agent = makeAgent(tenantId, 'research-' + randomUUID());
+  const actor = agent.createdBy;
+  const now = agent.updatedAt;
   try {
     const registered = await repository.register(agent);
     assert.deepEqual(registered, agent);
