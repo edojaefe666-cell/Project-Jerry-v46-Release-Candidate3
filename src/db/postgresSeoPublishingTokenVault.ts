@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { users, seoPublishingConnections, seoPublishingTokenVaultRecords } from '../db/schema.ts';
+import { users, seoPublishingConnections, seoPublishingTokenVaultRecords, seoPublishingVaultRotations } from '../db/schema.ts';
 import {
   createSeoPublishingVaultReference,
   decryptSeoPublishingTokenSet,
@@ -53,10 +53,22 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     if (!user) throw new Error('Publishing token owner does not exist.');
     const reference = createSeoPublishingVaultReference();
     const envelope = encryptSeoPublishingTokenSet(tokenSet, context, this.keyring.keys.get(this.keyring.activeVersion)!, this.keyring.activeVersion);
-    await db.insert(seoPublishingTokenVaultRecords).values({
-      reference, userId: user.id, ownerUid: context.ownerUid,
-      platform: context.platform, connectionId: context.connectionId,
-      envelope, createdAt: new Date(), updatedAt: new Date(),
+    await db.transaction(async tx => {
+      // Serialize token writes against rotation start/checkpoints for this owner.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
+      const [activeRotation] = await tx.select({ rotationId: seoPublishingVaultRotations.rotationId })
+        .from(seoPublishingVaultRotations).where(and(
+          eq(seoPublishingVaultRotations.userId, user.id),
+          eq(seoPublishingVaultRotations.status, 'running'),
+        )).limit(1);
+      if (activeRotation) {
+        throw new Error('Publishing token writes are paused while the owner vault is rotating keys.');
+      }
+      await tx.insert(seoPublishingTokenVaultRecords).values({
+        reference, userId: user.id, ownerUid: context.ownerUid,
+        platform: context.platform, connectionId: context.connectionId,
+        envelope, createdAt: new Date(), updatedAt: new Date(),
+      });
     });
     return reference;
   }
