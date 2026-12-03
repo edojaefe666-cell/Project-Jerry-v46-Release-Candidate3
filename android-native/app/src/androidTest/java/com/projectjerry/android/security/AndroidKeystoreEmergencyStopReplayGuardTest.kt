@@ -37,4 +37,14 @@ class AndroidKeystoreEmergencyStopReplayGuardTest {
         val now = System.currentTimeMillis() / 1000L
         assertFalse(guard.consumeOnce("recoverytoken_corruption_123", now + 30))
     }
+
+    @Test fun deletedReplayCiphertextAfterKeyCreationFailsClosed() {
+        context.deleteSharedPreferences("jerry_emergency_stop_replay_v1")
+        val first = AndroidKeystoreEmergencyStopReplayGuard(context)
+        val now = System.currentTimeMillis() / 1000L
+        assertTrue(first.consumeOnce("recoverytoken_seed_123456", now + 60))
+        context.deleteSharedPreferences("jerry_emergency_stop_replay_v1")
+        assertFalse(AndroidKeystoreEmergencyStopReplayGuard(context)
+            .consumeOnce("recoverytoken_after_delete_123", now + 60))
+    }
 }
