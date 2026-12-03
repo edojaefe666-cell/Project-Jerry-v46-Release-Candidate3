@@ -8,9 +8,9 @@ import {
 function makePool(rows: { approval_id: string }[] = []) {
   const calls: { sql: string; values?: unknown[] }[] = [];
   const pool: GscSeoCrawlApprovalPool = {
-    async query(sql, values) {
+    async query<Row = Record<string, unknown>>(sql: string, values?: unknown[]) {
       calls.push({ sql, values });
-      return { rows };
+      return { rows: rows as unknown as Row[] };
     }
   };
   return { pool, calls };
