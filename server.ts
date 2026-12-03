@@ -1434,6 +1434,8 @@ async function startServer() {
       }
       try {
         const result = await withSharedExecutionLease(async () => {
+          // Consume the one-time device challenge in its own committed
+          // transaction before changing either local or shared stop state.
           const consumed = await withConsumedDeviceHttpRequestChallenge(
             req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
             challenge!.signingPublicKey, async (tx) => {
@@ -1443,12 +1445,17 @@ async function startServer() {
             },
           );
           if (!consumed) throw new Error('Recovery challenge was already consumed, expired, or revoked.');
+          // Keep the device latch engaged until the authoritative shared
+          // control update succeeds. If it fails, restore the local latch.
           const control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
           const sharedControl = await updateSharedExecutionControl({
             stopped: false, actorUid: req.user!.uid, reason,
           });
+          if (sharedControl.stopped || isEmergencyStopActive()) {
+            throw new Error('Shared execution control did not confirm recovery.');
+          }
           executionRegistry.setStopped(
-            isEmergencyStopActive() || sharedControl.stopped,
+            false,
             'Owner resumed execution with fresh authentication and active-device signature',
           );
           return {
@@ -1461,6 +1468,16 @@ async function startServer() {
         res.setHeader('Pragma', 'no-cache');
         res.json(result);
       } catch {
+        // A failed/ambiguous recovery must never leave this process locally
+        // resumed. The shared stop is reasserted best-effort as well.
+        try {
+          securityStore.setEmergencyStop(true, req.user!.uid, 'Signed recovery failed; fail closed');
+        } catch { /* The in-memory execution registry remains stopped. */ }
+        try {
+          await updateSharedExecutionControl({
+            stopped: true, actorUid: req.user!.uid, reason: 'Signed recovery failed; fail closed',
+          });
+        } catch { /* Local latch and registry remain the fallback. */ }
         executionRegistry.setStopped(true, 'Emergency-stop recovery failed; execution remains blocked');
         res.status(503).json({ error: 'Signed recovery could not be completed safely. Execution remains blocked.' });
       }
