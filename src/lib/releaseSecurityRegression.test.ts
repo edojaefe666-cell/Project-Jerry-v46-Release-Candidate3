@@ -120,6 +120,8 @@ test('Twilio voicemail retrieval and encrypted storage hold the shared emergency
   assert.ok(route.indexOf('fetch(signed.url') > lease, 'encrypted storage upload must occur under the lease');
   assert.ok(route.indexOf("client.query('COMMIT')") > lease, 'voicemail metadata commit must remain within the lease');
   assert.match(route, /redirect: 'error'/);
+  assert.match(route, /if \(!mediaResponse\.ok\) throw/);
+  assert.match(route, /if \(!uploaded\.ok\) throw/);
 });
 
 test('production security middleware disables fingerprinting and sets browser hardening headers', () => {
