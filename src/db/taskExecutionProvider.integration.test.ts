@@ -263,6 +263,54 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       reason:'Integration test owner resumed after provider reconciliation case',
     });
 
+    // A stop cannot undo a provider action already accepted remotely. Preserve
+    // a definitive receipt as factual history while still blocking all new work.
+    const receiptAfterStop=await admitAndClaim('confirmed-receipt-after-stop');
+    let receiptAfterStopCalls=0;
+    const receiptAfterStopOutcome=await runClaimedTaskExecution({
+      pool,claim:receiptAfterStop.claim,
+      workerId:'fake-provider-worker-confirmed-receipt-after-stop',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async()=>{
+          receiptAfterStopCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:receiptAfterStop.ownerUid,
+            reason:'Integration test stop after provider acceptance but before receipt persistence',
+          });
+          return {
+            externalReference:`fake-receipt-after-stop-${receiptAfterStop.executionId}`,
+            result:{accepted:true,completedBeforeStop:true},
+          };
+        },
+      },
+    });
+    assert.equal(receiptAfterStopCalls,1,'The already-started provider call must not be replayed.');
+    assert.deepEqual(receiptAfterStopOutcome,{
+      status:'succeeded',
+      externalReference:`fake-receipt-after-stop-${receiptAfterStop.executionId}`,
+    });
+    const receiptAfterStopRow=await pool.query(
+      'SELECT status,external_reference,result_json FROM jerry_task_executions WHERE execution_id=$1',
+      [receiptAfterStop.executionId],
+    );
+    assert.equal(receiptAfterStopRow.rows[0].status,'succeeded',
+      'A definitive provider receipt must be recorded even if owner stop arrives while the response is returning.');
+    assert.equal(receiptAfterStopRow.rows[0].external_reference,
+      `fake-receipt-after-stop-${receiptAfterStop.executionId}`);
+    assert.equal(receiptAfterStopRow.rows[0].result_json.completedBeforeStop,true);
+    const receiptAfterStopEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [receiptAfterStop.executionId],
+    );
+    assert.deepEqual(receiptAfterStopEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','execution_succeeded',
+    ]);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:receiptAfterStop.ownerUid,
+      reason:'Integration test owner resumed after definitive provider receipt was recorded',
+    });
+
     const expiredClaim=await admitAndClaim('recovery-expired-claim');
     await pool.query(
       "UPDATE jerry_task_executions SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE execution_id=$1",
