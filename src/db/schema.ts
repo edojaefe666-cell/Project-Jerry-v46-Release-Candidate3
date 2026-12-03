@@ -347,6 +347,49 @@ export const seoContentEditorialEvents = pgTable('seo_content_editorial_events',
   ownerDraftEventIndex: index('seo_content_editorial_events_owner_draft_idx').on(table.userId, table.draftId, table.createdAt),
 }));
 
+export const seoPublishingOAuthStates = pgTable('seo_publishing_oauth_states', {
+  stateHash: text('state_hash').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').notNull(),
+  platform: text('platform').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+}, (table) => ({
+  ownerExpiryIndex: index('seo_publishing_oauth_states_owner_expiry_idx').on(table.userId, table.expiresAt),
+}));
+
+export const seoPublishingConnections = pgTable('seo_publishing_connections', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  platform: text('platform').notNull(),
+  siteIdentifier: text('site_identifier').notNull(),
+  grantedScopes: jsonb('granted_scopes').$type<string[]>().notNull().default([]),
+  status: text('status').notNull(),
+  tokenVaultRef: text('token_vault_ref'),
+  tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
+  lastVerifiedAt: timestamp('last_verified_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (table) => ({
+  ownerPlatformSiteUnique: uniqueIndex('seo_publishing_connections_owner_platform_site_uidx').on(table.userId, table.platform, table.siteIdentifier),
+  ownerStatusIndex: index('seo_publishing_connections_owner_status_idx').on(table.userId, table.status, table.updatedAt),
+}));
+
+export const seoPublishingConnectionEvents = pgTable('seo_publishing_connection_events', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  connectionId: text('connection_id').references(() => seoPublishingConnections.id, { onDelete: 'set null' }),
+  platform: text('platform').notNull(),
+  eventType: text('event_type').notNull(),
+  details: jsonb('details').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_publishing_connection_events_owner_created_idx').on(table.userId, table.createdAt),
+}));
+
 export const memoryEntries = pgTable('memory_entries', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
