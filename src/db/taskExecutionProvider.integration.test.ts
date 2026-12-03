@@ -166,7 +166,19 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       'SELECT status,stop_epoch FROM jerry_task_executions WHERE execution_id=$1',
       [queuedAtStop.executionId],
     );
-    assert.equal(stoppedQueueRow.rows[0].status,'admitted');
+    assert.equal(stoppedQueueRow.rows[0].status,'cancelled',
+      'Polling during stop must retire queued work admitted under the prior epoch.');
+    assert.equal(stoppedQueueRow.rows[0].failure_code,'stale_stop_epoch_before_claim');
+    assert.ok(stoppedQueueRow.rows[0].finished_at);
+    const releasedWhileStopped=await pool.query(
+      'SELECT reservation_id,reserved_at,consumed_at FROM jerry_security_approvals WHERE id=(SELECT approval_id FROM jerry_task_executions WHERE execution_id=$1)',
+      [queuedAtStop.executionId],
+    );
+    assert.equal(releasedWhileStopped.rows[0].reservation_id,null,
+      'Cleanup must release the exact unused approval reservation.');
+    assert.equal(releasedWhileStopped.rows[0].reserved_at,null);
+    assert.equal(releasedWhileStopped.rows[0].consumed_at,null,
+      'Releasing an unused reservation must not consume the approval.');
     await updateSharedExecutionControl({
       stopped:false,actorUid:queuedAtStop.ownerUid,
       reason:'Integration test resume after queued-stop claim rejection',
@@ -177,9 +189,10 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       'SELECT status,stop_epoch FROM jerry_task_executions WHERE execution_id=$1',
       [queuedAtStop.executionId],
     );
-    assert.equal(resumedQueueRow.rows[0].status,'admitted');
+    assert.equal(resumedQueueRow.rows[0].status,'cancelled',
+      'Resume must not revive a queued execution invalidated by the stop epoch change.');
     assert.ok(Number(resumedQueueRow.rows[0].stop_epoch) < (await readSharedExecutionControl(pool)).epoch,
-      'The queued row must retain its stale epoch rather than silently inheriting new authority.');
+      'The terminal row must retain its original stop epoch for auditability.');
 
     // A claim obtained before stop/resume cannot renew, begin, or dispatch under
     // the new epoch, even if its original lease has not expired.
