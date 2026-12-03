@@ -51,6 +51,8 @@ import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { auditSeoPage } from './src/lib/seoGrowthEngine.ts';
 import { validateSeoPageEvidence } from './src/lib/seoAuditRequest.ts';
 import { listSeoAuditsForUser, normalizeSeoHistoryLimit, saveSeoAuditForUser } from './src/db/seoAuditStore.ts';
+import { researchSeoKeywords } from './src/lib/seoKeywordResearch.ts';
+import { validateSeoKeywordResearch } from './src/lib/seoKeywordResearchRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2031,6 +2033,21 @@ async function startServer() {
       res.json({ audits, limit, ownerScoped: true });
     } catch {
       res.status(503).json({ error: 'SEO audit history is unavailable.' });
+    }
+  });
+
+  // Generates keyword clusters and content briefs from owner-supplied phrases only.
+  app.post('/api/brain/seo/keywords/research', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoKeywordResearch(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    try {
+      const result = researchSeoKeywords(validation.input);
+      res.json({ result, evidenceOnly: true, liveSearchPerformed: false, competitorVerificationPerformed: false, publishingAllowed: false });
+    } catch {
+      res.status(500).json({ error: 'Keyword research planning could not be completed.' });
     }
   });
 
