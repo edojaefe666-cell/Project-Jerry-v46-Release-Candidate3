@@ -403,6 +403,7 @@ export const seoPublishingVaultRotations = pgTable('seo_publishing_vault_rotatio
   toKeyVersion: integer('to_key_version').notNull(),
   status: text('status').notNull().default('running'),
   cursorReference: text('cursor_reference'),
+  expectedRecordCount: integer('expected_record_count').notNull().default(0),
   processedCount: integer('processed_count').notNull().default(0),
   verifiedCount: integer('verified_count').notNull().default(0),
   lastErrorCode: text('last_error_code'),
@@ -411,6 +412,9 @@ export const seoPublishingVaultRotations = pgTable('seo_publishing_vault_rotatio
   completedAt: timestamp('completed_at', { withTimezone: true }),
 }, (table) => ({
   ownerStatusIndex: index('seo_publishing_vault_rotations_owner_status_idx').on(table.userId, table.status, table.updatedAt),
+  oneRunningRotationPerOwner: uniqueIndex('seo_publishing_vault_rotations_one_running_owner_uidx')
+    .on(table.userId).where(sql`${table.status} = 'running'`),
+  expectedCountCheck: check('seo_publishing_vault_rotations_expected_count_check', sql`${table.expectedRecordCount} >= 0`),
   versionCheck: check('seo_publishing_vault_rotations_version_check', sql`${table.fromKeyVersion} > 0 AND ${table.toKeyVersion} > 0 AND ${table.fromKeyVersion} <> ${table.toKeyVersion}`),
   statusCheck: check('seo_publishing_vault_rotations_status_check', sql`${table.status} IN ('running','completed','failed')`),
 }));
