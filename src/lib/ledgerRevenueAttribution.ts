@@ -23,6 +23,9 @@ export function resolveRevenueAttributionTargets(input: {
   const venture = ventureId ? input.ventures.find(item => item.id === ventureId) : undefined;
   if (ventureId && !venture) throw new Error('Revenue attribution venture does not belong to this owner workspace.');
 
+  if (venture && goalId && venture.linkedGoalId !== goalId) {
+    throw new Error('Link the selected venture to this goal before attributing revenue to both.');
+  }
   if (venture?.linkedGoalId) {
     if (!input.goals.some(item => item.id === venture.linkedGoalId)) {
       throw new Error('The selected venture references a goal outside this owner workspace.');
