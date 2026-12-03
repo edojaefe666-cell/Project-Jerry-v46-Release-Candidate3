@@ -67,14 +67,14 @@ test('Android emergency stop rejects queued Twilio invites and gates incoming-ca
 
 test('Android device stop synchronizes to the authoritative shared cloud emergency stop', () => {
   assert.match(androidMainActivity, /jerry-emergency-stop/);
-  assert.match(appComponent, /window\.addEventListener\('jerry-native-emergency-stop-request'/);
-  assert.match(appComponent, /synchronizeEmergencyStopToCloud/);
-  assert.match(appComponent, /apiFetch\('\/api\/security\/emergency-stop'/);
-  assert.match(appComponent, /action: 'stop'/);
-  assert.match(appComponent, /executionBlocked !== true/);
-  assert.match(appComponent, /type: 'emergencyStopCloudResult'/);
-  assert.match(appComponent, /window\.JerryNativeAuth\?\.postMessage/);
-  assert.match(appComponent, /cloud synchronization failed/i);
+  assert.match(authContext, /window\.addEventListener\('jerry-native-emergency-stop-request'/);
+  assert.match(authContext, /apiJson<\{ executionBlocked\?: boolean \}>\('\/api\/security\/emergency-stop'/);
+  assert.match(authContext, /action: 'stop'/);
+  assert.match(authContext, /executionBlocked === true/);
+  assert.match(authContext, /type: 'emergencyStopCloudResult'/);
+  assert.match(authContext, /window\.JerryNativeAuth\?\.postMessage/);
+  assert.doesNotMatch(appComponent, /jerry-native-emergency-stop-request/);
+  assert.match(appComponent, /jerry-emergency-stop-cloud-result/);
   assert.match(androidMainActivity, /postDelayed\([\s\S]*?RETRY CLOUD STOP[\s\S]*?15_000/);
 });
 
