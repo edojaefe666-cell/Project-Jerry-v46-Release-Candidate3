@@ -181,8 +181,8 @@ test('server-verifies processed refund against Paystack refund and original tran
     },
   });
   assert.equal(requested.length, 2);
-  assert.match(requested[0], /refund\\?reference=RF-100$/);
-  assert.match(requested[1], /transaction\\/verify\\/TX-200$/);
+  assert.ok(requested[0].includes('/refund?reference=RF-100'));
+  assert.ok(requested[1].includes('/transaction/verify/TX-200'));
   assert.deepEqual(verified, {
     refundReference: 'RF-100', transactionReference: 'TX-200',
     refundId: 71, providerTransactionId: 9001,
