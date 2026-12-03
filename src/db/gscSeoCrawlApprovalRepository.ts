@@ -77,6 +77,41 @@ export class PostgresGscSeoCrawlApprovalStore implements GscSeoCrawlApprovalStor
     );
   }
 
+  async list(): Promise<Array<{
+    approvalId: string;
+    canonicalUrl: string;
+    status: string;
+    approvedAt: string;
+    expiresAt: string;
+    maxRequests: number;
+    requestsUsed: number;
+    revokedAt: string | null;
+  }>> {
+    const result = await this.pool.query<{
+      approval_id: string; canonical_url: string; status: string;
+      approved_at: Date | string; expires_at: Date | string;
+      max_requests: number; requests_used: number; revoked_at: Date | string | null;
+    }>(
+      `SELECT approval_id, canonical_url, status, approved_at, expires_at,
+              max_requests, requests_used, revoked_at
+         FROM jerry_gsc_seo_crawl_approvals
+        WHERE owner_uid=$1
+        ORDER BY created_at DESC, approval_id DESC
+        LIMIT 100`,
+      [this.ownerUid]
+    );
+    return result.rows.map(row => ({
+      approvalId: row.approval_id,
+      canonicalUrl: row.canonical_url,
+      status: row.status,
+      approvedAt: new Date(row.approved_at).toISOString(),
+      expiresAt: new Date(row.expires_at).toISOString(),
+      maxRequests: row.max_requests,
+      requestsUsed: row.requests_used,
+      revokedAt: row.revoked_at ? new Date(row.revoked_at).toISOString() : null
+    }));
+  }
+
   async revoke(approvalId: string, now: number): Promise<boolean> {
     if (typeof approvalId !== 'string' || !approvalId.trim()) {
       throw new Error('A crawl approval ID is required.');
