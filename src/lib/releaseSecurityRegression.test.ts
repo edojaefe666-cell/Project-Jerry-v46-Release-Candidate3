@@ -159,8 +159,8 @@ test('Android local emergency stop has no unsigned recovery bridge or resume pat
   assert.doesNotMatch(authContext, /jerry-native-local-unlock-cloud-check-request|emergencyStopLocalUnlockCloudCheckResult/);
   assert.match(androidEmergencyStopController, /There is deliberately no reset or resume operation/);
   assert.doesNotMatch(androidEmergencyStopController, /fun\s+(?:activate|resume|reset)\w*\s*\(/i);
-  assert.match(androidEmergencyStopController, /processLatch\\.stopped = true/);
-  assert.match(androidEmergencyStopController, /store\\.write\\(STOPPED_MARKER\\)/);
+  assert.match(androidEmergencyStopController, /processLatch\.stopped = true/);
+  assert.match(androidEmergencyStopController, /store\.write\(STOPPED_MARKER\)/);
 });
 
 test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
