@@ -105,7 +105,125 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     return { claim, executionId, ownerUid };
   }
 
+  async function admitQueued(label: string) {
+    const ownerUid = `provider-worker-${label}-${randomUUID()}`;
+    const tenantId = await getTaskTenantForOwner(ownerUid, `${ownerUid}@example.invalid`);
+    const owner = await pool.query(
+      'SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1',
+      [tenantId],
+    );
+    assert.equal(owner.rowCount, 1);
+    const task = makeTask(tenantId as UUID);
+    const payload = { testOnly: true, scenario: label, nonce: randomUUID() };
+    const scope = buildTaskExecutionApprovalScope({
+      task, ownerUid, action: 'high_impact_change', payload,
+    });
+    const pending = await createSharedApproval({
+      action: 'high_impact_change',
+      summary: `Fake-provider integration scenario: ${label}`,
+      ownerUid,
+      scope,
+    });
+    task.authorizationId = pending.id as UUID;
+    await new PostgresTaskRepository(pool).create(task);
+    const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
+    assert.ok(approved);
+    const reservationId = randomUUID();
+    await pool.query(
+      `UPDATE jerry_security_approvals
+       SET reservation_id=$1,reserved_at=now()
+       WHERE id=$2 AND owner_uid=$3 AND status='approved'`,
+      [reservationId,approved.id,ownerUid],
+    );
+    const control = await readSharedExecutionControl(pool);
+    assert.equal(control.stopped, false, 'The shared emergency stop must be released for test admission.');
+    const executionId = randomUUID();
+    await pool.query(
+      `INSERT INTO jerry_task_executions
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,
+        payload_sha256,payload_json,task_definition_sha256,approval_id,
+        approval_reservation_id,approval_scope_sha256,status,max_attempts,stop_epoch)
+       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8::jsonb,$9,$10,$11,$12,'admitted',3,$13)`,
+      [executionId,tenantId,task.id,owner.rows[0].owner_user_id,ownerUid,
+       `provider-exec-${randomUUID()}`,String(scope.payloadSha256),JSON.stringify(payload),
+       String(scope.taskDefinitionSha256),approved.id,reservationId,approved.scopeHash,control.epoch],
+    );
+    return { executionId, ownerUid };
+  }
+
+
   try {
+    // Work admitted before a stop is never claimable while stopped, and its old
+    // epoch does not become valid again after the owner resumes execution.
+    const queuedAtStop = await admitQueued('queued-during-stop');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:queuedAtStop.ownerUid,
+      reason:'Integration test stop while work remains queued',
+    });
+    assert.equal(await claimNextTaskExecution(pool,{workerId:'worker-must-not-claim-during-stop'}),null,
+      'A queued task must not be claimed while the shared emergency stop is active.');
+    const stoppedQueueRow = await pool.query(
+      'SELECT status,stop_epoch FROM jerry_task_executions WHERE execution_id=$1',
+      [queuedAtStop.executionId],
+    );
+    assert.equal(stoppedQueueRow.rows[0].status,'admitted');
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:queuedAtStop.ownerUid,
+      reason:'Integration test resume after queued-stop claim rejection',
+    });
+    assert.equal(await claimNextTaskExecution(pool,{workerId:'worker-must-not-reclaim-old-epoch'}),null,
+      'An admitted execution from the prior stop epoch must not become claimable after resume.');
+    const resumedQueueRow = await pool.query(
+      'SELECT status,stop_epoch FROM jerry_task_executions WHERE execution_id=$1',
+      [queuedAtStop.executionId],
+    );
+    assert.equal(resumedQueueRow.rows[0].status,'admitted');
+    assert.ok(Number(resumedQueueRow.rows[0].stop_epoch) < (await readSharedExecutionControl(pool)).epoch,
+      'The queued row must retain its stale epoch rather than silently inheriting new authority.');
+
+    // A claim obtained before stop/resume cannot renew, begin, or dispatch under
+    // the new epoch, even if its original lease has not expired.
+    const staleClaim = await admitAndClaim('stale-claim-after-stop-resume');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:staleClaim.ownerUid,
+      reason:'Integration test invalidate a previously issued worker claim',
+    });
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:staleClaim.ownerUid,
+      reason:'Integration test resume with a newer execution epoch',
+    });
+    const staleRenewal = await renewTaskExecutionLease(pool,{
+      executionId:staleClaim.executionId,
+      workerId:'fake-provider-worker-stale-claim',
+      leaseToken:staleClaim.claim.leaseToken,
+      fencingToken:staleClaim.claim.fencingToken,
+      stopEpoch:staleClaim.claim.stopEpoch,
+    });
+    assert.equal(staleRenewal,null,'A stale claim must not renew after stop/resume changes the epoch.');
+    assert.equal(await beginTaskExecution(pool,staleClaim.claim,{
+      workerId:'fake-provider-worker-stale-claim',
+      leaseToken:staleClaim.claim.leaseToken,
+      fencingToken:staleClaim.claim.fencingToken,
+    }),false,'A stale claim must not consume approval or enter execution after resume.');
+    let staleProviderCalls=0;
+    const staleOutcome=await runClaimedTaskExecution({
+      pool,claim:staleClaim.claim,workerId:'fake-provider-worker-stale-claim',
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=> {
+        staleProviderCalls += 1;
+        return {externalReference:'must-never-dispatch'};
+      }},
+    });
+    assert.equal(staleProviderCalls,0,'A prior-epoch claim must never reach the provider.');
+    assert.equal(staleOutcome.status,'cancelled');
+    const staleClaimRow=await pool.query(
+      'SELECT status,lease_token_sha256,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [staleClaim.executionId],
+    );
+    assert.equal(staleClaimRow.rows[0].status,'cancelled');
+    assert.equal(staleClaimRow.rows[0].lease_token_sha256,null);
+    assert.ok(staleClaimRow.rows[0].finished_at);
+
     const success = await admitAndClaim('success');
     let successCalls = 0;
     const successOutcome = await runClaimedTaskExecution({
