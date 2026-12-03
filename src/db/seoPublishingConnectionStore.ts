@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import {
@@ -107,6 +107,7 @@ export async function recordSeoPublishingConnectionForUser(
         eq(seoPublishingOAuthStates.userId, user.id),
         eq(seoPublishingOAuthStates.ownerUid, uid),
         eq(seoPublishingOAuthStates.platform, input.platform),
+        isNotNull(seoPublishingOAuthStates.consumedAt),
         isNull(seoPublishingOAuthStates.connectionRecordedAt),
         gt(seoPublishingOAuthStates.expiresAt, now),
       ))
