@@ -1299,7 +1299,7 @@ export default function App() {
 
               {activeTab === 'goals' && (
                 <>
-                  <GoalRevenuePortfolioPanel />
+                  <GoalRevenuePortfolioPanel goals={state.goals} ventures={state.ventures} transactions={state.transactions} />
                   <GoalsPlanner
                     goals={state.goals}
                     onAddGoal={handleAddGoal}
