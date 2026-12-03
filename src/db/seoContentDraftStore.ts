@@ -76,3 +76,11 @@ export async function listSeoContentDraftRevisionsForUser(
     createdAt: row.createdAt.toISOString(), draft: row.draftJson as SeoContentDraft,
   }));
 }
+
+export async function getSeoContentDraftForUser(uid: string, email: string, draftId: string): Promise<StoredSeoContentDraft | null> {
+  const user = await getOrCreateUser(uid, email);
+  const [row] = await db.select().from(seoContentDraftRecords)
+    .where(and(eq(seoContentDraftRecords.id, draftId), eq(seoContentDraftRecords.userId, user.id)))
+    .limit(1);
+  return row ? { id: row.id, createdAt: row.createdAt.toISOString(), draft: row.draftJson as SeoContentDraft } : null;
+}
