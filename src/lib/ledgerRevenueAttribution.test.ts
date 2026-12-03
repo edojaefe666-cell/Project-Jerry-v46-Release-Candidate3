@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BusinessVenture, Goal, WalletTransaction } from './types.ts';
-import { assertVerifiedBusinessRevenueTransaction, resolveRevenueAttributionTargets } from './ledgerRevenueAttribution.ts';
+import { assertPersistedRevenueEvidenceMatches, assertVerifiedBusinessRevenueTransaction, resolveRevenueAttributionTargets } from './ledgerRevenueAttribution.ts';
 
 const goal = { id: 'goal-a', title: 'Build product' } as Goal;
 const linkedVenture = { id: 'venture-a', linkedGoalId: 'goal-a' } as BusinessVenture;
@@ -49,4 +49,32 @@ test('only confirmed on-chain-verified Bitcoin business revenue with USD valuati
   assert.throws(() => assertVerifiedBusinessRevenueTransaction(tx({ network: 'Bitcoin Testnet' })), /Only confirmed/);
   assert.throws(() => assertVerifiedBusinessRevenueTransaction(tx({ usdValue: undefined })), /Only confirmed/);
   assert.throws(() => assertVerifiedBusinessRevenueTransaction(tx({ usdValue: Number.MAX_SAFE_INTEGER })), /Only confirmed/);
+});
+
+
+test('persisted ledger evidence must match the exact verified transaction and block generation', () => {
+  const transaction = tx();
+  const persisted = {
+    usdValue: 75,
+    txHash: transaction.txHash ?? null,
+    verifiedBlockHeight: transaction.verifiedBlockHeight ?? null,
+    verifiedBlockHash: transaction.verifiedBlockHash ?? null,
+  };
+  assert.doesNotThrow(() => assertPersistedRevenueEvidenceMatches({ transaction, persisted }));
+  assert.doesNotThrow(() => assertPersistedRevenueEvidenceMatches({
+    transaction,
+    persisted: { ...persisted, txHash: 'A'.repeat(64), verifiedBlockHash: 'A'.repeat(64) },
+  }));
+  assert.throws(() => assertPersistedRevenueEvidenceMatches({
+    transaction, persisted: { ...persisted, txHash: 'b'.repeat(64) },
+  }), /chain evidence/);
+  assert.throws(() => assertPersistedRevenueEvidenceMatches({
+    transaction, persisted: { ...persisted, verifiedBlockHash: 'b'.repeat(64) },
+  }), /chain evidence/);
+  assert.throws(() => assertPersistedRevenueEvidenceMatches({
+    transaction, persisted: { ...persisted, verifiedBlockHeight: 101 },
+  }), /chain evidence/);
+  assert.throws(() => assertPersistedRevenueEvidenceMatches({
+    transaction, persisted: { ...persisted, usdValue: 74.99 },
+  }), /chain evidence/);
 });
