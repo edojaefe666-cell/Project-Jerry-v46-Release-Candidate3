@@ -17,7 +17,8 @@ class AndroidKeystoreEmergencyStopReplayGuard(context: Context) :
 
     private val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
-    override fun consumeOnce(jti: String, expiresAt: Long): Boolean = synchronized(PROCESS_LOCK) { try {
+    override fun consumeOnce(jti: String, expiresAt: Long): Boolean {
+        return synchronized(PROCESS_LOCK) { try {
         val now = System.currentTimeMillis() / 1000L
         if (!jti.matches(Regex("[A-Za-z0-9_-]{16,128}")) ||
             expiresAt <= now || expiresAt > now + MAX_TTL_SECONDS) return false
@@ -26,7 +27,8 @@ class AndroidKeystoreEmergencyStopReplayGuard(context: Context) :
         if (entries.containsKey(jti) || entries.size >= MAX_ENTRIES) return false
         entries[jti] = expiresAt
         writeEntries(entries)
-    } catch (_: Exception) { false } }
+        } catch (_: Exception) { false } }
+    }
 
     private fun readEntries(): MutableMap<String, Long>? {
         val encoded = prefs.getString(STATE_KEY, null) ?: return mutableMapOf()
