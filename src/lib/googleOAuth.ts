@@ -1,4 +1,4 @@
-import { createPublicKey, verify as verifySignature } from 'node:crypto';
+import { createPublicKey, verify as verifySignature, type JsonWebKey as NodeJsonWebKey } from 'node:crypto';
 import { matchesOAuthNonce } from './integrationOAuthState.ts';
 
 export interface GoogleOAuthTokenResponse {
@@ -71,7 +71,7 @@ export async function verifyGoogleIdToken(input: {
     (candidate.use === undefined || candidate.use === 'sig'));
   if (!key) throw new Error('Google identity token signing key was not found.');
 
-  const publicKey = createPublicKey({ key: key as JsonWebKey, format: 'jwk' });
+  const publicKey = createPublicKey({ key: key as NodeJsonWebKey, format: 'jwk' });
   const signedContent = Buffer.from(parts[0] + '.' + parts[1], 'ascii');
   const signature = Buffer.from(parts[2], 'base64url');
   if (signature.length !== 256 || !verifySignature('RSA-SHA256', signedContent, publicKey, signature)) {
