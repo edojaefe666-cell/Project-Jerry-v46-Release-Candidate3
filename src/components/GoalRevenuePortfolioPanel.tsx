@@ -10,7 +10,7 @@ interface GoalRevenueItem {
   projectedMonthlyProfitUsd: number | null;
   verifiedGoalRevenueUsd: number | null;
   verifiedVentureRevenueUsd: number | null;
-  revenueAttribution: 'verified_journal_attributed' | 'not_available_in_owner_ledger';
+  revenueAttribution: 'verified_financial_evidence_attributed' | 'not_available_in_owner_ledger';
   taskCounts: {
     total: number;
     queued: number;
@@ -28,6 +28,19 @@ interface Attribution {
   ventureId: string | null;
   usdRevenue: number;
   journalEntryId: string;
+}
+
+interface ProviderReceipt {
+  financialEventId: string;
+  provider: 'paystack' | 'flutterwave' | 'stripe' | 'paypal';
+  currency: string;
+  sourceAmountMinor: number;
+  usdRevenue: number;
+  verifiedAt: string;
+  evidenceReference: string;
+  goalId: string | null;
+  ventureId: string | null;
+  auditId: string | null;
 }
 
 interface GoalRevenuePortfolioResponse {
@@ -60,6 +73,11 @@ export function GoalRevenuePortfolioPanel(props: {
   const { goals, ventures, transactions } = props;
   const [data, setData] = useState<GoalRevenuePortfolioResponse['portfolio'] | null>(null);
   const [attributions, setAttributions] = useState<Attribution[]>([]);
+  const [providerEvents, setProviderEvents] = useState<ProviderReceipt[]>([]);
+  const [selectedProviderEventId, setSelectedProviderEventId] = useState('');
+  const [providerGoalId, setProviderGoalId] = useState('');
+  const [providerVentureId, setProviderVentureId] = useState('');
+  const [providerSaving, setProviderSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedTransactionId, setSelectedTransactionId] = useState('');
@@ -69,13 +87,15 @@ export function GoalRevenuePortfolioPanel(props: {
   const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [portfolioResponse, attributionResponse] = await Promise.all([
+    const [portfolioResponse, attributionResponse, providerResponse] = await Promise.all([
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
     ]);
-    const [portfolioPayload, attributionPayload] = await Promise.all([
+    const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
       portfolioResponse.json().catch(() => ({})),
       attributionResponse.json().catch(() => ({})),
+      providerResponse.json().catch(() => ({})),
     ]);
     if (!portfolioResponse.ok || !portfolioPayload.portfolio) {
       throw new Error(portfolioPayload.error || 'Goal revenue portfolio is unavailable.');
@@ -85,6 +105,8 @@ export function GoalRevenuePortfolioPanel(props: {
     }
     setData(portfolioPayload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
     setAttributions(attributionPayload.attributions as Attribution[]);
+    if (!providerResponse.ok || !Array.isArray(providerPayload.events)) throw new Error(providerPayload.error || 'Provider receipts are unavailable.');
+    setProviderEvents(providerPayload.events as ProviderReceipt[]);
   }, []);
 
   useEffect(() => {
@@ -92,10 +114,12 @@ export function GoalRevenuePortfolioPanel(props: {
     Promise.all([
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
     ]).then(async ([portfolioResponse, attributionResponse]) => {
-      const [portfolioPayload, attributionPayload] = await Promise.all([
+      const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
         portfolioResponse.json().catch(() => ({})),
         attributionResponse.json().catch(() => ({})),
+        providerResponse.json().catch(() => ({})),
       ]);
       if (!portfolioResponse.ok || !portfolioPayload.portfolio) {
         throw new Error(portfolioPayload.error || 'Goal revenue portfolio is unavailable.');
@@ -103,15 +127,60 @@ export function GoalRevenuePortfolioPanel(props: {
       if (!attributionResponse.ok || !Array.isArray(attributionPayload.attributions)) {
         throw new Error(attributionPayload.error || 'Revenue attribution records are unavailable.');
       }
+      if (!providerResponse.ok || !Array.isArray(providerPayload.events)) {
+        throw new Error(providerPayload.error || 'Provider receipts are unavailable.');
+      }
       if (current) {
         setData(portfolioPayload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
         setAttributions(attributionPayload.attributions as Attribution[]);
+        setProviderEvents(providerPayload.events as ProviderReceipt[]);
       }
     }).catch(reason => {
       if (current) setError(reason instanceof Error ? reason.message : 'Portfolio unavailable.');
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, []);
+
+
+  const selectedProviderEvent = providerEvents.find(item => item.financialEventId === selectedProviderEventId);
+  const handleProviderAttribute = async () => {
+    if (!selectedProviderEventId || (!providerGoalId && !providerVentureId)) {
+      setNotice('Choose a verified provider receipt and at least one goal or venture.');
+      return;
+    }
+    const venture = ventures.find(item => item.id === providerVentureId);
+    if (venture?.linkedGoalId && providerGoalId && venture.linkedGoalId !== providerGoalId) {
+      setNotice('The selected venture belongs to a different goal.');
+      return;
+    }
+    setProviderSaving(true);
+    setNotice(null);
+    try {
+      const response = await apiFetch('/api/wallet/provider-revenue-attribution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          financialEventId: selectedProviderEventId,
+          requestKey: `provider-ui-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          goalId: providerGoalId || null,
+          ventureId: providerVentureId || null,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.attribution) throw new Error(payload.error || 'Provider receipt attribution was rejected.');
+      setNotice(payload.attribution.duplicate
+        ? 'This provider receipt already has the selected attribution.'
+        : 'Verified provider receipt attribution saved to the owner audit trail.');
+      setSelectedProviderEventId('');
+      setProviderGoalId('');
+      setProviderVentureId('');
+      await refresh();
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'Provider attribution failed.');
+    } finally {
+      setProviderSaving(false);
+    }
+  };
 
   const attributedTransactionIds = useMemo(
     () => new Set(attributions.map(item => item.transactionId)),
@@ -253,6 +322,52 @@ export function GoalRevenuePortfolioPanel(props: {
             </div>
             {notice && <p role="status" className="text-xs text-slate-600">{notice}</p>}
             {eligibleTransactions.length === 0 && <p className="text-[10px] text-slate-500">No eligible unattributed Bitcoin business receipts are available in this workspace.</p>}
+          </div>
+
+          <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-800">Attribute a verified payment-provider receipt</h3>
+              <p className="mt-1 text-[10px] text-slate-500">Paystack, Flutterwave, Stripe and PayPal receipts appear only after independent verification and durable USD valuation. NGN receipts require matching verified Paystack settlement and FX evidence.</p>
+            </div>
+            <div className="grid gap-2 md:grid-cols-3">
+              <label className="space-y-1 text-[10px] text-slate-600">
+                <span>Verified provider receipt</span>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={selectedProviderEventId} onChange={event => {
+                  const nextId = event.target.value;
+                  const existing = providerEvents.find(item => item.financialEventId === nextId);
+                  setSelectedProviderEventId(nextId);
+                  setProviderGoalId(existing?.goalId ?? '');
+                  setProviderVentureId(existing?.ventureId ?? '');
+                }}>
+                  <option value="">Select a provider receipt</option>
+                  {providerEvents.map(item => (
+                    <option key={item.financialEventId} value={item.financialEventId}>
+                      {item.provider.toUpperCase()} · {item.currency} · {usd(item.usdRevenue)} USD{item.goalId || item.ventureId ? ' · attributed' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[10px] text-slate-600">
+                <span>Goal</span>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={providerGoalId} onChange={event => setProviderGoalId(event.target.value)}>
+                  <option value="">No goal selected</option>
+                  {goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[10px] text-slate-600">
+                <span>Venture</span>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={providerVentureId} onChange={event => setProviderVentureId(event.target.value)}>
+                  <option value="">No venture selected</option>
+                  {ventures.map(venture => <option key={venture.id} value={venture.id}>{venture.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => void handleProviderAttribute()} disabled={providerSaving || !selectedProviderEventId || (!providerGoalId && !providerVentureId)} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
+                {providerSaving ? 'Saving…' : selectedProviderEvent?.auditId ? 'Update provider attribution' : 'Attribute provider receipt'}
+              </button>
+              <span className="text-[10px] text-slate-500">{providerEvents.filter(item => !item.goalId && !item.ventureId).length} unassigned · {providerEvents.length} verified provider receipts</span>
+            </div>
           </div>
           <div className="space-y-2">
             {data.goals.length === 0 && <p className="text-xs text-slate-500">No goals have been added yet.</p>}
