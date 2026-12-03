@@ -17,6 +17,7 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
   const [warnings,setWarnings]=useState<string[]>([]);
   const [drafts,setDrafts]=useState<Record<string,SeoContentDraft>>({});
   const [savedDrafts,setSavedDrafts]=useState<SavedDraft[]>([]);
+  const [selectedSavedDraftId,setSelectedSavedDraftId]=useState<string|null>(null);
   const [historyLoading,setHistoryLoading]=useState(true);
   const [draftLoading,setDraftLoading]=useState<string|null>(null);
   const [contentContext,setContentContext]=useState('');
@@ -88,7 +89,8 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
       <ul className="list-disc space-y-1 pl-5 text-[11px] text-amber-800">{warnings.map(w=><li key={w}>{w}</li>)}</ul></>}
     <section className="rounded-xl border border-slate-200 p-4">
       <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">Saved draft archive</h3><span className="text-[10px] text-slate-500">Owner-scoped · newest first</span></div>
-      {historyLoading?<p className="mt-2 text-xs text-slate-500">Loading saved drafts…</p>:savedDrafts.length===0?<p className="mt-2 text-xs text-slate-500">No saved content drafts yet.</p>:<ul className="mt-2 space-y-2">{savedDrafts.map(entry=><li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2"><span className="text-xs font-medium text-slate-800">{entry.draft.article.title}</span><span className="text-[10px] text-slate-500">{new Date(entry.createdAt).toLocaleString()} · Draft</span></li>)}</ul>}
+      {historyLoading?<p className="mt-2 text-xs text-slate-500">Loading saved drafts…</p>:savedDrafts.length===0?<p className="mt-2 text-xs text-slate-500">No saved content drafts yet.</p>:<ul className="mt-2 space-y-2">{savedDrafts.map(entry=><li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2"><span className="text-xs font-medium text-slate-800">{entry.draft.article.title}</span><div className="flex items-center gap-2"><span className="text-[10px] text-slate-500">{new Date(entry.createdAt).toLocaleString()} · Draft</span><button type="button" onClick={()=>setSelectedSavedDraftId(old=>old===entry.id?null:entry.id)} className="rounded-md border border-slate-300 px-2 py-1 text-[10px] font-semibold">{selectedSavedDraftId===entry.id?'Hide':'View'}</button></div></li>)}</ul>}
+      {savedDrafts.filter(entry=>entry.id===selectedSavedDraftId).map(entry=><article key={entry.id} className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3"><h4 className="text-sm font-semibold">{entry.draft.article.title}</h4><p className="text-xs text-slate-600">/{entry.draft.article.slug} · {entry.draft.primaryKeyword}</p><p className="text-xs text-slate-600">{entry.draft.article.metaDescription}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-[11px]">{entry.draft.article.markdown}</pre>{entry.draft.socialVariants.map(variant=><div key={variant.platform} className="rounded-lg bg-white p-3"><p className="text-[10px] font-semibold uppercase">{variant.platform}</p><p className="mt-1 text-xs">{variant.copy}</p></div>)}<p className="text-[10px] font-semibold text-amber-800">Draft only · not approved, scheduled or published</p></article>)}
     </section>
   </section>;
 }
