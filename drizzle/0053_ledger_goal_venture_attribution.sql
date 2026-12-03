@@ -29,3 +29,20 @@ CREATE INDEX IF NOT EXISTS ledger_transactions_owner_goal_revenue_idx
 CREATE INDEX IF NOT EXISTS ledger_transactions_owner_venture_revenue_idx
   ON ledger_transactions (user_id, venture_id, timestamp DESC)
   WHERE venture_id IS NOT NULL;
+
+-- Append-only owner audit trail for manual attribution and reassignment.
+CREATE TABLE IF NOT EXISTS ledger_transaction_attribution_audit (
+  id bigserial PRIMARY KEY,
+  user_id integer NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  tx_ref text NOT NULL,
+  previous_goal_id text,
+  previous_venture_id text,
+  goal_id text,
+  venture_id text,
+  journal_entry_id text NOT NULL,
+  action text NOT NULL CHECK (action IN ('attributed','reassigned')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (goal_id IS NOT NULL OR venture_id IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS ledger_transaction_attribution_audit_owner_tx_idx
+  ON ledger_transaction_attribution_audit (user_id, tx_ref, created_at DESC, id DESC);
