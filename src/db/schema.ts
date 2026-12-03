@@ -320,6 +320,19 @@ export const seoContentDraftRecords = pgTable('seo_content_draft_records', {
   ownerKeywordIndex: index('seo_content_draft_records_owner_keyword_idx').on(table.userId, table.primaryKeyword, table.createdAt),
 }));
 
+
+export const seoContentDraftRevisions = pgTable('seo_content_draft_revisions', {
+  id: text('id').primaryKey(),
+  draftId: text('draft_id').references(() => seoContentDraftRecords.id, { onDelete: 'cascade' }).notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  revisionNumber: integer('revision_number').notNull(),
+  draftJson: jsonb('draft_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  draftRevisionUnique: uniqueIndex('seo_content_draft_revisions_draft_revision_uidx').on(table.draftId, table.revisionNumber),
+  ownerDraftIndex: index('seo_content_draft_revisions_owner_draft_idx').on(table.userId, table.draftId, table.revisionNumber),
+}));
+
 export const memoryEntries = pgTable('memory_entries', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
