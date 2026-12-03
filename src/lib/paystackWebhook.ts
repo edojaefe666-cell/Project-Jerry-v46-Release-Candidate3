@@ -290,7 +290,8 @@ export async function verifyPaystackRefund(input: {
       transaction.id !== refund.transaction ||
       transaction.currency !== input.currency ||
       !['success', 'reversed'].includes(transaction.status) ||
-      !Number.isSafeInteger(transaction.amount) || transaction.amount <= 0) {
+      !Number.isSafeInteger(transaction.amount) || transaction.amount <= 0 ||
+      refund.amount > transaction.amount) {
     throw new Error('Paystack refund is not linked to the expected verified original transaction.');
   }
   return {
