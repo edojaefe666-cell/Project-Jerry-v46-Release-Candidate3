@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { users, seoPublishingConnections, seoPublishingTokenVaultRecords, seoPublishingVaultRotations } from '../db/schema.ts';
+import { users, seoPublishingConnections, seoPublishingTokenVaultRecords, seoPublishingVaultRotations, seoPublishingVaultRotationEvents } from '../db/schema.ts';
 import {
   createSeoPublishingVaultReference,
   decryptSeoPublishingTokenSet,
@@ -189,6 +190,16 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
         processedCount: 0, verifiedCount: 0,
         createdAt: new Date(), updatedAt: new Date(),
       });
+      await tx.insert(seoPublishingVaultRotationEvents).values({
+        id: randomUUID(), rotationId, userId: user.id, ownerUid,
+        eventType: 'rotation_started',
+        details: {
+          fromKeyVersion,
+          toKeyVersion: this.keyring.activeVersion,
+          expectedRecordCount: Number(baseline?.count ?? 0),
+        },
+        createdAt: new Date(),
+      });
     });
     return rotationId;
   }
@@ -278,16 +289,30 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
         }
         nextStatus = 'completed';
       }
+      const updatedAt = new Date();
       await tx.update(seoPublishingVaultRotations).set({
         cursorReference, processedCount, verifiedCount,
-        status: nextStatus, updatedAt: new Date(),
-        completedAt: nextStatus === 'completed' ? new Date() : null,
+        status: nextStatus, updatedAt,
+        completedAt: nextStatus === 'completed' ? updatedAt : null,
         lastErrorCode: null,
       }).where(and(
         eq(seoPublishingVaultRotations.rotationId, rotationId),
         eq(seoPublishingVaultRotations.userId, user.id),
         eq(seoPublishingVaultRotations.ownerUid, ownerUid),
       ));
+      await tx.insert(seoPublishingVaultRotationEvents).values({
+        id: randomUUID(), rotationId, userId: user.id, ownerUid,
+        eventType: nextStatus === 'completed' ? 'rotation_completed' : 'batch_completed',
+        details: {
+          processedThisBatch: page.length,
+          verifiedThisBatch: verified,
+          processedCount,
+          verifiedCount,
+          targetKeyVersion: rotation.toKeyVersion,
+          reconciliationComplete: nextStatus === 'completed',
+        },
+        createdAt: updatedAt,
+      });
       return { status: nextStatus, processed: page.length, verified, cursorReference };
     });
   }
