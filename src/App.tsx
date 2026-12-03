@@ -105,8 +105,18 @@ export default function App() {
         ? 'Cloud emergency stop confirmed. Android device stop remains engaged.'
         : 'Device stop remains active. Cloud synchronization is not confirmed; use RETRY CLOUD STOP.');
     };
+    const handleCloudRecoveryResult = (event: Event) => {
+      const detail = (event as CustomEvent<{ cloudResumed?: boolean; deviceStopped?: boolean }>).detail;
+      setCloudEmergencyStopStatus(detail?.cloudResumed === true && detail?.deviceStopped === true
+        ? 'Cloud execution resumed after owner reauthentication and device signature. Android local STOP remains engaged and continues blocking this phone.'
+        : 'Cloud recovery was not confirmed. Android local STOP remains engaged.');
+    };
     window.addEventListener('jerry-emergency-stop-cloud-result', handleCloudStopResult);
-    return () => window.removeEventListener('jerry-emergency-stop-cloud-result', handleCloudStopResult);
+    window.addEventListener('jerry-emergency-stop-cloud-recovery-result', handleCloudRecoveryResult);
+    return () => {
+      window.removeEventListener('jerry-emergency-stop-cloud-result', handleCloudStopResult);
+      window.removeEventListener('jerry-emergency-stop-cloud-recovery-result', handleCloudRecoveryResult);
+    };
   }, []);
 
   useEffect(() => {
