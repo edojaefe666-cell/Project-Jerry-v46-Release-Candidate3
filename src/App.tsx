@@ -63,6 +63,7 @@ import { OverviewHub } from './components/OverviewHub';
 import { BrainConsole } from './components/BrainConsole';
 import { GoalsPlanner } from './components/GoalsPlanner';
 import { TasksRecovery } from './components/TasksRecovery';
+import { PersistentTaskCommandCenter } from './components/PersistentTaskCommandCenter';
 import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
 import { WealthLedgerDashboard } from './components/WealthLedgerDashboard';
@@ -1302,6 +1303,8 @@ export default function App() {
                   onAuthorizeGoal={handleAuthorizeGoal}
                 />
               )}
+
+              {activeTab === 'tasks' && <PersistentTaskCommandCenter idToken={idToken} />}
 
               {activeTab === 'tasks' && (
                 <TasksRecovery
