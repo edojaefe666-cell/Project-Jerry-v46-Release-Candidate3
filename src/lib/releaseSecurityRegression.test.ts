@@ -64,6 +64,7 @@ test('Android device stop synchronizes to the authoritative shared cloud emergen
   assert.match(appComponent, /type: 'emergencyStopCloudResult'/);
   assert.match(appComponent, /window\.JerryNativeAuth\?\.postMessage/);
   assert.match(appComponent, /cloud synchronization failed/i);
+  assert.match(androidMainActivity, /postDelayed\([\s\S]*?RETRY CLOUD STOP[\s\S]*?15_000/);
 });
 
 test('production security middleware disables fingerprinting and sets browser hardening headers', () => {
