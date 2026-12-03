@@ -5,7 +5,7 @@ export interface SeoClaimEvidenceInput {
   publishedAt: string;
 }
 export interface SeoClaimEvidenceRecord extends SeoClaimEvidenceInput {
-  verification: 'owner_supplied_unverified';
+  verification: 'owner_supplied_unverified' | 'owner_attested';\n  verifiedBy?: string;\n  verifiedAt?: string;
 }
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
