@@ -56,7 +56,10 @@ class EncryptedEmergencyStopStoreTest {
         context.getSharedPreferences(fixture.encryptedPreferences, Context.MODE_PRIVATE)
             .edit().clear().commit()
 
-        assertTrue(fixture.store.read()!!.engaged)
+        val restored = fixture.store.read()!!
+        assertTrue(restored.engaged)
+        assertTrue(restored.sequence == 1L)
+        assertTrue(restored.reason.contains("Stop before interrupted write"))
     }
 
     @Test
