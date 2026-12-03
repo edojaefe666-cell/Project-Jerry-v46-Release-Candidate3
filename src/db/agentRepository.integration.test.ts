@@ -45,6 +45,16 @@ test('PostgreSQL agent repository persists owner agents and prevents cross-tenan
     assert.equal(await repository.get(agent.id, otherTenantId), null);
     assert.deepEqual(await repository.listAvailable(tenantId), []);
     assert.deepEqual(await repository.listAvailable(otherTenantId), []);
+    const activated = await repository.activateAdvisory(agent.id, tenantId, actor, now);
+    assert.ok(activated);
+    assert.equal(activated!.status, 'available');
+    assert.equal(activated!.executionMode, 'advisory');
+    assert.equal(activated!.version, agent.version + 1);
+    assert.deepEqual(await repository.listAvailable(tenantId), [activated]);
+    assert.deepEqual(await repository.listAvailable(otherTenantId), []);
+    assert.equal(await repository.activateAdvisory(agent.id, otherTenantId, actor, now), null);
+    assert.equal(await repository.activateAdvisory(agent.id, tenantId, actor, now), null);
+    await assert.rejects(repository.activateAdvisory(agent.id, tenantId, { ...actor, kind: 'system' } as never, now), /valid owner/);
     await assert.rejects(repository.register({ ...agent, status: 'available' }), /registration payload is invalid/);
     await assert.rejects(repository.register({ ...agent, executionMode: 'preauthorized' }), /registration payload is invalid/);
     await assert.rejects(repository.register(agent), /duplicate key|unique constraint/i);

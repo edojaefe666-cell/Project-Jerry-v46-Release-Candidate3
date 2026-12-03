@@ -1851,6 +1851,64 @@ async function startServer() {
     }
   });
 
+  // Owner-controlled activation is limited to advisory availability. A fresh,
+  // tenant-scoped verification is required; this never enables task dispatch.
+  app.post('/api/agents/:agentId/activate-advisory', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const agentId = req.params.agentId;
+    if (!uuidPattern.test(agentId)) {
+      res.status(400).json({ error: 'A valid Jerry agent ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
+      const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
+      const agents = new PostgresAgentRepository();
+      const agent = await agents.get(agentId as UUID, tenantId);
+      if (!agent) {
+        res.status(404).json({ error: 'Jerry agent was not found in this owner tenant.' });
+        return;
+      }
+      if (agent.status !== 'paused' || agent.executionMode !== 'advisory') {
+        res.status(409).json({ error: 'Only a paused advisory agent can be activated through this route.' });
+        return;
+      }
+      const currentEvidence = await new PostgresAgentCapabilityVerificationRepository().listCurrentForTenant(tenantId);
+      const verifiedCapabilities = currentEvidence.filter(item => {
+        if (item.agentId !== agent.id) return false;
+        const capability = getWorkforceCapability(item.capabilityId);
+        return Boolean(capability &&
+          ['implemented_pending_verification', 'implemented_verified'].includes(capability.status) &&
+          capability.requiredTags.every(tag => agent.capabilityTags.includes(tag)));
+      });
+      if (verifiedCapabilities.length === 0) {
+        res.status(409).json({
+          error: 'A current trusted capability verification is required before advisory activation.',
+          status: 'verification_required',
+          executionAllowed: false,
+        });
+        return;
+      }
+      const ownerActor = { kind: 'owner' as const, id: tenantId, displayName: ownerEmail };
+      const activated = await withSharedExecutionLease(() =>
+        agents.activateAdvisory(agent.id, tenantId, ownerActor));
+      if (!activated) {
+        res.status(409).json({ error: 'Agent state changed before activation; refresh its status and try again.' });
+        return;
+      }
+      res.json({
+        agent: { id: activated.id, name: activated.name, status: activated.status, executionMode: activated.executionMode },
+        verifiedCapabilityCount: verifiedCapabilities.length,
+        executionAllowed: false,
+        dispatchAllowed: false,
+        message: 'Agent is available for advisory planning only. Separate owner authorization and orchestration gates remain mandatory.',
+      });
+    } catch {
+      res.status(503).json({ error: 'Advisory activation could not be completed safely.' });
+    }
+  });
+
   // Authenticated, read-only entry point for Jerry's first workforce specialist.
   // Search results are source leads, not verified facts; no external actions occur.
   app.post('/api/brain/research', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {

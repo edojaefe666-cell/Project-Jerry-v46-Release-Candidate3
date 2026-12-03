@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { createPool } from './index.ts';
-import type { Agent, UUID } from '../lib/orchestration/model.ts';
+import type { ActorRef, Agent, ISODateTime, UUID } from '../lib/orchestration/model.ts';
 
 function decodeAgent(value: unknown, tenantId: UUID): Agent {
   const agent = typeof value === 'string' ? JSON.parse(value) : value;
@@ -67,5 +67,38 @@ export class PostgresAgentRepository {
       [tenantId, limit],
     );
     return result.rows.map(row => decodeAgent(row.agent_json, tenantId));
+  }
+
+  /** Owner-triggered transition from paused to advisory availability; never enables execution modes. */
+  async activateAdvisory(
+    agentId: UUID,
+    tenantId: UUID,
+    ownerActor: ActorRef,
+    now: ISODateTime = new Date().toISOString() as ISODateTime,
+  ): Promise<Agent | null> {
+    if (!agentId || !tenantId || ownerActor.kind !== 'owner' || !ownerActor.id ||
+        !Number.isFinite(Date.parse(now))) {
+      throw new Error('A valid owner, tenant, agent and activation time are required.');
+    }
+    const result = await this.pool.query(
+      `UPDATE jerry_agents
+       SET status='available',
+           agent_json=jsonb_set(
+             jsonb_set(
+               jsonb_set(
+                 jsonb_set(agent_json, '{status}', '"available"'::jsonb),
+                 '{updatedAt}', to_jsonb($4::text)
+               ),
+               '{updatedBy}', $5::jsonb
+             ),
+             '{version}', to_jsonb(COALESCE((agent_json->>'version')::integer, 0) + 1)
+           ),
+           updated_at=$4::timestamptz
+       WHERE agent_id=$1 AND tenant_id=$2 AND status='paused'
+         AND agent_json->>'executionMode'='advisory'
+       RETURNING agent_json`,
+      [agentId, tenantId, ownerActor.id, now, JSON.stringify(ownerActor)],
+    );
+    return result.rows[0] ? decodeAgent(result.rows[0].agent_json, tenantId) : null;
   }
 }
