@@ -58,9 +58,9 @@ function header(headers: Readonly<Record<string, string | undefined>>, name: str
 }
 
 /**
- * Coordinates a read-only HTML GET. This deliberately does not provide a concrete
- * socket adapter: callers must inject a transport that honours the pinned-IP contract.
+ * Coordinates a read-only HTML GET through an injected pinned-IP transport.
  * DNS is resolved and checked again for every permitted same-host redirect.
+ * The owner-authorization wrapper must be used by any runtime entry point.
  */
 export async function crawlGscSeoPage(
   value: string,
