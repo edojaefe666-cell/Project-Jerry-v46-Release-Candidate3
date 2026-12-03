@@ -83,7 +83,8 @@ export async function cleanupStaleAdmittedTaskExecutions(
         AND approval.consumed_at IS NULL
        WHERE (execution.status='admitted' AND execution.stop_epoch < $1)
           OR (execution.status='cancelled'
-              AND execution.failure_code='stale_stop_epoch_before_claim')
+              AND execution.failure_code='stale_stop_epoch_before_claim'
+              AND approval.id IS NOT NULL)
        ORDER BY execution.created_at,execution.execution_id
        LIMIT $2
        FOR UPDATE OF execution SKIP LOCKED`,
