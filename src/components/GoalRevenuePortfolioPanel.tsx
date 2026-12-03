@@ -348,7 +348,7 @@ export function GoalRevenuePortfolioPanel(props: {
                   <option value="">Select a provider receipt</option>
                   {providerEvents.map(item => (
                     <option key={item.financialEventId} value={item.financialEventId}>
-                      {item.provider.toUpperCase()} · net {usd(item.usdRevenue)} · reversed {usd(item.reversedUsdRevenue)}{item.goalId || item.ventureId ? ' · attributed' : ''}
+                      {item.provider.toUpperCase()} · gross {usd(item.grossUsdRevenue)} · reversed {usd(item.reversedUsdRevenue)} · net {usd(item.usdRevenue)}{item.goalId || item.ventureId ? ' · attributed' : ''}
                     </option>
                   ))}
                 </select>
