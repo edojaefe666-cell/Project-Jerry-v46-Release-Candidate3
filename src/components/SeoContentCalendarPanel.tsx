@@ -1,21 +1,25 @@
 import { useState } from 'react';
 import { apiFetch } from '../lib/apiClient';
 import type { SeoContentBrief } from '../lib/seoKeywordResearch.ts';
+import type { SeoContentDraft } from '../lib/seoContentProduction.ts';
 
-type CalendarItem = { id:string; date:string; platform:string; primaryKeyword:string; title:string; status:string; overlapWarning:string|null };
+type CalendarItem = { id:string; date:string; platform:'website'|'linkedin'|'x'|'facebook'|'instagram'; primaryKeyword:string; intent:SeoContentBrief['intent']; title:string; status:string; overlapWarning:string|null };
 type CalendarResponse = { calendar?: { items:CalendarItem[]; warnings:string[]; policy:{scheduledExternally:boolean;published:boolean;approvalRequired:boolean} }; error?:string };
+type DraftResponse = { draft?:SeoContentDraft; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; error?:string };
 export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }) {
-  const [startDate,setStartDate]=useState('2026-12-04');
+  const [startDate,setStartDate]=useState(new Date().toISOString().slice(0,10));
   const [weeks,setWeeks]=useState<2|4>(2);
   const [cadence,setCadence]=useState(3);
   const [platforms,setPlatforms]=useState<string[]>(['website','linkedin']);
   const [items,setItems]=useState<CalendarItem[]>([]);
   const [warnings,setWarnings]=useState<string[]>([]);
+  const [drafts,setDrafts]=useState<Record<string,SeoContentDraft>>({});
+  const [draftLoading,setDraftLoading]=useState<string|null>(null);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const toggle=(platform:string)=>setPlatforms(old=>old.includes(platform)?old.filter(x=>x!==platform):[...old,platform]);
   const generate=async()=>{
-    setLoading(true);setError(null);
+    setLoading(true);setError(null);setItems([]);setDrafts({});
     try{
       const response=await apiFetch('/api/brain/seo/content-calendar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({briefs:briefs.map(b=>({primaryKeyword:b.primaryKeyword,intent:b.intent,suggestedTitle:b.suggestedTitle})),startDate,weeks,postsPerWeek:cadence,platforms})});
       const payload=await response.json() as CalendarResponse;
@@ -25,8 +29,25 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
     }catch(e){setError(e instanceof Error?e.message:'Calendar generation failed.');}
     finally{setLoading(false);}
   };
+  const produceDraft=async(item:CalendarItem)=>{
+    const brief=briefs.find(b=>b.primaryKeyword===item.primaryKeyword);
+    if(!brief)return;
+    setDraftLoading(item.id);setError(null);
+    try{
+      const response=await apiFetch('/api/brain/seo/content/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        topic:{id:item.id,title:item.title,primaryKeyword:item.primaryKeyword,intent:item.intent,platform:item.platform},
+        brief:{supportingKeywords:brief.supportingKeywords,outline:brief.outline,audience:brief.audience||'Intended audience',market:brief.market||'Selected market',suggestedMetaDescription:brief.suggestedMetaDescription||'A practical resource with verified information.'},
+        context:'',platforms:item.platform==='website'?[]:[item.platform],internalPages:[],
+      })});
+      const payload=await response.json() as DraftResponse;
+      if(!response.ok||!payload.draft)throw new Error(payload.error||'Draft production failed.');
+      if(payload.draftOnly!==true||payload.approved!==false||payload.published!==false||payload.scheduledExternally!==false)throw new Error('Unexpected draft safety response.');
+      setDrafts(old=>({...old,[item.id]:payload.draft!}));
+    }catch(e){setError(e instanceof Error?e.message:'Draft production failed.');}
+    finally{setDraftLoading(null);}
+  };
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
-    <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Editorial planning</p><h2 className="mt-1 text-lg font-semibold text-slate-950">SEO content calendar</h2><p className="mt-1 text-xs text-slate-500">Generate a draft plan from the current keyword briefs. No external scheduling or publishing.</p></div>
+    <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Editorial planning</p><h2 className="mt-1 text-lg font-semibold text-slate-950">SEO content calendar and production</h2><p className="mt-1 text-xs text-slate-500">Generate a draft plan, then create article structures and social variants. Owner review is required; nothing is scheduled or published.</p></div>
     <div className="grid gap-3 sm:grid-cols-3">
       <label className="text-xs text-slate-700">Start date<input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"/></label>
       <label className="text-xs text-slate-700">Duration<select value={weeks} onChange={e=>setWeeks(Number(e.target.value) as 2|4)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"><option value={2}>2 weeks</option><option value={4}>4 weeks</option></select></label>
@@ -35,6 +56,8 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
     <div className="flex flex-wrap gap-3 text-xs">{['website','linkedin','x','facebook','instagram'].map(p=><label key={p} className="flex items-center gap-1.5 capitalize"><input type="checkbox" checked={platforms.includes(p)} onChange={()=>toggle(p)}/>{p}</label>)}</div>
     <button type="button" disabled={loading||briefs.length===0||platforms.length===0} onClick={()=>void generate()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{loading?'Generating…':'Generate content calendar'}</button>
     {error&&<p role="alert" className="text-xs text-rose-700">{error}</p>}
-    {items.length>0&&<><div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="py-2">Proposed date</th><th>Channel</th><th>Topic</th><th>Status</th></tr></thead><tbody>{items.map(item=><tr key={item.id} className="border-b border-slate-100"><td className="py-2">{item.date}</td><td className="capitalize">{item.platform}</td><td><span className="font-medium">{item.title}</span>{item.overlapWarning&&<p className="text-amber-700">{item.overlapWarning}</p>}</td><td>Draft</td></tr>)}</tbody></table></div><ul className="list-disc space-y-1 pl-5 text-[11px] text-amber-800">{warnings.map(w=><li key={w}>{w}</li>)}</ul></>}
+    {items.length>0&&<><div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="py-2">Proposed date</th><th>Channel</th><th>Topic</th><th>Status</th><th>Draft</th></tr></thead><tbody>{items.map(item=><tr key={item.id} className="border-b border-slate-100 align-top"><td className="py-2">{item.date}</td><td className="capitalize">{item.platform}</td><td><span className="font-medium">{item.title}</span>{item.overlapWarning&&<p className="text-amber-700">{item.overlapWarning}</p>}</td><td>Draft</td><td><button type="button" disabled={draftLoading!==null} onClick={()=>void produceDraft(item)} className="rounded-md border border-slate-300 px-2 py-1 font-medium disabled:opacity-50">{draftLoading===item.id?'Working…':drafts[item.id]?'Regenerate':'Produce draft'}</button></td></tr>)}</tbody></table></div>
+      {items.filter(item=>drafts[item.id]).map(item=>{const draft=drafts[item.id];return <article key={item.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">{draft.article.title}</h3><span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">DRAFT · OWNER REVIEW</span></div><p className="text-xs text-slate-600">Slug: /{draft.article.slug} · Meta title: {draft.article.metaTitle}</p><p className="text-xs text-slate-600">{draft.article.metaDescription}</p><details><summary className="cursor-pointer text-xs font-semibold text-blue-700">Preview article structure and social copy</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-white p-3 text-[11px]">{draft.article.markdown}</pre>{draft.socialVariants.map(variant=><div key={variant.platform} className="mt-2 rounded-lg bg-white p-3"><p className="text-[10px] font-semibold uppercase">{variant.platform}</p><p className="mt-1 text-xs">{variant.copy}</p></div>)}</details><ul className="list-disc space-y-1 pl-5 text-[11px] text-slate-600">{draft.qualityChecks.map(check=><li key={check}>{check}</li>)}</ul></article>})}
+      <ul className="list-disc space-y-1 pl-5 text-[11px] text-amber-800">{warnings.map(w=><li key={w}>{w}</li>)}</ul></>}
   </section>;
 }
