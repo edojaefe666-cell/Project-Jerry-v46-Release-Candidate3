@@ -329,6 +329,17 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       );
       assert.equal(approval.rows[0].reservation_id,null);
       assert.equal(approval.rows[0].consumed_at,null);
+      const audit = await pool.query(
+        `SELECT count(*)::int AS count FROM jerry_security_approval_audit
+         WHERE owner_uid=$1 AND event='approval.reservation_released'
+           AND details->>'id'=$2
+           AND details->>'reservationId'=(SELECT approval_reservation_id FROM jerry_task_executions WHERE execution_id=$3)`,
+        [entry.ownerUid,(await pool.query(
+          'SELECT approval_id FROM jerry_task_executions WHERE execution_id=$1',[entry.executionId],
+        )).rows[0].approval_id,entry.executionId],
+      );
+      assert.equal(audit.rows[0].count,1,
+        'Each concurrent cleanup must append exactly one audit event for its own reservation.');
     }
     await updateSharedExecutionControl({
       stopped:false,actorUid:concurrentA.ownerUid,
