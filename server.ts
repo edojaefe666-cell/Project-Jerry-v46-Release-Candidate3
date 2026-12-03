@@ -57,7 +57,7 @@ import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
 import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
 import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
 import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
-import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser } from './src/db/seoContentDraftStore.ts';
+import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser, recordSeoEditorialActionForUser, listSeoEditorialEventsForUser } from './src/db/seoContentDraftStore.ts';
 import { validateSeoDraftRevision } from './src/lib/seoDraftRevision.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
@@ -2111,6 +2111,45 @@ async function startServer() {
       const revision = await appendSeoContentDraftRevisionForUser(req.user!.uid, email, current.id, randomUUID(), validation.draft);
       res.json({ revision, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
     } catch { res.status(500).json({ error: 'SEO draft revision could not be saved safely.' }); }
+  });
+
+
+  // Editorial decisions require recent owner authentication. Authorization is recorded only;
+  // this endpoint has no publisher, scheduler, network dispatch or external side effect.
+  app.post('/api/brain/seo/content/drafts/:draftId/editorial', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const body=req.body as { action?:unknown; confirmation?:unknown } | undefined;
+    const actions=['review_requested','approved_for_publishing','publication_authorized'];
+    if(!body||Object.keys(body).some(key=>!['action','confirmation'].includes(key))||
+      typeof body.action!=='string'||!actions.includes(body.action)||
+      typeof body.confirmation!=='string'||body.confirmation.length>80){
+      res.status(400).json({error:'A supported editorial action and exact confirmation phrase are required.'});return;
+    }
+    if(!hasRecentOwnerAuthentication(req.user?.auth_time)){
+      res.status(401).json({error:'Recent owner reauthentication is required for editorial approval and publication authorization.'});return;
+    }
+    try{
+      const result=await recordSeoEditorialActionForUser(
+        req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',
+        req.user!.uid,req.params.draftId,randomUUID(),
+        body.action as 'review_requested'|'approved_for_publishing'|'publication_authorized',
+        body.confirmation,
+      );
+      res.json({draft:result.draft,event:result.event,approved:result.draft.status==='approved_for_publishing'||result.draft.status==='publication_authorized',
+        publicationAuthorized:result.draft.status==='publication_authorized',published:false,scheduledExternally:false,externalDispatchPerformed:false});
+    }catch(error){
+      const message=error instanceof Error?error.message:'Editorial action failed.';
+      const status=message.includes('not found')?404:409;
+      res.status(status).json({error:message});
+    }
+  });
+
+  app.get('/api/brain/seo/content/drafts/:draftId/editorial-events', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit=normalizeSeoHistoryLimit(req.query.limit);
+    if(limit===null){res.status(400).json({error:'Editorial event limit must be an integer from 1 to 50.'});return;}
+    try{
+      const events=await listSeoEditorialEventsForUser(req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',req.params.draftId,limit);
+      res.json({events,ownerScoped:true,readOnly:true});
+    }catch{res.status(500).json({error:'Editorial audit history could not be loaded.'});}
   });
 
   // Produces article and social drafts from owner-supplied evidence only; never approves or publishes.
