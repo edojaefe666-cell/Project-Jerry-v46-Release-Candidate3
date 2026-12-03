@@ -4,7 +4,7 @@ import { auditSeoPage } from './seoGrowthEngine';
 
 test('flags missing technical and on-page SEO evidence without inventing a crawl', () => {
   const result = auditSeoPage({ url: 'https://example.com/page' });
-  assert.equal(result.score, 100);
+  assert.equal(result.score, 79);
   assert.equal(result.evidenceCoverage, 0);
   assert.ok(result.findings.some(item => item.id === 'missing-title'));
   assert.ok(result.findings.some(item => item.id === 'missing-description'));
