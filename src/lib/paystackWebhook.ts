@@ -214,3 +214,92 @@ export function verifyPaystackSigningSecret(
   }
   return matchedKeyId;
 }
+
+
+export interface PaystackVerifiedRefund {
+  refundReference: string;
+  transactionReference: string;
+  refundId: number;
+  providerTransactionId: number;
+  amountMinor: string;
+  currency: 'NGN' | 'USD';
+  status: 'processed';
+}
+
+/**
+ * Re-check a processed refund against Paystack's refund listing and the
+ * original transaction verification endpoint. The API's refund record binds
+ * its transaction ID; transaction verification binds that ID to the exact
+ * webhook transaction reference. No webhook field alone is trusted.
+ */
+export async function verifyPaystackRefund(input: {
+  refundReference: string;
+  transactionReference: string;
+  amountMinor: string;
+  currency: 'NGN' | 'USD';
+  secretKey: string;
+  fetchImpl?: typeof fetch;
+}): Promise<PaystackVerifiedRefund> {
+  const validReference = (value: string) =>
+    typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+  if (!validReference(input.refundReference) ||
+      !validReference(input.transactionReference) ||
+      !/^[1-9][0-9]{0,17}$/.test(input.amountMinor) ||
+      !['NGN', 'USD'].includes(input.currency) ||
+      !input.secretKey || input.secretKey.length > 512) {
+    throw new Error('Paystack refund verification requires valid references, amount, currency and server secret.');
+  }
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const headers = { authorization: `Bearer ${input.secretKey}`, accept: 'application/json' };
+  const refundUrl = new URL('https://api.paystack.co/refund');
+  refundUrl.searchParams.set('reference', input.refundReference);
+  const refundResponse = await fetchImpl(refundUrl, {
+    method: 'GET', headers, signal: AbortSignal.timeout(15_000),
+  });
+  if (!refundResponse.ok) {
+    try { await refundResponse.body?.cancel(); } catch { /* best-effort cleanup */ }
+    throw new Error(`Paystack refund verification returned HTTP ${refundResponse.status}.`);
+  }
+  const refundBody: any = await refundResponse.json();
+  const refunds = refundBody?.data;
+  if (refundBody?.status !== true || !Array.isArray(refunds) || refunds.length !== 1) {
+    throw new Error('Paystack did not return exactly one refund for the supplied reference.');
+  }
+  const refund = refunds[0];
+  if (!refund || refund.reference !== input.refundReference ||
+      refund.status !== 'processed' || refund.currency !== input.currency ||
+      !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
+      String(refund.amount) !== input.amountMinor ||
+      !Number.isSafeInteger(refund.id) || refund.id <= 0 ||
+      !Number.isSafeInteger(refund.transaction) || refund.transaction <= 0) {
+    throw new Error('Paystack refund record does not match the processed webhook evidence.');
+  }
+
+  const transactionUrl = `https://api.paystack.co/transaction/verify/${encodeURIComponent(input.transactionReference)}`;
+  const transactionResponse = await fetchImpl(transactionUrl, {
+    method: 'GET', headers, signal: AbortSignal.timeout(15_000),
+  });
+  if (!transactionResponse.ok) {
+    try { await transactionResponse.body?.cancel(); } catch { /* best-effort cleanup */ }
+    throw new Error(`Paystack original transaction verification returned HTTP ${transactionResponse.status}.`);
+  }
+  const transactionBody: any = await transactionResponse.json();
+  const transaction = transactionBody?.data;
+  if (transactionBody?.status !== true || !transaction ||
+      transaction.reference !== input.transactionReference ||
+      transaction.id !== refund.transaction ||
+      transaction.currency !== input.currency ||
+      !['success', 'reversed'].includes(transaction.status) ||
+      !Number.isSafeInteger(transaction.amount) || transaction.amount <= 0) {
+    throw new Error('Paystack refund is not linked to the expected verified original transaction.');
+  }
+  return {
+    refundReference: refund.reference,
+    transactionReference: transaction.reference,
+    refundId: refund.id,
+    providerTransactionId: transaction.id,
+    amountMinor: String(refund.amount),
+    currency: refund.currency,
+    status: 'processed',
+  };
+}
