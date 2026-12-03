@@ -77,12 +77,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const result = await resumeJerryCloudExecution(
             'Owner explicitly confirmed recovery of Jerry cloud execution from the Android recovery control',
           );
+          const assertionContext = result.localRecovery;
           window.JerryNativeAuth?.postMessage(JSON.stringify({
             type: 'emergencyStopCloudRecoveryResult',
             requestId,
             ok: true,
             executionBlocked: result.executionBlocked,
             epoch: result.sharedControl.epoch,
+            localRecoveryAssertion: assertionContext?.assertion ?? null,
+            assertionChallengeId: assertionContext?.challengeId ?? null,
+            assertionNonce: assertionContext?.nonce ?? null,
+            assertionOwnerUid: assertionContext?.ownerUid ?? null,
+            assertionDeviceId: assertionContext?.deviceId ?? null,
+            signedInOwnerUid: auth.currentUser?.uid ?? null,
           }));
         } catch (cause: unknown) {
           window.JerryNativeAuth?.postMessage(JSON.stringify({
