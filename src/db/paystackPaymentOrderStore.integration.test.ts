@@ -112,7 +112,8 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
     const usdRefund = {
       refundReference: `RF-USD-${suffix}`, transactionReference: usdReference,
       refundId: refundIds[0], providerTransactionId: transactionIds[0],
-      amountMinor: '3000', currency: 'USD' as const, status: 'processed' as const,
+      amountMinor: '3000', originalTransactionAmountMinor: '10000',
+      currency: 'USD' as const, status: 'processed' as const,
     };
     const first = await recordVerifiedPaystackRefund({ refund: usdRefund, signatureKeyId: 'whk_initial' });
     assert.equal(first.currency, 'USD');
@@ -144,7 +145,8 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
       refund: {
         refundReference: `RF-NGN-${suffix}`, transactionReference: ngnReference,
         refundId: refundIds[2], providerTransactionId: transactionIds[1],
-        amountMinor: '50000', currency: 'NGN', status: 'processed',
+        amountMinor: '50000', originalTransactionAmountMinor: '200000',
+        currency: 'NGN', status: 'processed',
       },
       signatureKeyId: 'whk_initial',
     });
