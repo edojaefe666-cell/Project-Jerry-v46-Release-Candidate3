@@ -89,8 +89,10 @@ export async function resumeJerryCloudExecution(reason: string): Promise<{
       epoch: payload.sharedControl.epoch as number,
     },
     localRecovery: typeof payload.localRecoveryAssertion === 'string' &&
-      /^[A-Za-z0-9_-]{16,128}$/.test(challenge.challengeId) &&
-      /^[A-Za-z0-9_-]{32,256}$/.test(challenge.nonce)
+      /^[a-f0-9]{32}$/.test(challenge.challengeId.replace(/-/g, '').toLowerCase()) &&
+      /^[A-Za-z0-9_-]{43}$/.test(challenge.nonce) &&
+      /^[A-Za-z0-9_-]{16,128}$/.test(challenge.deviceId) &&
+      typeof challenge.ownerUid === 'string' && challenge.ownerUid.length > 0
       ? {
           assertion: payload.localRecoveryAssertion,
           challengeId: challenge.challengeId.replace(/-/g, '').toLowerCase(),
