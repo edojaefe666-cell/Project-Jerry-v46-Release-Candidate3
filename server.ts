@@ -47,7 +47,7 @@ import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
 import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts';
 import { analyzeResearchSources } from './src/lib/researchAnalysisEngine.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
-import { prepareBrainRequest, prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
+import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
