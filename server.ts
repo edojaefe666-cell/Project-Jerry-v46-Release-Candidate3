@@ -48,6 +48,8 @@ import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts'
 import { analyzeResearchSources } from './src/lib/researchAnalysisEngine.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
+import { auditSeoPage } from './src/lib/seoGrowthEngine.ts';
+import { validateSeoPageEvidence } from './src/lib/seoAuditRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2011,6 +2013,34 @@ async function startServer() {
       });
     } catch {
       res.status(503).json({ error: 'Advisory activation could not be completed safely.' });
+    }
+  });
+
+  // Owner-authenticated, evidence-only SEO audit. The server never fetches caller URLs.
+  app.post('/api/brain/seo/audit', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoPageEvidence(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    let execution: Awaited<ReturnType<typeof registerSharedExecution>> | undefined;
+    try {
+      execution = await registerSharedExecution();
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry execution is stopped; the SEO audit was not accepted.' });
+        return;
+      }
+      const audit = auditSeoPage(validation.evidence);
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        audit,
+        evidenceOnly: true,
+        liveCrawlPerformed: false,
+        dispatchAllowed: false,
+      }));
+    } catch {
+      if (!res.headersSent) res.status(503).json({ error: 'SEO audit could not be completed safely.' });
+    } finally {
+      execution?.release();
     }
   });
 
