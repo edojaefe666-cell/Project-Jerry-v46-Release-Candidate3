@@ -6,10 +6,12 @@ import { persistOAuthState, consumeOAuthState } from '../db/integrationOAuthStat
 import { saveConnectedIntegrationCredential } from '../db/integrationCredentialStore.ts';
 import { createSharedOwnerRateLimiter } from '../db/rateLimitStore.ts';
 import { readSharedExecutionControl } from '../db/executionControl.ts';
+import { SecurityStore } from '../lib/securityStore.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 
 export const googleOAuthRouter = Router();
 googleOAuthRouter.use(requireAuth);
+const localSecurityStore = new SecurityStore();
 
 type GoogleProvider = 'google_search_console' | 'google_analytics';
 const providers = new Set<GoogleProvider>(['google_search_console', 'google_analytics']);
@@ -45,6 +47,10 @@ async function ownerAndStopGuard(req: AuthRequest, res: import('express').Respon
     return null;
   }
   try {
+    if (localSecurityStore.getEmergencyStop().stopped) {
+      res.status(423).json({ error: 'Jerry emergency stop is active; integrations are suspended.' });
+      return null;
+    }
     const control = await readSharedExecutionControl();
     if (control.stopped) {
       res.status(423).json({ error: 'Jerry emergency stop is active; integrations are suspended.' });
