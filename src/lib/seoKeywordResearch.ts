@@ -36,7 +36,7 @@ const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}\s
 const tokens = (value: string) => normalize(value).split(' ').filter(Boolean);
 function intentFor(keyword: string): SearchIntent {
   const q = normalize(keyword);
-  if (/\b(login|sign in|official website|website)\b/.test(q)) return 'navigational';
+  if (/\b(login|sign in|official website)\b/.test(q)) return 'navigational';
   if (/\b(buy|purchase|order|price|pricing|quote|hire|book|download|subscribe)\b/.test(q)) return 'transactional';
   if (/\b(best|top|review|reviews|vs|versus|compare|comparison|alternative|alternatives)\b/.test(q)) return 'commercial';
   if (/\b(how|what|why|when|where|guide|tutorial|examples|meaning|learn)\b/.test(q)) return 'informational';
