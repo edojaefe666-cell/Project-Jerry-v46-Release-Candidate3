@@ -67,16 +67,18 @@ class BridgeProtocolTest {
 
     @Test fun expiredAnswerIsRejected() {
         val reason = validateAnswerCommand(command(CommandType.ANSWER_INCOMING_CALL), 10_001,
-            "call-1", true, true, true, false, false, true, "p1", 4)
+            "call-1", true, true, true, false, false, false, true, "p1", 4)
         assertEquals(RejectionReason.EXPIRED_COMMAND, reason)
     }
 
     @Test fun securityLockAndPolicyMismatchFailClosed() {
         val cmd = command(CommandType.ANSWER_INCOMING_CALL)
         assertEquals(RejectionReason.SECURITY_LOCK_ACTIVE,
-            validateAnswerCommand(cmd, 200, "call-1", true, true, true, true, false, true, "p1", 4))
+            validateAnswerCommand(cmd, 200, "call-1", true, true, true, true, false, false, true, "p1", 4))
         assertEquals(RejectionReason.POLICY_VERSION_MISMATCH,
-            validateAnswerCommand(cmd, 200, "call-1", true, true, true, false, false, true, "p2", 4))
+            validateAnswerCommand(cmd, 200, "call-1", true, true, true, false, false, false, true, "p2", 4))
+        assertEquals(RejectionReason.EMERGENCY_STOP_ACTIVE,
+            validateAnswerCommand(cmd, 200, "call-1", true, true, true, false, true, false, true, "p1", 4))
     }
 
     @Test fun timeoutNeverAssumesAnswerSucceeded() {
