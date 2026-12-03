@@ -175,9 +175,9 @@ export function summarizeGoalRevenuePortfolio(input: {
       if (!event || typeof event.financialEventId !== 'string' || !event.financialEventId.trim() ||
           attributedProviderEventIds.has(event.financialEventId) ||
           !['paystack','flutterwave','stripe','paypal'].includes(event.provider) ||
-          !finiteUsd(event.usdRevenue) || event.usdRevenue <= 0 ||
+          !finiteUsd(event.usdRevenue) || event.usdRevenue < 0 ||
           !Number.isSafeInteger(Math.round(event.usdRevenue * 100)) ||
-          (event.grossUsdRevenue !== undefined && (!finiteUsd(event.grossUsdRevenue) || event.grossUsdRevenue < event.usdRevenue || !Number.isSafeInteger(Math.round(event.grossUsdRevenue * 100)))) ||
+          (event.grossUsdRevenue !== undefined && (!finiteUsd(event.grossUsdRevenue) || event.grossUsdRevenue <= 0 || event.grossUsdRevenue < event.usdRevenue || !Number.isSafeInteger(Math.round(event.grossUsdRevenue * 100)))) ||
           (event.reversedUsdRevenue !== undefined && (!finiteUsd(event.reversedUsdRevenue) || event.reversedUsdRevenue < 0 || !Number.isSafeInteger(Math.round(event.reversedUsdRevenue * 100)))) ||
           (event.grossUsdRevenue !== undefined && event.reversedUsdRevenue !== undefined && Math.round((event.grossUsdRevenue - event.reversedUsdRevenue) * 100) !== Math.round(event.usdRevenue * 100)) ||
           (!event.goalId && !event.ventureId) ||
@@ -196,12 +196,18 @@ export function summarizeGoalRevenuePortfolio(input: {
       const grossCents = Math.round((event.grossUsdRevenue ?? event.usdRevenue) * 100);
       const reversedCents = Math.round((event.reversedUsdRevenue ?? 0) * 100);
       if (event.goalId) {
-        grossByGoal.set(event.goalId, (grossByGoal.get(event.goalId) ?? 0) + grossCents);
-        reversedByGoal.set(event.goalId, (reversedByGoal.get(event.goalId) ?? 0) + reversedCents);
+        const nextGross = (grossByGoal.get(event.goalId) ?? 0) + grossCents;
+        const nextReversed = (reversedByGoal.get(event.goalId) ?? 0) + reversedCents;
+        if (!Number.isSafeInteger(nextGross) || !Number.isSafeInteger(nextReversed)) throw new Error('Goal gross or reversal total exceeds safe accounting precision.');
+        grossByGoal.set(event.goalId, nextGross);
+        reversedByGoal.set(event.goalId, nextReversed);
       }
       if (event.ventureId) {
-        grossByVenture.set(event.ventureId, (grossByVenture.get(event.ventureId) ?? 0) + grossCents);
-        reversedByVenture.set(event.ventureId, (reversedByVenture.get(event.ventureId) ?? 0) + reversedCents);
+        const nextGross = (grossByVenture.get(event.ventureId) ?? 0) + grossCents;
+        const nextReversed = (reversedByVenture.get(event.ventureId) ?? 0) + reversedCents;
+        if (!Number.isSafeInteger(nextGross) || !Number.isSafeInteger(nextReversed)) throw new Error('Venture gross or reversal total exceeds safe accounting precision.');
+        grossByVenture.set(event.ventureId, nextGross);
+        reversedByVenture.set(event.ventureId, nextReversed);
       }
       if (event.goalId) {
         const next = (attributedByGoal.get(event.goalId) ?? 0) + cents;
