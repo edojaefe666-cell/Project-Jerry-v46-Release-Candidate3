@@ -62,7 +62,6 @@ import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
 import { BrainConsole } from './components/BrainConsole';
 import { GoalsPlanner } from './components/GoalsPlanner';
-import { TasksRecovery } from './components/TasksRecovery';
 import { PersistentTaskCommandCenter } from './components/PersistentTaskCommandCenter';
 import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
@@ -76,7 +75,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'overview', label: 'Command Hub', icon: LayoutDashboard },
   { id: 'brain', label: 'Jerry Brain', icon: Brain },
   { id: 'goals', label: 'Goals & 8-Level Plans', icon: Target },
-  { id: 'tasks', label: 'Tasks & Recovery', icon: ListChecks },
+  { id: 'tasks', label: 'Task Command Center', icon: ListChecks },
   { id: 'business', label: 'Jerry Business', icon: Briefcase },
   { id: 'wallet', label: 'Jerry Wallet', icon: Wallet },
   { id: 'wealth', label: 'Wealth & Revenue', icon: TrendingUp },
@@ -1306,22 +1305,6 @@ export default function App() {
 
               {activeTab === 'tasks' && <PersistentTaskCommandCenter idToken={idToken} />}
 
-              {activeTab === 'tasks' && (
-                <TasksRecovery
-                  tasks={state.tasks}
-                  goals={state.goals}
-                  autonomyThresholdUsd={state.owner.autonomyThresholdUsd}
-                  dailyProfitThresholdUsd={state.owner.dailyProfitThresholdUsd}
-                  monthlyNetProfitUsd={calculateUnifiedPortfolio(state.walletAssets, state.incomeStreams, state.profitReserveUsd).monthlyNetProfitUsd}
-                  profitReserveUsd={state.profitReserveUsd ?? 0}
-                  lastDailyProfitRunDate={state.lastDailyProfitRunDate}
-                  onCreateTask={handleCreateTask}
-                  onRecoverInterrupted={handleRecoverInterrupted}
-                  onUpdateTaskStatus={handleUpdateTaskStatus}
-                  onExecuteTaskForIncome={handleExecuteTaskForIncome}
-                  onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
-                />
-              )}
 
               {activeTab === 'business' && (
                 <BusinessLab
