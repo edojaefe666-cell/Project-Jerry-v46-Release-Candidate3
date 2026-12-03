@@ -9,6 +9,7 @@ export interface ProductionInput {
 }
 export interface SeoContentDraft {
   topicId: string;
+  primaryKeyword: string;
   status: 'draft';
   article: { title: string; h1: string; slug: string; metaTitle: string; metaDescription: string; markdown: string };
   socialVariants: Array<{ platform: ProductionPlatform; copy: string; suggestedHashtags: string[] }>;
@@ -54,6 +55,7 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
     .map(page => ({ url: page.url, label: page.label, reason: 'Owner-supplied page has a topic overlap; verify the link is relevant in context.' }));
   return {
     topicId: input.topic.id,
+    primaryKeyword: keyword,
     status: 'draft',
     article: { title, h1: title, slug: slugify(title), metaTitle: title.slice(0, 60), metaDescription: clean(input.brief.suggestedMetaDescription || `A practical, evidence-led resource about ${keyword}.`).slice(0, 160), markdown },
     socialVariants, internalLinks,
