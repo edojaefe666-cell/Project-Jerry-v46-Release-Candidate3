@@ -146,8 +146,11 @@ object PendingJerryCallInvites {
         invites.remove(callSid)
     }
 
+    /** Atomically detach every pending invite so stop can reject them outside this lock. */
     @Synchronized
-    fun clearAll() {
+    fun drainAll(): List<CallInvite> {
+        val pending = invites.values.toList()
         invites.clear()
+        return pending
     }
 }
