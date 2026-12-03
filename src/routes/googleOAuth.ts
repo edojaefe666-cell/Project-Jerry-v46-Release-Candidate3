@@ -135,6 +135,7 @@ googleOAuthRouter.post(
       res.status(503).json({ error: 'Google OAuth is not configured.' });
       return;
     }
+    let successPayload: { connected: true; provider: GoogleProvider; integrationId: string; grantedScopes: string[]; expiresAt: string } | null = null;
     try {
       // Hold the shared stop-row lease across code exchange and credential persistence.
       // Owner stop takes FOR UPDATE and therefore cannot commit during this protected section.
@@ -197,14 +198,19 @@ googleOAuthRouter.post(
         grantedScopes,
         expiresAt,
       });
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
-      res.status(200).json({ connected: true, provider, integrationId, grantedScopes, expiresAt });
+      successPayload = { connected: true, provider, integrationId, grantedScopes, expiresAt };
       } finally {
         await executionLease.release();
       }
+      if (successPayload) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Pragma', 'no-cache');
+        res.status(200).json(successPayload);
+      }
     } catch {
-      res.status(502).json({ error: 'Google authorization could not be completed safely. Start a new owner-authorized connection.' });
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Google authorization could not be completed safely. Start a new owner-authorized connection.' });
+      }
     }
   },
 );
