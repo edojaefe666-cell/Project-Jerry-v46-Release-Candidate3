@@ -87,9 +87,10 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
   const suffix = randomUUID();
   const owner = { uid: `paystack-refund-${suffix}`, email: `paystack-refund-${suffix}@example.invalid` };
   const usdReceiptId = randomUUID();
+  const concurrentUsdReceiptId = randomUUID();
   const ngnReceiptId = randomUUID();
-  const refundIds = [201, 202, 203];
-  const transactionIds = [81001, 81002];
+  const refundIds = [201, 202, 203, 204, 205];
+  const transactionIds = [81001, 81002, 81003];
   try {
     await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [owner.uid, owner.email]);
     const user = await pool.query('SELECT id FROM users WHERE uid=$1', [owner.uid]);
@@ -102,9 +103,12 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
          source,provider_reference,evidence_reference,evidence_sha256,idempotency_key,metadata)
        VALUES
         ($1,$2,'receipt','verified',10000,'USD',10000,now(),now(),'paystack',$3,$4,repeat('a',64),$5,$6::jsonb),
-        ($7,$2,'receipt','pending',200000,'NGN',NULL,now(),NULL,'paystack',$8,$9,repeat('b',64),$10,$11::jsonb)`,
+        ($7,$2,'receipt','verified',10000,'USD',10000,now(),now(),'paystack',$8,$9,repeat('c',64),$10,$11::jsonb),
+        ($12,$2,'receipt','pending',200000,'NGN',NULL,now(),NULL,'paystack',$13,$14,repeat('b',64),$15,$16::jsonb)`,
       [usdReceiptId,userId,usdReference,`test://${usdReference}`,`paystack:settlement:${transactionIds[0]}`,
        JSON.stringify({ providerTransactionId: transactionIds[0] }),
+       concurrentUsdReceiptId,`TX-CONCURRENT-${suffix}`,`test://TX-CONCURRENT-${suffix}`,
+       `paystack:settlement:${transactionIds[2]}`,JSON.stringify({ providerTransactionId: transactionIds[2] }),
        ngnReceiptId,ngnReference,`test://${ngnReference}`,`paystack:settlement:${transactionIds[1]}`,
        JSON.stringify({ providerTransactionId: transactionIds[1] })],
     );
@@ -140,6 +144,39 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
       [userId, usdReceiptId],
     );
     assert.deepEqual(linked.rows.map((row) => row.amount_minor), ['3000']);
+
+    // Two independently processed refunds race against the same receipt.
+    // The receipt-row lock in the reversal linker must admit only one 6,000
+    // reversal against a 10,000 receipt; the other remains owner-review only.
+    const concurrentResults = await Promise.all([
+      recordVerifiedPaystackRefund({
+        refund: {
+          refundReference: `RF-RACE-A-${suffix}`,
+          transactionReference: `TX-CONCURRENT-${suffix}`,
+          refundId: refundIds[3], providerTransactionId: transactionIds[2],
+          amountMinor: '6000', originalTransactionAmountMinor: '10000',
+          currency: 'USD', status: 'processed',
+        },
+        signatureKeyId: 'whk_initial',
+      }),
+      recordVerifiedPaystackRefund({
+        refund: {
+          refundReference: `RF-RACE-B-${suffix}`,
+          transactionReference: `TX-CONCURRENT-${suffix}`,
+          refundId: refundIds[4], providerTransactionId: transactionIds[2],
+          amountMinor: '6000', originalTransactionAmountMinor: '10000',
+          currency: 'USD', status: 'processed',
+        },
+        signatureKeyId: 'whk_initial',
+      }),
+    ]);
+    assert.equal(concurrentResults.filter((item) => item.linked).length, 1);
+    assert.equal(concurrentResults.filter((item) => item.linkRequiresOwnerReview).length, 1);
+    const concurrentLinks = await pool.query(
+      'SELECT amount_minor::text FROM jerry_business_financial_event_reversals WHERE user_id=$1 AND receipt_event_id=$2',
+      [userId, concurrentUsdReceiptId],
+    );
+    assert.deepEqual(concurrentLinks.rows.map((row) => row.amount_minor), ['6000']);
 
     const ngn = await recordVerifiedPaystackRefund({
       refund: {
