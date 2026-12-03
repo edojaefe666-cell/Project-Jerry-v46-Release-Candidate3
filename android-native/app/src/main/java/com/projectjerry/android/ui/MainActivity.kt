@@ -174,6 +174,7 @@ class MainActivity : AppCompatActivity() {
                         .setPositiveButton("Approve device") { dialog, _ ->
                             dialog.dismiss()
                             try {
+                                emergencyStopController.requireExecutionAllowed()
                                 val result = deviceSigningKeyStore.signApprovalChallenge(challenge.toString())
                                 replyProxy.postMessage(
                                     JSONObject().put("ok", true).put("requestId", requestId)
@@ -243,6 +244,7 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         webView = WebView(this).apply {
+            tag = "jerry_web_view"
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
