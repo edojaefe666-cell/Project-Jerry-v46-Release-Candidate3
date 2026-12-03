@@ -8,6 +8,7 @@ export type BrainSpecialistId =
   | 'financial_analyst'
   | 'security_analyst'
   | 'business_developer'
+  | 'marketing_growth'
   | 'project_manager';
 
 export interface BrainSpecialist {
@@ -68,6 +69,13 @@ const SPECIALISTS: Record<BrainSpecialistId, BrainSpecialist> = {
     method: ['Identify customer problems, target segments, alternatives and evidence of demand.', 'Compare business models, pricing, distribution and low-cost validation experiments.', 'Define measurable success criteria, risks, dependencies and a reversible first test.'],
     boundaries: ['Do not spend, subscribe, purchase, invest, borrow, sign contracts or commit funds.', 'Do not publish offers, contact customers, launch paid campaigns or make binding promises without scoped owner approval.', 'Label estimates and projected revenue; never describe them as received profit.'],
   },
+  marketing_growth: {
+    id: 'marketing_growth',
+    title: 'Digital Growth and Marketing Specialist',
+    objective: 'Build evidence-led, measurable organic growth systems across search, content, websites and social channels.',
+    method: ['Audit the website, search visibility, audience, content and channel baseline before proposing changes.', 'Prioritize technical SEO, search intent, useful content, internal linking, conversion paths and sustainable social distribution.', 'Define experiments, owners, metrics and review intervals; distinguish leading indicators from sales and realized revenue.'],
+    boundaries: ['Do not promise search rankings, traffic, followers or revenue outcomes.', 'Do not publish, contact prospects, access private accounts, alter live websites or launch paid campaigns without scoped owner approval.', 'Prefer free, reversible research and drafts; never incur a subscription, advertising charge or other financial commitment.'],
+  },
   project_manager: {
     id: 'project_manager',
     title: 'Project Delivery Specialist',
@@ -84,6 +92,10 @@ export function selectBrainSpecialist(message: string, task: ModelTask): BrainSp
 
   // Delivery intent wins over broad business vocabulary (e.g. "business project backlog").
   if (/\b(project status|project progress|task tracking|track tasks|backlog|sprint planning|blocked tasks|delivery status|workstream|project roadmap|project milestone)\b/.test(value)) return SPECIALISTS.project_manager;
+
+  // Digital growth work has its own specialist so SEO and social strategy do not
+  // disappear into generic business-development routing.
+  if (/\\b(seo|search engine optimization|social media|digital marketing|organic traffic|growth engine|content marketing|website ranking|google ranking|keyword strategy|content calendar)\\b/.test(value)) return SPECIALISTS.marketing_growth;
 
   // Business-building language is intentionally checked before generic revenue
   // analysis so "find a new revenue stream" is treated as opportunity discovery.
