@@ -20,6 +20,8 @@ export function BrainConsole({ state, onAppendMessages, onSpeakText }: BrainCons
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [workforceStatus, setWorkforceStatus] = useState<string | null>(null);
+  const [eligibleAgentCount, setEligibleAgentCount] = useState(0);
 
   const buildContextSummary = () => {
     const goalLines = state.goals.map((g) => `- ${g.title} (${g.status})`).join('\n');
@@ -50,6 +52,8 @@ export function BrainConsole({ state, onAppendMessages, onSpeakText }: BrainCons
     if (!trimmed || loading) return;
 
     setError(null);
+    setWorkforceStatus(null);
+    setEligibleAgentCount(0);
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}-u`,
       role: 'user',
@@ -73,10 +77,19 @@ export function BrainConsole({ state, onAppendMessages, onSpeakText }: BrainCons
         }),
       });
 
-      const data = (await response.json()) as { reply?: string; modelUsed?: string; error?: string };
+      const data = (await response.json()) as {
+        reply?: string;
+        modelUsed?: string;
+        error?: string;
+        workforcePlan?: { status?: string; eligibleAgentCount?: number; dispatchAllowed?: false };
+      };
       if (!response.ok || !data.reply) {
         throw new Error(data.error || 'Jerry Brain could not process the request.');
       }
+      setWorkforceStatus(data.workforcePlan?.status ?? 'unavailable');
+      setEligibleAgentCount(Number.isSafeInteger(data.workforcePlan?.eligibleAgentCount)
+        ? Math.max(0, data.workforcePlan!.eligibleAgentCount!)
+        : 0);
 
       const jerryMsg: ChatMessage = {
         id: `msg-${Date.now()}-j`,
@@ -111,6 +124,12 @@ export function BrainConsole({ state, onAppendMessages, onSpeakText }: BrainCons
               <p className="text-xs text-slate-500">
                 Context-aware reasoning linked to your goals, tasks, wallet, and persistent memory
               </p>
+              {workforceStatus && (
+                <p className="mt-1 text-[11px] text-slate-500" aria-live="polite">
+                  Workforce routing: <span className="font-medium text-slate-700">{workforceStatus}</span>
+                  {' · '}{eligibleAgentCount} eligible verified agents · planning only, no dispatch
+                </p>
+              )}
             </div>
           </div>
         </div>
