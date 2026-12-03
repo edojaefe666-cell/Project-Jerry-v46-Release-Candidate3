@@ -873,6 +873,10 @@ async function startServer() {
       res.status(400).json({ error: 'A valid device registration target and empty command body are required.' });
       return;
     }
+    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+      res.status(401).json({ error: 'Recent owner sign-in is required before revoking a trusted device.' });
+      return;
+    }
     const ownerUid = req.user!.uid;
     const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
