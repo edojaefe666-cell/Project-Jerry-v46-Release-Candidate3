@@ -41,3 +41,9 @@ test('slug generation preserves Arabic and other Unicode letters',()=>{
  const result=produceSeoContentDraft({...input,topic:{...input.topic,title:'تصميم مواقع الأعمال الصغيرة'}});
  assert.match(result.article.slug,/^تصميم-مواقع-الأعمال-الصغيرة$/);
 });
+
+test('production attaches editorial readiness and never calls an outline complete',()=>{
+ const result=produceSeoContentDraft(input);
+ assert.equal(result.qualityAssessment.readiness,'needs_work');
+ assert.ok(result.qualityAssessment.findings.length>0);
+});
