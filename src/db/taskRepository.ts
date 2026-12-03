@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import type { Task, TaskStatus, UUID } from '../lib/orchestration/model.ts';
-import type { TaskRepository } from '../lib/orchestration/orchestrator.ts';
+import { assertDependencyGraphAcyclic, OrchestratorError, type TaskRepository } from '../lib/orchestration/orchestrator.ts';
 
 function digestTask(task: Task): string {
   // Exclude generated identity/timestamps so an exact client retry with the
@@ -147,4 +147,63 @@ export class PostgresTaskRepository implements TaskRepository {
     }
     return persist();
   }
+
+  /** Atomically replace prerequisites while preserving tenant isolation and DAG invariants. */
+  async setDependencies(taskId: UUID, tenantId: UUID, dependencyTaskIds: UUID[], expectedVersion: number, actorId: string): Promise<Task> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Lock every task in the tenant to serialize graph edits and prevent write-skew cycles.
+      const rows = await client.query(
+        'SELECT task_json FROM jerry_tasks WHERE tenant_id=$1 ORDER BY task_id FOR UPDATE',
+        [tenantId],
+      );
+      const tasks = rows.rows.map((row) => decodeTask(row.task_json));
+      const current = tasks.find((task) => task.id === taskId);
+      if (!current) throw new OrchestratorError('TASK_NOT_FOUND', 'Task not found.');
+      if (current.version !== expectedVersion) throw new OrchestratorError('CONCURRENT_MODIFICATION', 'Task changed; refresh before editing dependencies.', true);
+      if (!Array.isArray(dependencyTaskIds) || dependencyTaskIds.length > 50 ||
+          dependencyTaskIds.some((id) => typeof id !== 'string') ||
+          new Set(dependencyTaskIds).size !== dependencyTaskIds.length) {
+        throw new OrchestratorError('INVALID_DEPENDENCIES', 'Provide up to 50 unique prerequisite task IDs.');
+      }
+      const graph = tasks.flatMap((task) => {
+        const ids = task.id === taskId ? dependencyTaskIds : task.dependencyTaskIds;
+        return ids.map((dependsOnTaskId) => ({ taskId: task.id, dependsOnTaskId, type: 'finish_to_start' as const }));
+      });
+      assertDependencyGraphAcyclic(tasks.map((task) => task.id), graph);
+      const now = new Date().toISOString();
+      const updated: Task = {
+        ...current,
+        dependencyTaskIds: [...dependencyTaskIds].sort(),
+        version: current.version + 1,
+        updatedAt: now as Task['updatedAt'],
+        updatedBy: { kind: 'owner', id: tenantId },
+      };
+      const result = await client.query(
+        'UPDATE jerry_tasks SET version=$3,task_json=$4::jsonb,updated_at=$5 WHERE tenant_id=$1 AND task_id=$2 AND version=$6 RETURNING task_id',
+        [tenantId, taskId, updated.version, JSON.stringify(updated), now, expectedVersion],
+      );
+      if (!result.rowCount) throw new OrchestratorError('CONCURRENT_MODIFICATION', 'Task changed; refresh before editing dependencies.', true);
+      await client.query('DELETE FROM jerry_task_dependencies WHERE tenant_id=$1 AND task_id=$2', [tenantId, taskId]);
+      for (const dependsOnTaskId of updated.dependencyTaskIds) {
+        await client.query(
+          "INSERT INTO jerry_task_dependencies (tenant_id,task_id,depends_on_task_id,dependency_type) VALUES($1,$2,$3,'finish_to_start')",
+          [tenantId, taskId, dependsOnTaskId],
+        );
+      }
+      await client.query(
+        "INSERT INTO jerry_task_transition_audit (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason) VALUES($1,$2,$3,$4,'task.dependencies.updated',$5,$5,$6,'Owner updated prerequisites; no execution was started.')",
+        [tenantId, taskId, updated.version, actorId, current.status, now],
+      );
+      await client.query('COMMIT');
+      return updated;
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
 }
