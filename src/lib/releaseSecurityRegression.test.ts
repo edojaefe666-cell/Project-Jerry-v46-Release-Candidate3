@@ -100,7 +100,7 @@ test('owner recovery UI reauthenticates and signs the exact cloud resume request
   const end = deviceManagementUi.indexOf('const restoreMemoryKey = async () =>', start);
   const recovery = deviceManagementUi.slice(start, end);
   assert.ok(start >= 0 && end > start, 'cloud recovery action must be implemented');
-  assert.ok(recovery.indexOf('reauthenticateWithGoogle()') < recovery.indexOf('createDeviceHttpRequestChallenge'));
+  assert.ok(recovery.indexOf('reauthenticateWithGoogle()') < recovery.indexOf("'/api/memory/encrypted/challenge'"));
   assert.match(recovery, /digestDeviceHttpBody/);
   assert.match(recovery, /signNativeDeviceMemoryRequestChallenge/);
   assert.match(recovery, /X-Jerry-Challenge-Id/);
