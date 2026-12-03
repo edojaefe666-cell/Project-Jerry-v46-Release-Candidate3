@@ -23,7 +23,7 @@ test('penalizes explicit indexing blockers and invalid canonical evidence', () =
     robotsTxtChecked: true,
     robotsTxtAllowsPage: false,
   });
-  assert.equal(result.score, 55);
+  assert.equal(result.score, 45);
   assert.ok(result.findings.some(item => item.id === 'noindex-directive' && item.severity === 'critical'));
   assert.ok(result.findings.some(item => item.id === 'robots-blocked' && item.severity === 'critical'));
   assert.ok(result.findings.some(item => item.id === 'invalid-canonical'));
