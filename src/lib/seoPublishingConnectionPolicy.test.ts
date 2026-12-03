@@ -22,7 +22,7 @@ test('rejects malformed site identifiers and scope lists', () => {
 
 test('accepts opaque vault references but rejects raw credentials and unsafe values', () => {
   assert.equal(validateSeoPublishingVaultReference('vault:jerry/seo/shopify/site-1'), 'vault:jerry/seo/shopify/site-1');
-  for (const value of ['shpat_raw_token_value', 'Bearer secret', '', 'vault:short', null, 'vault:../secret']) {
+  for (const value of ['shpat_raw_token_value', 'Bearer secret', '', 'vault:short', null, 'vault:../secret', 'vault:%2e%2e/secret', 'vault:a//b', 'vault:/absolute/path', 'vault:a/%2Fsecret']) {
     assert.throws(() => validateSeoPublishingVaultReference(value));
   }
 });
