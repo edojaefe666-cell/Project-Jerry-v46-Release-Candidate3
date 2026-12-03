@@ -56,12 +56,13 @@ test('shared emergency-stop recovery requires recent Firebase owner reauthentica
 
 test('Android device stop synchronizes to the authoritative shared cloud emergency stop', () => {
   assert.match(androidMainActivity, /jerry-emergency-stop/);
-  assert.match(appComponent, /window\.addEventListener\('jerry-emergency-stop'/);
+  assert.match(appComponent, /window\.addEventListener\('jerry-native-emergency-stop-request'/);
   assert.match(appComponent, /synchronizeEmergencyStopToCloud/);
   assert.match(appComponent, /apiFetch\('\/api\/security\/emergency-stop'/);
   assert.match(appComponent, /action: 'stop'/);
   assert.match(appComponent, /executionBlocked !== true/);
-  assert.match(appComponent, /pendingCloudEmergencyStop/);
+  assert.match(appComponent, /type: 'emergencyStopCloudResult'/);
+  assert.match(appComponent, /window\.JerryNativeAuth\?\.postMessage/);
   assert.match(appComponent, /cloud synchronization failed/i);
 });
 
