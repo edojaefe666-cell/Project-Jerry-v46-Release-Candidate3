@@ -9,12 +9,16 @@ import { buildGscDailyOpportunityFeed, type GscDailyCandidate } from '../lib/gsc
 import { auditGscSeoPage, type GscSeoPageSnapshot } from '../lib/gscSeoAuditEngine.ts';
 import { buildGscSocialContentPlan, type GscSocialContentRequest } from '../lib/gscSocialContentEngine.ts';
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
+import { PostgresGscSeoCrawlApprovalStore } from '../db/gscSeoCrawlApprovalRepository.ts';
+import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
   pool: GscPostgresPool;
   /** Supply the application's Firebase requireAuth middleware. */
   requireAuth: RequestHandler;
+  /** Exact Firebase UID configured for the single Jerry owner; absent means approval APIs fail closed. */
+  configuredOwnerUid?: string;
   now?: () => number;
 }
 
@@ -38,6 +42,87 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
 
   const router = Router();
   router.use(dependencies.requireAuth);
+
+  router.post('/seo/crawl-approvals', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!configuredOwnerUid) {
+      response.status(503).json({ error: 'Jerry owner identity is not configured; crawl approvals are disabled.' });
+      return;
+    }
+    if (ownerUid !== configuredOwnerUid) {
+      response.status(403).json({ error: 'Only the configured Jerry owner may manage crawl approvals.' });
+      return;
+    }
+
+    const body = request.body as { approvalId?: unknown; url?: unknown; expiresAt?: unknown; maxRequests?: unknown } | null;
+    if (!body || typeof body.approvalId !== 'string' ||
+        typeof body.url !== 'string' || typeof body.expiresAt !== 'string' ||
+        !Number.isInteger(body.maxRequests) || (body.maxRequests as number) < 1 || (body.maxRequests as number) > 100) {
+      response.status(400).json({ error: 'Provide approvalId, canonical HTTPS url, ISO expiry, and a request quota from 1 to 100.' });
+      return;
+    }
+
+    try {
+      const target = validateGscSeoCrawlTarget(body.url);
+      if (target.href !== body.url || target.hash) {
+        response.status(400).json({ error: 'Crawl approval URL must be canonical HTTPS without a fragment.' });
+        return;
+      }
+      const now = dependencies.now?.() ?? Date.now();
+      const expiresAt = Date.parse(body.expiresAt);
+      if (!Number.isSafeInteger(now) || !Number.isFinite(expiresAt) ||
+          new Date(expiresAt).toISOString() !== body.expiresAt ||
+          expiresAt <= now || expiresAt - now > 30 * 24 * 60 * 60 * 1000) {
+        response.status(400).json({ error: 'Approval expiry must be a canonical ISO timestamp within the next 30 days.' });
+        return;
+      }
+      const store = new PostgresGscSeoCrawlApprovalStore(dependencies.pool, configuredOwnerUid);
+      await store.create({
+        approvalId: body.approvalId,
+        canonicalUrl: target.href,
+        approvedAt: now,
+        expiresAt,
+        maxRequests: body.maxRequests as number
+      });
+      response.status(201).json({
+        approval: { approvalId: body.approvalId, canonicalUrl: target.href, approvedAt: new Date(now).toISOString(), expiresAt: body.expiresAt, maxRequests: body.maxRequests },
+        crawlStarted: false,
+        executionAuthorized: false
+      });
+    } catch {
+      response.status(400).json({ error: 'Crawl approval failed validation or could not be stored.' });
+    }
+  });
+
+  router.post('/seo/crawl-approvals/:approvalId/revoke', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!configuredOwnerUid) {
+      response.status(503).json({ error: 'Jerry owner identity is not configured; crawl approvals are disabled.' });
+      return;
+    }
+    if (ownerUid !== configuredOwnerUid) {
+      response.status(403).json({ error: 'Only the configured Jerry owner may manage crawl approvals.' });
+      return;
+    }
+
+    try {
+      const store = new PostgresGscSeoCrawlApprovalStore(dependencies.pool, configuredOwnerUid);
+      const revoked = await store.revoke(request.params.approvalId, dependencies.now?.() ?? Date.now());
+      response.status(revoked ? 200 : 404).json({ revoked });
+    } catch {
+      response.status(400).json({ error: 'Crawl approval revocation failed validation.' });
+    }
+  });
 
   router.post('/social/content-plan', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
