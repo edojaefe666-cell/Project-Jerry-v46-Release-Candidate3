@@ -110,6 +110,24 @@ test('private owner file uploads hold the shared emergency-stop lease through st
   assert.match(route, /redirect: 'error'/);
 });
 
+test('private storage download capabilities are issued only under the shared emergency-stop lease', () => {
+  const start = server.indexOf("app.post('/api/storage/download-url'");
+  const end = server.indexOf("app.delete('/api/storage/files/:id'", start);
+  const route = server.slice(start, end);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{[\s\S]*?createNeonStoragePresignedUrl\([\s\S]*?method: 'GET'/);
+});
+
+test('private voicemail playback holds the shared emergency-stop lease during object retrieval', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.get('/voicemails/:callId/audio'");
+  const end = jerryPhoneRoute.indexOf('/** Owner-only SMS inbox', start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'voicemail playback must be admitted through the shared stop lease');
+  assert.ok(route.indexOf('fetch(signed.url') > lease, 'private audio retrieval must occur under the lease');
+  assert.ok(route.indexOf('decryptVoicemailAudio') > lease, 'decryption and response must remain inside the lease');
+});
+
 test('Twilio voicemail retrieval and encrypted storage hold the shared emergency-stop lease', () => {
   const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording'");
   const end = jerryPhoneRoute.indexOf('/** Owner-only call history', start);
