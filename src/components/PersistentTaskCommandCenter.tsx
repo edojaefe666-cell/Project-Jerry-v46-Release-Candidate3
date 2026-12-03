@@ -1,0 +1,182 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { AlertTriangle, CheckCircle2, CircleDashed, Clock3, Loader2, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { apiFetch } from '../lib/apiClient';
+import type { Task, TaskKind, TaskStatus } from '../lib/orchestration/model';
+
+const KINDS: TaskKind[] = ['research', 'analysis', 'planning', 'engineering', 'marketing', 'customer_operations', 'financial', 'external_communication', 'verification', 'maintenance', 'purchase', 'investment', 'contract', 'deployment', 'device_action'];
+const STATUSES: TaskStatus[] = ['discovered', 'evaluated', 'planned', 'waiting_for_approval', 'authorized', 'queued', 'executing', 'verifying', 'verified', 'completed', 'blocked', 'failed', 'interrupted', 'recovery_required', 'cancelled', 'rejected'];
+
+type TaskPayload = { tasks?: Task[]; count?: number; error?: string };
+type CreatePayload = { task?: Task; replayed?: boolean; error?: string; executionStatus?: string; workforcePlan?: { status?: string; eligibleAgentCount?: number; specialist?: string } };
+
+const statusLabel = (status: TaskStatus) => status.replaceAll('_', ' ');
+const statusTone = (status: TaskStatus) => {
+  if (status === 'completed' || status === 'verified') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+  if (status === 'blocked' || status === 'failed' || status === 'recovery_required') return 'bg-rose-50 text-rose-800 border-rose-200';
+  if (status === 'waiting_for_approval') return 'bg-amber-50 text-amber-800 border-amber-200';
+  if (status === 'executing' || status === 'queued') return 'bg-blue-50 text-blue-800 border-blue-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
+};
+
+export function PersistentTaskCommandCenter({ idToken }: { idToken: string | null }) {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | TaskStatus>('all');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [kind, setKind] = useState<TaskKind>('research');
+  const [priority, setPriority] = useState('3');
+
+  const loadTasks = useCallback(async () => {
+    if (!idToken) { setTasks([]); setError('Sign in to load your private durable task records.'); return; }
+    setLoading(true); setError(null);
+    try {
+      const response = await apiFetch('/api/jerry/tasks?limit=100', { headers: { Authorization: `Bearer ${idToken}` } });
+      const payload = await response.json() as TaskPayload;
+      if (!response.ok || !Array.isArray(payload.tasks)) throw new Error(payload.error || 'Could not load durable tasks.');
+      setTasks(payload.tasks);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load durable tasks.');
+    } finally { setLoading(false); }
+  }, [idToken]);
+
+  useEffect(() => { void loadTasks(); }, [loadTasks]);
+
+  const counts = useMemo(() => ({
+    total: tasks.length,
+    active: tasks.filter(t => !['completed', 'cancelled', 'rejected'].includes(t.status)).length,
+    approvals: tasks.filter(t => t.status === 'waiting_for_approval').length,
+    blocked: tasks.filter(t => ['blocked', 'failed', 'interrupted', 'recovery_required'].includes(t.status)).length,
+    verified: tasks.filter(t => t.status === 'verified' || t.status === 'completed').length,
+  }), [tasks]);
+
+  const filtered = useMemo(() => filter === 'all' ? tasks : tasks.filter(t => t.status === filter), [tasks, filter]);
+  const taskById = useMemo(() => new Map(tasks.map(t => [t.id, t])), [tasks]);
+
+  const createTask = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!idToken || !title.trim() || saving) return;
+    setSaving(true); setError(null); setNotice(null);
+    const idempotencyKey = `jerry-task-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+    try {
+      const response = await apiFetch('/api/jerry/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}`, 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ title: title.trim(), description: description.trim(), kind, priority: Number(priority) }),
+      });
+      const payload = await response.json() as CreatePayload;
+      if (!response.ok || !payload.task) throw new Error(payload.error || 'Task was not saved.');
+      setNotice(payload.replayed ? 'Existing task returned safely for this idempotent request.' : 'Task saved to your private PostgreSQL task registry. It is discovered/planning-only; no agent was dispatched.');
+      setTitle(''); setDescription('');
+      await loadTasks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Task creation failed.');
+    } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-base font-semibold text-slate-900">Jerry Task Command Center</h1>
+            <p className="mt-1 text-xs text-slate-500">Live tenant-scoped task records · durable PostgreSQL · workforce planning only</p>
+          </div>
+          <button type="button" onClick={() => void loadTasks()} disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh records
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {[
+            ['Total records', counts.total, CircleDashed],
+            ['Active', counts.active, Clock3],
+            ['Awaiting approval', counts.approvals, ShieldCheck],
+            ['Blocked / recovery', counts.blocked, AlertTriangle],
+            ['Verified outcomes', counts.verified, CheckCircle2],
+          ].map(([label, value, Icon]) => (
+            <div key={String(label)} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500"><Icon className="h-3.5 w-3.5" />{label}</div>
+              <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">{value as number}</div>
+            </div>
+          ))}
+        </div>
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-relaxed text-blue-900">
+          <strong>Execution boundary:</strong> this screen creates and reads durable planning records only. Agent assignment remains empty until separately authorized; task creation does not queue, execute, spend, contact customers, deploy, or consume an approval.
+        </div>
+      </section>
+
+      {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">{notice}</div>}
+      {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">{error}</div>}
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <h2 className="text-sm font-semibold text-slate-900">Register a task</h2>
+        <p className="mt-1 text-xs text-slate-500">Creates a durable task with an idempotency key and an initial discovered status.</p>
+        <form onSubmit={createTask} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <label className="sm:col-span-5 text-xs font-medium text-slate-700">Task title
+            <input value={title} onChange={e => setTitle(e.target.value)} required maxLength={160} placeholder="e.g. Validate a low-cost SaaS niche" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
+          </label>
+          <label className="sm:col-span-3 text-xs font-medium text-slate-700">Work category
+            <select value={kind} onChange={e => setKind(e.target.value as TaskKind)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900">
+              {KINDS.map(k => <option key={k} value={k}>{k.replaceAll('_', ' ')}</option>)}
+            </select>
+          </label>
+          <label className="sm:col-span-2 text-xs font-medium text-slate-700">Priority
+            <select value={priority} onChange={e => setPriority(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900">
+              {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} {n === 1 ? '(highest)' : n === 5 ? '(lowest)' : ''}</option>)}
+            </select>
+          </label>
+          <div className="sm:col-span-2 flex items-end">
+            <button type="submit" disabled={!idToken || saving || !title.trim()} className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Save task
+            </button>
+          </div>
+          <label className="sm:col-span-12 text-xs font-medium text-slate-700">Description / expected outcome
+            <textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={2} placeholder="Describe the intended result, constraints and evidence needed. Do not include passwords or secrets." className="mt-1 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
+          </label>
+        </form>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div><h2 className="text-sm font-semibold text-slate-900">Persistent task register</h2><p className="mt-1 text-xs text-slate-500">{tasks.length} record(s) loaded from the owner tenant</p></div>
+          <select aria-label="Filter tasks by status" value={filter} onChange={e => setFilter(e.target.value as 'all' | TaskStatus)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700">
+            <option value="all">All statuses</option>
+            {STATUSES.map(s => <option key={s} value={s}>{statusLabel(s)}</option>)}
+          </select>
+        </div>
+        {loading && tasks.length === 0 ? <div className="py-10 text-center text-xs text-slate-500"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Loading durable task records…</div>
+          : filtered.length === 0 ? <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">No task records match this view. Create a task above to begin.</div>
+          : <div className="space-y-3">
+            {filtered.map(task => {
+              const specialist = typeof task.metadata?.brainSpecialist === 'string' ? task.metadata.brainSpecialist : 'Not selected';
+              const dependencies = task.dependencyTaskIds.map(id => taskById.get(id)?.title ?? `Missing task ${id.slice(0, 8)}`);
+              return <article key={task.id} className="rounded-lg border border-slate-200 p-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0"><h3 className="break-words text-sm font-semibold text-slate-900">{task.title}</h3><p className="mt-1 text-xs text-slate-600">{task.description || 'No description supplied.'}</p></div>
+                  <span className={`inline-flex w-fit shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold capitalize ${statusTone(task.status)}`}>{statusLabel(task.status)}</span>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-slate-600 sm:grid-cols-4">
+                  <div><span className="text-slate-400">Category</span><div className="font-medium capitalize text-slate-800">{task.kind.replaceAll('_', ' ')}</div></div>
+                  <div><span className="text-slate-400">Priority</span><div className="font-medium text-slate-800">{task.priority} / 5</div></div>
+                  <div><span className="text-slate-400">Brain specialist</span><div className="font-medium capitalize text-slate-800">{specialist.replaceAll('_', ' ')}</div></div>
+                  <div><span className="text-slate-400">Agent / engine</span><div className="font-medium text-slate-800">{task.assignedAgentId || task.assignedEngineId ? 'Assigned in registry' : 'Unassigned'}</div></div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
+                  <span className="rounded border border-slate-200 px-2 py-1 text-slate-600">Approval: {task.authorizationId ? 'authorization linked' : task.status === 'waiting_for_approval' ? 'owner decision pending' : 'not linked'}</span>
+                  <span className="rounded border border-slate-200 px-2 py-1 text-slate-600">Verification: {task.verificationId ? 'evidence linked' : 'not recorded'}</span>
+                  <span className="rounded border border-slate-200 px-2 py-1 text-slate-600">Attempts: {task.attemptCount} / {task.maxAttempts}</span>
+                </div>
+                {dependencies.length > 0 && <p className="mt-2 text-[11px] text-amber-800">Dependencies: {dependencies.join(' · ')}</p>}
+                {task.failure && <p className="mt-2 text-[11px] text-rose-700">Blocker: {task.failure.message}</p>}
+                {task.resultSummary && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700">Recorded result: {task.resultSummary}</p>}
+                <p className="mt-3 text-[10px] text-slate-400">Updated {new Date(task.updatedAt).toLocaleString()} · v{task.version} · {task.id}</p>
+              </article>;
+            })}
+          </div>}
+      </section>
+    </div>
+  );
+}
