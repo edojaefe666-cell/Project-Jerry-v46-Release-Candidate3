@@ -55,7 +55,7 @@ class DeviceSigningKeyStoreTest {
     }
 
     @Test
-    fun refusesToSignEmergencyStopUntilServerEnforcesDeviceProof() {
+    fun signsOnlyExactEmergencyStopRecoveryRequestAfterOwnerConfirmation() {
         val alias = "jerry-test-stop-proof-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
         try {
@@ -68,8 +68,16 @@ class DeviceSigningKeyStoreTest {
                 .put("path", "/api/security/emergency-stop")
                 .put("bodySha256", "A".repeat(43))
                 .put("expiresAt", java.time.Instant.now().plusSeconds(30).toString())
+            val proof = store.signMemoryRequestChallenge(challenge.toString())
+            assertEquals("challenge_1234567890123456", proof.getString("challengeId"))
+            assertEquals(64, Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            ).size)
+            val altered = org.json.JSONObject(challenge.toString())
+                .put("path", "/api/security/emergency-stop/extra")
             org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-                store.signMemoryRequestChallenge(challenge.toString())
+                store.signMemoryRequestChallenge(altered.toString())
             }
         } finally {
             store.deleteKey()
