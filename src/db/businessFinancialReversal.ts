@@ -157,6 +157,7 @@ export interface VerifiedPaystackRefundRecordInput {
   refundId: number;
   providerTransactionId: number;
   amountMinor: string;
+  originalTransactionAmountMinor: string;
   currency: 'NGN' | 'USD';
   verifiedAt?: string;
 }
@@ -169,6 +170,7 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
   const refundReference = requiredText(input.refundReference, 'refund reference', 128);
   const transactionReference = requiredText(input.transactionReference, 'transaction reference', 128);
   const amountMinor = minorUnits(input.amountMinor, 'refund');
+  const originalTransactionAmountMinor = minorUnits(input.originalTransactionAmountMinor, 'original provider transaction');
   if (!Number.isSafeInteger(input.refundId) || input.refundId <= 0 ||
       !Number.isSafeInteger(input.providerTransactionId) || input.providerTransactionId <= 0 ||
       !['NGN','USD'].includes(input.currency)) throw new Error('Invalid verified Paystack refund facts.');
@@ -228,6 +230,7 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
         (input.currency === 'NGN' && !['pending','verified'].includes(String(receipt.status)))) {
       throw new Error('Original Paystack receipt currency or verification state does not match the refund.');
     }
+    if (originalTransactionAmountMinor !== receiptAmount) throw new Error('Stored original receipt amount does not match Paystack verification.');
     if (amountMinor > receiptAmount) throw new Error('Refund exceeds the original Paystack receipt amount.');
     const refundEventId = randomUUID();
     const isUsd = input.currency === 'USD';
