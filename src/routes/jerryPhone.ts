@@ -357,10 +357,7 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
         signal: AbortSignal.timeout(20_000),
         redirect: 'error',
       });
-      if (!mediaResponse.ok) {
-        xml(res, 503, '<Response></Response>');
-        return;
-      }
+      if (!mediaResponse.ok) throw new Error('Twilio voicemail media retrieval failed.');
       const media = await readBoundedResponse(mediaResponse, 7_800_000);
       const encrypted = encryptVoicemailAudio(media, encryptionKey);
       const ownerHash = createHash('sha256').update(owner.uid, 'utf8').digest('hex');
@@ -373,10 +370,7 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
         method: 'PUT', headers: signed.headers, body: new Uint8Array(encrypted),
         signal: AbortSignal.timeout(20_000), redirect: 'error',
       });
-      if (!uploaded.ok) {
-        xml(res, 503, '<Response></Response>');
-        return;
-      }
+      if (!uploaded.ok) throw new Error('Private voicemail storage rejected the upload.');
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
