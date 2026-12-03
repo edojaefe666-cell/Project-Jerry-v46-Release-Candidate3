@@ -28,6 +28,7 @@ class EmergencyStopRecoveryAssertionVerifierTest {
     @Test fun malformedAndUnsignedAssertionsFailClosed() {
         val verifier = EmergencyStopRecoveryAssertionVerifier(
             pinnedServerKey = null,
+            expectedKeyId = "recovery-key-v1",
             replayGuard = replayGuard,
             expectedIssuer = "https://jerry.example",
         )
