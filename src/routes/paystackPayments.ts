@@ -12,7 +12,6 @@ import {
   recordVerifiedPaystackSettlement,
   recordVerifiedPaystackRefund,
   finishPaystackWebhookReceipt,
-  recordVerifiedPaystackRefund,
 } from '../db/paystackPaymentOrderStore.ts';
 
 
