@@ -207,6 +207,17 @@ class MainActivity : AppCompatActivity() {
                 null
             )
         }
+        // A missing WebView listener or unavailable UI must never leave the
+        // native stop control permanently disabled or imply cloud confirmation.
+        webView.postDelayed({
+            if (pendingCloudStopRequestId == requestId) {
+                pendingCloudStopRequestId = null
+                if (::emergencyStopButton.isInitialized) {
+                    emergencyStopButton.text = "RETRY CLOUD STOP"
+                    emergencyStopButton.isEnabled = true
+                }
+            }
+        }, 15_000)
     }
 
     private fun handleCloudEmergencyStopResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
