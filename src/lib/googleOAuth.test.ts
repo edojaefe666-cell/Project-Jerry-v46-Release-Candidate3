@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { exchangeGoogleAuthorizationCode, verifyGoogleIdToken } from './googleOAuth.ts';
 import { sha256Hex } from './integrationOAuthState.ts';
 
 function signedGoogleToken(input: {
-  privateKey: ReturnType<typeof generateKeyPairSync>['privateKey'];
+  privateKey: KeyObject;
   kid: string;
   clientId: string;
   nonce: string;
