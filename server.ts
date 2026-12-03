@@ -59,6 +59,7 @@ import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
 import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
 import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser, recordSeoEditorialActionForUser, listSeoEditorialEventsForUser, attestSeoClaimEvidenceForUser } from './src/db/seoContentDraftStore.ts';
 import { validateSeoDraftRevision } from './src/lib/seoDraftRevision.ts';
+import { SEO_PUBLISHING_ADAPTERS, assessSeoPublishingPreflight, type SeoPublishingPlatform } from './src/lib/seoPublishingPreflight.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2116,6 +2117,26 @@ async function startServer() {
 
   // Editorial decisions require recent owner authentication. Authorization is recorded only;
   // this endpoint has no publisher, scheduler, network dispatch or external side effect.
+
+
+  // Read-only publishing adapter inventory; no provider credentials or network calls.
+  app.get('/api/brain/seo/publishing/adapters', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (_req: AuthRequest, res) => {
+    res.json({adapters:SEO_PUBLISHING_ADAPTERS,readOnly:true,providerConnectionsAttempted:false,externalWritesEnabled:false});
+  });
+
+  // Owner-scoped preflight only. It never contacts a provider or dispatches content.
+  app.get('/api/brain/seo/content/drafts/:draftId/publishing-preflight', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const platform=req.query.platform;
+    if(typeof platform!=='string'||!['wordpress','shopify','webflow'].includes(platform)){
+      res.status(400).json({error:'A supported platform is required: wordpress, shopify or webflow.'});return;
+    }
+    try{
+      const saved=await getSeoContentDraftForUser(req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',req.params.draftId);
+      if(!saved){res.status(404).json({error:'SEO draft not found for this owner.'});return;}
+      const preflight=assessSeoPublishingPreflight(saved.id,saved.draft,platform as SeoPublishingPlatform);
+      res.json({preflight,articlePreview:{title:saved.draft.article.title,h1:saved.draft.article.h1,slug:saved.draft.article.slug,metaTitle:saved.draft.article.metaTitle,metaDescription:saved.draft.article.metaDescription,markdown:saved.draft.article.markdown},externalProviderContacted:false,externalWritePerformed:false});
+    }catch{res.status(500).json({error:'Publishing preflight could not be completed.'});}
+  });
 
   app.post('/api/brain/seo/content/drafts/:draftId/evidence/:evidenceIndex/attest', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
     const body=req.body as {confirmation?:unknown}|undefined;
