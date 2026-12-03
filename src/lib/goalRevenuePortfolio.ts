@@ -22,8 +22,7 @@ export interface GoalRevenuePortfolioItem {
     stepsMarkedComplete: number;
   };
   projectedMonthlyProfitUsd: number | null;
-  verifiedGoalRevenueUsd: number | null;
-  verifiedVentureRevenueUsd: number | null;
+  verifiedGoalRevenueUsd: number | null;\n  verifiedGoalGrossRevenueUsd: number | null;\n  verifiedGoalReversedUsd: number | null;\n  verifiedVentureRevenueUsd: number | null;\n  verifiedVentureGrossRevenueUsd: number | null;\n  verifiedVentureReversedUsd: number | null;
   revenueAttribution: 'verified_financial_evidence_attributed' | 'not_available_in_owner_ledger';
 }
 
@@ -81,8 +80,7 @@ export function summarizeGoalRevenuePortfolio(input: {
     provider: string;
     goalId: string | null;
     ventureId: string | null;
-    usdRevenue: number;
-  }>;
+    usdRevenue: number;\n    grossUsdRevenue?: number;\n    reversedUsdRevenue?: number;\n  }>;
   attributedSettlements?: Array<{
     transactionId: string;
     goalId: string | null;
@@ -120,7 +118,7 @@ export function summarizeGoalRevenuePortfolio(input: {
     ventureIds.add(venture.id);
   }
   const attributedByGoal = new Map<string, number>();
-  const attributedByVenture = new Map<string, number>();
+  const attributedByVenture = new Map<string, number>();\n  const grossByGoal = new Map<string, number>();\n  const reversedByGoal = new Map<string, number>();\n  const grossByVenture = new Map<string, number>();\n  const reversedByVenture = new Map<string, number>();
   const attributedTransactionIds = new Set<string>();
   const attributedJournalEntryIds = new Set<string>();
   const attributedProviderEventIds = new Set<string>();
@@ -145,7 +143,7 @@ export function summarizeGoalRevenuePortfolio(input: {
       }
       attributedTransactionIds.add(settlement.transactionId);
       attributedJournalEntryIds.add(settlement.journalEntryId);
-      const cents = Math.round(settlement.usdRevenue * 100);
+      const cents = Math.round(settlement.usdRevenue * 100);\n      if (settlement.goalId) grossByGoal.set(settlement.goalId, (grossByGoal.get(settlement.goalId) ?? 0) + cents);\n      if (settlement.ventureId) grossByVenture.set(settlement.ventureId, (grossByVenture.get(settlement.ventureId) ?? 0) + cents);
       if (settlement.goalId) {
         const next = (attributedByGoal.get(settlement.goalId) ?? 0) + cents;
         if (!Number.isSafeInteger(next)) throw new Error('Goal revenue total exceeds safe accounting precision.');
@@ -164,7 +162,7 @@ export function summarizeGoalRevenuePortfolio(input: {
           attributedProviderEventIds.has(event.financialEventId) ||
           !['paystack','flutterwave','stripe','paypal'].includes(event.provider) ||
           !finiteUsd(event.usdRevenue) || event.usdRevenue <= 0 ||
-          !Number.isSafeInteger(Math.round(event.usdRevenue * 100)) ||
+          !Number.isSafeInteger(Math.round(event.usdRevenue * 100)) ||\n          (event.grossUsdRevenue !== undefined && (!finiteUsd(event.grossUsdRevenue) || event.grossUsdRevenue < event.usdRevenue || !Number.isSafeInteger(Math.round(event.grossUsdRevenue * 100)))) ||\n          (event.reversedUsdRevenue !== undefined && (!finiteUsd(event.reversedUsdRevenue) || event.reversedUsdRevenue < 0 || !Number.isSafeInteger(Math.round(event.reversedUsdRevenue * 100)))) ||\n          (event.grossUsdRevenue !== undefined && event.reversedUsdRevenue !== undefined && Math.round((event.grossUsdRevenue - event.reversedUsdRevenue) * 100) !== Math.round(event.usdRevenue * 100)) ||
           (!event.goalId && !event.ventureId) ||
           (event.goalId && !goals.some(goal => goal.id === event.goalId)) ||
           (event.ventureId && !ventures.some(venture => venture.id === event.ventureId))) {
@@ -177,7 +175,7 @@ export function summarizeGoalRevenuePortfolio(input: {
         }
       }
       attributedProviderEventIds.add(event.financialEventId);
-      const cents = Math.round(event.usdRevenue * 100);
+      const cents = Math.round(event.usdRevenue * 100);\n      const grossCents = Math.round((event.grossUsdRevenue ?? event.usdRevenue) * 100);\n      const reversedCents = Math.round((event.reversedUsdRevenue ?? 0) * 100);\n      if (event.goalId) {\n        grossByGoal.set(event.goalId, (grossByGoal.get(event.goalId) ?? 0) + grossCents);\n        reversedByGoal.set(event.goalId, (reversedByGoal.get(event.goalId) ?? 0) + reversedCents);\n      }\n      if (event.ventureId) {\n        grossByVenture.set(event.ventureId, (grossByVenture.get(event.ventureId) ?? 0) + grossCents);\n        reversedByVenture.set(event.ventureId, (reversedByVenture.get(event.ventureId) ?? 0) + reversedCents);\n      }
       if (event.goalId) {
         const next = (attributedByGoal.get(event.goalId) ?? 0) + cents;
         if (!Number.isSafeInteger(next)) throw new Error('Goal provider revenue total exceeds safe accounting precision.');
@@ -230,18 +228,14 @@ export function summarizeGoalRevenuePortfolio(input: {
       taskCounts,
       planningProgress: countPlanningSteps(goal),
       projectedMonthlyProfitUsd,
-      verifiedGoalRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null :
-        (attributedByGoal.get(goal.id) ?? 0) / 100,
-      verifiedVentureRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null :
-        (() => {
+      verifiedGoalRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : (attributedByGoal.get(goal.id) ?? 0) / 100,\n      verifiedGoalGrossRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : (grossByGoal.get(goal.id) ?? 0) / 100,\n      verifiedGoalReversedUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : (reversedByGoal.get(goal.id) ?? 0) / 100,
+      verifiedVentureRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null :\n        (() => {
           const totalCents = linkedVentures.reduce((sum, venture) => {
             const next = sum + (attributedByVenture.get(venture.id) ?? 0);
             if (!Number.isSafeInteger(next)) throw new Error('Goal venture revenue total exceeds safe accounting precision.');
             return next;
           }, 0);
-          return totalCents / 100;
-        })(),
-      revenueAttribution: attributedSettlements === undefined && providerAttributions === undefined
+          return totalCents / 100;\n        })(),\n      verifiedVentureGrossRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : linkedVentures.reduce((sum, venture) => sum + (grossByVenture.get(venture.id) ?? 0), 0) / 100,\n      verifiedVentureReversedUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : linkedVentures.reduce((sum, venture) => sum + (reversedByVenture.get(venture.id) ?? 0), 0) / 100,\n      revenueAttribution: attributedSettlements === undefined && providerAttributions === undefined
         ? 'not_available_in_owner_ledger'
         : 'verified_financial_evidence_attributed',
     };
