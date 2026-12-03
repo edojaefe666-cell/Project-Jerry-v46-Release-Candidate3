@@ -1,0 +1,146 @@
+import type { AutonomousTask, BusinessVenture, Goal, OpportunityProjectProposal } from './types';
+import type { OwnerLedgerSummary } from './businessFinancialLedgerSummary';
+
+export interface GoalRevenuePortfolioItem {
+  goalId: string;
+  title: string;
+  status: Goal['status'];
+  linkedProposalStatus: OpportunityProjectProposal['status'] | 'not_linked';
+  linkedVentureCount: number;
+  taskCounts: {
+    total: number;
+    queued: number;
+    running: number;
+    awaitingApproval: number;
+    interrupted: number;
+    completed: number;
+    rejected: number;
+  };
+  planningProgress: {
+    milestones: number;
+    actionSteps: number;
+    stepsMarkedComplete: number;
+  };
+  projectedMonthlyProfitUsd: number | null;
+  verifiedGoalRevenueUsd: null;
+  revenueAttribution: 'not_available_in_owner_ledger';
+}
+
+export interface GoalRevenuePortfolio {
+  asOf: string;
+  goals: GoalRevenuePortfolioItem[];
+  ownerLedger: {
+    reconciled: boolean;
+    eventCount: number;
+    verifiedSettledReceiptsUsd: number;
+    operatingProfitUsd: number;
+    availableSurplusUsd: number;
+    pendingEventCount: number;
+  };
+  forecastDisclaimer: string;
+  attributionDisclaimer: string;
+}
+
+const finiteUsd = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
+
+function countPlanningSteps(goal: Goal): GoalRevenuePortfolioItem['planningProgress'] {
+  let milestones = 0;
+  let actionSteps = 0;
+  let stepsMarkedComplete = 0;
+  for (const phase of goal.phases ?? []) {
+    for (const milestone of phase.milestones ?? []) {
+      milestones += 1;
+      for (const task of milestone.tasks ?? []) {
+        for (const subtask of task.subtasks ?? []) {
+          for (const step of subtask.actionSteps ?? []) {
+            actionSteps += 1;
+            if (step.execution?.completed === true) stepsMarkedComplete += 1;
+          }
+        }
+      }
+    }
+  }
+  return { milestones, actionSteps, stepsMarkedComplete };
+}
+
+/**
+ * Read-only portfolio projection. Only the reconciled owner ledger supplies
+ * realized financial totals; venture projections remain estimates and are
+ * never added to receipts, profit, or available surplus.
+ */
+export function summarizeGoalRevenuePortfolio(input: {
+  goals: Goal[];
+  tasks: AutonomousTask[];
+  ventures: BusinessVenture[];
+  proposals: OpportunityProjectProposal[];
+  ownerLedger: OwnerLedgerSummary;
+}): GoalRevenuePortfolio {
+  const { goals, tasks, ventures, proposals, ownerLedger } = input;
+  if (![goals, tasks, ventures, proposals].every(Array.isArray) ||
+      !ownerLedger || !ownerLedger.totals ||
+      !Number.isSafeInteger(ownerLedger.eventCount) || ownerLedger.eventCount < 0 ||
+      !Number.isFinite(Date.parse(ownerLedger.asOf))) {
+    throw new Error('Goal revenue portfolio snapshot is invalid.');
+  }
+
+  const goalIds = new Set<string>();
+  const items = goals.map((goal): GoalRevenuePortfolioItem => {
+    if (!goal || typeof goal.id !== 'string' || !goal.id.trim() || goalIds.has(goal.id)) {
+      throw new Error('Goal portfolio contains a missing or duplicate goal ID.');
+    }
+    goalIds.add(goal.id);
+    const linkedProposals = proposals.filter(proposal => proposal.goalId === goal.id);
+    if (linkedProposals.length > 1) throw new Error('A goal cannot be linked to multiple opportunity proposals.');
+    const goalTasks = tasks.filter(task => task.goalId === goal.id);
+    const taskCounts = {
+      total: goalTasks.length,
+      queued: 0, running: 0, awaitingApproval: 0, interrupted: 0, completed: 0, rejected: 0,
+    };
+    for (const task of goalTasks) {
+      switch (task.status) {
+        case 'queued': taskCounts.queued += 1; break;
+        case 'running': taskCounts.running += 1; break;
+        case 'awaiting_approval': taskCounts.awaitingApproval += 1; break;
+        case 'interrupted': taskCounts.interrupted += 1; break;
+        case 'completed': taskCounts.completed += 1; break;
+        case 'rejected': taskCounts.rejected += 1; break;
+      }
+    }
+    const linkedVentures = ventures.filter(venture => venture.linkedGoalId === goal.id);
+    const forecasts = linkedVentures
+      .map(venture => venture.projectedMonthlyProfitUsd)
+      .filter(finiteUsd);
+    const projectedMonthlyProfitUsd = linkedVentures.length > 0 && forecasts.length === linkedVentures.length
+      ? forecasts.reduce((sum, value) => sum + value, 0)
+      : null;
+    return {
+      goalId: goal.id,
+      title: goal.title,
+      status: goal.status,
+      linkedProposalStatus: linkedProposals[0]?.status ?? 'not_linked',
+      linkedVentureCount: linkedVentures.length,
+      taskCounts,
+      planningProgress: countPlanningSteps(goal),
+      projectedMonthlyProfitUsd,
+      verifiedGoalRevenueUsd: null,
+      revenueAttribution: 'not_available_in_owner_ledger',
+    };
+  });
+
+  const totals = ownerLedger.totals;
+  return {
+    asOf: ownerLedger.asOf,
+    goals: items,
+    ownerLedger: {
+      reconciled: totals.reconciled,
+      eventCount: ownerLedger.eventCount,
+      verifiedSettledReceiptsUsd: totals.reconciled ? totals.verifiedSettledReceiptsUsd : 0,
+      operatingProfitUsd: totals.reconciled ? ownerLedger.operatingProfitUsd : 0,
+      availableSurplusUsd: totals.reconciled ? ownerLedger.availableSurplusUsd : 0,
+      pendingEventCount: totals.pendingEventCount,
+    },
+    forecastDisclaimer: 'Projected venture profit is an estimate, not realized revenue. It is excluded from all verified ledger totals.',
+    attributionDisclaimer: 'The current owner ledger does not attribute receipts to individual goals or ventures. Goal-level verified revenue is therefore unavailable.',
+  };
+}
