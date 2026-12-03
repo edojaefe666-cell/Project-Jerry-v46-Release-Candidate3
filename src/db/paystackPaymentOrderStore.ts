@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { valueVerifiedNgnReceiptInUsd, type VerifiedNgnUsdQuote } from '../lib/ngnUsdValuation.ts';
+import type { PaystackVerifiedRefund } from '../lib/paystackWebhook.ts';
+import { linkVerifiedBusinessFinancialReversalForUser } from './businessFinancialReversal.ts';
 
 const pool: Pool = createPool();
 
@@ -553,5 +555,183 @@ export async function getOwnerBusinessFinancialLedgerSummary(ownerUid: string): 
     throw error;
   } finally {
     client.release();
+  }
+}
+
+
+/**
+ * Persist an independently API-verified Paystack refund as immutable owner
+ * accounting evidence. USD refunds are linked to their verified USD receipt;
+ * NGN refunds remain pending and are deliberately excluded from USD revenue
+ * until a separately verified FX valuation exists.
+ */
+export async function recordVerifiedPaystackRefund(input: {
+  refund: PaystackVerifiedRefund;
+  signatureKeyId: string;
+}): Promise<{
+  refundEventId: string;
+  currency: 'NGN' | 'USD';
+  linked: boolean;
+  linkRequiresOwnerReview: boolean;
+  duplicate: boolean;
+  reversal?: {
+    cumulativeReversedMinor: string;
+    remainingReceiptMinor: string;
+    duplicate: boolean;
+  };
+}> {
+  const refund = input.refund;
+  const signatureKeyId = requiredText(input.signatureKeyId, 'Paystack signing key ID', 120);
+  if (!refund || refund.status !== 'processed' ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(refund.refundReference) ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(refund.transactionReference) ||
+      !Number.isSafeInteger(refund.refundId) || refund.refundId <= 0 ||
+      !Number.isSafeInteger(refund.providerTransactionId) || refund.providerTransactionId <= 0 ||
+      !/^[1-9][0-9]{0,17}$/.test(refund.amountMinor) ||
+      !['NGN', 'USD'].includes(refund.currency)) {
+    throw new Error('Invalid independently verified Paystack refund facts.');
+  }
+
+  const evidenceReference = `paystack:refund:${refund.refundId}`;
+  const idempotencyKey = `paystack:refund:${refund.refundId}`;
+  const verifiedAt = new Date();
+  const evidenceSha256 = sha256(JSON.stringify({
+    provider: 'paystack',
+    refund,
+    signatureKeyId,
+    verifiedAt: verifiedAt.toISOString(),
+  }));
+
+  const persisted = await inTransaction(async (client) => {
+    const receiptResult = await client.query(
+      `SELECT event.id,event.user_id,event.event_type,event.status,
+              event.amount_minor::text,event.currency,event.usd_amount_minor::text,
+              event.source,event.provider_reference,event.metadata,
+              owner.uid,owner.email
+         FROM jerry_business_financial_events event
+         JOIN users owner ON owner.id=event.user_id
+        WHERE event.source='paystack'
+          AND event.event_type='receipt'
+          AND event.provider_reference=$1
+          AND event.metadata->>'providerTransactionId'=$2
+        FOR SHARE OF event,owner`,
+      [refund.transactionReference, String(refund.providerTransactionId)],
+    );
+    if (receiptResult.rowCount !== 1) {
+      throw new Error('Refund does not resolve to exactly one owner-scoped Paystack receipt.');
+    }
+    const receipt = receiptResult.rows[0];
+    const receiptAmount = BigInt(String(receipt.amount_minor));
+    const refundAmount = BigInt(refund.amountMinor);
+    if (receiptAmount <= 0n || refundAmount > receiptAmount ||
+        receipt.source !== 'paystack' ||
+        (refund.currency === 'USD' &&
+          (receipt.currency !== 'USD' || receipt.status !== 'verified' ||
+           String(receipt.usd_amount_minor) !== String(receipt.amount_minor))) ||
+        (refund.currency === 'NGN' &&
+          (receipt.currency !== 'NGN' || receipt.status !== 'pending'))) {
+      throw new Error('Refund currency, amount or original receipt state does not match the verified receipt.');
+    }
+
+    const existing = await client.query(
+      `SELECT id,event_type,status,amount_minor::text,currency,usd_amount_minor::text,
+              evidence_sha256,provider_reference
+         FROM jerry_business_financial_events
+        WHERE user_id=$1 AND idempotency_key=$2
+        FOR SHARE`,
+      [receipt.user_id, idempotencyKey],
+    );
+    if (existing.rowCount) {
+      const row = existing.rows[0];
+      const expectedStatus = refund.currency === 'USD' ? 'verified' : 'pending';
+      if (row.event_type !== 'refund' || row.status !== expectedStatus ||
+          String(row.amount_minor) !== refund.amountMinor || row.currency !== refund.currency ||
+          String(row.provider_reference) !== refund.refundReference ||
+          String(row.evidence_sha256) !== evidenceSha256) {
+        throw new Error('Existing Paystack refund evidence conflicts with this verified provider response.');
+      }
+      return {
+        refundEventId: String(row.id),
+        receiptEventId: String(receipt.id),
+        uid: String(receipt.uid),
+        email: String(receipt.email),
+        duplicate: true,
+      };
+    }
+
+    const refundEventId = randomUUID();
+    const metadata = {
+      providerTransactionId: refund.providerTransactionId,
+      transactionReference: refund.transactionReference,
+      refundId: refund.refundId,
+      refundReference: refund.refundReference,
+      currency: refund.currency,
+      signatureKeyId,
+      verifiedAt: verifiedAt.toISOString(),
+    };
+    await client.query(
+      `INSERT INTO jerry_business_financial_events
+        (id,user_id,event_type,status,amount_minor,currency,usd_amount_minor,
+         occurred_at,verified_at,source,provider_reference,evidence_reference,
+         evidence_sha256,idempotency_key,metadata)
+       VALUES ($1,$2,'refund',$3,$4,$5,$6,now(),$7,'paystack',$8,$9,$10,$11,$12::jsonb)`,
+      [
+        refundEventId, receipt.user_id,
+        refund.currency === 'USD' ? 'verified' : 'pending',
+        refund.amountMinor, refund.currency,
+        refund.currency === 'USD' ? refund.amountMinor : null,
+        refund.currency === 'USD' ? verifiedAt : null,
+        refund.refundReference, evidenceReference, evidenceSha256,
+        idempotencyKey, JSON.stringify(metadata),
+      ],
+    );
+    return {
+      refundEventId,
+      receiptEventId: String(receipt.id),
+      uid: String(receipt.uid),
+      email: String(receipt.email),
+      duplicate: false,
+    };
+  });
+
+  if (refund.currency === 'NGN') {
+    return {
+      refundEventId: persisted.refundEventId,
+      currency: 'NGN',
+      linked: false,
+      linkRequiresOwnerReview: false,
+      duplicate: persisted.duplicate,
+    };
+  }
+
+  try {
+    const reversal = await linkVerifiedBusinessFinancialReversalForUser({
+      uid: persisted.uid,
+      email: persisted.email,
+      receiptEventId: persisted.receiptEventId,
+      reversalEventId: persisted.refundEventId,
+    });
+    return {
+      refundEventId: persisted.refundEventId,
+      currency: 'USD',
+      linked: true,
+      linkRequiresOwnerReview: false,
+      duplicate: persisted.duplicate,
+      reversal: {
+        cumulativeReversedMinor: reversal.cumulativeReversedMinor,
+        remainingReceiptMinor: reversal.remainingReceiptMinor,
+        duplicate: reversal.duplicate,
+      },
+    };
+  } catch {
+    // The immutable verified refund fact remains recorded, but an invalid,
+    // over-limit or inconsistent link must never reduce portfolio revenue.
+    return {
+      refundEventId: persisted.refundEventId,
+      currency: 'USD',
+      linked: false,
+      linkRequiresOwnerReview: true,
+      duplicate: persisted.duplicate,
+    };
   }
 }
