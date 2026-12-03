@@ -48,7 +48,7 @@ class EmergencyStopController(
      * This closes the check-then-act race between a stop request and a dispatcher.
      * Callers must keep [action] short and must not perform network waits inside it.
      */
-    fun <T> withDispatchAllowed(action: () -> T): T = synchronized(lock) {
+    fun <T> withDispatchAllowed(action: () -> T): T = synchronized(PROCESS_LOCK) {
         if (processStopLatched || readStateIsStopped()) throw EmergencyStopActiveException()
         action()
     }
