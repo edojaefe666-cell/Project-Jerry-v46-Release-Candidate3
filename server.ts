@@ -72,7 +72,7 @@ import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
 import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser, isActiveDeviceForUser } from './src/db/deviceRegistrationStore.ts';
-import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes, memoryRotationSnapshots, memoryRotationSnapshotRecords } from './src/db/schema.ts';
+import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes, memoryRotationSnapshots, memoryRotationSnapshotRecords, seoPublishingVaultRotations } from './src/db/schema.ts';
 import {
   createDeviceHttpRequestChallengeForUser,
   getDeviceHttpRequestChallengeForUser,
@@ -2118,6 +2118,52 @@ async function startServer() {
   // Editorial decisions require recent owner authentication. Authorization is recorded only;
   // this endpoint has no publisher, scheduler, network dispatch or external side effect.
 
+
+  // Owner-scoped rotation status. This endpoint reveals progress metadata only;
+  // it never returns envelopes, token references, provider credentials or key material.
+  app.get('/api/brain/seo/publishing/vault-rotations/:rotationId', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const [rotation] = await db.select({
+        rotationId: seoPublishingVaultRotations.rotationId,
+        fromKeyVersion: seoPublishingVaultRotations.fromKeyVersion,
+        toKeyVersion: seoPublishingVaultRotations.toKeyVersion,
+        status: seoPublishingVaultRotations.status,
+        expectedRecordCount: seoPublishingVaultRotations.expectedRecordCount,
+        processedCount: seoPublishingVaultRotations.processedCount,
+        verifiedCount: seoPublishingVaultRotations.verifiedCount,
+        lastErrorCode: seoPublishingVaultRotations.lastErrorCode,
+        createdAt: seoPublishingVaultRotations.createdAt,
+        updatedAt: seoPublishingVaultRotations.updatedAt,
+        completedAt: seoPublishingVaultRotations.completedAt,
+      }).from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1);
+      if (!rotation) { res.status(404).json({ error: 'Vault rotation not found for this owner.' }); return; }
+      const expected = rotation.expectedRecordCount;
+      const progressPercent = expected === 0
+        ? (rotation.status === 'completed' ? 100 : 0)
+        : Math.min(100, Math.floor((rotation.verifiedCount / expected) * 100));
+      res.json({
+        rotation: {
+          ...rotation,
+          progressPercent,
+          reconciliationRequired: rotation.status !== 'completed',
+          tokenMaterialExposed: false,
+          providerContacted: false,
+          externalWritesPerformed: false,
+        },
+      });
+    } catch {
+      res.status(500).json({ error: 'Vault rotation status could not be retrieved safely.' });
+    }
+  });
 
   // Read-only publishing adapter inventory; no provider credentials or network calls.
   app.get('/api/brain/seo/publishing/adapters', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (_req: AuthRequest, res) => {
