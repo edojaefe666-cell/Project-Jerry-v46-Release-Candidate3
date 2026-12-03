@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { initializePaystackTransaction } from '../lib/paystackPaymentInitialization.ts';
-import { parsePaystackSuccessfulCharge, verifyPaystackSigningSecret, verifyPaystackTransaction } from '../lib/paystackWebhook.ts';
+import { parsePaystackProcessedRefund, parsePaystackSuccessfulCharge, verifyPaystackRefund, verifyPaystackSigningSecret, verifyPaystackTransaction } from '../lib/paystackWebhook.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { withSharedExecutionLease } from '../db/executionControl.ts';
 import {
@@ -12,6 +12,7 @@ import {
   recordVerifiedPaystackSettlement,
   finishPaystackWebhookReceipt,
 } from '../db/paystackPaymentOrderStore.ts';
+import { recordVerifiedPaystackRefundForUser } from '../db/businessFinancialReversal.ts';
 
 export const paystackPaymentsRouter = Router();
 
@@ -118,6 +119,46 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
   );
   if (!keyId) {
     res.status(401).json({ error: 'Invalid Paystack webhook signature.' });
+    return;
+  }
+  const refund = parsePaystackProcessedRefund(rawBody);
+  if (refund) {
+    const secretKey = process.env.PAYSTACK_SECRET_KEY;
+    if (!secretKey) {
+      res.status(503).json({ error: 'Paystack refund verification is not configured.' });
+      return;
+    }
+    try {
+      const inbox = await recordPaystackWebhookReceipt({
+        eventKey: `refund.processed:${refund.refundReference}`,
+        rawBody,
+      });
+      if (inbox.duplicate) {
+        res.sendStatus(200);
+        return;
+      }
+      const verified = await verifyPaystackRefund({
+        refundReference: refund.refundReference,
+        transactionReference: refund.transactionReference,
+        amountMinor: refund.amountMinor,
+        currency: refund.currency,
+        secretKey,
+      });
+      await recordVerifiedPaystackRefundForUser({
+        refundReference: verified.refundReference,
+        transactionReference: verified.transactionReference,
+        refundId: verified.refundId,
+        providerTransactionId: verified.providerTransactionId,
+        amountMinor: verified.amountMinor,
+        currency: verified.currency,
+      });
+      await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
+      res.sendStatus(200);
+    } catch {
+      // Leave the inbox event retryable. No ledger fact is written unless the
+      // provider API and the owner-scoped original receipt both verify.
+      res.status(503).json({ error: 'Paystack refund verification is temporarily unavailable.' });
+    }
     return;
   }
   const charge = parsePaystackSuccessfulCharge(rawBody);
