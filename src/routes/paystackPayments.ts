@@ -10,6 +10,7 @@ import {
   getPaystackOrderByProviderReference,
   recordPaystackWebhookReceipt,
   recordVerifiedPaystackSettlement,
+  recordVerifiedPaystackRefund,
   finishPaystackWebhookReceipt,
 } from '../db/paystackPaymentOrderStore.ts';
 import { recordVerifiedPaystackRefundForUser } from '../db/businessFinancialReversal.ts';
@@ -162,7 +163,8 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
     return;
   }
   const charge = parsePaystackSuccessfulCharge(rawBody);
-  if (!charge) {
+  const refund = parsePaystackProcessedRefund(rawBody);
+  if (!charge && !refund) {
     // Authenticated but unsupported/malformed events are acknowledged without
     // ever changing payment or revenue records.
     res.sendStatus(200);
@@ -170,20 +172,48 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
   }
   const secretKey = process.env.PAYSTACK_SECRET_KEY;
   if (!secretKey) {
-    res.status(503).json({ error: 'Paystack transaction verification is not configured.' });
+    res.status(503).json({ error: 'Paystack provider verification is not configured.' });
     return;
   }
   let inbox: { inboxId: string; duplicate: boolean };
   try {
     inbox = await recordPaystackWebhookReceipt({
-      eventKey: `charge.success:${charge.reference}`,
+      eventKey: refund
+        ? `refund.processed:${refund.refundReference}`
+        : `charge.success:${charge!.reference}`,
       rawBody,
     });
     if (inbox.duplicate) {
       res.sendStatus(200);
       return;
     }
-    const order = await getPaystackOrderByProviderReference(charge.reference);
+
+    if (refund) {
+      const verifiedRefund = await verifyPaystackRefund({
+        refundReference: refund.refundReference,
+        transactionReference: refund.transactionReference,
+        amountMinor: refund.amountMinor,
+        currency: refund.currency,
+        secretKey,
+      });
+      const recorded = await recordVerifiedPaystackRefund({
+        refund: verifiedRefund,
+        signatureKeyId: keyId,
+      });
+      if (recorded.linkRequiresOwnerReview) {
+        await finishPaystackWebhookReceipt({
+          inboxId: inbox.inboxId,
+          status: 'rejected',
+          rejectionCode: 'refund_link_requires_owner_review',
+        });
+      } else {
+        await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
+      }
+      res.sendStatus(200);
+      return;
+    }
+
+    const order = await getPaystackOrderByProviderReference(charge!.reference);
     if (!order) {
       await finishPaystackWebhookReceipt({
         inboxId: inbox.inboxId,
@@ -193,7 +223,7 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
       res.sendStatus(200);
       return;
     }
-    if (charge.amountKobo !== order.amountMinor || charge.currency !== order.currency) {
+    if (charge!.amountKobo !== order.amountMinor || charge!.currency !== order.currency) {
       await finishPaystackWebhookReceipt({
         inboxId: inbox.inboxId,
         status: 'rejected',
