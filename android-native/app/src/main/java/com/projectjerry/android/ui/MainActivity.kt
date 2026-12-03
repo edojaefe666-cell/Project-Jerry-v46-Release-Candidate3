@@ -94,6 +94,10 @@ class MainActivity : AppCompatActivity() {
                 object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
                     override fun onResult(result: GetCredentialResponse) {
                         authRequestInProgress.set(false)
+                        if (emergencyStopController.isBlocked()) {
+                            dispatchNativeAuthError()
+                            return
+                        }
                         val credential = result.credential
                         if (credential is CustomCredential &&
                             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -400,6 +404,7 @@ class MainActivity : AppCompatActivity() {
             EmergencyStopStatus.RUNNING -> {
                 try {
                     emergencyStopController.engage("Owner pressed the native STOP JERRY control")
+                    webView.stopLoading()
                     Toast.makeText(this, "Jerry stopped. External app requests are blocked.", Toast.LENGTH_LONG).show()
                 } catch (_: Exception) {
                     Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified.", Toast.LENGTH_LONG).show()
