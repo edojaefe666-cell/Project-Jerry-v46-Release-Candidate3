@@ -87,17 +87,17 @@ export class PostgresAgentRepository {
              jsonb_set(
                jsonb_set(
                  jsonb_set(agent_json, '{status}', '"available"'::jsonb),
-                 '{updatedAt}', to_jsonb($4::text)
+                 '{updatedAt}', to_jsonb($3::text)
                ),
-               '{updatedBy}', $5::jsonb
+               '{updatedBy}', $4::jsonb
              ),
              '{version}', to_jsonb(COALESCE((agent_json->>'version')::integer, 0) + 1)
            ),
-           updated_at=$4::timestamptz
+           updated_at=$3::timestamptz
        WHERE agent_id=$1 AND tenant_id=$2 AND status='paused'
          AND agent_json->>'executionMode'='advisory'
        RETURNING agent_json`,
-      [agentId, tenantId, ownerActor.id, now, JSON.stringify(ownerActor)],
+      [agentId, tenantId, now, JSON.stringify(ownerActor)],
     );
     return result.rows[0] ? decodeAgent(result.rows[0].agent_json, tenantId) : null;
   }
