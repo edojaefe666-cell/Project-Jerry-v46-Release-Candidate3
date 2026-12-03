@@ -25,6 +25,7 @@ export interface EncryptedIntegrationCredential {
 
 const KEY_ENV = 'JERRY_INTEGRATION_ENCRYPTION_KEY';
 const KEY_VERSION_ENV = 'JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION';
+const KEYRING_ENV = 'JERRY_INTEGRATION_ENCRYPTION_KEYRING';
 const MAX_SECRET_LENGTH = 16_384;
 
 function encodeBase64Url(value: Buffer): string {
@@ -53,18 +54,62 @@ function validateContext(context: IntegrationCredentialContext): void {
   }
 }
 
-function getKeyConfiguration(): { key: Buffer; keyVersion: number } {
+function parseKeyVersion(value: string | undefined): number {
+  if (!value || !/^[1-9][0-9]{0,8}$/.test(value)) {
+    throw new Error('Integration credential encryption is unavailable: active key version is missing.');
+  }
+  const version = Number(value);
+  if (!Number.isSafeInteger(version)) throw new Error('Integration credential encryption key version is invalid.');
+  return version;
+}
+
+/**
+ * A configured keyring is a JSON object mapping positive key versions to canonical
+ * base64url-encoded 32-byte keys. Keep old versions until every envelope has been
+ * re-encrypted and verified. The single-key variables remain a legacy fallback.
+ */
+function getKeyForVersion(requestedVersion?: number): { key: Buffer; keyVersion: number } {
+  const activeVersion = parseKeyVersion(process.env[KEY_VERSION_ENV]?.trim());
+  const encodedKeyring = process.env[KEYRING_ENV]?.trim();
+  if (encodedKeyring) {
+    if (encodedKeyring.length > 16_384) throw new Error('Integration credential keyring is too large.');
+    let parsed: unknown;
+    try { parsed = JSON.parse(encodedKeyring); }
+    catch { throw new Error('Integration credential keyring JSON is invalid.'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        Object.getPrototypeOf(parsed) !== Object.prototype) {
+      throw new Error('Integration credential keyring must be a plain version map.');
+    }
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    if (entries.length < 1 || entries.length > 20) {
+      throw new Error('Integration credential keyring must contain between one and twenty keys.');
+    }
+    const keys = new Map<number, Buffer>();
+    for (const [versionText, encoded] of entries) {
+      if (!/^[1-9][0-9]{0,8}$/.test(versionText) || typeof encoded !== 'string') {
+        throw new Error('Integration credential keyring contains an invalid entry.');
+      }
+      const key = decodeBase64Url(encoded, 128);
+      if (key.byteLength !== 32) throw new Error('Integration credential keyring keys must be 32 bytes.');
+      keys.set(Number(versionText), key);
+    }
+    const selectedVersion = requestedVersion ?? activeVersion;
+    const selectedKey = keys.get(selectedVersion);
+    if (!selectedKey) throw new Error('Encrypted integration credential key version is unavailable.');
+    return { key: selectedKey, keyVersion: selectedVersion };
+  }
+
   const encodedKey = process.env[KEY_ENV]?.trim();
-  const encodedVersion = process.env[KEY_VERSION_ENV]?.trim();
-  if (!encodedKey || !encodedVersion || !/^[1-9][0-9]{0,8}$/.test(encodedVersion)) {
+  if (!encodedKey) {
     throw new Error('Integration credential encryption is unavailable: key configuration is missing.');
   }
   const key = decodeBase64Url(encodedKey, 128);
-  const keyVersion = Number(encodedVersion);
-  if (key.byteLength !== 32 || !Number.isSafeInteger(keyVersion)) {
-    throw new Error('Integration credential encryption key configuration is invalid.');
+  if (key.byteLength !== 32) throw new Error('Integration credential encryption key configuration is invalid.');
+  const selectedVersion = requestedVersion ?? activeVersion;
+  if (selectedVersion !== activeVersion) {
+    throw new Error('Encrypted integration credential key version is unavailable.');
   }
-  return { key, keyVersion };
+  return { key, keyVersion: selectedVersion };
 }
 
 function associatedData(context: IntegrationCredentialContext, keyVersion: number): Buffer {
@@ -86,7 +131,7 @@ export function encryptIntegrationCredential(
   if (typeof plaintext !== 'string' || plaintext.length === 0 || plaintext.length > MAX_SECRET_LENGTH) {
     throw new Error('Integration credential secret is invalid.');
   }
-  const { key, keyVersion } = getKeyConfiguration();
+  const { key, keyVersion } = getKeyForVersion();
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   cipher.setAAD(associatedData(context, keyVersion));
@@ -110,10 +155,7 @@ export function decryptIntegrationCredential(
       !Number.isSafeInteger(envelope.keyVersion) || envelope.keyVersion < 1) {
     throw new Error('Encrypted integration credential envelope is invalid.');
   }
-  const { key, keyVersion } = getKeyConfiguration();
-  if (envelope.keyVersion !== keyVersion) {
-    throw new Error('Encrypted integration credential key version is unavailable.');
-  }
+  const { key, keyVersion } = getKeyForVersion(envelope.keyVersion);
   const iv = decodeBase64Url(envelope.iv, 32);
   const ciphertext = decodeBase64Url(envelope.ciphertext, MAX_SECRET_LENGTH * 2);
   if (iv.byteLength !== 12 || ciphertext.byteLength < 17 || ciphertext.byteLength > MAX_SECRET_LENGTH + 16) {
