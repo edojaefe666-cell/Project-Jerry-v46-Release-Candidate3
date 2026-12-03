@@ -35,9 +35,10 @@ class EncryptedEmergencyStopStore(
         if (latchPreferences.getBoolean(LATCH_ENGAGED, false)) {
             return EmergencyStopRecord(
                 engaged = true,
-                sequence = 0,
-                changedAtEpochMillis = 0,
-                reason = "Durable emergency-stop latch is engaged"
+                sequence = latchPreferences.getLong(LATCH_SEQUENCE, 0),
+                changedAtEpochMillis = latchPreferences.getLong(LATCH_CHANGED_AT, 0),
+                reason = latchPreferences.getString(LATCH_REASON, null)
+                    ?: "Durable emergency-stop latch is engaged"
             )
         }
 
@@ -66,9 +67,14 @@ class EncryptedEmergencyStopStore(
         require(record.reason.length <= EmergencyStopController.MAX_REASON_LENGTH)
 
         if (record.engaged) {
-            check(latchPreferences.edit().putBoolean(LATCH_ENGAGED, true).commit()) {
-                "Unable to persist emergency-stop latch."
-            }
+            check(
+                latchPreferences.edit()
+                    .putBoolean(LATCH_ENGAGED, true)
+                    .putLong(LATCH_SEQUENCE, record.sequence)
+                    .putLong(LATCH_CHANGED_AT, record.changedAtEpochMillis)
+                    .putString(LATCH_REASON, record.reason)
+                    .commit()
+            ) { "Unable to persist emergency-stop latch." }
         }
 
         val json = JSONObject()
@@ -121,6 +127,9 @@ class EncryptedEmergencyStopStore(
         private const val SCHEMA_VERSION = 1
         private const val RECORD_KEY = "encrypted_record"
         private const val LATCH_ENGAGED = "engaged"
+        private const val LATCH_SEQUENCE = "sequence"
+        private const val LATCH_CHANGED_AT = "changed_at"
+        private const val LATCH_REASON = "reason"
         private val AUTHENTICATED_CONTEXT =
             "com.projectjerry.android.emergency-stop.v1".toByteArray(Charsets.UTF_8)
     }
