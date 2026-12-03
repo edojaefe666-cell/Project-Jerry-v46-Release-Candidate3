@@ -44,24 +44,24 @@ class BridgeProtocolTest {
     @Test fun duplicateCommandReturnsOriginalState() {
         val ledger = CommandIdempotencyLedger()
         val cmd = command()
-        assertEquals(CommandStatus.RECEIVED, ledger.begin(cmd, "session-1", 200).status)
-        val executing = ledger.transition(cmd, "session-1", CommandStatus.VALIDATING, 201)
+        assertEquals(CommandStatus.RECEIVED, ledger.begin(cmd, "session-1", 200, emergencyStopActive = false).status)
+        val executing = ledger.transition(cmd, "session-1", CommandStatus.VALIDATING, 201, emergencyStopActive = false)
         assertEquals(CommandStatus.VALIDATING, executing.status)
         assertEquals(CommandStatus.VALIDATING, ledger.begin(cmd, "session-1", 202).status)
     }
 
     @Test fun sameIdempotencyKeyWithDifferentPayloadIsRejected() {
         val ledger = CommandIdempotencyLedger()
-        ledger.begin(command(), "session-1", 200)
+        ledger.begin(command(), "session-1", 200, emergencyStopActive = false)
         val conflict = command(type = CommandType.LEAVE_CALL)
-        assertEquals("IDEMPOTENCY_CONFLICT", ledger.begin(conflict, "session-1", 201).errorCode)
+        assertEquals("IDEMPOTENCY_CONFLICT", ledger.begin(conflict, "session-1", 201, emergencyStopActive = false).errorCode)
     }
 
     @Test fun invalidCommandStateTransitionIsRejected() {
         val ledger = CommandIdempotencyLedger()
         val cmd = command()
-        ledger.begin(cmd, "session-1", 200)
-        val result = ledger.transition(cmd, "session-1", CommandStatus.SUCCEEDED, 201)
+        ledger.begin(cmd, "session-1", 200, emergencyStopActive = false)
+        val result = ledger.transition(cmd, "session-1", CommandStatus.SUCCEEDED, 201, emergencyStopActive = false)
         assertTrue(result.errorCode!!.startsWith("INVALID_STATE_TRANSITION"))
     }
 
@@ -92,9 +92,9 @@ class BridgeProtocolTest {
     @Test fun emergencyStopRejectsAQueuedCommandBeforeExecutionBegins() {
         val ledger = CommandIdempotencyLedger()
         val cmd = command()
-        assertEquals(CommandStatus.RECEIVED, ledger.begin(cmd, "session-1", 200).status)
-        assertEquals(CommandStatus.VALIDATING, ledger.transition(cmd, "session-1", CommandStatus.VALIDATING, 201).status)
-        assertEquals(CommandStatus.ACCEPTED, ledger.transition(cmd, "session-1", CommandStatus.ACCEPTED, 202).status)
+        assertEquals(CommandStatus.RECEIVED, ledger.begin(cmd, "session-1", 200, emergencyStopActive = false).status)
+        assertEquals(CommandStatus.VALIDATING, ledger.transition(cmd, "session-1", CommandStatus.VALIDATING, 201, emergencyStopActive = false).status)
+        assertEquals(CommandStatus.ACCEPTED, ledger.transition(cmd, "session-1", CommandStatus.ACCEPTED, 202, emergencyStopActive = false).status)
         val stopped = ledger.transition(
             cmd, "session-1", CommandStatus.EXECUTING, 203,
             emergencyStopActive = true
