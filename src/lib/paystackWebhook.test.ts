@@ -209,3 +209,38 @@ test('Paystack refund verification rejects mismatched refund facts and transacti
   await assert.rejects(() => call(refund, { ...transaction, currency: 'NGN' }), /not linked/);
   await assert.rejects(() => call(refund, { ...transaction, status: 'failed' }), /not linked/);
 });
+
+
+test('Paystack refund verification rejects a refund larger than the verified original transaction', async () => {
+  await assert.rejects(() => verifyPaystackRefund({
+    refundReference: 'RF-OVER', transactionReference: 'TX-ORIGINAL',
+    amountMinor: '10001', currency: 'USD', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => String(url).includes('/refund?')
+      ? new Response(JSON.stringify({ status: true, data: [{
+          id: 88, reference: 'RF-OVER', transaction: 9002,
+          amount: 10001, currency: 'USD', status: 'processed',
+        }] }), { status: 200 })
+      : new Response(JSON.stringify({ status: true, data: {
+          id: 9002, reference: 'TX-ORIGINAL', amount: 10000,
+          currency: 'USD', status: 'reversed',
+        }}), { status: 200 }),
+  }), /not linked/);
+});
+
+test('Paystack refund verification supports an exact NGN refund without USD conversion', async () => {
+  const verified = await verifyPaystackRefund({
+    refundReference: 'RF-NGN-1', transactionReference: 'TX-NGN-1',
+    amountMinor: '125000', currency: 'NGN', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => String(url).includes('/refund?')
+      ? new Response(JSON.stringify({ status: true, data: [{
+          id: 89, reference: 'RF-NGN-1', transaction: 9003,
+          amount: 125000, currency: 'NGN', status: 'processed',
+        }] }), { status: 200 })
+      : new Response(JSON.stringify({ status: true, data: {
+          id: 9003, reference: 'TX-NGN-1', amount: 250000,
+          currency: 'NGN', status: 'success',
+        }}), { status: 200 }),
+  });
+  assert.equal(verified.currency, 'NGN');
+  assert.equal(verified.amountMinor, '125000');
+});
