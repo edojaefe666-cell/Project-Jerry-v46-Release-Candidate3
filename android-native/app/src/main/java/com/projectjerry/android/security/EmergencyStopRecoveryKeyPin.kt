@@ -16,7 +16,8 @@ data class PinnedEmergencyStopRecoveryKey(
 
 /** Loads only public verification material injected at Android build time. */
 object EmergencyStopRecoveryKeyPin {
-    fun loadOrNull(): PinnedEmergencyStopRecoveryKey? = try {
+    fun loadOrNull(): PinnedEmergencyStopRecoveryKey? {
+        return try {
         val keyId = BuildConfig.JERRY_RECOVERY_KEY_ID
         val issuer = BuildConfig.JERRY_RECOVERY_ISSUER
         val encoded = BuildConfig.JERRY_RECOVERY_PUBLIC_KEY_DER_BASE64
@@ -30,8 +31,9 @@ object EmergencyStopRecoveryKeyPin {
         val ecKey = key as? ECPublicKey ?: return null
         if (ecKey.params.curve.field.fieldSize != 256 || ecKey.params.order.bitLength() != 256) return null
         PinnedEmergencyStopRecoveryKey(keyId, issuer, key)
-    } catch (_: Exception) {
-        null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun isHttpsIssuer(value: String): Boolean {
