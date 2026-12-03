@@ -1,8 +1,8 @@
 CREATE TABLE IF NOT EXISTS seo_publishing_vault_rotation_events (
   id text PRIMARY KEY,
-  rotation_id text NOT NULL REFERENCES seo_publishing_vault_rotations(rotation_id) ON DELETE CASCADE,
-  user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  owner_uid text NOT NULL REFERENCES users(uid) ON DELETE CASCADE,
+  rotation_id text NOT NULL REFERENCES seo_publishing_vault_rotations(rotation_id),
+  user_id integer NOT NULL REFERENCES users(id),
+  owner_uid text NOT NULL REFERENCES users(uid),
   event_type text NOT NULL CHECK (event_type IN (
     'rotation_started',
     'batch_completed',
