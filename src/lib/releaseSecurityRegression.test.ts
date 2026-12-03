@@ -158,7 +158,7 @@ test('Android local emergency stop has no unsigned recovery bridge or resume pat
   assert.doesNotMatch(androidMainActivity, /localUnlockButton|pendingLocalUnlockRequestId|localDeviceCredentialConfirmed/);
   assert.doesNotMatch(authContext, /jerry-native-local-unlock-cloud-check-request|emergencyStopLocalUnlockCloudCheckResult/);
   assert.match(androidEmergencyStopController, /There is deliberately no reset or resume operation/);
-  assert.doesNotMatch(androidEmergencyStopController, /fun\\s+(?:activate|resume|reset)\\w*\\s*\\(/i);
+  assert.doesNotMatch(androidEmergencyStopController, /fun\s+(?:activate|resume|reset)\w*\s*\(/i);
   assert.match(androidEmergencyStopController, /processLatch\\.stopped = true/);
   assert.match(androidEmergencyStopController, /store\\.write\\(STOPPED_MARKER\\)/);
 });
