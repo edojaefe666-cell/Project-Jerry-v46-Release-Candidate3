@@ -55,9 +55,21 @@ export async function rotateSeoPublishingVaultForUser(
     const versions = [...keyring.keys.keys()].filter(v => v !== targetVersion).sort((a, b) => a - b);
     const fromVersion = versions[0];
     if (!fromVersion) throw new Error('A previous encryption key is required to start rotation.');
-    await db.insert(seoPublishingVaultRotations).values({
-      rotationId, userId: user.id, ownerUid: uid, fromKeyVersion: fromVersion,
-      toKeyVersion: targetVersion, status: 'running', processedCount: 0, verifiedCount: 0,
+    await db.transaction(async tx => {
+      // Share the owner-row lock with vault.put so no token can appear mid-snapshot.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
+      const [active] = await tx.select({ rotationId: seoPublishingVaultRotations.rotationId })
+        .from(seoPublishingVaultRotations).where(and(
+          eq(seoPublishingVaultRotations.userId, user.id),
+          eq(seoPublishingVaultRotations.status, 'running'),
+        )).limit(1);
+      if (active && active.rotationId !== rotationId) {
+        throw new Error('Another publishing vault rotation is already active for this owner.');
+      }
+      await tx.insert(seoPublishingVaultRotations).values({
+        rotationId, userId: user.id, ownerUid: uid, fromKeyVersion: fromVersion,
+        toKeyVersion: targetVersion, status: 'running', processedCount: 0, verifiedCount: 0,
+      });
     });
   }
   return db.transaction(async tx => {
