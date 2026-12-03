@@ -114,6 +114,16 @@ export async function recordSeoPublishingConnectionForUser(
       ))
       .returning({ stateHash: seoPublishingOAuthStates.stateHash });
     if (!state) throw new Error('OAuth state is missing, unconsumed, expired, mismatched, or already used to record a connection.');
+    const [vaultRecord] = await tx.select({ reference: seoPublishingTokenVaultRecords.reference })
+      .from(seoPublishingTokenVaultRecords)
+      .where(and(
+        eq(seoPublishingTokenVaultRecords.reference, vaultRef),
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.ownerUid, uid),
+        eq(seoPublishingTokenVaultRecords.platform, input.platform),
+        eq(seoPublishingTokenVaultRecords.connectionId, input.id),
+      )).limit(1);
+    if (!vaultRecord) throw new Error('A matching encrypted owner-scoped token-vault record is required before activating a publishing connection.');
     const [row] = await tx.insert(seoPublishingConnections).values({
       id: input.id, userId: user.id, platform: input.platform, siteIdentifier,
       grantedScopes: scopes, status: 'connected', tokenVaultRef: vaultRef,
