@@ -36,6 +36,7 @@ const DOMAIN_BY_SPECIALIST: Record<BrainSpecialist["id"], string> = {
   financial_analyst: "finance_support",
   security_analyst: "cybersecurity",
   business_developer: "business_intelligence",
+  marketing_growth: "marketing_growth",
   project_manager: "administration_productivity",
 };
 
