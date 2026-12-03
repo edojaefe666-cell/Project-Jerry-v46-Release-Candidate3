@@ -153,34 +153,14 @@ test('trusted-device revocation requires recent owner authentication before sign
   assert.match(route, /last active owner device/);
 });
 
-test('Android local stop unlock requires system credential and a fresh clear cloud status', () => {
-  const start = androidMainActivity.indexOf('private fun beginLocalEmergencyStopRecovery()');
-  const end = androidMainActivity.indexOf('private fun handleCloudEmergencyStopResult', start);
-  const localRecovery = androidMainActivity.slice(start, end);
-  assert.ok(start >= 0 && end > start, 'native local recovery flow must exist');
-  assert.match(localRecovery, /KeyguardManager/);
-  assert.match(localRecovery, /isDeviceSecure/);
-  assert.match(localRecovery, /createConfirmDeviceCredentialIntent/);
-  const credentialStart = androidMainActivity.indexOf('private val localUnlockLauncher');
-  const credentialEnd = androidMainActivity.indexOf('private fun beginNativeGoogleSignIn', credentialStart);
-  const credentialCallback = androidMainActivity.slice(credentialStart, credentialEnd);
-  assert.ok(credentialStart >= 0 && credentialEnd > credentialStart);
-  assert.match(credentialCallback, /result\.resultCode == RESULT_OK/);
-  assert.ok(credentialCallback.indexOf('localDeviceCredentialConfirmed = true') < credentialCallback.indexOf('requestCloudStatusForLocalUnlock'));
-  assert.ok(localRecovery.indexOf('createConfirmDeviceCredentialIntent') < localRecovery.indexOf('localUnlockLauncher.launch'));
-  assert.match(localRecovery, /executionBlocked/);
-  assert.match(localRecovery, /hardStop/);
-  assert.match(localRecovery, /epoch > 0L/);
-  assert.match(localRecovery, /activateAfterVerifiedCloudRecovery\(epoch\)/);
-  assert.match(localRecovery, /Stale local recovery response ignored/);
-  assert.match(androidMainActivity, /pendingLocalUnlockRequestId != requestId/);
-  assert.match(androidMainActivity, /localDeviceCredentialConfirmed/);
-  assert.match(androidMainActivity, /emergencyStopLocalUnlockCloudCheckResult/);
-  assert.match(authContext, /getIdToken\(true\)/);
-  assert.match(authContext, /executionBlocked === false/);
-  assert.match(authContext, /sharedControl\?\.stopped === false/);
-  assert.match(authContext, /status\.hardStop === false/);
-  assert.match(androidEmergencyStopController, /store\.write\(ACTIVE_MARKER\)[\s\S]*?processLatch\.stopped = false/);
+test('Android local emergency stop has no unsigned recovery bridge or resume path', () => {
+  assert.doesNotMatch(androidMainActivity, /beginLocalEmergencyStopRecovery|handleLocalUnlockCloudCheckResult|emergencyStopLocalUnlockCloudCheckResult|activateAfterVerifiedCloudRecovery/);
+  assert.doesNotMatch(androidMainActivity, /localUnlockButton|pendingLocalUnlockRequestId|localDeviceCredentialConfirmed/);
+  assert.doesNotMatch(authContext, /jerry-native-local-unlock-cloud-check-request|emergencyStopLocalUnlockCloudCheckResult/);
+  assert.match(androidEmergencyStopController, /There is deliberately no reset or resume operation/);
+  assert.doesNotMatch(androidEmergencyStopController, /fun\\s+(?:activate|resume|reset)\\w*\\s*\\(/i);
+  assert.match(androidEmergencyStopController, /processLatch\\.stopped = true/);
+  assert.match(androidEmergencyStopController, /store\\.write\\(STOPPED_MARKER\\)/);
 });
 
 test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
