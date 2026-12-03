@@ -205,6 +205,10 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
             {filtered.map(task => {
               const specialist = typeof task.metadata?.brainSpecialist === 'string' ? task.metadata.brainSpecialist : 'Not selected';
               const dependencies = task.dependencyTaskIds.map(id => taskById.get(id)?.title ?? `Missing task ${id.slice(0, 8)}`);
+              const dependencyBlockers = task.dependencyTaskIds.filter(id => {
+                const prerequisite = taskById.get(id);
+                return !prerequisite || prerequisite.status !== 'completed' || !prerequisite.verificationId;
+              });
               return <article key={task.id} className="rounded-lg border border-slate-200 p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0"><h3 className="break-words text-sm font-semibold text-slate-900">{task.title}</h3><p className="mt-1 text-xs text-slate-600">{task.description || 'No description supplied.'}</p></div>
@@ -221,7 +225,14 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
                   <span className="rounded border border-slate-200 px-2 py-1 text-slate-600">Verification: {task.verificationId ? 'evidence linked' : 'not recorded'}</span>
                   <span className="rounded border border-slate-200 px-2 py-1 text-slate-600">Attempts: {task.attemptCount} / {task.maxAttempts}</span>
                 </div>
-                {dependencies.length > 0 && <p className="mt-2 text-[11px] text-amber-800">Dependencies: {dependencies.join(' · ')}</p>}
+                {dependencies.length > 0 && (
+                  <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
+                    <p className="font-semibold">Prerequisites: {dependencies.join(' · ')}</p>
+                    <p className="mt-1">{dependencyBlockers.length === 0
+                      ? 'All prerequisites are completed and independently verified.'
+                      : `Blocked by ${dependencyBlockers.length} prerequisite(s): ${dependencyBlockers.map(id => taskById.get(id)?.title ?? `Missing task ${id.slice(0, 8)}`).join(' · ')}. Each must reach completed with a verification record.`}</p>
+                  </div>
+                )}
                 {task.failure && <p className="mt-2 text-[11px] text-rose-700">Blocker: {task.failure.message}</p>}
                 {task.resultSummary && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700">Recorded result: {task.resultSummary}</p>}
                 {ownerTransitions[task.status] && ownerTransitions[task.status]!.length > 0 && (
