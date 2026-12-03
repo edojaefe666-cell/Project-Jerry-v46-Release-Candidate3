@@ -186,7 +186,7 @@ test('server-verifies processed refund against Paystack refund and original tran
   assert.deepEqual(verified, {
     refundReference: 'RF-100', transactionReference: 'TX-200',
     refundId: 71, providerTransactionId: 9001,
-    amountMinor: '2500', currency: 'USD', status: 'processed',
+    amountMinor: '2500', originalTransactionAmountMinor: '10000', currency: 'USD', status: 'processed',
   });
 });
 
