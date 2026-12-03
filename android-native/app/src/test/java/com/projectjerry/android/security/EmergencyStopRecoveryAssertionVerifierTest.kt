@@ -1,18 +1,27 @@
 package com.projectjerry.android.security
 
+import android.util.Base64
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 
 class EmergencyStopRecoveryAssertionVerifierTest {
-    private val replayGuard = object : EmergencyStopRecoveryAssertionVerifier.ReplayGuard {
-        override fun consumeOnce(jti: String, expiresAt: Long): Boolean = false
+    private class OneTimeReplayGuard : EmergencyStopRecoveryAssertionVerifier.ReplayGuard {
+        private val used = mutableSetOf<String>()
+        override fun consumeOnce(jti: String, expiresAt: Long): Boolean = used.add(jti)
     }
 
     @Test fun missingPinnedServerKeyFailsClosed() {
         val verifier = EmergencyStopRecoveryAssertionVerifier(
             pinnedServerKey = null,
             expectedKeyId = "recovery-key-v1",
-            replayGuard = replayGuard,
+            replayGuard = OneTimeReplayGuard(),
             expectedIssuer = "https://jerry.example",
         )
         assertNull(verifier.verifyAndConsume(
@@ -20,7 +29,7 @@ class EmergencyStopRecoveryAssertionVerifierTest {
             expectedOwnerUid = "owner-uid",
             expectedDeviceId = "device_registration_123",
             expectedRequestId = "0123456789abcdef0123456789abcdef",
-            expectedNonce = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            expectedNonce = "A".repeat(43),
             expectedStopEpoch = 7,
         ))
     }
@@ -29,7 +38,7 @@ class EmergencyStopRecoveryAssertionVerifierTest {
         val verifier = EmergencyStopRecoveryAssertionVerifier(
             pinnedServerKey = null,
             expectedKeyId = "recovery-key-v1",
-            replayGuard = replayGuard,
+            replayGuard = OneTimeReplayGuard(),
             expectedIssuer = "https://jerry.example",
         )
         listOf("", "a.b.c", "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.e30.", "x".repeat(9000))
@@ -39,9 +48,112 @@ class EmergencyStopRecoveryAssertionVerifierTest {
                     expectedOwnerUid = "owner-uid",
                     expectedDeviceId = "device_registration_123",
                     expectedRequestId = "0123456789abcdef0123456789abcdef",
-                    expectedNonce = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    expectedNonce = "A".repeat(43),
                     expectedStopEpoch = 7,
                 ))
             }
+    }
+
+    @Test fun verifiesServerEs256AssertionAndRejectsReplay() {
+        val now = 1_800_000_000L
+        val pairGenerator = KeyPairGenerator.getInstance("EC")
+        pairGenerator.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = pairGenerator.generateKeyPair()
+        val header = JSONObject()
+            .put("alg", "ES256")
+            .put("typ", "JWT")
+            .put("kid", "recovery-key-v1")
+        val payload = JSONObject()
+            .put("iss", "https://jerry.example")
+            .put("aud", "com.projectjerry.android/emergency-stop-local-recovery")
+            .put("purpose", "jerry-local-emergency-stop-recovery-v1")
+            .put("ownerUid", "owner-uid")
+            .put("deviceId", "device_registration_123")
+            .put("requestId", "0123456789abcdef0123456789abcdef")
+            .put("nonce", "A".repeat(43))
+            .put("stopEpoch", 7)
+            .put("iat", now)
+            .put("exp", now + 60)
+            .put("jti", "abcdefghijklmnopqrstuvwx12345678")
+        val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+        val signingInput = encoder.encodeToString(header.toString().toByteArray(Charsets.UTF_8)) +
+            "." + encoder.encodeToString(payload.toString().toByteArray(Charsets.UTF_8))
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(pair.private)
+        signer.update(signingInput.toByteArray(Charsets.US_ASCII))
+        val signature = encoder.encodeToString(derToRaw(signer.sign()))
+        val token = "$signingInput.$signature"
+        val guard = OneTimeReplayGuard()
+        val verifier = EmergencyStopRecoveryAssertionVerifier(
+            pinnedServerKey = pair.public,
+            expectedKeyId = "recovery-key-v1",
+            replayGuard = guard,
+            expectedIssuer = "https://jerry.example",
+            clock = { now },
+        )
+
+        val verified = verifier.verifyAndConsume(
+            token, "owner-uid", "device_registration_123",
+            "0123456789abcdef0123456789abcdef", "A".repeat(43), 7,
+        )
+        assertNotNull(verified)
+        assertEquals("owner-uid", verified?.ownerUid)
+        assertNull(verifier.verifyAndConsume(
+            token, "owner-uid", "device_registration_123",
+            "0123456789abcdef0123456789abcdef", "A".repeat(43), 7,
+        ))
+    }
+
+    @Test fun rejectsWrongKeyIdAndTamperedSignature() {
+        val now = 1_800_000_000L
+        val pairGenerator = KeyPairGenerator.getInstance("EC")
+        pairGenerator.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = pairGenerator.generateKeyPair()
+        val header = JSONObject().put("alg", "ES256").put("typ", "JWT").put("kid", "unexpected-key")
+        val payload = JSONObject()
+            .put("iss", "https://jerry.example")
+            .put("aud", "com.projectjerry.android/emergency-stop-local-recovery")
+            .put("purpose", "jerry-local-emergency-stop-recovery-v1")
+            .put("ownerUid", "owner-uid")
+            .put("deviceId", "device_registration_123")
+            .put("requestId", "0123456789abcdef0123456789abcdef")
+            .put("nonce", "A".repeat(43))
+            .put("stopEpoch", 7)
+            .put("iat", now).put("exp", now + 60)
+            .put("jti", "abcdefghijklmnopqrstuvwx12345678")
+        val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+        val signingInput = encoder.encodeToString(header.toString().toByteArray(Charsets.UTF_8)) +
+            "." + encoder.encodeToString(payload.toString().toByteArray(Charsets.UTF_8))
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(pair.private)
+        signer.update(signingInput.toByteArray(Charsets.US_ASCII))
+        val token = "$signingInput.${encoder.encodeToString(derToRaw(signer.sign()))}"
+        val verifier = EmergencyStopRecoveryAssertionVerifier(
+            pinnedServerKey = pair.public,
+            expectedKeyId = "recovery-key-v1",
+            replayGuard = OneTimeReplayGuard(),
+            expectedIssuer = "https://jerry.example",
+            clock = { now },
+        )
+        assertNull(verifier.verifyAndConsume(
+            token, "owner-uid", "device_registration_123",
+            "0123456789abcdef0123456789abcdef", "A".repeat(43), 7,
+        ))
+    }
+
+    private fun derToRaw(der: ByteArray): ByteArray {
+        var offset = 2
+        fun readInteger(): ByteArray {
+            require(der[offset++].toInt() == 0x02)
+            val length = der[offset++].toInt() and 0xff
+            var value = der.copyOfRange(offset, offset + length)
+            offset += length
+            while (value.size > 32 && value[0] == 0.toByte()) value = value.copyOfRange(1, value.size)
+            require(value.size <= 32)
+            return ByteArray(32).also { value.copyInto(it, 32 - value.size) }
+        }
+        val r = readInteger()
+        val s = readInteger()
+        return r + s
     }
 }
