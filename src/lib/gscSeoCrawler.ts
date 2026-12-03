@@ -93,6 +93,7 @@ export async function crawlGscSeoPage(
     const target = await resolveGscSeoPublicTarget(current.href, resolver);
     const address = target.addresses[0];
     const hostHeader = target.url.port ? target.url.host : target.hostname;
+    if (options.signal?.aborted) throw new Error('SEO crawl aborted by owner emergency stop.');
     const response = await transport.request({
       hostname: target.hostname,
       address,
