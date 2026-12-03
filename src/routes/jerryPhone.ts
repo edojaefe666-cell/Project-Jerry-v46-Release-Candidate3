@@ -247,18 +247,10 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
         [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
       );
     }
-    // Re-check immediately before returning provider instructions: the emergency stop may
-    // have been engaged while the webhook was validating or writing the call record.
-    try {
-      if (await isSharedExecutionStopped()) {
-        xml(res, 423, '<Response><Hangup/></Response>');
-        return;
-      }
-    } catch {
-      xml(res, 503, '<Response><Hangup/></Response>');
-      return;
-    }
-    xml(res, 200, buildInboundVoicemailTwiml(recordingCallback, actionCallback));
+    // Hold the shared stop lease through delivery of call-control instructions.
+    await withSharedExecutionLease(async () => {
+      xml(res, 200, buildInboundVoicemailTwiml(recordingCallback, actionCallback));
+    });
   } catch {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
   }
@@ -622,17 +614,19 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
       res.status(423).json({ error: 'Jerry emergency stop is engaged; incoming voice access is disabled.' });
       return;
     }
-    const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
-    const token = createTwilioIncomingVoiceToken({
-      accountSid, apiKeySid, apiKeySecret, identity, pushCredentialSid, ttlSeconds: 60,
-    });
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Pragma', 'no-cache');
-    res.status(200).json({
-      token: token.token,
-      identity: token.identity,
-      expiresAt: token.expiresAt,
-      capabilities: { incoming: true, outgoing: false },
+    await withSharedExecutionLease(async () => {
+      const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
+      const token = createTwilioIncomingVoiceToken({
+        accountSid, apiKeySid, apiKeySecret, identity, pushCredentialSid, ttlSeconds: 60,
+      });
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        token: token.token,
+        identity: token.identity,
+        expiresAt: token.expiresAt,
+        capabilities: { incoming: true, outgoing: false },
+      });
     });
   } catch {
     res.status(503).json({ error: 'Jerry incoming voice token could not be issued.' });
@@ -687,38 +681,36 @@ jerryPhoneRouter.post('/voice/accept/authorize', requireAuth, async (req: AuthRe
       res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
       return;
     }
-    const rawPermit = randomBytes(32).toString('base64url');
-    const permitHash = createHash('sha256').update(rawPermit, 'utf8').digest('hex');
-    await pool.query(
-      `DELETE FROM jerry_phone_call_acceptance_grants
-       WHERE provider_call_sid=$1 AND consumed_at IS NULL AND expires_at<=now()`,
-      [body.callSid],
-    );
-    const grant = await pool.query(
-      `INSERT INTO jerry_phone_call_acceptance_grants
-       (id,user_id,phone_config_id,phone_call_id,provider_call_sid,device_registration_id,
-        permit_sha256,expires_at,created_at)
-       VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4,$5,$6,$7,now()+interval '30 seconds',now())
-       ON CONFLICT(provider_call_sid) DO NOTHING
-       RETURNING expires_at`,
-      [randomUUID(), req.user!.uid, eligible.rows[0].config_id, eligible.rows[0].call_id,
-        body.callSid, eligible.rows[0].device_id, permitHash],
-    );
-    if (!grant.rowCount) {
-      res.status(409).json({ error: 'A permit for this call is already active or has already been consumed.' });
-      return;
-    }
-    if (await isSharedExecutionStopped()) {
-      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
-      return;
-    }
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Pragma', 'no-cache');
-    res.status(200).json({
-      authorized: true,
-      callSid: body.callSid,
-      permit: rawPermit,
-      expiresAt: grant.rows[0].expires_at,
+    await withSharedExecutionLease(async () => {
+      const rawPermit = randomBytes(32).toString('base64url');
+      const permitHash = createHash('sha256').update(rawPermit, 'utf8').digest('hex');
+      await pool.query(
+        `DELETE FROM jerry_phone_call_acceptance_grants
+         WHERE provider_call_sid=$1 AND consumed_at IS NULL AND expires_at<=now()`,
+        [body.callSid],
+      );
+      const grant = await pool.query(
+        `INSERT INTO jerry_phone_call_acceptance_grants
+         (id,user_id,phone_config_id,phone_call_id,provider_call_sid,device_registration_id,
+          permit_sha256,expires_at,created_at)
+         VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4,$5,$6,$7,now()+interval '30 seconds',now())
+         ON CONFLICT(provider_call_sid) DO NOTHING
+         RETURNING expires_at`,
+        [randomUUID(), req.user!.uid, eligible.rows[0].config_id, eligible.rows[0].call_id,
+          body.callSid, eligible.rows[0].device_id, permitHash],
+      );
+      if (!grant.rowCount) {
+        res.status(409).json({ error: 'A permit for this call is already active or has already been consumed.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        authorized: true,
+        callSid: body.callSid,
+        permit: rawPermit,
+        expiresAt: grant.rows[0].expires_at,
+      });
     });
   } catch {
     res.status(503).json({ error: 'Jerry could not authorize this incoming call.' });
