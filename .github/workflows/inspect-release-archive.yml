@@ -14,6 +14,8 @@ on:
       - 'scripts/integrate-gsc-competitor-router*'
       - 'drizzle/0015_shared_provider_operations.sql'
       - 'drizzle/0016_global_sales_competitor_ledger.sql'
+      - 'drizzle/0017_gsc_seo_crawl_approvals.sql'
+      - 'src/db/gscSeoCrawlApprovalRepository*'
   workflow_dispatch:
 
 permissions:
@@ -165,7 +167,8 @@ jobs:
           mkdir -p "$SOURCE_DIR/src/routes"
           cp src/routes/gscCompetitors*.ts src/routes/gscCompetitorsRuntime.ts "$SOURCE_DIR/src/routes/"
           cp scripts/integrate-gsc-competitor-router* "$SOURCE_DIR/scripts/"
-          cp drizzle/0015_shared_provider_operations.sql drizzle/0016_global_sales_competitor_ledger.sql "$SOURCE_DIR/drizzle/"
+          cp drizzle/0015_shared_provider_operations.sql drizzle/0016_global_sales_competitor_ledger.sql drizzle/0017_gsc_seo_crawl_approvals.sql "$SOURCE_DIR/drizzle/"
+          cp src/db/gscSeoCrawlApprovalRepository.ts src/db/gscSeoCrawlApprovalRepository.test.ts "$SOURCE_DIR/src/db/"
           test -f "$SOURCE_DIR/src/db/index.ts"
           test -f "$SOURCE_DIR/src/middleware/authCore.ts"
           test -f "$SOURCE_DIR/src/routes/gscCompetitorsRuntime.ts"
@@ -213,6 +216,7 @@ jobs:
             src/lib/gscSeoCrawler.ts src/lib/gscSeoCrawler.test.ts \
             src/lib/gscSeoPinnedHttpsTransport.ts src/lib/gscSeoPinnedHttpsTransport.test.ts \
             src/lib/gscSeoCrawlAuthorization.ts src/lib/gscSeoCrawlAuthorization.test.ts \
+            src/db/gscSeoCrawlApprovalRepository.ts src/db/gscSeoCrawlApprovalRepository.test.ts \
             src/lib/gscSocialContentEngine.ts src/lib/gscSocialContentEngine.test.ts \
             src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
             src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
@@ -230,7 +234,7 @@ jobs:
         working-directory: archive-inspection/extracted/Project-Jerry-v46
         run: |
           set -o pipefail
-          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscSeoAuditEngine.test.ts src/lib/gscSeoCrawlPolicy.test.ts src/lib/gscSeoDnsPolicy.test.ts src/lib/gscSeoCrawler.test.ts src/lib/gscSeoPinnedHttpsTransport.test.ts src/lib/gscSeoCrawlAuthorization.test.ts src/lib/gscSocialContentEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscSeoAuditEngine.test.ts src/lib/gscSeoCrawlPolicy.test.ts src/lib/gscSeoDnsPolicy.test.ts src/lib/gscSeoCrawler.test.ts src/lib/gscSeoPinnedHttpsTransport.test.ts src/lib/gscSeoCrawlAuthorization.test.ts src/db/gscSeoCrawlApprovalRepository.test.ts src/lib/gscSocialContentEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
 
       - name: Apply packaged application SQL migrations to ephemeral PostgreSQL
         working-directory: archive-inspection/extracted/Project-Jerry-v46
