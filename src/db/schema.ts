@@ -375,6 +375,7 @@ export const seoPublishingConnections = pgTable('seo_publishing_connections', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
 }, (table) => ({
+  grantedScopesArray: check('seo_publishing_connections_granted_scopes_array_check', sql`jsonb_typeof(${table.grantedScopes}) = 'array'`),
   ownerPlatformSiteUnique: uniqueIndex('seo_publishing_connections_owner_platform_site_uidx').on(table.userId, table.platform, table.siteIdentifier),
   ownerStatusIndex: index('seo_publishing_connections_owner_status_idx').on(table.userId, table.status, table.updatedAt),
 }));
