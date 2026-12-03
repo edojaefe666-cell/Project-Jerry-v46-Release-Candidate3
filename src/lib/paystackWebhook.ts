@@ -50,6 +50,54 @@ export function parsePaystackSuccessfulCharge(rawBody: Buffer | Uint8Array): Pay
   return result;
 }
 
+export interface PaystackProcessedUsdRefund {
+  event: 'refund.processed';
+  refundReference: string;
+  transactionReference: string;
+  amountMinor: string;
+  currency: 'USD';
+  status: 'processed';
+}
+
+/**
+ * Parse only final, processed USD refunds. Paystack's pending, processing and
+ * failed states are deliberately excluded. Amounts remain decimal strings so
+ * PostgreSQL bigint precision is not lost. NGN refunds are not admitted here:
+ * they require a separately verified FX valuation before USD revenue changes.
+ */
+export function parsePaystackProcessedUsdRefund(
+  rawBody: Buffer | Uint8Array,
+): PaystackProcessedUsdRefund | null {
+  let value: any;
+  try {
+    value = JSON.parse(Buffer.from(rawBody).toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!value || value.event !== 'refund.processed' ||
+      !value.data || typeof value.data !== 'object' || Array.isArray(value.data)) return null;
+  const data = value.data;
+  const amount = typeof data.amount === 'string'
+    ? data.amount
+    : typeof data.amount === 'number' && Number.isSafeInteger(data.amount)
+      ? String(data.amount)
+      : '';
+  if (data.status !== 'processed' || data.currency !== 'USD' ||
+      typeof data.refund_reference !== 'string' ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(data.refund_reference) ||
+      typeof data.transaction_reference !== 'string' ||
+      !/^[A-Za-z0-9._-]{1,128}$/.test(data.transaction_reference) ||
+      !/^[1-9][0-9]{0,17}$/.test(amount)) return null;
+  return {
+    event: 'refund.processed',
+    refundReference: data.refund_reference,
+    transactionReference: data.transaction_reference,
+    amountMinor: amount,
+    currency: 'USD',
+    status: 'processed',
+  };
+}
+
 export interface PaystackVerifiedTransaction {
   reference: string;
   amountKobo: number;
