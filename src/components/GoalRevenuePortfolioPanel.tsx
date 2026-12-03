@@ -135,11 +135,13 @@ export function GoalRevenuePortfolioPanel(props: {
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/wallet/paystack-refund-review', { method: 'GET', cache: 'no-store' }),
     ]).then(async ([portfolioResponse, attributionResponse, providerResponse, refundResponse]) => {
       const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
         portfolioResponse.json().catch(() => ({})),
         attributionResponse.json().catch(() => ({})),
         providerResponse.json().catch(() => ({})),
+        refundResponse.json().catch(() => ({})),
       ]);
       if (!portfolioResponse.ok || !portfolioPayload.portfolio) {
         throw new Error(portfolioPayload.error || 'Goal revenue portfolio is unavailable.');
