@@ -25,6 +25,13 @@ export interface StoredEncryptedMemoryRecord extends EncryptedMemoryRecord {
 export async function resumeJerryCloudExecution(reason: string): Promise<{
   executionBlocked: boolean;
   sharedControl: { stopped: boolean; epoch: number };
+  localRecovery: {
+    assertion: string;
+    challengeId: string;
+    nonce: string;
+    ownerUid: string;
+    deviceId: string;
+  } | null;
 }> {
   const safeReason = reason.trim();
   if (safeReason.length < 5 || safeReason.length > 1000) {
@@ -67,6 +74,7 @@ export async function resumeJerryCloudExecution(reason: string): Promise<{
   const payload = await response.json().catch(() => ({})) as {
     executionBlocked?: boolean;
     sharedControl?: { stopped?: boolean; epoch?: number };
+    localRecoveryAssertion?: string | null;
     error?: string;
   };
   if (!response.ok) throw new Error(payload.error || `Jerry cloud recovery failed (${response.status}).`);
@@ -80,6 +88,17 @@ export async function resumeJerryCloudExecution(reason: string): Promise<{
       stopped: false,
       epoch: payload.sharedControl.epoch as number,
     },
+    localRecovery: typeof payload.localRecoveryAssertion === 'string' &&
+      /^[A-Za-z0-9_-]{16,128}$/.test(challenge.challengeId) &&
+      /^[A-Za-z0-9_-]{32,256}$/.test(challenge.nonce)
+      ? {
+          assertion: payload.localRecoveryAssertion,
+          challengeId: challenge.challengeId.replace(/-/g, '').toLowerCase(),
+          nonce: challenge.nonce,
+          ownerUid: challenge.ownerUid,
+          deviceId: challenge.deviceId,
+        }
+      : null,
   };
 }
 
