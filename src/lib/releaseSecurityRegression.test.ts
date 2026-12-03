@@ -25,6 +25,7 @@ const appSource = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidManifest = fs.readFileSync(path.join(root, 'android-native/app/src/main/AndroidManifest.xml'), 'utf8');
 const androidPermissionManager = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/permissions/JerryPermissionManager.kt'), 'utf8');
 const androidMainActivity = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt'), 'utf8');
+const androidDeviceSigningKeyStore = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/DeviceSigningKeyStore.kt'), 'utf8');
 const androidTwilioService = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/call/JerryTwilioMessagingService.kt'), 'utf8');
 const authContext = fs.readFileSync(path.join(root, 'src/lib/AuthContext.tsx'), 'utf8');
 const appComponent = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
@@ -82,6 +83,15 @@ test('emergency-stop recovery requires a fresh-authenticated one-time active-dev
   const challengeRoute = server.slice(challengeStart, challengeEnd);
   assert.doesNotMatch(challengeRoute, /requireExecutionEnabled/);
   assert.match(challengeRoute, /isRecovery \? await createChallenge\(\) : await withSharedExecutionLease/);
+});
+
+test('native emergency-stop recovery signing is exact-path gated and owner-confirmed', () => {
+  assert.match(androidMainActivity, /targetPath === "\/api\/security\/emergency-stop"/);
+  assert.match(androidMainActivity, /emergencyStopRecovery -> "Confirm Jerry execution recovery\?"/);
+  assert.match(androidMainActivity, /does not itself unlock the Android device's local emergency stop/);
+  assert.match(androidDeviceSigningKeyStore, /allowedEmergencyStopRecovery = path === "\/api\/security\/emergency-stop" && method === "POST"/);
+  assert.match(androidDeviceSigningKeyStore, /require\(allowedEmergencyStopRecovery \|\| allowedCollection/);
+  assert.match(server, /A valid one-time signature from an active owner device is required for recovery/);
 });
 
 test('trusted-device revocation requires recent owner authentication before signed execution', () => {
