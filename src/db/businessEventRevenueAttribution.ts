@@ -201,3 +201,99 @@ export async function attributeVerifiedBusinessFinancialEventForUser(input: {
     client.release();
   }
 }
+
+export interface VerifiedProviderRevenueAttributionRow {
+  financialEventId: string;
+  provider: string;
+  currency: string;
+  sourceAmountMinor: number;
+  usdRevenue: number;
+  verifiedAt: string;
+  evidenceReference: string;
+  goalId: string | null;
+  ventureId: string | null;
+  auditId: string | null;
+}
+
+/** Lists verified provider receipts and their latest owner attribution. Unassigned receipts remain visible for owner classification. */
+export async function listVerifiedProviderRevenueEventsForUser(input: {
+  uid: string;
+  email: string;
+}): Promise<VerifiedProviderRevenueAttributionRow[]> {
+  const user = await getOrCreateUser(input.uid, input.email);
+  const client = await createPool().connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const result = await client.query(
+      `SELECT event.id::text AS financial_event_id,event.source,event.currency,
+              event.amount_minor::text,event.usd_amount_minor::text,event.verified_at,
+              event.evidence_reference,latest.goal_id,latest.venture_id,latest.id::text AS audit_id,
+              CASE WHEN event.currency='USD' THEN true
+                   WHEN event.currency='NGN' AND event.source='paystack'
+                     AND fx.id IS NOT NULL AND source_event.id IS NOT NULL
+                     AND settlement.id IS NOT NULL
+                     AND fx.source_amount_minor=source_event.amount_minor
+                     AND fx.usd_amount_minor=event.usd_amount_minor
+                     AND settlement.amount_minor=source_event.amount_minor
+                     AND settlement.currency='NGN'
+                     AND settlement.provider_transaction_id=fx.provider_transaction_id
+                   THEN true ELSE false END AS fx_valid
+         FROM jerry_business_financial_events event
+         LEFT JOIN LATERAL (
+           SELECT audit.id,audit.goal_id,audit.venture_id
+             FROM jerry_business_financial_event_attribution_audit audit
+            WHERE audit.user_id=event.user_id AND audit.financial_event_id=event.id
+            ORDER BY audit.created_at DESC,audit.id DESC LIMIT 1
+         ) latest ON true
+         LEFT JOIN jerry_fx_valuation_evidence fx
+           ON event.currency='NGN'
+          AND fx.user_id=event.user_id
+          AND fx.id=event.metadata->>'fxValuationEvidenceId'
+          AND fx.source_financial_event_id=event.metadata->>'sourceFinancialEventId'
+          AND fx.provider_transaction_id::text=event.metadata->>'providerTransactionId'
+         LEFT JOIN jerry_business_financial_events source_event
+           ON source_event.user_id=fx.user_id AND source_event.id=fx.source_financial_event_id
+          AND source_event.status='pending' AND source_event.event_type='receipt'
+          AND source_event.source='paystack' AND source_event.currency='NGN'
+         LEFT JOIN jerry_payment_settlements settlement
+           ON settlement.user_id=source_event.user_id
+          AND settlement.provider='paystack'
+          AND settlement.provider_transaction_id=fx.provider_transaction_id
+          AND settlement.provider_reference=source_event.provider_reference
+         WHERE event.user_id=$1 AND event.event_type='receipt' AND event.status='verified'
+           AND event.source IN ('paystack','flutterwave','stripe','paypal')
+           AND event.usd_amount_minor IS NOT NULL AND event.usd_amount_minor>0
+           AND (
+             (event.currency='USD' AND event.usd_amount_minor=event.amount_minor)
+             OR (event.currency='NGN' AND event.source='paystack'
+                 AND fx.id IS NOT NULL AND source_event.id IS NOT NULL
+                 AND settlement.id IS NOT NULL
+                 AND fx.source_amount_minor=source_event.amount_minor
+                 AND fx.usd_amount_minor=event.usd_amount_minor
+                 AND settlement.amount_minor=source_event.amount_minor
+                 AND settlement.currency='NGN')
+           )
+         ORDER BY event.verified_at DESC,event.id DESC`,
+      [user.id],
+    );
+    const rows = result.rows.map(row => ({
+      financialEventId: String(row.financial_event_id),
+      provider: String(row.source),
+      currency: String(row.currency),
+      sourceAmountMinor: safeMinor(row.amount_minor, 'provider receipt'),
+      usdRevenue: safeMinor(row.usd_amount_minor, 'verified USD valuation') / 100,
+      verifiedAt: new Date(row.verified_at).toISOString(),
+      evidenceReference: String(row.evidence_reference),
+      goalId: row.goal_id == null ? null : String(row.goal_id),
+      ventureId: row.venture_id == null ? null : String(row.venture_id),
+      auditId: row.audit_id == null ? null : String(row.audit_id),
+    }));
+    await client.query('COMMIT');
+    return rows;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
