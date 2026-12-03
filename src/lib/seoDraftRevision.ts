@@ -10,7 +10,7 @@ export function validateSeoDraftRevision(current:SeoContentDraft,value:unknown):
  if(!isRecord(article)||Object.keys(article).some(k=>!['title','h1','slug','metaTitle','metaDescription','markdown'].includes(k))||
  !text(article.title,2,180)||!text(article.h1,2,180)||!text(article.slug,1,100)||!text(article.metaTitle,1,100)||
  !text(article.metaDescription,1,300)||!text(article.markdown,1,50000)) return {ok:false,error:'Article revision fields are invalid or exceed their limits.'};
- const draft:SeoContentDraft={...current,article:{
+ const draft:SeoContentDraft={...current,status:'draft',article:{
   title:article.title.trim(),h1:article.h1.trim(),slug:article.slug.trim(),
   metaTitle:article.metaTitle.trim(),metaDescription:article.metaDescription.trim(),markdown:article.markdown,
  }};
