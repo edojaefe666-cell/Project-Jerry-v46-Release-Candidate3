@@ -96,8 +96,7 @@ export function issueEmergencyStopRecoveryAssertion(
     throw new Error('Emergency-stop recovery assertion binding is invalid.');
   }
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(config.keyId) ||
-      !/^https:\/\//.test(config.issuer) ||
-      config.issuer.length > 256 ||
+      !isSafeHttpsIssuer(config.issuer) ||
       config.audience !== 'com.projectjerry.android/emergency-stop-local-recovery') {
     throw new Error('Emergency-stop recovery assertion signing configuration is invalid.');
   }
