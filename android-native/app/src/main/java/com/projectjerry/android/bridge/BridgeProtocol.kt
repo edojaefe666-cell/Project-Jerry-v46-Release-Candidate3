@@ -182,7 +182,7 @@ class CommandIdempotencyLedger {
     private data class Entry(val fingerprint: String, var acknowledgement: CommandAcknowledgement)
     private val entries = mutableMapOf<String, Entry>()
 
-    @Synchronized fun begin(command: AndroidBridgeCommand, deviceSessionId: String, nowMs: Long, emergencyStopActive: Boolean = false): CommandAcknowledgement {
+    @Synchronized fun begin(command: AndroidBridgeCommand, deviceSessionId: String, nowMs: Long, emergencyStopActive: Boolean): CommandAcknowledgement {
         val key = "$deviceSessionId:${command.idempotencyKey}"
         val fingerprint = listOf(command.commandType.name, command.callId.orEmpty(), command.authorizationId.orEmpty(),
             command.expectedCallState.orEmpty(), command.expectedPolicyVersion.orEmpty(),
@@ -202,7 +202,7 @@ class CommandIdempotencyLedger {
         return initial
     }
 
-    @Synchronized fun transition(command: AndroidBridgeCommand, deviceSessionId: String, next: CommandStatus, nowMs: Long, error: String? = null, result: String? = null, emergencyStopActive: Boolean = false): CommandAcknowledgement {
+    @Synchronized fun transition(command: AndroidBridgeCommand, deviceSessionId: String, next: CommandStatus, nowMs: Long, emergencyStopActive: Boolean, error: String? = null, result: String? = null): CommandAcknowledgement {
         val key = "$deviceSessionId:${command.idempotencyKey}"
         val entry = entries[key] ?: return ack(command, CommandStatus.REJECTED, nowMs, error = "COMMAND_NOT_REGISTERED")
         val current = entry.acknowledgement.status
