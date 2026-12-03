@@ -30,20 +30,26 @@ export async function listPaystackRefundsForOwnerReview(input: {
             refund.metadata->>'providerTransactionId' AS provider_transaction_id,
             refund.amount_minor::text AS amount_minor,
             refund.verified_at,
-            receipt.id::text AS receipt_event_id,
-            receipt.amount_minor::text AS receipt_amount_minor,
+            receipt.id AS receipt_event_id,
+            receipt.amount_minor AS receipt_amount_minor,
+            receipt.match_count AS receipt_match_count,
             COALESCE(reversed.total,'0') AS cumulative_reversed_minor
        FROM jerry_business_financial_events refund
-       LEFT JOIN jerry_business_financial_events receipt
-         ON receipt.user_id=refund.user_id
-        AND receipt.source='paystack' AND receipt.event_type='receipt'
-        AND receipt.provider_reference=refund.metadata->>'transactionReference'
-        AND receipt.metadata->>'providerTransactionId'=refund.metadata->>'providerTransactionId'
+       LEFT JOIN LATERAL (
+         SELECT CASE WHEN COUNT(*)=1 THEN MIN(candidate.id::text) END AS id,
+                CASE WHEN COUNT(*)=1 THEN MIN(candidate.amount_minor::text) END AS amount_minor,
+                COUNT(*)::int AS match_count
+           FROM jerry_business_financial_events candidate
+          WHERE candidate.user_id=refund.user_id
+            AND candidate.source='paystack' AND candidate.event_type='receipt'
+            AND candidate.provider_reference=refund.metadata->>'transactionReference'
+            AND candidate.metadata->>'providerTransactionId'=refund.metadata->>'providerTransactionId'
+       ) receipt ON true
        LEFT JOIN LATERAL (
          SELECT COALESCE(SUM(link.amount_minor),0)::text AS total
            FROM jerry_business_financial_event_reversals link
-          WHERE link.user_id=refund.user_id AND link.receipt_event_id=receipt.id
-            AND link.reversal_event_id=refund.id AND link.provider='paystack' AND link.currency='USD'
+          WHERE link.user_id=refund.user_id AND link.receipt_event_id::text=receipt.id
+            AND link.provider='paystack' AND link.currency='USD'
        ) reversed ON true
       WHERE refund.user_id=$1 AND refund.source='paystack'
         AND refund.event_type='refund' AND refund.status='verified'
@@ -59,7 +65,7 @@ export async function listPaystackRefundsForOwnerReview(input: {
     const amount = BigInt(String(row.amount_minor));
     const receiptAmount = row.receipt_amount_minor == null ? null : BigInt(String(row.receipt_amount_minor));
     const reversed = BigInt(String(row.cumulative_reversed_minor ?? '0'));
-    const canLink = row.receipt_event_id != null && receiptAmount != null &&
+    const canLink = Number(row.receipt_match_count) === 1 && row.receipt_event_id != null && receiptAmount != null &&
       receiptAmount > 0n && reversed + amount <= receiptAmount;
     return {
       refundEventId: String(row.refund_event_id),
