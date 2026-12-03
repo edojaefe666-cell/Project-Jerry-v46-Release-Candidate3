@@ -268,6 +268,21 @@ export const memoryRotationSnapshotRecords = pgTable('memory_rotation_snapshot_r
   ownerSnapshotIndex: index('memory_rotation_snapshot_records_owner_snapshot_idx').on(table.userId, table.snapshotId, table.ordinal),
 }));
 
+
+export const seoAuditRecords = pgTable('seo_audit_records', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  pageUrl: text('page_url').notNull(),
+  score: integer('score').notNull(),
+  grade: text('grade').notNull(),
+  evidenceCoverage: integer('evidence_coverage').notNull(),
+  auditJson: jsonb('audit_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_audit_records_owner_created_idx').on(table.userId, table.createdAt, table.id),
+  ownerUrlCreatedIndex: index('seo_audit_records_owner_url_created_idx').on(table.userId, table.pageUrl, table.createdAt),
+}));
+
 export const memoryEntries = pgTable('memory_entries', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
