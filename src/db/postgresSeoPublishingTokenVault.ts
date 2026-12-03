@@ -114,6 +114,17 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     const user = await db.query.users.findFirst({ where: eq(users.uid, context.ownerUid) });
     if (!user) return false;
     return db.transaction(async tx => {
+      // Serialize the one-record maintenance path against batch rotation and
+      // rotation start; never let two key migrations mutate the same owner.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
+      const [activeRotation] = await tx.select({ rotationId: seoPublishingVaultRotations.rotationId })
+        .from(seoPublishingVaultRotations).where(and(
+          eq(seoPublishingVaultRotations.userId, user.id),
+          eq(seoPublishingVaultRotations.status, 'running'),
+        )).limit(1);
+      if (activeRotation) {
+        throw new Error('Single-record rotation is paused while the owner vault is rotating keys.');
+      }
       const [record] = await tx.select().from(seoPublishingTokenVaultRecords).where(and(
         eq(seoPublishingTokenVaultRecords.reference, reference),
         eq(seoPublishingTokenVaultRecords.userId, user.id),
@@ -199,6 +210,9 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     const user = await db.query.users.findFirst({ where: eq(users.uid, ownerUid) });
     if (!user) throw new Error('Publishing token owner does not exist.');
     return db.transaction(async tx => {
+      // Use the same owner-first lock order as put()/startRotation(). This
+      // fences token mutations while a rotation batch is processing.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
       const [rotation] = await tx.select().from(seoPublishingVaultRotations).where(and(
         eq(seoPublishingVaultRotations.rotationId, rotationId),
         eq(seoPublishingVaultRotations.userId, user.id),
@@ -284,6 +298,17 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     const user = await db.query.users.findFirst({ where: eq(users.uid, context.ownerUid) });
     if (!user) return;
     await db.transaction(async tx => {
+      // Deletion changes the rotation baseline. Serialize it with rotation
+      // checkpoints and reject it while any owner rotation is running.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
+      const [activeRotation] = await tx.select({ rotationId: seoPublishingVaultRotations.rotationId })
+        .from(seoPublishingVaultRotations).where(and(
+          eq(seoPublishingVaultRotations.userId, user.id),
+          eq(seoPublishingVaultRotations.status, 'running'),
+        )).limit(1);
+      if (activeRotation) {
+        throw new Error('Publishing token deletion is paused while the owner vault is rotating keys.');
+      }
       const [activeConnection] = await tx.select({ id: seoPublishingConnections.id })
         .from(seoPublishingConnections).where(and(
           eq(seoPublishingConnections.userId, user.id),
