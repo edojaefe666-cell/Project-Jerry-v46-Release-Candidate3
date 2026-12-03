@@ -11,6 +11,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.projectjerry.android.ui.MainActivity
 import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.EmergencyStopActiveException
 import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
 import com.twilio.voice.CallException
 import com.twilio.voice.CallInvite
@@ -39,17 +40,20 @@ class JerryTwilioMessagingService : FirebaseMessagingService() {
         try {
             Voice.handleMessage(applicationContext, message.data, object : MessageListener {
                 override fun onCallInvite(callInvite: CallInvite) {
-                    // Do not queue or notify for incoming external work while stopped.
-                    if (emergencyStopController.isStopped()) {
+                    // Atomically gate queueing and notification against a concurrent stop.
+                    try {
+                        emergencyStopController.withDispatchAllowed {
+                            PendingJerryCallInvites.put(callInvite)
+                            sendBroadcast(
+                                Intent(ACTION_INCOMING_CALL).setPackage(packageName)
+                                    .putExtra(EXTRA_CALL_SID, callInvite.callSid)
+                            )
+                            showIncomingCallNotice()
+                        }
+                    } catch (_: EmergencyStopActiveException) {
+                        // Rejecting an invite is cleanup/risk reduction, never new work.
                         try { callInvite.reject(applicationContext) } catch (_: Exception) { }
-                        return
                     }
-                    PendingJerryCallInvites.put(callInvite)
-                    sendBroadcast(
-                        Intent(ACTION_INCOMING_CALL).setPackage(packageName)
-                            .putExtra(EXTRA_CALL_SID, callInvite.callSid)
-                    )
-                    showIncomingCallNotice()
                 }
 
                 override fun onCancelledCallInvite(
