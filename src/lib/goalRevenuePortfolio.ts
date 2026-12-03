@@ -156,8 +156,16 @@ export function summarizeGoalRevenuePortfolio(input: {
       attributedTransactionIds.add(settlement.transactionId);
       attributedJournalEntryIds.add(settlement.journalEntryId);
       const cents = Math.round(settlement.usdRevenue * 100);
-      if (settlement.goalId) grossByGoal.set(settlement.goalId, (grossByGoal.get(settlement.goalId) ?? 0) + cents);
-      if (settlement.ventureId) grossByVenture.set(settlement.ventureId, (grossByVenture.get(settlement.ventureId) ?? 0) + cents);
+      if (settlement.goalId) {
+        const nextGross = (grossByGoal.get(settlement.goalId) ?? 0) + cents;
+        if (!Number.isSafeInteger(nextGross)) throw new Error('Goal gross revenue total exceeds safe accounting precision.');
+        grossByGoal.set(settlement.goalId, nextGross);
+      }
+      if (settlement.ventureId) {
+        const nextGross = (grossByVenture.get(settlement.ventureId) ?? 0) + cents;
+        if (!Number.isSafeInteger(nextGross)) throw new Error('Venture gross revenue total exceeds safe accounting precision.');
+        grossByVenture.set(settlement.ventureId, nextGross);
+      }
       if (settlement.goalId) {
         const next = (attributedByGoal.get(settlement.goalId) ?? 0) + cents;
         if (!Number.isSafeInteger(next)) throw new Error('Goal revenue total exceeds safe accounting precision.');
@@ -177,6 +185,7 @@ export function summarizeGoalRevenuePortfolio(input: {
           !['paystack','flutterwave','stripe','paypal'].includes(event.provider) ||
           !finiteUsd(event.usdRevenue) || event.usdRevenue < 0 ||
           !Number.isSafeInteger(Math.round(event.usdRevenue * 100)) ||
+          ((event.grossUsdRevenue === undefined) !== (event.reversedUsdRevenue === undefined)) ||
           (event.grossUsdRevenue !== undefined && (!finiteUsd(event.grossUsdRevenue) || event.grossUsdRevenue <= 0 || event.grossUsdRevenue < event.usdRevenue || !Number.isSafeInteger(Math.round(event.grossUsdRevenue * 100)))) ||
           (event.reversedUsdRevenue !== undefined && (!finiteUsd(event.reversedUsdRevenue) || event.reversedUsdRevenue < 0 || !Number.isSafeInteger(Math.round(event.reversedUsdRevenue * 100)))) ||
           (event.grossUsdRevenue !== undefined && event.reversedUsdRevenue !== undefined && Math.round((event.grossUsdRevenue - event.reversedUsdRevenue) * 100) !== Math.round(event.usdRevenue * 100)) ||
@@ -273,8 +282,16 @@ export function summarizeGoalRevenuePortfolio(input: {
           }, 0);
           return totalCents / 100;
         })(),
-      verifiedVentureGrossRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : linkedVentures.reduce((sum, venture) => sum + (grossByVenture.get(venture.id) ?? 0), 0) / 100,
-      verifiedVentureReversedUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : linkedVentures.reduce((sum, venture) => sum + (reversedByVenture.get(venture.id) ?? 0), 0) / 100,
+      verifiedVentureGrossRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : (() => {
+        const total = linkedVentures.reduce((sum, venture) => sum + (grossByVenture.get(venture.id) ?? 0), 0);
+        if (!Number.isSafeInteger(total)) throw new Error('Goal venture gross revenue exceeds safe accounting precision.');
+        return total / 100;
+      })(),
+      verifiedVentureReversedUsd: attributedSettlements === undefined && providerAttributions === undefined ? null : (() => {
+        const total = linkedVentures.reduce((sum, venture) => sum + (reversedByVenture.get(venture.id) ?? 0), 0);
+        if (!Number.isSafeInteger(total)) throw new Error('Goal venture reversal total exceeds safe accounting precision.');
+        return total / 100;
+      })(),
       revenueAttribution: attributedSettlements === undefined && providerAttributions === undefined
         ? 'not_available_in_owner_ledger'
         : 'verified_financial_evidence_attributed',
