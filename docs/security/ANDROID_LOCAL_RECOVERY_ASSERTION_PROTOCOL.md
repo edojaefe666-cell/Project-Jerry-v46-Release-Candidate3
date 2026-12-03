@@ -27,22 +27,28 @@ A cloud status response alone is never authority to clear the native latch. No J
 
 ### 3. Issue the local recovery assertion
 
-Only after step 2 commits successfully, the server signs an assertion with the active server signing key. The payload must contain:
+Only after the shared execution STOP transition commits successfully, the server may issue an ES256 compact JWS. The implementation is in `src/lib/emergencyStopRecoveryAssertion.ts` and the cloud recovery route returns it as `localRecoveryAssertion`. It is generated only when all server-side signing configuration is present and valid; otherwise the field is null and Android-local STOP remains engaged.
 
-- JWT header: alg ES256, typ JWT, kid from the pinned key registry.
-- iss: configured exact HTTPS recovery issuer.
-- aud: com.projectjerry.android/emergency-stop-local-recovery.
-- purpose: jerry-local-emergency-stop-recovery-v1.
-- ownerUid and deviceId: exact configured owner and active registered device.
-- requestId: 32-character lowercase hexadecimal identifier derived from the one-time challenge and bound to the pending native request.
-- nonce: exact one-time challenge nonce.
-- stopEpoch: positive committed shared-control epoch.
-- jti: unique one-time assertion identifier.
-- iat and exp: issued-at and expiry; maximum assertion lifetime 60 seconds.
+The exact protected header is:
+- `alg`: `ES256`.
+- `typ`: `JWT`.
+- `kid`: configured server key ID.
 
-The signature is a compact JWS using ES256/P-256 with a 64-byte IEEE-P1363 signature over the ASCII header.payload signing input. Header and payload field ordering are deterministic in the server signer; cross-language fixtures must prove Android/JCA compatibility.
+The exact payload fields are:
+- `iss`: configured fixed Jerry recovery issuer.
+- `aud`: `com.projectjerry.android/emergency-stop-local-recovery`.
+- `purpose`: `jerry-local-emergency-stop-recovery-v1`.
+- `ownerUid`: authenticated configured owner UID.
+- `deviceId`: active registered Android device ID from the consumed challenge.
+- `requestId`: the consumed challenge UUID with hyphens removed and lowercase hex encoding.
+- `nonce`: exact nonce from the consumed one-time challenge.
+- `stopEpoch`: positive committed shared execution-control epoch.
+- `iat` and `exp`: integer Unix seconds; maximum lifetime 60 seconds.
+- `jti`: 24 random bytes encoded base64url.
 
-Return the assertion over TLS with Cache-Control: no-store and Pragma: no-cache. Never store it in local preferences, logs, analytics, crash reports, or persistent notifications.
+The server signs the exact ASCII bytes of `base64url(header).base64url(payload)` using ECDSA P-256 with SHA-256 and JOSE IEEE-P1363 64-byte signature encoding. The native verifier validates those exact compact-JWS bytes; it does not reserialize JSON for signature verification.
+
+The signer accepts only a P-256 private key, an explicit key ID, HTTPS issuer, and the exact Android audience. It never creates, persists, or returns private key material. The key must be provisioned separately in the hosting provider's server-side secret manager. The assertion is returned with `Cache-Control: no-store, private` and `Pragma: no-cache`. Never persist or log the token.
 
 ### 4. Verify and clear the local latch
 
@@ -80,4 +86,4 @@ A server assertion never substitutes for local Android credential confirmation. 
 
 ## Current implementation boundary
 
-The backend already has a 60-second one-time device challenge, active-device lookup, exact request/body binding, P-256 device signature verification, recent owner authentication, and explicit cloud recovery confirmation. A server-only ES256 key loader and compact-JWS signer now exist with fail-closed missing/mismatched-key checks, and unit test vectors are included in the standard test command. The Android native verifier also exists as a verification primitive, but no server issuance endpoint, production managed key, pinned public key, durable Android replay store, or local latch-resume operation is wired. Local recovery remains disabled until these remaining pieces and end-to-end tests are implemented and verified.
+The backend already has a 60-second one-time device challenge, active-device lookup, exact request/body binding, P-256 device signature verification, recent owner authentication, and explicit cloud recovery confirmation. The server ES256 assertion signer, recovery-route response field, server-side signing configuration contract, native compact-JWS verification primitive, and server signing tests are implemented. Production key provisioning, Android public-key pinning/key-ID registry, durable native replay guard, Android credential-bound recovery UI, and end-to-end cross-language tests remain unimplemented. The server assertion is not yet sufficient to clear the Android-local STOP latch. Do not enable local recovery until all remaining gates are implemented and verified.
