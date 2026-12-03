@@ -1433,37 +1433,34 @@ async function startServer() {
         return;
       }
       try {
-        const result = await withSharedExecutionLease(async () => {
-          // Consume the one-time device challenge in its own committed
-          // transaction before changing either local or shared stop state.
-          const consumed = await withConsumedDeviceHttpRequestChallenge(
-            req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
-            challenge!.signingPublicKey, async (tx) => {
-              const [owner] = await tx.select({ id: users.id }).from(users)
-                .where(eq(users.uid, req.user!.uid)).limit(1);
-              return Boolean(owner);
-            },
-          );
-          if (!consumed) throw new Error('Recovery challenge was already consumed, expired, or revoked.');
-          // Keep the device latch engaged until the authoritative shared
-          // control update succeeds. If it fails, restore the local latch.
-          const control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
-          const sharedControl = await updateSharedExecutionControl({
-            stopped: false, actorUid: req.user!.uid, reason,
-          });
-          if (sharedControl.stopped || isEmergencyStopActive()) {
-            throw new Error('Shared execution control did not confirm recovery.');
-          }
-          executionRegistry.setStopped(
-            false,
-            'Owner resumed execution with fresh authentication and active-device signature',
-          );
-          return {
-            ...control, sharedControl,
-            hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
-            executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
-          };
+        // Do not acquire a normal execution lease here: leases deliberately reject
+        // while STOP is active. The control-row FOR UPDATE inside
+        // updateSharedExecutionControl waits for already-admitted leases to drain
+        // and serializes this recovery against concurrent STOP changes.
+        const consumed = await withConsumedDeviceHttpRequestChallenge(
+          req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
+          challenge!.signingPublicKey, async (tx) => {
+            const [owner] = await tx.select({ id: users.id }).from(tx)
+              .where(eq(users.uid, req.user!.uid)).limit(1);
+            return Boolean(owner);
+          },
+        );
+        if (!consumed) throw new Error('Recovery challenge was already consumed, expired, or revoked.');
+        const sharedControl = await updateSharedExecutionControl({
+          stopped: false, actorUid: req.user!.uid, reason,
         });
+        if (sharedControl.stopped) throw new Error('Shared execution control did not confirm recovery.');
+        const control = securityStore.setEmergencyStop(false, req.user!.uid, reason, sharedControl.epoch);
+        if (isEmergencyStopActive()) throw new Error('Local execution control did not confirm recovery.');
+        executionRegistry.setStopped(
+          false,
+          'Owner resumed execution with fresh authentication and active-device signature',
+        );
+        const result = {
+          ...control, sharedControl,
+          hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
+          executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+        };
         res.setHeader('Cache-Control', 'no-store, private');
         res.setHeader('Pragma', 'no-cache');
         res.json(result);
