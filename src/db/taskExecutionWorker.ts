@@ -68,28 +68,42 @@ export async function cleanupStaleAdmittedTaskExecutions(
       approval_id: string;
       owner_uid: string;
       approval_reservation_id: string;
+      status: 'admitted' | 'cancelled';
     }>(
-      `SELECT execution_id,tenant_id,approval_id,owner_uid,approval_reservation_id
-       FROM jerry_task_executions
-       WHERE status='admitted' AND stop_epoch < $1
-       ORDER BY created_at,execution_id
+      `SELECT execution.execution_id,execution.tenant_id,execution.approval_id,
+              execution.owner_uid,execution.approval_reservation_id,execution.status
+       FROM jerry_task_executions execution
+       JOIN jerry_security_approvals approval
+         ON approval.id=execution.approval_id
+        AND approval.owner_uid=execution.owner_uid
+        AND approval.reservation_id=execution.approval_reservation_id
+        AND approval.consumed_at IS NULL
+       WHERE (execution.status='admitted' AND execution.stop_epoch < $1)
+          OR (execution.status='cancelled'
+              AND execution.failure_code='stale_stop_epoch_before_claim')
+       ORDER BY execution.created_at,execution.execution_id
        LIMIT $2
        FOR UPDATE SKIP LOCKED`,
       [epoch,limit],
     );
     for (const row of stale.rows) {
-      const changed = await client.query(
-        `UPDATE jerry_task_executions
-         SET status='cancelled',
-             failure_code='stale_stop_epoch_before_claim',
-             finished_at=clock_timestamp(),
-             updated_at=clock_timestamp()
-         WHERE execution_id=$1 AND tenant_id=$2
-           AND status='admitted' AND stop_epoch < $3
-         RETURNING execution_id`,
-        [row.execution_id,row.tenant_id,epoch],
-      );
-      if (changed.rowCount !== 1) continue;
+      if (row.status === 'admitted') {
+        const changed = await client.query(
+          `UPDATE jerry_task_executions
+           SET status='cancelled',
+               failure_code='stale_stop_epoch_before_claim',
+               finished_at=clock_timestamp(),
+               updated_at=clock_timestamp()
+           WHERE execution_id=$1 AND tenant_id=$2
+             AND status='admitted' AND stop_epoch < $3
+           RETURNING execution_id`,
+          [row.execution_id,row.tenant_id,epoch],
+        );
+        if (changed.rowCount !== 1) continue;
+      }
+      // A previous cleanup may have terminalized the row but failed before
+      // releasing its reservation. Revisit only while the exact reservation
+      // is still attached and the approval remains unconsumed.
       reservations.push({
         approvalId:row.approval_id,
         ownerUid:row.owner_uid,
