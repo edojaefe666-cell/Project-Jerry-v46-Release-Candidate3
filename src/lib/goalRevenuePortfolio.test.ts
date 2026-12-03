@@ -111,6 +111,17 @@ test('fails closed for duplicate goals, duplicate proposal links and invalid sna
   }), /snapshot is invalid/);
 });
 
+test('rejects duplicate task identifiers and malformed task statuses before counting progress', () => {
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [task('duplicate-task', 'queued'), task('duplicate-task', 'completed')],
+    ventures: [], proposals: [], ownerLedger: ledger,
+  }), /missing, duplicate or invalid task record/);
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [{ ...task('unknown-status', 'queued'), status: 'settled' as AutonomousTask['status'] }],
+    ventures: [], proposals: [], ownerLedger: ledger,
+  }), /missing, duplicate or invalid task record/);
+});
+
 test('does not expose financial totals from an unreconciled owner ledger', () => {
   const unreconciled = { ...ledger, totals: { ...ledger.totals, reconciled: false } };
   const result = summarizeGoalRevenuePortfolio({
