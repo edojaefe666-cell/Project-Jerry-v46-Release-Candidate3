@@ -153,8 +153,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun engageDeviceEmergencyStop() {
-        emergencyStopController.engage()
+    private fun engageDeviceEmergencyStop(): Boolean {
+        var persisted = true
+        try {
+            emergencyStopController.engage()
+        } catch (error: Exception) {
+            // The controller has already latched STOPPED in process memory.
+            // Continue cleanup even if durable storage is unavailable.
+            persisted = false
+            Log.e("JerryEmergencyStop", "Stop is active in memory but persistence failed.", error)
+        }
         try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
         activeVoiceCall = null
         PendingJerryCallInvites.clearAll()
@@ -164,15 +172,16 @@ class MainActivity : AppCompatActivity() {
             MODE_PRIVATE
         ).edit().putBoolean(JerryTwilioMessagingService.VOICE_REGISTRATION_STALE, true).commit()
         if (::emergencyStopButton.isInitialized) {
-            emergencyStopButton.text = "JERRY STOPPED"
+            emergencyStopButton.text = if (persisted) "JERRY STOPPED" else "STOPPED · STORAGE ERROR"
             emergencyStopButton.isEnabled = false
         }
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local'}}))",
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local',persisted:$persisted}}))",
                 null
             )
         }
+        return persisted
     }
 
     /**
@@ -200,10 +209,11 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "engageEmergencyStop" -> {
-                    engageDeviceEmergencyStop()
+                    val persisted = engageDeviceEmergencyStop()
                     replyProxy.postMessage(
                         JSONObject().put("ok", true).put("requestId", requestId)
                             .put("stopped", emergencyStopController.isStopped())
+                            .put("persisted", persisted)
                             .put("scope", "android-device-local")
                             .toString()
                     )
