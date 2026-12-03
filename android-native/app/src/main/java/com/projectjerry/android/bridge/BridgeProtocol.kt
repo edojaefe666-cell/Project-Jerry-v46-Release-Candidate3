@@ -26,7 +26,7 @@ enum class RejectionReason {
     LOST_DEVICE_MODE_ACTIVE, HANDSFREE_DISABLED, CALL_CONTROL_UNAVAILABLE, PERMISSION_MISSING,
     CONTACT_APPROVAL_REVOKED, CONTACT_BLOCKED, CONTACT_SPAM, CALLER_ID_UNAVAILABLE,
     NUMBER_MATCH_AMBIGUOUS, POLICY_VERSION_MISMATCH, REGISTRY_REVISION_MISMATCH,
-    AUTHORIZATION_INVALID, AUTHORIZATION_EXPIRED, AUTHORIZATION_ALREADY_USED, INTERNAL_ERROR
+    AUTHORIZATION_INVALID, AUTHORIZATION_EXPIRED, AUTHORIZATION_ALREADY_USED, EMERGENCY_STOP_ACTIVE, INTERNAL_ERROR
 }
 
 data class BridgeEnvelope(
@@ -182,7 +182,7 @@ class CommandIdempotencyLedger {
     private data class Entry(val fingerprint: String, var acknowledgement: CommandAcknowledgement)
     private val entries = mutableMapOf<String, Entry>()
 
-    @Synchronized fun begin(command: AndroidBridgeCommand, deviceSessionId: String, nowMs: Long): CommandAcknowledgement {
+    @Synchronized fun begin(command: AndroidBridgeCommand, deviceSessionId: String, nowMs: Long, emergencyStopActive: Boolean = false): CommandAcknowledgement {
         val key = "$deviceSessionId:${command.idempotencyKey}"
         val fingerprint = listOf(command.commandType.name, command.callId.orEmpty(), command.authorizationId.orEmpty(),
             command.expectedCallState.orEmpty(), command.expectedPolicyVersion.orEmpty(),
@@ -193,6 +193,7 @@ class CommandIdempotencyLedger {
             return existing.acknowledgement
         }
         val initial = when {
+            emergencyStopActive -> ack(command, CommandStatus.REJECTED, nowMs, error = RejectionReason.EMERGENCY_STOP_ACTIVE.name)
             command.commandId.isBlank() || command.idempotencyKey.isBlank() -> ack(command, CommandStatus.REJECTED, nowMs, error = "INVALID_COMMAND")
             command.expiresAtEpochMs <= nowMs || command.issuedAtEpochMs > nowMs + 30_000 -> ack(command, CommandStatus.EXPIRED, nowMs, error = "EXPIRED_OR_FUTURE_COMMAND")
             else -> ack(command, CommandStatus.RECEIVED, nowMs)
@@ -201,11 +202,15 @@ class CommandIdempotencyLedger {
         return initial
     }
 
-    @Synchronized fun transition(command: AndroidBridgeCommand, deviceSessionId: String, next: CommandStatus, nowMs: Long, error: String? = null, result: String? = null): CommandAcknowledgement {
+    @Synchronized fun transition(command: AndroidBridgeCommand, deviceSessionId: String, next: CommandStatus, nowMs: Long, error: String? = null, result: String? = null, emergencyStopActive: Boolean = false): CommandAcknowledgement {
         val key = "$deviceSessionId:${command.idempotencyKey}"
         val entry = entries[key] ?: return ack(command, CommandStatus.REJECTED, nowMs, error = "COMMAND_NOT_REGISTERED")
         val current = entry.acknowledgement.status
         if (current == next) return entry.acknowledgement
+        if (next == CommandStatus.EXECUTING && emergencyStopActive) {
+            return ack(command, CommandStatus.REJECTED, nowMs, error = RejectionReason.EMERGENCY_STOP_ACTIVE.name)
+                .also { entry.acknowledgement = it }
+        }
         val allowed = when (current) {
             CommandStatus.RECEIVED -> setOf(CommandStatus.VALIDATING, CommandStatus.REJECTED, CommandStatus.EXPIRED, CommandStatus.CANCELLED)
             CommandStatus.VALIDATING -> setOf(CommandStatus.ACCEPTED, CommandStatus.REJECTED, CommandStatus.EXPIRED, CommandStatus.CANCELLED)
