@@ -1,7 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from './index.ts';
-import { getOrCreateUser } from './users.ts';
-import { seoPublishingConnections, seoPublishingTokenVaultRecords } from './schema.ts';
+import { seoPublishingConnections, seoPublishingTokenVaultRecords, users } from './schema.ts';
 import {
   createSeoPublishingVaultReference,
   decryptSeoPublishingTokenSet,
@@ -34,7 +33,8 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
   }
 
   async put(context: SeoPublishingTokenContext, tokenSet: Record<string, unknown>): Promise<string> {
-    const user = await getOrCreateUser(context.ownerUid, context.ownerUid + '@jerry.invalid');
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.uid, context.ownerUid)).limit(1);
+    if (!user) throw new Error('Publishing token vault owner account does not exist.');
     const reference = createSeoPublishingVaultReference();
     const envelope = encryptSeoPublishingTokenSet(tokenSet, context, this.key, this.keyVersion);
     await db.insert(seoPublishingTokenVaultRecords).values({
@@ -50,7 +50,8 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
 
   async get(reference: string, context: SeoPublishingTokenContext): Promise<Record<string, unknown> | null> {
     validateSeoPublishingVaultReferenceShape(reference);
-    const user = await getOrCreateUser(context.ownerUid, context.ownerUid + '@jerry.invalid');
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.uid, context.ownerUid)).limit(1);
+    if (!user) throw new Error('Publishing token vault owner account does not exist.');
     const rows = await db.select({
       envelope: seoPublishingTokenVaultRecords.envelope,
     }).from(seoPublishingTokenVaultRecords)
@@ -78,7 +79,8 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
 
   async delete(reference: string, context: SeoPublishingTokenContext): Promise<void> {
     validateSeoPublishingVaultReferenceShape(reference);
-    const user = await getOrCreateUser(context.ownerUid, context.ownerUid + '@jerry.invalid');
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.uid, context.ownerUid)).limit(1);
+    if (!user) throw new Error('Publishing token vault owner account does not exist.');
     await db.delete(seoPublishingTokenVaultRecords).where(and(
       eq(seoPublishingTokenVaultRecords.reference, reference),
       eq(seoPublishingTokenVaultRecords.userId, user.id),
