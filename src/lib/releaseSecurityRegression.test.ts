@@ -161,7 +161,13 @@ test('Android local stop unlock requires system credential and a fresh clear clo
   assert.match(localRecovery, /KeyguardManager/);
   assert.match(localRecovery, /isDeviceSecure/);
   assert.match(localRecovery, /createConfirmDeviceCredentialIntent/);
-  assert.ok(localRecovery.indexOf('RESULT_OK') < localRecovery.indexOf('requestCloudStatusForLocalUnlock'));
+  const credentialStart = androidMainActivity.indexOf('private val localUnlockLauncher');
+  const credentialEnd = androidMainActivity.indexOf('private fun beginNativeGoogleSignIn', credentialStart);
+  const credentialCallback = androidMainActivity.slice(credentialStart, credentialEnd);
+  assert.ok(credentialStart >= 0 && credentialEnd > credentialStart);
+  assert.match(credentialCallback, /result\.resultCode == RESULT_OK/);
+  assert.ok(credentialCallback.indexOf('localDeviceCredentialConfirmed = true') < credentialCallback.indexOf('requestCloudStatusForLocalUnlock'));
+  assert.ok(localRecovery.indexOf('createConfirmDeviceCredentialIntent') < localRecovery.indexOf('localUnlockLauncher.launch'));
   assert.match(localRecovery, /executionBlocked/);
   assert.match(localRecovery, /hardStop/);
   assert.match(localRecovery, /epoch > 0L/);
