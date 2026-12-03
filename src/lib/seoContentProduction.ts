@@ -17,9 +17,8 @@ export interface SeoContentDraft {
   limitations: string[];
   policy: { approved: false; published: false; scheduledExternally: false; ownerReviewRequired: true };
 }
-const slugify = (value: string) => value.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 72);
+const slugify = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72) || 'article';
 const clean = (value: string) => value.trim().replace(/\s+/g, ' ');
-function sentence(value: string) { return value.replace(/[.!?]+$/, '') + '.'; }
 /** Produces a transparent, evidence-aware first draft. It never invents research findings or publishes. */
 export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft {
   const keyword = clean(input.topic.primaryKeyword);
@@ -32,7 +31,7 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
   const markdown = [
     `# ${title}`,
     intro,
-    ...sections.map((heading, index) => `## ${heading}\n\n[Author: add a concise, original explanation. Support factual statements with dated, reliable sources. Do not publish this placeholder.]\n`),
+    ...sections.map((heading) => `## ${heading}\n\n[Author: add a concise, original explanation. Support factual statements with dated, reliable sources. Do not publish this placeholder.]\n`),
     '## Key takeaways\n\n[Summarize only points substantiated in the completed article.]',
     '## Frequently asked questions\n\n[Add questions observed from real audience research and answer with verified information.]',
     '## Sources and verification\n\n[Add source name, URL, publication date and the specific claim each source supports.]',
