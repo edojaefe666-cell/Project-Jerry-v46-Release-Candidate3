@@ -184,6 +184,7 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     // A claim obtained before stop/resume cannot renew, begin, or dispatch under
     // the new epoch, even if its original lease has not expired.
     const staleClaim = await admitAndClaim('stale-claim-after-stop-resume');
+    const staleWorkerId='fake-provider-worker-stale-claim-after-stop-resume';
     await updateSharedExecutionControl({
       stopped:true,actorUid:staleClaim.ownerUid,
       reason:'Integration test invalidate a previously issued worker claim',
@@ -194,20 +195,20 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     });
     const staleRenewal = await renewTaskExecutionLease(pool,{
       executionId:staleClaim.executionId,
-      workerId:'fake-provider-worker-stale-claim',
+      workerId:staleWorkerId,
       leaseToken:staleClaim.claim.leaseToken,
       fencingToken:staleClaim.claim.fencingToken,
       stopEpoch:staleClaim.claim.stopEpoch,
     });
     assert.equal(staleRenewal,null,'A stale claim must not renew after stop/resume changes the epoch.');
     assert.equal(await beginTaskExecution(pool,staleClaim.claim,{
-      workerId:'fake-provider-worker-stale-claim',
+      workerId:staleWorkerId,
       leaseToken:staleClaim.claim.leaseToken,
       fencingToken:staleClaim.claim.fencingToken,
     }),false,'A stale claim must not consume approval or enter execution after resume.');
     let staleProviderCalls=0;
     const staleOutcome=await runClaimedTaskExecution({
-      pool,claim:staleClaim.claim,workerId:'fake-provider-worker-stale-claim',
+      pool,claim:staleClaim.claim,workerId:staleWorkerId,
       providerName:'deterministic-test-provider',
       provider:{execute:async()=> {
         staleProviderCalls += 1;
