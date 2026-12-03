@@ -24,7 +24,9 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
   const [selectedSavedDraftId,setSelectedSavedDraftId]=useState<string|null>(null);
   const [editingMarkdown,setEditingMarkdown]=useState('');
   const [revisionHistory,setRevisionHistory]=useState<Array<{revisionNumber:number;createdAt:string}>>([]);
-  const [revisionSaving,setRevisionSaving]=useState(false);\n  const [editorialEvents,setEditorialEvents]=useState<EditorialEvent[]>([]);\n  const [editorialSaving,setEditorialSaving]=useState(false);
+  const [revisionSaving,setRevisionSaving]=useState(false);
+  const [editorialEvents,setEditorialEvents]=useState<EditorialEvent[]>([]);
+  const [editorialSaving,setEditorialSaving]=useState(false);
   const [historyLoading,setHistoryLoading]=useState(true);
   const [draftLoading,setDraftLoading]=useState<string|null>(null);
   const [contentContext,setContentContext]=useState('');
