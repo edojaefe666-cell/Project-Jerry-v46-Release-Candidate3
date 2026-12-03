@@ -31,7 +31,11 @@ class AndroidKeystoreEmergencyStopReplayGuard(context: Context) :
     }
 
     private fun readEntries(): MutableMap<String, Long>? {
-        val encoded = prefs.getString(STATE_KEY, null) ?: return mutableMapOf()
+        val encoded = prefs.getString(STATE_KEY, null) ?: run {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            // Missing ciphertext after this alias has existed is deletion/corruption, not first use.
+            return if (keyStore.containsAlias(KEY_ALIAS)) null else mutableMapOf()
+        }
         val packed = Base64.decode(encoded, Base64.NO_WRAP)
         require(packed.size > IV_BYTES + TAG_BYTES)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
