@@ -31,7 +31,7 @@ function base64Url(value: Buffer | string): string {
 
 function isSafeHttpsIssuer(value: string): boolean {
   if (typeof value !== 'string' || value.length === 0 || value.length > 256 ||
-      value.trim() !== value || /[\\s\\u0000-\\u001f\\u007f]/.test(value)) {
+      value.trim() !== value || /[\s\u0000-\u001f\u007f]/.test(value)) {
     return false;
   }
   try {
