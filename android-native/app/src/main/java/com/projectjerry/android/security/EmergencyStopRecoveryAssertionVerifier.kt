@@ -17,6 +17,7 @@ import java.security.Signature
  */
 class EmergencyStopRecoveryAssertionVerifier(
     private val pinnedServerKey: PublicKey?,
+    private val expectedKeyId: String,
     private val replayGuard: ReplayGuard,
     private val expectedIssuer: String,
     private val expectedAudience: String = "com.projectjerry.android/emergency-stop-local-recovery",
@@ -58,7 +59,7 @@ class EmergencyStopRecoveryAssertionVerifier(
             val header = JSONObject(String(headerBytes, Charsets.UTF_8))
             if (header.optString("alg") != "ES256" || header.optString("typ") != "JWT") return null
             val kid = header.optString("kid")
-            if (!kid.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return null
+            if (!kid.matches(Regex("[A-Za-z0-9_-]{1,64}")) || kid != expectedKeyId) return null
 
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(key)
