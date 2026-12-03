@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiFetch } from '../lib/apiClient';
 import type { SeoContentBrief } from '../lib/seoKeywordResearch.ts';
 
 type CalendarItem = { id:string; date:string; platform:string; primaryKeyword:string; title:string; status:string; overlapWarning:string|null };
@@ -16,7 +17,7 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
   const generate=async()=>{
     setLoading(true);setError(null);
     try{
-      const response=await fetch('/api/brain/seo/content-calendar',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',body:JSON.stringify({briefs:briefs.map(b=>({primaryKeyword:b.primaryKeyword,intent:b.intent,suggestedTitle:b.suggestedTitle})),startDate,weeks,postsPerWeek:cadence,platforms})});
+      const response=await apiFetch('/api/brain/seo/content-calendar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({briefs:briefs.map(b=>({primaryKeyword:b.primaryKeyword,intent:b.intent,suggestedTitle:b.suggestedTitle})),startDate,weeks,postsPerWeek:cadence,platforms})});
       const payload=await response.json() as CalendarResponse;
       if(!response.ok||!payload.calendar)throw new Error(payload.error||'Calendar generation failed.');
       if(payload.calendar.policy.published!==false||payload.calendar.policy.scheduledExternally!==false||payload.calendar.policy.approvalRequired!==true)throw new Error('Unexpected calendar policy response.');
