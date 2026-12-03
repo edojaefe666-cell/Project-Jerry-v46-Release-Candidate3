@@ -47,7 +47,7 @@ class BridgeProtocolTest {
         assertEquals(CommandStatus.RECEIVED, ledger.begin(cmd, "session-1", 200, emergencyStopActive = false).status)
         val executing = ledger.transition(cmd, "session-1", CommandStatus.VALIDATING, 201, emergencyStopActive = false)
         assertEquals(CommandStatus.VALIDATING, executing.status)
-        assertEquals(CommandStatus.VALIDATING, ledger.begin(cmd, "session-1", 202).status)
+        assertEquals(CommandStatus.VALIDATING, ledger.begin(cmd, "session-1", 202, emergencyStopActive = false).status)
     }
 
     @Test fun sameIdempotencyKeyWithDifferentPayloadIsRejected() {
