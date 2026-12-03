@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { parsePaystackSuccessfulCharge, parsePaystackProcessedUsdRefund, verifyPaystackWebhookSignature, verifyPaystackTransaction, verifyPaystackSigningSecret } from './paystackWebhook.ts';
+import { parsePaystackSuccessfulCharge, parsePaystackProcessedRefund, verifyPaystackWebhookSignature, verifyPaystackTransaction, verifyPaystackSigningSecret } from './paystackWebhook.ts';
 
 const secret = 'test_secret_only';
 const payload = Buffer.from(JSON.stringify({
@@ -43,7 +43,7 @@ test('rejects non-success, wrong currency, malformed amount, reference and times
 });
 
 test('parses final processed USD refund facts without numeric precision loss', () => {
-  const event = parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify({
+  const event = parsePaystackProcessedRefund(Buffer.from(JSON.stringify({
     event: 'refund.processed',
     data: { status: 'processed', refund_reference: 'RF-100', transaction_reference: 'TX-200',
       amount: '9007199254740991', currency: 'USD' },
@@ -56,7 +56,7 @@ test('parses final processed USD refund facts without numeric precision loss', (
 });
 
 test('parses documented processed NGN refund payload shape without treating it as USD', () => {
-  const event = parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify({
+  const event = parsePaystackProcessedRefund(Buffer.from(JSON.stringify({
     event: 'refund.processed', data: { status: 'processed', transaction_reference: 'tx_ref_123',
       refund_reference: 'rf_ref_123', amount: '125000', currency: 'NGN' },
   })));
@@ -78,8 +78,8 @@ test('refund parser rejects pending, processing, failed and malformed evidence',
     { ...base, data: { ...base.data, amount: '1.25' } },
     { ...base, data: { ...base.data, refund_reference: null } },
     { ...base, data: { ...base.data, transaction_reference: 'bad ref' } },
-  ]) assert.equal(parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify(change))), null);
-  assert.equal(parsePaystackProcessedUsdRefund(Buffer.from('{bad json')), null);
+  ]) assert.equal(parsePaystackProcessedRefund(Buffer.from(JSON.stringify(change))), null);
+  assert.equal(parsePaystackProcessedRefund(Buffer.from('{bad json')), null);
 });
 
 test('signature verification fails closed for empty secret and malformed digest', () => {
