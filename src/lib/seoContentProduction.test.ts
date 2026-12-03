@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { produceSeoContentDraft } from './seoContentProduction.ts';
+import { produceSeoContentDraft, type ProductionInput } from './seoContentProduction.ts';
 import { validateSeoContentProduction } from './seoContentProductionRequest.ts';
-const input = {
+const input: ProductionInput = {
   topic:{id:'content-1',title:'Website design for small businesses',primaryKeyword:'small business website design',intent:'commercial' as const,platform:'website' as const},
   brief:{supportingKeywords:['business website'],outline:['Evaluation criteria','Common mistakes'],audience:'Small businesses',market:'Nigeria',suggestedMetaDescription:'A practical guide for small business website design.'},
   context:'Owner-provided service description; verify all details.',
-  platforms:['linkedin','x'] as const,
+  platforms:['linkedin','x'],
   internalPages:[{url:'https://example.com/business-website',label:'Business website services',topic:'small business website'}],
 };
 test('production creates structured article and requested social variants',()=>{
