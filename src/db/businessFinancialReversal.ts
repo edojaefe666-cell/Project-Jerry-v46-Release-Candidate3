@@ -10,7 +10,7 @@ function requiredText(value: unknown, label: string, max: number): string {
 
 function minorUnits(value: unknown, label: string): bigint {
   const raw = typeof value === 'string' ? value : String(value ?? '');
-  if (!/^\\d+$/.test(raw)) throw new Error(`Invalid ${label} minor-unit amount.`);
+  if (!/^\d+$/.test(raw)) throw new Error(`Invalid ${label} minor-unit amount.`);
   const parsed = BigInt(raw);
   if (parsed <= 0n) throw new Error(`Invalid ${label} minor-unit amount.`);
   return parsed;
