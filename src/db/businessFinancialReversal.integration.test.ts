@@ -11,6 +11,7 @@ test('verified USD provider reversals are owner-scoped, idempotent and capped by
   assert.ok(/test|tenant/i.test(process.env.SQL_DB_NAME ?? ''));
   const { createPool } = await import('./index.ts');
   const { linkVerifiedBusinessFinancialReversalForUser } = await import('./businessFinancialReversal.ts');
+  const { listVerifiedProviderRevenueEventsForUser } = await import('./businessEventRevenueAttribution.ts');
   const pool = createPool();
   const suffix = randomUUID();
   const owner = { uid: 'business-reversal-' + suffix, email: 'business-reversal-' + suffix + '@example.invalid' };
@@ -54,6 +55,20 @@ test('verified USD provider reversals are owner-scoped, idempotent and capped by
     assert.equal(second.cumulativeReversedMinor, '10000');
     assert.equal(second.remainingReceiptMinor, '0');
 
+    await pool.query(
+      `INSERT INTO jerry_business_financial_event_attribution_audit
+        (user_id,financial_event_id,request_key,goal_id,venture_id,action)
+       VALUES ($1,$2,$3,'goal-test','venture-test','attributed')`,
+      [userId, ids.receipt, 'reversal-report-' + suffix],
+    );
+    const listed = await listVerifiedProviderRevenueEventsForUser(owner);
+    const reported = listed.find(item => item.financialEventId === ids.receipt);
+    assert.ok(reported);
+    assert.equal(reported.grossUsdRevenue, 100);
+    assert.equal(reported.reversedUsdRevenue, 100);
+    assert.equal(reported.usdRevenue, 0);
+    assert.equal(reported.goalId, 'goal-test');
+
     await assert.rejects(() => linkVerifiedBusinessFinancialReversalForUser({
       ...owner, receiptEventId: ids.receipt, reversalEventId: ids.over,
     }), /cannot exceed the original receipt/);
@@ -66,6 +81,7 @@ test('verified USD provider reversals are owner-scoped, idempotent and capped by
       [ids.refund],
     ), /append-only/);
   } finally {
+    await pool.query('DELETE FROM jerry_business_financial_event_attribution_audit WHERE financial_event_id = ANY($1::text[])', [Object.values(ids)]);
     await pool.query('DELETE FROM jerry_business_financial_event_reversals WHERE reversal_event_id = ANY($1::text[])', [Object.values(ids)]);
     await pool.query('DELETE FROM jerry_business_financial_events WHERE id = ANY($1::text[])', [Object.values(ids)]);
     await pool.query('DELETE FROM users WHERE uid=$1', [owner.uid]);
