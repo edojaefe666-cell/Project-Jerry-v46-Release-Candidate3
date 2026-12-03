@@ -2017,7 +2017,7 @@ async function startServer() {
   });
 
   // Owner-authenticated, evidence-only SEO audit. The server never fetches caller URLs.
-  app.post('/api/brain/seo/audit', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
+  app.post('/api/brain/seo/audit', requireAuth, requireEmergencyStopOwner, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
     const validation = validateSeoPageEvidence(req.body);
     if (!validation.ok) {
       res.status(400).json({ error: validation.error });
