@@ -2,12 +2,18 @@ package com.projectjerry.android.security
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class EmergencyStopControllerTest {
+    @Before fun resetProcessStopLatchForIsolatedTest() {
+        EmergencyStopController(FakeStore("ACTIVE_V1"))
+            .resumeAfterOwnerReauthentication(true)
+    }
+
     private class FakeStore(var value: String? = null) : EmergencyStopStateStore {
         var failReads = false
         var failWrites = false
