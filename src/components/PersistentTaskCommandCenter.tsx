@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, CircleDashed, Clock3, Loader2, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleDashed, Clock3, Loader2, Plus, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import type { Task, TaskKind, TaskStatus } from '../lib/orchestration/model';
 
@@ -9,7 +9,7 @@ const STATUSES: TaskStatus[] = ['discovered', 'evaluated', 'planned', 'waiting_f
 type TaskPayload = { tasks?: Task[]; count?: number; error?: string };
 type CreatePayload = { task?: Task; replayed?: boolean; error?: string; executionStatus?: string; workforcePlan?: { status?: string; eligibleAgentCount?: number; specialist?: string } };
 
-const statusLabel = (status: TaskStatus) => status.replaceAll('_', ' ');
+const statusLabel = (status: TaskStatus) => status.replace(/_/g, ' ');
 const statusTone = (status: TaskStatus) => {
   if (status === 'completed' || status === 'verified') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
   if (status === 'blocked' || status === 'failed' || status === 'recovery_required') return 'bg-rose-50 text-rose-800 border-rose-200';
@@ -90,13 +90,13 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
           </button>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          {[
+          {([
             ['Total records', counts.total, CircleDashed],
             ['Active', counts.active, Clock3],
             ['Awaiting approval', counts.approvals, ShieldCheck],
             ['Blocked / recovery', counts.blocked, AlertTriangle],
             ['Verified outcomes', counts.verified, CheckCircle2],
-          ].map(([label, value, Icon]) => (
+          ] as Array<[string, number, LucideIcon]>).map(([label, value, Icon]) => (
             <div key={String(label)} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="flex items-center gap-1.5 text-[11px] text-slate-500"><Icon className="h-3.5 w-3.5" />{label}</div>
               <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-slate-900">{value as number}</div>
@@ -120,7 +120,7 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
           </label>
           <label className="sm:col-span-3 text-xs font-medium text-slate-700">Work category
             <select value={kind} onChange={e => setKind(e.target.value as TaskKind)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal text-slate-900">
-              {KINDS.map(k => <option key={k} value={k}>{k.replaceAll('_', ' ')}</option>)}
+              {KINDS.map(k => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
             </select>
           </label>
           <label className="sm:col-span-2 text-xs font-medium text-slate-700">Priority
@@ -159,9 +159,9 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
                   <span className={`inline-flex w-fit shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold capitalize ${statusTone(task.status)}`}>{statusLabel(task.status)}</span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-slate-600 sm:grid-cols-4">
-                  <div><span className="text-slate-400">Category</span><div className="font-medium capitalize text-slate-800">{task.kind.replaceAll('_', ' ')}</div></div>
+                  <div><span className="text-slate-400">Category</span><div className="font-medium capitalize text-slate-800">{task.kind.replace(/_/g, ' ')}</div></div>
                   <div><span className="text-slate-400">Priority</span><div className="font-medium text-slate-800">{task.priority} / 5</div></div>
-                  <div><span className="text-slate-400">Brain specialist</span><div className="font-medium capitalize text-slate-800">{specialist.replaceAll('_', ' ')}</div></div>
+                  <div><span className="text-slate-400">Brain specialist</span><div className="font-medium capitalize text-slate-800">{specialist.replace(/_/g, ' ')}</div></div>
                   <div><span className="text-slate-400">Agent / engine</span><div className="font-medium text-slate-800">{task.assignedAgentId || task.assignedEngineId ? 'Assigned in registry' : 'Unassigned'}</div></div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
