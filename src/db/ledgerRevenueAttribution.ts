@@ -137,3 +137,94 @@ export async function attributeVerifiedBusinessRevenueForUser(input: {
     client.release();
   }
 }
+
+
+/** Returns only owner-attributed rows whose current chain generation is still posted and unreversed. */
+export async function listVerifiedBusinessRevenueAttributionsForUser(input: {
+  uid: string;
+  email: string;
+}): Promise<Array<{
+  transactionId: string;
+  goalId: string | null;
+  ventureId: string | null;
+  usdRevenue: number;
+  journalEntryId: string;
+}>> {
+  const user = await getOrCreateUser(input.uid, input.email);
+  const pool = createPool();
+  const [workspaceResult, ledgerResult] = await Promise.all([
+    pool.query('SELECT state_json FROM workspaces WHERE user_id = $1', [user.id]),
+    pool.query(
+      `SELECT tx_ref, tx_type, asset, network, status, usd_value,
+              is_verified_on_chain, goal_id, venture_id
+         FROM ledger_transactions
+        WHERE user_id = $1 AND (goal_id IS NOT NULL OR venture_id IS NOT NULL)
+        ORDER BY timestamp DESC, id DESC`,
+      [user.id],
+    ),
+  ]);
+  const state = workspaceResult.rows[0]?.state_json as JerryState | undefined;
+  if (!state || !Array.isArray(state.goals) || !Array.isArray(state.ventures) ||
+      !Array.isArray(state.transactions)) {
+    throw new Error('Owner workspace is unavailable or malformed.');
+  }
+
+  const candidates = ledgerResult.rows.flatMap((row) => {
+    const transaction = state.transactions.find((item) => item.id === row.tx_ref);
+    if (!transaction) return [];
+    try {
+      assertVerifiedBusinessRevenueTransaction(transaction);
+      const targets = resolveRevenueAttributionTargets({
+        goalId: row.goal_id,
+        ventureId: row.venture_id,
+        goals: state.goals,
+        ventures: state.ventures,
+      });
+      if (targets.goalId !== (row.goal_id ?? null) ||
+          targets.ventureId !== (row.venture_id ?? null) ||
+          row.tx_type !== 'business_revenue' || row.asset !== 'BTC' ||
+          row.network !== 'Bitcoin Mainnet' || row.status !== 'confirmed' ||
+          row.is_verified_on_chain !== true || !Number.isFinite(row.usd_value) ||
+          row.usd_value <= 0 ||
+          Math.round(row.usd_value * 100) !== Math.round((transaction.usdValue ?? 0) * 100)) {
+        return [];
+      }
+      const identity = getWalletJournalIdentity(transaction);
+      const keys = [`wallet-tx:${transaction.id}:confirmed:${identity}`];
+      if ((transaction.journalCycle ?? 0) === 0) keys.push(`wallet-tx:${transaction.id}:confirmed`);
+      return [{ transactionId: transaction.id, goalId: targets.goalId, ventureId: targets.ventureId,
+        usdRevenue: Math.round(row.usd_value * 100) / 100, keys }];
+    } catch {
+      return [];
+    }
+  });
+  const keys = [...new Set(candidates.flatMap((candidate) => candidate.keys))];
+  if (keys.length === 0) return [];
+  const journalResult = await pool.query(
+    `SELECT e.id::text, e.idempotency_key
+       FROM journal_entries e
+      WHERE e.user_id = $1 AND e.idempotency_key = ANY($2::text[])
+        AND e.status = 'posted'
+        AND NOT EXISTS (
+          SELECT 1 FROM journal_entries reversal
+           WHERE reversal.user_id = e.user_id
+             AND reversal.reversal_of = e.id
+             AND reversal.status = 'posted'
+        )`,
+    [user.id, keys],
+  );
+  const journalByKey = new Map<string, string>(
+    journalResult.rows.map((row) => [row.idempotency_key, row.id]),
+  );
+  return candidates.flatMap((candidate) => {
+    const journalEntryId = candidate.keys.map((key) => journalByKey.get(key)).find(Boolean);
+    if (!journalEntryId) return [];
+    return [{
+      transactionId: candidate.transactionId,
+      goalId: candidate.goalId,
+      ventureId: candidate.ventureId,
+      usdRevenue: candidate.usdRevenue,
+      journalEntryId,
+    }];
+  });
+}
