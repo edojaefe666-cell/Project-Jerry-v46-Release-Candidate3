@@ -5,7 +5,7 @@ import type { SeoContentDraft } from '../lib/seoContentProduction.ts';
 
 type CalendarItem = { id:string; date:string; platform:'website'|'linkedin'|'x'|'facebook'|'instagram'; primaryKeyword:string; intent:SeoContentBrief['intent']; title:string; status:string; overlapWarning:string|null };
 type CalendarResponse = { calendar?: { items:CalendarItem[]; warnings:string[]; policy:{scheduledExternally:boolean;published:boolean;approvalRequired:boolean} }; error?:string };
-type DraftResponse = { draft?:SeoContentDraft; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; error?:string };
+type DraftResponse = { draft?:SeoContentDraft; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
 export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }) {
   const [startDate,setStartDate]=useState(new Date().toISOString().slice(0,10));
   const [weeks,setWeeks]=useState<2|4>(2);
@@ -41,7 +41,7 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
       })});
       const payload=await response.json() as DraftResponse;
       if(!response.ok||!payload.draft)throw new Error(payload.error||'Draft production failed.');
-      if(payload.draftOnly!==true||payload.approved!==false||payload.published!==false||payload.scheduledExternally!==false)throw new Error('Unexpected draft safety response.');
+      if(payload.draftOnly!==true||payload.approved!==false||payload.published!==false||payload.scheduledExternally!==false||payload.ownerReviewRequired!==true)throw new Error('Unexpected draft safety response.');
       setDrafts(old=>({...old,[item.id]:payload.draft!}));
     }catch(e){setError(e instanceof Error?e.message:'Draft production failed.');}
     finally{setDraftLoading(null);}
