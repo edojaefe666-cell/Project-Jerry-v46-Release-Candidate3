@@ -1085,7 +1085,21 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     Log.d("JerryWebView", "Page finished: $url; title=${view.title}")
 
-                    if (url == "https://localhost/public/index.html") dispatchPendingIncomingCall()
+                    if (url == "https://localhost/public/index.html") {
+                        dispatchPendingIncomingCall()
+                        if (emergencyStopController.isStopped()) {
+                            // Re-announce persisted/process-local STOPPED after the web app
+                            // mounts, so a stop engaged before sign-in still reaches cloud sync.
+                            view.postDelayed({
+                                if (!isFinishing && !isDestroyed) {
+                                    view.evaluateJavascript(
+                                        "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local'}}))",
+                                        null
+                                    )
+                                }
+                            }, 500)
+                        }
+                    }
                 }
                 override fun shouldInterceptRequest(
                     view: WebView,
