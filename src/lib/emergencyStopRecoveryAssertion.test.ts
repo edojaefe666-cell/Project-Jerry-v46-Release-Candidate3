@@ -78,6 +78,8 @@ test('rejects malformed bindings and invalid signing configuration', () => {
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example?mode=test' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example#fragment' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example:99999' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example:0' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https:\\\\jerry.example' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: ' https://jerry.example' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, keyId: 'bad key id' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, privateKeyPem: '' }));
