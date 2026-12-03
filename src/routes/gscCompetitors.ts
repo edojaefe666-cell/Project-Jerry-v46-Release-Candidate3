@@ -43,6 +43,29 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
   const router = Router();
   router.use(dependencies.requireAuth);
 
+  router.get('/seo/crawl-approvals', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!configuredOwnerUid) {
+      response.status(503).json({ error: 'Jerry owner identity is not configured; crawl approvals are disabled.' });
+      return;
+    }
+    if (ownerUid !== configuredOwnerUid) {
+      response.status(403).json({ error: 'Only the configured Jerry owner may manage crawl approvals.' });
+      return;
+    }
+    try {
+      const approvals = await new PostgresGscSeoCrawlApprovalStore(dependencies.pool, configuredOwnerUid).list();
+      response.json({ approvals, crawlStarted: false, executionAuthorized: false });
+    } catch {
+      response.status(500).json({ error: 'Crawl approvals could not be loaded.' });
+    }
+  });
+
   router.post('/seo/crawl-approvals', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
     if (!ownerUid) {
