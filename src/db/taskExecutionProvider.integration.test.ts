@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl } from './executionControl.ts';
-import { beginTaskExecution, claimNextTaskExecution, recoverExpiredTaskExecutions } from './taskExecutionWorker.ts';
+import { beginTaskExecution, claimNextTaskExecution, recoverExpiredTaskExecutions, renewTaskExecutionLease } from './taskExecutionWorker.ts';
 import {
   ProviderConfirmedNotAcceptedError,
   runClaimedTaskExecution,
