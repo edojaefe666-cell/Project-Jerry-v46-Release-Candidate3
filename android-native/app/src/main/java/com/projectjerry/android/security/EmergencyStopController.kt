@@ -4,8 +4,8 @@ package com.projectjerry.android.security
  * Device-local emergency stop. The store must be durable and authenticated.
  * Missing, malformed, or unreadable state is interpreted as STOPPED.
  *
- * This gate protects only dispatchers that explicitly call requireDispatchAllowed().
- * It is not a substitute for OS-level security or a remote/cloud kill switch.
+ * This gate protects only dispatchers that explicitly call requireDispatchAllowed()
+ * or wrap their final dispatch in withDispatchAllowed().
  */
 interface EmergencyStopStateStore {
     fun read(): String?
@@ -16,40 +16,41 @@ class EmergencyStopActiveException : IllegalStateException(
     "Jerry emergency stop is active; external dispatch is blocked."
 )
 
+/**
+ * Process-wide fail-safe latch shared by Activity and background service instances.
+ * There is deliberately no public reset or resume operation. A future owner recovery
+ * flow must verify the owner cryptographically before a narrowly scoped reset is added.
+ */
+internal class EmergencyStopProcessLatch {
+    internal val lock = Any()
+    @Volatile internal var stopped = false
+
+    companion object {
+        val shared = EmergencyStopProcessLatch()
+    }
+}
+
 class EmergencyStopController(
-    private val store: EmergencyStopStateStore
+    private val store: EmergencyStopStateStore,
+    private val processLatch: EmergencyStopProcessLatch = EmergencyStopProcessLatch.shared
 ) {
-    // Shared across controller instances used by Activity and background services.
-    fun isStopped(): Boolean = synchronized(PROCESS_LOCK) {
-        if (processStopLatched) return@synchronized true
-        readStateIsStopped()
+    fun isStopped(): Boolean = synchronized(processLatch.lock) {
+        processLatch.stopped || readStateIsStopped()
     }
 
-    /** Engage immediately and persist before returning. */
-    fun engage() = synchronized(PROCESS_LOCK) {
-        processStopLatched = true
+    /** Engage immediately and latch STOPPED before attempting durable persistence. */
+    fun engage() = synchronized(processLatch.lock) {
+        processLatch.stopped = true
         store.write(STOPPED_MARKER)
     }
-
-    /**
-     * Resume is intentionally a separate owner-authenticated operation.
-     * AI or background callers must never be given this capability.
-     */
-    fun resumeAfterOwnerReauthentication(ownerReauthenticated: Boolean): Boolean =
-        synchronized(PROCESS_LOCK) {
-            if (!ownerReauthenticated) return@synchronized false
-            store.write(ACTIVE_MARKER)
-            processStopLatched = false
-            true
-        }
 
     /**
      * Hold the same lock used by engage() across the final synchronous dispatch step.
      * This closes the check-then-act race between a stop request and a dispatcher.
      * Callers must keep [action] short and must not perform network waits inside it.
      */
-    fun <T> withDispatchAllowed(action: () -> T): T = synchronized(PROCESS_LOCK) {
-        if (processStopLatched || readStateIsStopped()) throw EmergencyStopActiveException()
+    fun <T> withDispatchAllowed(action: () -> T): T = synchronized(processLatch.lock) {
+        if (processLatch.stopped || readStateIsStopped()) throw EmergencyStopActiveException()
         action()
     }
 
@@ -64,10 +65,8 @@ class EmergencyStopController(
         true
     }
 
-    companion object {
-        private val PROCESS_LOCK = Any()
-        @Volatile private var processStopLatched = false
-        private const val ACTIVE_MARKER = "ACTIVE_V1"
-        private const val STOPPED_MARKER = "STOPPED_V1"
+    private companion object {
+        const val ACTIVE_MARKER = "ACTIVE_V1"
+        const val STOPPED_MARKER = "STOPPED_V1"
     }
 }
