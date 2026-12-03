@@ -175,12 +175,10 @@ test('combines provider receipts with Bitcoin goal attribution without mixing fo
       usdRevenue: 125.75, journalEntryId: 'journal-1',
     }],
     providerAttributions: [{
-      financialEventId: 'provider-event-1', provider: 'paystack',
-      goalId: goal.id, ventureId: venture.id, usdRevenue: 24.25,
+      financialEventId: 'provider-event-1', provider: 'paystack',\n      goalId: goal.id, ventureId: venture.id, usdRevenue: 20.25, grossUsdRevenue: 24.25, reversedUsdRevenue: 4,
     }],
   });
-  assert.equal(result.goals[0].verifiedGoalRevenueUsd, 150);
-  assert.equal(result.goals[0].verifiedVentureRevenueUsd, 150);
+  assert.equal(result.goals[0].verifiedGoalRevenueUsd, 146);\n  assert.equal(result.goals[0].verifiedGoalGrossRevenueUsd, 150);\n  assert.equal(result.goals[0].verifiedGoalReversedUsd, 4);\n  assert.equal(result.goals[0].verifiedVentureRevenueUsd, 146);\n  assert.equal(result.goals[0].verifiedVentureGrossRevenueUsd, 150);\n  assert.equal(result.goals[0].verifiedVentureReversedUsd, 4);
   assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
   assert.equal(result.ownerLedger.verifiedSettledReceiptsUsd, 100);
 });
@@ -197,4 +195,12 @@ test('rejects duplicate and foreign provider attribution evidence', () => {
   assert.throws(() => summarize([base, base]), /invalid, duplicate or foreign evidence/);
   assert.throws(() => summarize([{ ...base, goalId: 'foreign' }]), /invalid, duplicate or foreign evidence/);
   assert.throws(() => summarize([{ ...base, provider: 'manual_owner_verified' }]), /invalid, duplicate or foreign evidence/);
+});
+
+
+test('rejects inconsistent provider gross, reversal and net revenue amounts', () => {
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [proposal], ownerLedger: ledger,
+    providerAttributions: [{ financialEventId: 'provider-event-bad', provider: 'stripe', goalId: goal.id, ventureId: venture.id, usdRevenue: 20, grossUsdRevenue: 24, reversedUsdRevenue: 3 }],
+  }), /invalid, duplicate or foreign evidence/);
 });
