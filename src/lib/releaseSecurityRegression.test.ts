@@ -23,6 +23,7 @@ const appSource = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidManifest = fs.readFileSync(path.join(root, 'android-native/app/src/main/AndroidManifest.xml'), 'utf8');
 const androidPermissionManager = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/permissions/JerryPermissionManager.kt'), 'utf8');
 const androidMainActivity = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt'), 'utf8');
+const androidTwilioService = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/call/JerryTwilioMessagingService.kt'), 'utf8');
 const authContext = fs.readFileSync(path.join(root, 'src/lib/AuthContext.tsx'), 'utf8');
 const appComponent = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidAuthClient = fs.readFileSync(path.join(root, 'android-native/app/src/main/res/values/strings.xml'), 'utf8');
@@ -52,6 +53,15 @@ test('shared emergency-stop recovery requires recent Firebase owner reauthentica
   assert.ok(resume.indexOf('hasRecentOwnerAuthentication') < resume.indexOf('updateSharedExecutionControl'),
     'fresh authentication must be checked before the shared stop latch can be cleared');
   assert.match(resume, /RESUME_JERRY_EXECUTION/);
+});
+
+test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
+  assert.match(androidMainActivity, /PendingJerryCallInvites\.drainAll\(\)\.forEach/);
+  assert.match(androidMainActivity, /invite\.reject\(applicationContext\)/);
+  assert.match(androidMainActivity, /emergencyStopController\.withDispatchAllowed\s*\{\s*val call = invite\.accept/s);
+  assert.match(androidTwilioService, /emergencyStopController\.withDispatchAllowed\s*\{[\s\S]*?PendingJerryCallInvites\.put\(callInvite\)/);
+  assert.match(androidTwilioService, /catch \(_:\s*EmergencyStopActiveException\)[\s\S]*?callInvite\.reject\(applicationContext\)/);
+  assert.match(androidTwilioService, /fun drainAll\(\): List<CallInvite>/);
 });
 
 test('Android device stop synchronizes to the authoritative shared cloud emergency stop', () => {
