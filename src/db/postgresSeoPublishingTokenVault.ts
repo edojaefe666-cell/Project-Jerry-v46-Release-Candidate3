@@ -194,7 +194,7 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
         eq(seoPublishingTokenVaultRecords.ownerUid, ownerUid),
         gt(seoPublishingTokenVaultRecords.reference, rotation.cursorReference ?? ''),
         sql`(${seoPublishingTokenVaultRecords.envelope}->>'keyVersion') = ${String(rotation.fromKeyVersion)}`,
-      )).orderBy(asc(seoPublishingTokenVaultRecords.reference)).limit(batchSize + 1);
+      )).orderBy(asc(seoPublishingTokenVaultRecords.reference)).limit(batchSize + 1).for('update');
       const page = records.slice(0, batchSize);
       let verified = 0;
       for (const record of page) {
