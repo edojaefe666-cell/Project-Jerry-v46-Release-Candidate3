@@ -23,3 +23,12 @@ test('request validator rejects unknown keys and excessive cadence',()=>{
  assert.equal(validateSeoContentCalendar({...base,unexpected:true}).ok,false);
  assert.equal(validateSeoContentCalendar({...base,platforms:['unknown']}).ok,false);
 });
+
+test('higher cadence spreads proposals across the whole week',()=>{
+ const result=generateSeoContentCalendar({briefs:[brief('topic one'),brief('topic two'),brief('topic three'),brief('topic four')],startDate:'2026-12-07',weeks:2,postsPerWeek:4,platforms:['website']});
+ assert.deepEqual(result.items.slice(0,4).map(item=>item.date),['2026-12-07','2026-12-08','2026-12-10','2026-12-12']);
+});
+test('calendar generator fails closed on invalid direct-call input',()=>{
+ assert.throws(()=>generateSeoContentCalendar({briefs:[],startDate:'2026-12-07',weeks:2,postsPerWeek:2,platforms:['website']}),/1–30 keyword briefs/);
+ assert.throws(()=>generateSeoContentCalendar({briefs:[brief('topic')],startDate:'2026-02-30',weeks:2,postsPerWeek:2,platforms:['website']}),/start date is invalid/);
+});
