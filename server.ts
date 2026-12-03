@@ -1384,6 +1384,12 @@ async function startServer() {
       return;
     }
     if (body.action === 'resume') {
+      // A valid but old Firebase session is not sufficient to restore external
+      // execution. Require a fresh owner reauthentication (Firebase auth_time).
+      if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+        res.status(401).json({ error: 'Recent owner reauthentication is required before Jerry execution can be resumed.' });
+        return;
+      }
       if (process.env.JERRY_EMERGENCY_STOP === '1') {
         res.status(423).json({ error: 'The out-of-band JERRY_EMERGENCY_STOP switch is active and cannot be cleared through the application.' });
         return;
