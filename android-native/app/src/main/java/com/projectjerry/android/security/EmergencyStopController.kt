@@ -18,9 +18,9 @@ class EmergencyStopActiveException : IllegalStateException(
 
 /**
  * Process-wide fail-safe latch shared by Activity and background service instances.
- * There is deliberately no public reset or resume operation. The only recovery
- * entry point is an internal method called by MainActivity after Android system
- * credential confirmation and a fresh authoritative cloud-state check.
+ * There is deliberately no reset or resume operation. Local recovery remains
+ * disabled until native code verifies a short-lived server signature bound to
+ * the owner, registered device, one-time nonce, and Android Keystore proof.
  */
 internal class EmergencyStopProcessLatch {
     internal val lock = Any()
