@@ -160,5 +160,9 @@ test('rejects duplicate, unlinked, malformed or unsafe attributed settlement evi
   assert.throws(() => summarize([{ ...base, usdRevenue: Number.MAX_SAFE_INTEGER }]), /duplicate journal evidence/);
   assert.throws(() => summarize([{ ...base, journalEntryId: '' }]), /duplicate journal evidence/);
   assert.throws(() => summarize([base, { ...base, transactionId: 'btc-receipt-2' }]), /duplicate journal evidence/);
-  assert.throws(() => summarize([{ ...base, ventureId: 'venture-unlinked' }]), /different goal or an unlinked venture/);
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture, { ...venture, id: 'venture-unlinked', linkedGoalId: undefined }],
+    proposals: [proposal], ownerLedger: ledger,
+    attributedSettlements: [{ ...base, ventureId: 'venture-unlinked' }],
+  }), /different goal or an unlinked venture/);
 });
