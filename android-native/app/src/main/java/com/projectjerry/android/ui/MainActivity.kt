@@ -386,43 +386,69 @@ class MainActivity : AppCompatActivity() {
             !message.optBoolean("hardStop", true) && epoch > 0L
         if (pendingLocalUnlockRequestId != requestId || !localDeviceCredentialConfirmed ||
             !emergencyStopController.isStopped()) {
-            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
-                .put("error", "Stale local recovery response ignored; device stop remains active.").toString())
+            try {
+                replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                    .put("error", "Stale local recovery response ignored; device stop remains active.").toString())
+            } catch (_: Exception) { }
             return
         }
         pendingLocalUnlockRequestId = null
-        try {
-            if (!verified) throw IllegalStateException(
-                message.optString("error", "Cloud execution remains blocked or could not be verified.")
-            )
-            // The controller persists ACTIVE first and clears its process latch only after that succeeds.
-            emergencyStopController.activateAfterVerifiedCloudRecovery(epoch)
+        if (!verified) {
             localDeviceCredentialConfirmed = false
-            if (::emergencyStopButton.isInitialized) {
-                emergencyStopButton.text = "STOP JERRY"
-                emergencyStopButton.isEnabled = true
-                emergencyStopButton.contentDescription = "Engage Jerry's device emergency stop"
+            if (::localUnlockButton.isInitialized) {
+                localUnlockButton.text = "RETRY DEVICE UNLOCK"
+                localUnlockButton.isEnabled = true
             }
-            if (::cloudRecoveryButton.isInitialized) cloudRecoveryButton.visibility = android.view.View.GONE
-            if (::localUnlockButton.isInitialized) localUnlockButton.visibility = android.view.View.GONE
-            if (::webView.isInitialized) {
-                val detail = JSONObject().put("stopped", false).put("scope", "android-device-local")
-                    .put("cloudVerified", true).put("epoch", epoch)
-                webView.evaluateJavascript(
-                    "window.dispatchEvent(new CustomEvent('jerry-emergency-stop-local-recovery-result',{detail:$detail}))",
-                    null
-                )
-            }
-            replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId)
-                .put("stopped", false).put("cloudVerified", true).put("epoch", epoch).toString())
+            try {
+                replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                    .put("stopped", true)
+                    .put("error", message.optString("error", "Cloud execution remains blocked or could not be verified.")).toString())
+            } catch (_: Exception) { }
+            return
+        }
+
+        // Keep the state transition isolated: persist ACTIVE first, then clear the process latch.
+        // UI/bridge failures after this point must not misreport a successful unlock as a failed one.
+        try {
+            emergencyStopController.activateAfterVerifiedCloudRecovery(epoch)
         } catch (error: Exception) {
             localDeviceCredentialConfirmed = false
             if (::localUnlockButton.isInitialized) {
                 localUnlockButton.text = "RETRY DEVICE UNLOCK"
                 localUnlockButton.isEnabled = true
             }
-            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
-                .put("stopped", true).put("error", error.message ?: "Local emergency-stop recovery failed.").toString())
+            try {
+                replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                    .put("stopped", true).put("error", error.message ?: "Local emergency-stop persistence failed.").toString())
+            } catch (_: Exception) { }
+            return
+        }
+
+        localDeviceCredentialConfirmed = false
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = "STOP JERRY"
+            emergencyStopButton.isEnabled = true
+            emergencyStopButton.contentDescription = "Engage Jerry's device emergency stop"
+        }
+        if (::cloudRecoveryButton.isInitialized) cloudRecoveryButton.visibility = android.view.View.GONE
+        if (::localUnlockButton.isInitialized) localUnlockButton.visibility = android.view.View.GONE
+        if (::webView.isInitialized) {
+            try {
+                val detail = JSONObject().put("stopped", false).put("scope", "android-device-local")
+                    .put("cloudVerified", true).put("epoch", epoch)
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new CustomEvent('jerry-emergency-stop-local-recovery-result',{detail:$detail}))",
+                    null
+                )
+            } catch (error: Exception) {
+                Log.w("JerryEmergencyStop", "Local stop was cleared, but the UI notification could not be delivered.", error)
+            }
+        }
+        try {
+            replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId)
+                .put("stopped", false).put("cloudVerified", true).put("epoch", epoch).toString())
+        } catch (error: Exception) {
+            Log.w("JerryEmergencyStop", "Local stop was cleared, but the bridge acknowledgement could not be delivered.", error)
         }
     }
 
