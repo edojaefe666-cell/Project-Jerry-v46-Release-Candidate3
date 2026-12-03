@@ -2081,7 +2081,7 @@ async function startServer() {
     }
     try {
       const draft = produceSeoContentDraft(validation.input);
-      res.json({ draft, draftOnly: true, approved: false, published: false, scheduledExternally: false });
+      res.json({ draft, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
     } catch {
       res.status(500).json({ error: 'SEO content draft could not be generated safely.' });
     }
