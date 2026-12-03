@@ -109,6 +109,7 @@ import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySn
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { attributeVerifiedBusinessRevenueForUser, listVerifiedBusinessRevenueAttributionsForUser } from './src/db/ledgerRevenueAttribution.ts';
+import { attributeVerifiedBusinessFinancialEventForUser } from './src/db/businessEventRevenueAttribution.ts';
 import { summarizeGoalRevenuePortfolio } from './src/lib/goalRevenuePortfolio.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
@@ -2990,6 +2991,40 @@ async function startServer() {
       }
       console.error('Verified revenue attribution failed:', error);
       res.status(500).json({ error: 'Verified revenue attribution failed.' });
+    }
+  });
+
+  app.post('/api/wallet/provider-revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        financialEventId?: unknown; requestKey?: unknown; goalId?: unknown; ventureId?: unknown;
+      };
+      if (typeof body.financialEventId !== 'string' ||
+          typeof body.requestKey !== 'string' ||
+          (body.goalId !== undefined && body.goalId !== null && typeof body.goalId !== 'string') ||
+          (body.ventureId !== undefined && body.ventureId !== null && typeof body.ventureId !== 'string')) {
+        res.status(400).json({ error: 'Financial event, request, goal and venture identifiers are invalid.' });
+        return;
+      }
+      const result = await attributeVerifiedBusinessFinancialEventForUser({
+        uid: req.user!.uid,
+        email: req.user!.email ?? 'owner@jerry.workspace',
+        financialEventId: body.financialEventId,
+        requestKey: body.requestKey,
+        goalId: body.goalId as string | null | undefined,
+        ventureId: body.ventureId as string | null | undefined,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({ attribution: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/invalid|required|only independently verified|does not belong|different goal|not found|unavailable|FX|valuation|currency|request key|workspace|linked venture/i.test(message)) {
+        res.status(422).json({ error: message });
+        return;
+      }
+      console.error('Provider revenue attribution failed:', error);
+      res.status(500).json({ error: 'Provider revenue attribution failed.' });
     }
   });
 
