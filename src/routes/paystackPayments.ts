@@ -3,6 +3,7 @@ import { initializePaystackTransaction } from '../lib/paystackPaymentInitializat
 import { parsePaystackProcessedRefund, parsePaystackSuccessfulCharge, verifyPaystackRefund, verifyPaystackSigningSecret, verifyPaystackTransaction } from '../lib/paystackWebhook.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { withSharedExecutionLease } from '../db/executionControl.ts';
+import { listPaystackRefundsForOwnerReview, linkPaystackRefundAfterOwnerReview } from '../db/paystackRefundReview.ts';
 import {
   createPaystackPaymentOrder,
   getPaystackPaymentOrder,
@@ -11,7 +12,6 @@ import {
   recordPaystackWebhookReceipt,
   recordVerifiedPaystackSettlement,
   recordVerifiedPaystackRefund,
-  listPaystackRefundsRequiringOwnerReview,
   finishPaystackWebhookReceipt,
 } from '../db/paystackPaymentOrderStore.ts';
 
@@ -47,12 +47,36 @@ paystackPaymentsRouter.post('/orders', requireAuth, async (req: AuthRequest, res
 
 paystackPaymentsRouter.get('/refunds/review', requireAuth, async (req: AuthRequest, res) => {
   try {
-    const items = await listPaystackRefundsRequiringOwnerReview(req.user!.uid);
+    const items = await listPaystackRefundsForOwnerReview({
+      uid: req.user!.uid,
+      email: req.user!.email,
+    });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
-    res.json({ items, limit: 100 });
+    res.json({ items });
   } catch {
     res.status(503).json({ error: 'Refund review queue is temporarily unavailable.' });
+  }
+});
+
+paystackPaymentsRouter.post('/refunds/:refundEventId/link', requireAuth, async (req: AuthRequest, res) => {
+  const body = req.body as Record<string, unknown> | undefined;
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some((key) => key !== 'confirm') || body.confirm !== 'LINK_VERIFIED_REFUND') {
+    res.status(400).json({ error: 'Explicit owner confirmation is required to link this refund.' });
+    return;
+  }
+  try {
+    const result = await linkPaystackRefundAfterOwnerReview({
+      uid: req.user!.uid,
+      email: req.user!.email,
+      refundEventId: req.params.refundEventId,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({ linked: true, result });
+  } catch {
+    res.status(409).json({ error: 'Refund could not be linked; retain it for manual reconciliation.' });
   }
 });
 
