@@ -32,8 +32,8 @@ function readGoogleConfiguration(): { clientId: string; clientSecret: string; re
   try {
     const parsed = new URL(redirectUri);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.hash) return null;
+    return { clientId, clientSecret, redirectUri: parsed.toString() };
   } catch { return null; }
-  return { clientId, clientSecret, redirectUri };
 }
 
 async function ownerAndStopGuard(req: AuthRequest, res: import('express').Response): Promise<string | null> {
