@@ -1,0 +1,196 @@
+import { createPool } from './index.ts';
+import { getOrCreateUser } from './users.ts';
+import type { JerryState } from '../lib/types.ts';
+import {
+  assertVerifiedProviderRevenueEvent,
+  resolveProviderRevenueAttributionTargets,
+} from '../lib/businessEventRevenueAttribution.ts';
+
+function requiredText(value: unknown, label: string, max: number): string {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
+    throw new Error(`Invalid ${label}.`);
+  }
+  return value.trim();
+}
+
+function safeMinor(value: unknown, label: string): number {
+  const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  if (!Number.isSafeInteger(parsed) || (parsed as number) <= 0) {
+    throw new Error(`Invalid ${label} minor-unit amount.`);
+  }
+  return parsed as number;
+}
+
+export interface ProviderRevenueAttributionResult {
+  financialEventId: string;
+  goalId: string | null;
+  ventureId: string | null;
+  usdRevenue: number;
+  auditId: string | null;
+  duplicate: boolean;
+}
+
+/**
+ * Classifies an existing immutable, verified provider receipt against an
+ * owner-workspace goal/venture. It never posts a journal, changes event facts,
+ * moves funds, or authorizes an external action.
+ */
+export async function attributeVerifiedBusinessFinancialEventForUser(input: {
+  uid: string;
+  email: string;
+  financialEventId: string;
+  requestKey: string;
+  goalId?: string | null;
+  ventureId?: string | null;
+}): Promise<ProviderRevenueAttributionResult> {
+  const uid = requiredText(input.uid, 'owner UID', 256);
+  const eventId = requiredText(input.financialEventId, 'financial event ID', 120);
+  const requestKey = requiredText(input.requestKey, 'attribution request key', 120);
+  const user = await getOrCreateUser(uid, input.email);
+  const client = await createPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+
+    const workspaceResult = await client.query(
+      'SELECT state_json FROM workspaces WHERE user_id=$1 FOR SHARE',
+      [user.id],
+    );
+    const state = workspaceResult.rows[0]?.state_json as JerryState | undefined;
+    if (!state || !Array.isArray(state.goals) || !Array.isArray(state.ventures)) {
+      throw new Error('Owner workspace is unavailable or malformed.');
+    }
+    const targets = resolveProviderRevenueAttributionTargets({
+      goalId: input.goalId,
+      ventureId: input.ventureId,
+      goals: state.goals,
+      ventures: state.ventures,
+    });
+
+    const selected = await client.query(
+      `SELECT id,event_type,status,amount_minor::text,currency,usd_amount_minor::text,
+              verified_at,source,provider_reference,evidence_reference,evidence_sha256,metadata
+         FROM jerry_business_financial_events
+        WHERE user_id=$1 AND id=$2
+        FOR SHARE`,
+      [user.id, eventId],
+    );
+    const row = selected.rows[0];
+    if (!row) throw new Error('Owner-scoped provider financial event was not found.');
+    const event = {
+      id: String(row.id),
+      eventType: String(row.event_type),
+      status: String(row.status),
+      currency: String(row.currency),
+      amountMinor: safeMinor(row.amount_minor, 'provider receipt'),
+      usdAmountMinor: safeMinor(row.usd_amount_minor, 'verified USD valuation'),
+      verifiedAt: row.verified_at ? new Date(row.verified_at).toISOString() : null,
+      source: String(row.source),
+      providerReference: String(row.provider_reference),
+      evidenceReference: String(row.evidence_reference),
+      evidenceSha256: String(row.evidence_sha256),
+    };
+    assertVerifiedProviderRevenueEvent(event);
+
+    // USD receipts must retain their exact USD minor-unit value. NGN receipts
+    // are eligible only when the immutable FX evidence points back to the
+    // original pending Paystack settlement and matches its amount and digest.
+    if (event.currency === 'USD' && event.usdAmountMinor !== event.amountMinor) {
+      throw new Error('USD receipt valuation must equal the verified USD receipt amount.');
+    }
+    if (event.currency === 'NGN') {
+      const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata as Record<string, unknown> : {};
+      const fxEvidenceId = requiredText(metadata.fxValuationEvidenceId, 'FX evidence ID', 120);
+      const sourceEventId = requiredText(metadata.sourceFinancialEventId, 'source receipt event ID', 120);
+      const providerTransactionId = requiredText(String(metadata.providerTransactionId ?? ''), 'provider transaction ID', 40);
+      if (!/^\d+$/.test(providerTransactionId)) throw new Error('Invalid Paystack provider transaction ID.');
+      const fx = await client.query(
+        `SELECT f.id,f.source_amount_minor::text,f.usd_amount_minor::text,
+                f.provider_transaction_id::text,f.source_financial_event_id,
+                source.status AS source_status,source.event_type AS source_event_type,
+                source.currency AS source_currency,source.source AS source_provider
+           FROM jerry_fx_valuation_evidence f
+           JOIN jerry_business_financial_events source
+             ON source.user_id=f.user_id AND source.id=f.source_financial_event_id
+          WHERE f.user_id=$1 AND f.id=$2 AND f.source_financial_event_id=$3
+            AND f.provider_transaction_id::text=$4
+            AND f.usd_amount_minor=$5
+            AND source.status='pending' AND source.event_type='receipt'
+            AND source.currency='NGN' AND source.source='paystack'
+            AND f.source_amount_minor=source.amount_minor
+          FOR SHARE OF f,source`,
+        [user.id, fxEvidenceId, sourceEventId, providerTransactionId, event.usdAmountMinor],
+      );
+      if (!fx.rowCount || safeMinor(fx.rows[0].source_amount_minor, 'FX source') <= 0) {
+        throw new Error('Paystack receipt is missing matching immutable FX valuation evidence.');
+      }
+    }
+
+    const priorRequest = await client.query(
+      `SELECT id::text,goal_id,venture_id
+         FROM jerry_business_financial_event_attribution_audit
+        WHERE user_id=$1 AND financial_event_id=$2 AND request_key=$3`,
+      [user.id, eventId, requestKey],
+    );
+    if (priorRequest.rowCount) {
+      const prior = priorRequest.rows[0];
+      if ((prior.goal_id ?? null) !== targets.goalId || (prior.venture_id ?? null) !== targets.ventureId) {
+        throw new Error('Attribution request key was already used for a different goal/venture mapping.');
+      }
+      await client.query('COMMIT');
+      return {
+        financialEventId: eventId,
+        goalId: targets.goalId,
+        ventureId: targets.ventureId,
+        usdRevenue: event.usdAmountMinor / 100,
+        auditId: String(prior.id),
+        duplicate: true,
+      };
+    }
+
+    const currentResult = await client.query(
+      `SELECT id::text,goal_id,venture_id
+         FROM jerry_business_financial_event_attribution_audit
+        WHERE user_id=$1 AND financial_event_id=$2
+        ORDER BY created_at DESC,id DESC LIMIT 1`,
+      [user.id, eventId],
+    );
+    const current = currentResult.rows[0];
+    if ((current?.goal_id ?? null) === targets.goalId &&
+        (current?.venture_id ?? null) === targets.ventureId) {
+      await client.query('COMMIT');
+      return {
+        financialEventId: eventId,
+        goalId: targets.goalId,
+        ventureId: targets.ventureId,
+        usdRevenue: event.usdAmountMinor / 100,
+        auditId: current ? String(current.id) : null,
+        duplicate: true,
+      };
+    }
+
+    const inserted = await client.query(
+      `INSERT INTO jerry_business_financial_event_attribution_audit
+        (user_id,financial_event_id,request_key,previous_goal_id,previous_venture_id,
+         goal_id,venture_id,action)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING id::text`,
+      [user.id,eventId,requestKey,current?.goal_id ?? null,current?.venture_id ?? null,
+        targets.goalId,targets.ventureId,current ? 'reassigned' : 'attributed'],
+    );
+    await client.query('COMMIT');
+    return {
+      financialEventId: eventId,
+      goalId: targets.goalId,
+      ventureId: targets.ventureId,
+      usdRevenue: event.usdAmountMinor / 100,
+      auditId: String(inserted.rows[0].id),
+      duplicate: false,
+    };
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
