@@ -26,6 +26,7 @@ const androidManifest = fs.readFileSync(path.join(root, 'android-native/app/src/
 const androidPermissionManager = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/permissions/JerryPermissionManager.kt'), 'utf8');
 const androidMainActivity = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt'), 'utf8');
 const androidDeviceSigningKeyStore = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/DeviceSigningKeyStore.kt'), 'utf8');
+const encryptedMemoryApi = fs.readFileSync(path.join(root, 'src/lib/encryptedMemoryApi.ts'), 'utf8');
 const androidTwilioService = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/call/JerryTwilioMessagingService.kt'), 'utf8');
 const authContext = fs.readFileSync(path.join(root, 'src/lib/AuthContext.tsx'), 'utf8');
 const deviceManagementUi = fs.readFileSync(path.join(root, 'src/components/DeviceManagement.tsx'), 'utf8');
@@ -84,6 +85,29 @@ test('emergency-stop recovery requires a fresh-authenticated one-time active-dev
   const challengeRoute = server.slice(challengeStart, challengeEnd);
   assert.doesNotMatch(challengeRoute, /requireExecutionEnabled/);
   assert.match(challengeRoute, /isRecovery \? await createChallenge\(\) : await withSharedExecutionLease/);
+});
+
+test('cloud emergency-stop recovery uses fresh auth, signed challenge and never unlocks Android-local STOP', () => {
+  const stopStart = server.indexOf("app.post('/api/security/emergency-stop'");
+  const stopEnd = server.indexOf("app.get('/api/security/contacts'", stopStart);
+  const stopRoute = server.slice(stopStart, stopEnd);
+  const recovery = stopRoute.slice(stopRoute.indexOf("if (body.action === 'resume')"));
+  assert.match(recovery, /hasRecentOwnerAuthentication/);
+  assert.match(recovery, /verifyDeviceHttpRequestProof/);
+  assert.match(recovery, /withConsumedDeviceHttpRequestChallenge/);
+  assert.match(recovery, /updateSharedExecutionControl\(\{\s*stopped: false/);
+  assert.doesNotMatch(recovery, /withSharedExecutionLease/);
+  assert.match(encryptedMemoryApi, /path: '\/api\/security\/emergency-stop'/);
+  assert.match(encryptedMemoryApi, /signNativeDeviceMemoryRequestChallenge/);
+  assert.match(encryptedMemoryApi, /X-Jerry-Device-Signature/);
+  assert.match(encryptedMemoryApi, /payload\.executionBlocked !== false/);
+  assert.match(authContext, /jerry-native-emergency-stop-recovery-request/);
+  assert.match(authContext, /reauthenticateRef\.current\(\)/);
+  assert.match(authContext, /emergencyStopCloudRecoveryResult/);
+  assert.match(androidMainActivity, /RECOVER CLOUD ONLY/);
+  assert.match(androidMainActivity, /CLOUD RESUMED · DEVICE STOP ACTIVE/);
+  assert.match(androidMainActivity, /emergencyStopController\.isStopped\(\)/);
+  assert.doesNotMatch(androidMainActivity, /resumeAfterOwnerReauthentication\(/);
 });
 
 test('native emergency-stop recovery signing is exact-path gated and owner-confirmed', () => {
