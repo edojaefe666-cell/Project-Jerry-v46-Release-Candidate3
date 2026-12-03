@@ -196,6 +196,10 @@ class MainActivity : AppCompatActivity() {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
         val requestId = java.util.UUID.randomUUID().toString().replace("-", "")
         pendingCloudStopRequestId = requestId
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = "SYNCING CLOUD STOP…"
+            emergencyStopButton.isEnabled = false
+        }
         val quotedId = JSONObject.quote(requestId)
         webView.post {
             webView.evaluateJavascript(
@@ -214,8 +218,8 @@ class MainActivity : AppCompatActivity() {
         }
         pendingCloudStopRequestId = null
         if (::emergencyStopButton.isInitialized) {
-            emergencyStopButton.text = if (ok) "STOPPED · CLOUD CONFIRMED" else "STOPPED · CLOUD UNCONFIRMED"
-            emergencyStopButton.isEnabled = false
+            emergencyStopButton.text = if (ok) "STOPPED · CLOUD CONFIRMED" else "RETRY CLOUD STOP"
+            emergencyStopButton.isEnabled = !ok
         }
         if (::webView.isInitialized) {
             val detail = JSONObject().put("stopped", true).put("scope", "android-device-and-cloud")
@@ -1172,10 +1176,15 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
         emergencyStopButton = Button(this).apply {
-            text = if (emergencyStopController.isStopped()) "JERRY STOPPED" else "STOP JERRY"
-            isEnabled = !emergencyStopController.isStopped()
-            contentDescription = "Engage Jerry's device emergency stop"
-            setOnClickListener { engageDeviceEmergencyStop() }
+            text = if (emergencyStopController.isStopped()) "SYNC CLOUD STOP" else "STOP JERRY"
+            isEnabled = true
+            contentDescription = if (emergencyStopController.isStopped())
+                "Retry synchronization of the already active Jerry emergency stop"
+            else "Engage Jerry's device emergency stop"
+            setOnClickListener {
+                if (emergencyStopController.isStopped()) requestCloudEmergencyStop()
+                else engageDeviceEmergencyStop()
+            }
         }
         val stopButtonParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
