@@ -10,6 +10,8 @@ import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.projectjerry.android.ui.MainActivity
+import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
 import com.twilio.voice.CallException
 import com.twilio.voice.CallInvite
 import com.twilio.voice.CancelledCallInvite
@@ -21,6 +23,10 @@ import com.twilio.voice.Voice
  * notifies the owner to open Jerry; it deliberately does not answer or reject.
  */
 class JerryTwilioMessagingService : FirebaseMessagingService() {
+    private val emergencyStopController by lazy {
+        EmergencyStopController(AndroidKeystoreEmergencyStopStateStore(applicationContext))
+    }
+
     override fun onNewToken(token: String) {
         // A changed FCM token invalidates the prior Twilio device binding.
         // Re-registration requires a fresh owner-authenticated backend token.
@@ -33,6 +39,11 @@ class JerryTwilioMessagingService : FirebaseMessagingService() {
         try {
             Voice.handleMessage(applicationContext, message.data, object : MessageListener {
                 override fun onCallInvite(callInvite: CallInvite) {
+                    // Do not queue or notify for incoming external work while stopped.
+                    if (emergencyStopController.isStopped()) {
+                        try { callInvite.reject(applicationContext) } catch (_: Exception) { }
+                        return
+                    }
                     PendingJerryCallInvites.put(callInvite)
                     sendBroadcast(
                         Intent(ACTION_INCOMING_CALL).setPackage(packageName)
