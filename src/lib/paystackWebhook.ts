@@ -55,15 +55,15 @@ export interface PaystackProcessedUsdRefund {
   refundReference: string;
   transactionReference: string;
   amountMinor: string;
-  currency: 'USD';
+  currency: 'NGN' | 'USD';
   status: 'processed';
 }
 
 /**
- * Parse only final, processed USD refunds. Paystack's pending, processing and
- * failed states are deliberately excluded. Amounts remain decimal strings so
- * PostgreSQL bigint precision is not lost. NGN refunds are not admitted here:
- * they require a separately verified FX valuation before USD revenue changes.
+ * Parse final, processed Paystack refunds in supported currencies. Pending,
+ * processing and failed states are deliberately excluded. Amounts remain
+ * decimal strings to preserve PostgreSQL bigint precision. NGN refunds must
+ * not be linked to the USD reversal ledger without independently verified FX evidence.
  */
 export function parsePaystackProcessedUsdRefund(
   rawBody: Buffer | Uint8Array,
@@ -82,7 +82,7 @@ export function parsePaystackProcessedUsdRefund(
     : typeof data.amount === 'number' && Number.isSafeInteger(data.amount)
       ? String(data.amount)
       : '';
-  if (data.status !== 'processed' || data.currency !== 'USD' ||
+  if (data.status !== 'processed' || !['NGN', 'USD'].includes(data.currency) ||
       typeof data.refund_reference !== 'string' ||
       !/^[A-Za-z0-9._-]{1,128}$/.test(data.refund_reference) ||
       typeof data.transaction_reference !== 'string' ||
@@ -93,7 +93,7 @@ export function parsePaystackProcessedUsdRefund(
     refundReference: data.refund_reference,
     transactionReference: data.transaction_reference,
     amountMinor: amount,
-    currency: 'USD',
+    currency: data.currency,
     status: 'processed',
   };
 }
