@@ -86,13 +86,14 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
   const pool = createPool();
   const suffix = randomUUID();
   const owner = { uid: `paystack-refund-${suffix}`, email: `paystack-refund-${suffix}@example.invalid` };
+  const nonOwner = { uid: `paystack-refund-non-owner-${suffix}`, email: `paystack-refund-non-owner-${suffix}@example.invalid` };
   const usdReceiptId = randomUUID();
   const concurrentUsdReceiptId = randomUUID();
   const ngnReceiptId = randomUUID();
   const refundIds = [201, 202, 203, 204, 205];
   const transactionIds = [81001, 81002, 81003];
   try {
-    await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [owner.uid, owner.email]);
+    await pool.query('INSERT INTO users(uid,email) VALUES($1,$2),($3,$4)', [owner.uid, owner.email, nonOwner.uid, nonOwner.email]);
     const user = await pool.query('SELECT id FROM users WHERE uid=$1', [owner.uid]);
     const userId = user.rows[0].id;
     const usdReference = `TX-USD-${suffix}`;
@@ -146,9 +147,8 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
     assert.equal(ownerQueue[0].receiptEventId, usdReceiptId);
     assert.equal(ownerQueue[0].canLink, false,
       'An over-limit refund must be presented for owner review but cannot be linked.');
-    assert.deepEqual(await listPaystackRefundsForOwnerReview({
-      uid: `non-owner-${suffix}`, email: `non-owner-${suffix}@example.invalid`,
-    }), [], 'The review queue must never disclose another owner’s refund evidence.');
+    assert.deepEqual(await listPaystackRefundsForOwnerReview(nonOwner), [],
+      'The review queue must never disclose another owner’s refund evidence.');
 
     const linked = await pool.query(
       'SELECT amount_minor::text FROM jerry_business_financial_event_reversals WHERE user_id=$1 AND receipt_event_id=$2',
@@ -219,7 +219,7 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
         await pool.query('DELETE FROM jerry_business_financial_event_reversals WHERE user_id=$1', [user.rows[0].id]);
         await pool.query('DELETE FROM jerry_business_financial_events WHERE user_id=$1', [user.rows[0].id]);
       }
-      await pool.query('DELETE FROM users WHERE uid=$1', [owner.uid]);
+      await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[owner.uid, nonOwner.uid]]);
     } finally {
       await pool.query('ALTER TABLE jerry_business_financial_events ENABLE TRIGGER USER');
       await pool.query('ALTER TABLE jerry_business_financial_event_reversals ENABLE TRIGGER USER');
