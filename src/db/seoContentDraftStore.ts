@@ -3,6 +3,7 @@ import { db } from './index.ts';
 import { seoContentDraftRecords, seoContentDraftRevisions, seoContentEditorialEvents } from './schema.ts';
 import { getOrCreateUser } from './users.ts';
 import type { SeoContentDraft } from '../lib/seoContentProduction.ts';
+import { assessSeoContentQuality } from '../lib/seoContentQuality.ts';
 import { resolveSeoEditorialTransition, type SeoEditorialAction } from '../lib/seoEditorialWorkflow.ts';
 
 export type StoredSeoContentDraft = { id: string; createdAt: string; draft: SeoContentDraft };
@@ -136,7 +137,7 @@ export async function attestSeoClaimEvidenceForUser(uid:string,email:string,acto
   const evidence=[...current.evidenceLedger];
   if(evidence[evidenceIndex].verification==='owner_attested')throw new Error('This evidence record has already been attested.');
   evidence[evidenceIndex]={...evidence[evidenceIndex],verification:'owner_attested',verifiedBy:actorUid,verifiedAt:new Date().toISOString()};
-  const next={...current,evidenceLedger:evidence};
+  const next={...current,evidenceLedger:evidence,qualityAssessment:assessSeoContentQuality({...current,evidenceLedger:evidence})};
   const [event]=await tx.insert(seoContentEditorialEvents).values({
    id:eventId,draftId,userId:user.id,actorUid,eventType:'evidence_attested',
    details:{evidenceIndex,claim:evidence[evidenceIndex].claim,sourceUrl:evidence[evidenceIndex].sourceUrl,attestation:'Owner confirms they reviewed the source and it supports the claim.'},
