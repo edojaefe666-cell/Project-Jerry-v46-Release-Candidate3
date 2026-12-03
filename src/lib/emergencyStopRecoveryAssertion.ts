@@ -38,6 +38,8 @@ function isSafeHttpsIssuer(value: string): boolean {
     const url = new URL(value);
     return url.protocol === 'https:' &&
       url.hostname.length > 0 &&
+      (url.port === '' || (Number(url.port) >= 1 && Number(url.port) <= 65535)) &&
+      !value.includes('\\\\') &&
       url.username.length === 0 &&
       url.password.length === 0 &&
       url.search.length === 0 &&
