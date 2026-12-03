@@ -5,10 +5,15 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.Button
+import android.content.Context
+import androidx.test.platform.app.InstrumentationRegistry
+import java.security.KeyStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,4 +68,59 @@ class MainActivitySmokeTest {
             scenario.close()
         }
     }
+    @Test
+    fun nativeEmergencyStopPersistsAcrossActivityRestart() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences(
+            com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_PREFERENCES,
+            Context.MODE_PRIVATE
+        ).edit().clear().commit()
+        context.getSharedPreferences(
+            com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_LATCH_PREFERENCES,
+            Context.MODE_PRIVATE
+        ).edit().clear().commit()
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (keyStore.containsAlias(com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_KEY_ALIAS)) {
+            keyStore.deleteEntry(com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_KEY_ALIAS)
+        }
+
+        var first: ActivityScenario<MainActivity>? = null
+        var restarted: ActivityScenario<MainActivity>? = null
+        try {
+            first = ActivityScenario.launch(MainActivity::class.java)
+            first.onActivity { activity ->
+                val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
+                assertNotNull("Native emergency stop control must be visible", stopButton)
+                stopButton.performClick()
+                assertEquals("JERRY STOPPED", stopButton.text.toString())
+            }
+            first.close()
+            first = null
+
+            restarted = ActivityScenario.launch(MainActivity::class.java)
+            restarted.onActivity { activity ->
+                val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
+                assertNotNull(stopButton)
+                assertEquals("Emergency stop must survive activity recreation", "JERRY STOPPED", stopButton.text.toString())
+            }
+        } finally {
+            first?.close()
+            restarted?.close()
+            context.getSharedPreferences(
+                com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_PREFERENCES,
+                Context.MODE_PRIVATE
+            ).edit().clear().commit()
+            context.getSharedPreferences(
+                com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_LATCH_PREFERENCES,
+                Context.MODE_PRIVATE
+            ).edit().clear().commit()
+            val cleanupKeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (cleanupKeyStore.containsAlias(com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_KEY_ALIAS)) {
+                cleanupKeyStore.deleteEntry(com.projectjerry.android.security.EncryptedEmergencyStopStore.DEFAULT_KEY_ALIAS)
+            }
+        }
+    }
+
 }
