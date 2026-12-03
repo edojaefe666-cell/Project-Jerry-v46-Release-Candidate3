@@ -70,12 +70,13 @@ export async function cleanupStaleAdmittedTaskExecutions(
       approval_id: string;
       owner_uid: string;
       approval_reservation_id: string;
+      releasable_approval_id: string | null;
       status: 'admitted' | 'cancelled';
     }>(
       `SELECT execution.execution_id,execution.tenant_id,execution.approval_id,
-              execution.owner_uid,execution.approval_reservation_id,execution.status
+              execution.owner_uid,execution.approval_reservation_id,approval.id AS releasable_approval_id,execution.status
        FROM jerry_task_executions execution
-       JOIN jerry_security_approvals approval
+       LEFT JOIN jerry_security_approvals approval
          ON approval.id=execution.approval_id
         AND approval.owner_uid=execution.owner_uid
         AND approval.reservation_id=execution.approval_reservation_id
@@ -85,7 +86,7 @@ export async function cleanupStaleAdmittedTaskExecutions(
               AND execution.failure_code='stale_stop_epoch_before_claim')
        ORDER BY execution.created_at,execution.execution_id
        LIMIT $2
-       FOR UPDATE SKIP LOCKED`,
+       FOR UPDATE OF execution SKIP LOCKED`,
       [epoch,limit],
     );
     examined = stale.rows.length;
@@ -108,11 +109,13 @@ export async function cleanupStaleAdmittedTaskExecutions(
       // A previous cleanup may have terminalized the row but failed before
       // releasing its reservation. Revisit only while the exact reservation
       // is still attached and the approval remains unconsumed.
-      reservations.push({
-        approvalId:row.approval_id,
-        ownerUid:row.owner_uid,
-        reservationId:row.approval_reservation_id,
-      });
+      if (row.releasable_approval_id) {
+        reservations.push({
+          approvalId:row.releasable_approval_id,
+          ownerUid:row.owner_uid,
+          reservationId:row.approval_reservation_id,
+        });
+      }
     }
     await client.query('COMMIT');
   } catch (error) {
