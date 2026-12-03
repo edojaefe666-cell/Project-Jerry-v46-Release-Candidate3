@@ -164,9 +164,14 @@ class MainActivity : AppCompatActivity() {
             persisted = false
             Log.e("JerryEmergencyStop", "Stop is active in memory but persistence failed.", error)
         }
-        try { activeVoiceCall?.disconnect() } catch (_: Exception) { }
+        // Disconnect the accepted call and reject every still-pending invite.
+        // These are cleanup operations and remain permitted while STOPPED.
+        val callToDisconnect = activeVoiceCall
         activeVoiceCall = null
-        PendingJerryCallInvites.clearAll()
+        try { callToDisconnect?.disconnect() } catch (_: Exception) { }
+        PendingJerryCallInvites.drainAll().forEach { invite ->
+            try { invite.reject(applicationContext) } catch (_: Exception) { }
+        }
         NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
         getSharedPreferences(
             JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
