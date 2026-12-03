@@ -2932,7 +2932,7 @@ async function startServer() {
       res.json({ attribution: result });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (/required|invalid|does not belong|different goal|not found|unavailable|only confirmed|does not exist|journal record|persisted ledger evidence/i.test(message)) {
+      if (/required|invalid|does not belong|different goal|not found|unavailable|only confirmed|does not exist|journal record|persisted ledger evidence|does not match|link the selected venture|references a goal/i.test(message)) {
         res.status(422).json({ error: message });
         return;
       }
