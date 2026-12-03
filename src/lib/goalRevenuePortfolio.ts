@@ -22,8 +22,9 @@ export interface GoalRevenuePortfolioItem {
     stepsMarkedComplete: number;
   };
   projectedMonthlyProfitUsd: number | null;
-  verifiedGoalRevenueUsd: null;
-  revenueAttribution: 'not_available_in_owner_ledger';
+  verifiedGoalRevenueUsd: number | null;
+  verifiedVentureRevenueUsd: number | null;
+  revenueAttribution: 'verified_journal_attributed' | 'not_available_in_owner_ledger';
 }
 
 export interface GoalRevenuePortfolio {
@@ -75,8 +76,15 @@ export function summarizeGoalRevenuePortfolio(input: {
   ventures: BusinessVenture[];
   proposals: OpportunityProjectProposal[];
   ownerLedger: OwnerLedgerSummary;
+  attributedSettlements?: Array<{
+    transactionId: string;
+    goalId: string | null;
+    ventureId: string | null;
+    usdRevenue: number;
+    journalEntryId: string;
+  }>;
 }): GoalRevenuePortfolio {
-  const { goals, tasks, ventures, proposals, ownerLedger } = input;
+  const { goals, tasks, ventures, proposals, ownerLedger, attributedSettlements } = input;
   const totals = ownerLedger?.totals;
   const ledgerAmounts = totals ? [
     totals.verifiedSettledReceiptsUsd, totals.refundsAndChargebacksUsd,
@@ -90,11 +98,54 @@ export function summarizeGoalRevenuePortfolio(input: {
       !Number.isSafeInteger(ownerLedger.eventCount) || ownerLedger.eventCount < 0 ||
       !Number.isSafeInteger(totals.pendingEventCount) || totals.pendingEventCount < 0 ||
       !Number.isFinite(Date.parse(ownerLedger.asOf)) ||
-      ledgerAmounts.some(value => !finiteUsd(value))) {
+      ledgerAmounts.some(value => !finiteUsd(value)) ||
+      (attributedSettlements !== undefined && !Array.isArray(attributedSettlements))) {
     throw new Error('Goal revenue portfolio snapshot is invalid.');
   }
 
   const goalIds = new Set<string>();
+  const ventureIds = new Set<string>();
+  for (const venture of ventures) {
+    if (!venture || typeof venture.id !== 'string' || !venture.id.trim() || ventureIds.has(venture.id)) {
+      throw new Error('Venture portfolio contains a missing or duplicate venture ID.');
+    }
+    ventureIds.add(venture.id);
+  }
+  const attributedByGoal = new Map<string, number>();
+  const attributedByVenture = new Map<string, number>();
+  const attributedTransactionIds = new Set<string>();
+  if (attributedSettlements !== undefined) {
+    for (const settlement of attributedSettlements) {
+      if (!settlement || typeof settlement.transactionId !== 'string' || !settlement.transactionId.trim() ||
+          attributedTransactionIds.has(settlement.transactionId) ||
+          typeof settlement.journalEntryId !== 'string' || !settlement.journalEntryId.trim() ||
+          !finiteUsd(settlement.usdRevenue) || settlement.usdRevenue <= 0 ||
+          !Number.isSafeInteger(Math.round(settlement.usdRevenue * 100)) ||
+          (!settlement.goalId && !settlement.ventureId) ||
+          (settlement.goalId && !goals.some(goal => goal.id === settlement.goalId)) ||
+          (settlement.ventureId && !ventures.some(venture => venture.id === settlement.ventureId))) {
+        throw new Error('Attributed revenue contains invalid or duplicate journal evidence.');
+      }
+      if (settlement.goalId && settlement.ventureId) {
+        const linkedVenture = ventures.find(venture => venture.id === settlement.ventureId);
+        if (linkedVenture?.linkedGoalId && linkedVenture.linkedGoalId !== settlement.goalId) {
+          throw new Error('Attributed revenue links a venture to a different goal.');
+        }
+      }
+      attributedTransactionIds.add(settlement.transactionId);
+      const cents = Math.round(settlement.usdRevenue * 100);
+      if (settlement.goalId) {
+        const next = (attributedByGoal.get(settlement.goalId) ?? 0) + cents;
+        if (!Number.isSafeInteger(next)) throw new Error('Goal revenue total exceeds safe accounting precision.');
+        attributedByGoal.set(settlement.goalId, next);
+      }
+      if (settlement.ventureId) {
+        const next = (attributedByVenture.get(settlement.ventureId) ?? 0) + cents;
+        if (!Number.isSafeInteger(next)) throw new Error('Venture revenue total exceeds safe accounting precision.');
+        attributedByVenture.set(settlement.ventureId, next);
+      }
+    }
+  }
   const items = goals.map((goal): GoalRevenuePortfolioItem => {
     if (!goal || typeof goal.id !== 'string' || !goal.id.trim() || goalIds.has(goal.id)) {
       throw new Error('Goal portfolio contains a missing or duplicate goal ID.');
@@ -135,8 +186,13 @@ export function summarizeGoalRevenuePortfolio(input: {
       taskCounts,
       planningProgress: countPlanningSteps(goal),
       projectedMonthlyProfitUsd,
-      verifiedGoalRevenueUsd: null,
-      revenueAttribution: 'not_available_in_owner_ledger',
+      verifiedGoalRevenueUsd: attributedSettlements === undefined ? null :
+        (attributedByGoal.get(goal.id) ?? 0) / 100,
+      verifiedVentureRevenueUsd: attributedSettlements === undefined ? null :
+        linkedVentures.reduce((sum, venture) => sum + (attributedByVenture.get(venture.id) ?? 0), 0) / 100,
+      revenueAttribution: attributedSettlements === undefined
+        ? 'not_available_in_owner_ledger'
+        : 'verified_journal_attributed',
     };
   });
 
@@ -152,6 +208,8 @@ export function summarizeGoalRevenuePortfolio(input: {
       pendingEventCount: totals.pendingEventCount,
     },
     forecastDisclaimer: 'Projected venture profit is an estimate, not realized revenue. It is excluded from all verified ledger totals.',
-    attributionDisclaimer: 'The current owner ledger does not attribute receipts to individual goals or ventures. Goal-level verified revenue is therefore unavailable.',
+    attributionDisclaimer: attributedSettlements === undefined
+      ? 'Goal-level verified revenue is unavailable until the owner-scoped journal attribution query is loaded.'
+      : 'Goal and venture revenue includes only confirmed on-chain business-revenue settlements with a current posted, unreversed double-entry journal entry. It excludes forecasts and unverified transactions.',
   };
 }
