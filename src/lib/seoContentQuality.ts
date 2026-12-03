@@ -1,4 +1,3 @@
-import type { SeoContentDraft } from './seoContentProduction.ts';
 export type ContentReadiness = 'needs_work' | 'reviewable';
 export interface SeoContentQualityAssessment {
   readiness: ContentReadiness;
@@ -7,7 +6,7 @@ export interface SeoContentQualityAssessment {
   checks: { metadataLengthsValid: boolean; singleH1: boolean; placeholdersRemoved: boolean; sourcesAdded: boolean; targetKeywordPresent: boolean; minimumBodyLengthMet: boolean };
 }
 /** Editorial QA only. It is not a search-engine ranking score or factual verification. */
-export function assessSeoContentQuality(draft: SeoContentDraft): SeoContentQualityAssessment {
+export function assessSeoContentQuality(draft: { primaryKeyword: string; article: { markdown: string; metaTitle: string; metaDescription: string } }): SeoContentQualityAssessment {
   const markdown = draft.article.markdown;
   const body = markdown.replace(/^#{1,6}\s.*$/gm, ' ').replace(/^>.*$/gm, ' ').trim();
   const words = body.match(/[\p{L}\p{N}]+/gu) ?? [];
