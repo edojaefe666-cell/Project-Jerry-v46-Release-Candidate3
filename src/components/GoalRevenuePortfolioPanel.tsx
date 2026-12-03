@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '../lib/apiClient';
+import type { BusinessVenture, Goal, WalletTransaction } from '../lib/types';
 
 interface GoalRevenueItem {
   goalId: string;
@@ -19,6 +20,14 @@ interface GoalRevenueItem {
     completed: number;
     rejected: number;
   };
+}
+
+interface Attribution {
+  transactionId: string;
+  goalId: string | null;
+  ventureId: string | null;
+  usdRevenue: number;
+  journalEntryId: string;
 }
 
 interface GoalRevenuePortfolioResponse {
@@ -43,27 +52,121 @@ const usd = (value: number) => new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 2,
 }).format(value);
 
-export function GoalRevenuePortfolioPanel() {
+export function GoalRevenuePortfolioPanel(props: {
+  goals: Goal[];
+  ventures: BusinessVenture[];
+  transactions: WalletTransaction[];
+}) {
+  const { goals, ventures, transactions } = props;
   const [data, setData] = useState<GoalRevenuePortfolioResponse['portfolio'] | null>(null);
+  const [attributions, setAttributions] = useState<Attribution[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedTransactionId, setSelectedTransactionId] = useState('');
+  const [selectedGoalId, setSelectedGoalId] = useState('');
+  const [selectedVentureId, setSelectedVentureId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    const [portfolioResponse, attributionResponse] = await Promise.all([
+      apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
+    ]);
+    const [portfolioPayload, attributionPayload] = await Promise.all([
+      portfolioResponse.json().catch(() => ({})),
+      attributionResponse.json().catch(() => ({})),
+    ]);
+    if (!portfolioResponse.ok || !portfolioPayload.portfolio) {
+      throw new Error(portfolioPayload.error || 'Goal revenue portfolio is unavailable.');
+    }
+    if (!attributionResponse.ok || !Array.isArray(attributionPayload.attributions)) {
+      throw new Error(attributionPayload.error || 'Revenue attribution records are unavailable.');
+    }
+    setData(portfolioPayload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
+    setAttributions(attributionPayload.attributions as Attribution[]);
+  }, []);
 
   useEffect(() => {
     let current = true;
-    apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' })
-      .then(async response => {
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.portfolio) {
-          throw new Error(payload.error || 'Goal revenue portfolio is unavailable.');
-        }
-        if (current) setData(payload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
-      })
-      .catch(reason => {
-        if (current) setError(reason instanceof Error ? reason.message : 'Portfolio unavailable.');
-      })
-      .finally(() => { if (current) setLoading(false); });
+    Promise.all([
+      apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
+    ]).then(async ([portfolioResponse, attributionResponse]) => {
+      const [portfolioPayload, attributionPayload] = await Promise.all([
+        portfolioResponse.json().catch(() => ({})),
+        attributionResponse.json().catch(() => ({})),
+      ]);
+      if (!portfolioResponse.ok || !portfolioPayload.portfolio) {
+        throw new Error(portfolioPayload.error || 'Goal revenue portfolio is unavailable.');
+      }
+      if (!attributionResponse.ok || !Array.isArray(attributionPayload.attributions)) {
+        throw new Error(attributionPayload.error || 'Revenue attribution records are unavailable.');
+      }
+      if (current) {
+        setData(portfolioPayload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
+        setAttributions(attributionPayload.attributions as Attribution[]);
+      }
+    }).catch(reason => {
+      if (current) setError(reason instanceof Error ? reason.message : 'Portfolio unavailable.');
+    }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, []);
+
+  const attributedTransactionIds = useMemo(
+    () => new Set(attributions.map(item => item.transactionId)),
+    [attributions],
+  );
+  const eligibleTransactions = useMemo(() => transactions.filter(tx =>
+    tx.type === 'business_revenue' &&
+    tx.asset === 'BTC' &&
+    tx.network === 'Bitcoin Mainnet' &&
+    tx.status === 'confirmed' &&
+    tx.isVerifiedOnChain === true &&
+    Number.isFinite(tx.usdValue) &&
+    (tx.usdValue ?? 0) > 0 &&
+    !attributedTransactionIds.has(tx.id)
+  ), [transactions, attributedTransactionIds]);
+
+  const selectedVenture = ventures.find(item => item.id === selectedVentureId);
+  const resolvedGoalId = selectedGoalId || selectedVenture?.linkedGoalId || '';
+
+  const handleAttribute = async () => {
+    if (!selectedTransactionId || (!selectedGoalId && !selectedVentureId)) {
+      setNotice('Choose a verified receipt and at least one goal or venture.');
+      return;
+    }
+    if (selectedVenture?.linkedGoalId && selectedGoalId && selectedVenture.linkedGoalId !== selectedGoalId) {
+      setNotice('The selected venture belongs to a different goal. Choose its linked goal or clear the goal selection.');
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const response = await apiFetch('/api/wallet/revenue-attribution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transactionId: selectedTransactionId,
+          goalId: selectedGoalId || null,
+          ventureId: selectedVentureId || null,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.attribution) {
+        throw new Error(payload.error || 'Revenue attribution was rejected.');
+      }
+      setNotice('Verified receipt attributed successfully. The portfolio has been refreshed.');
+      setSelectedTransactionId('');
+      setSelectedGoalId('');
+      setSelectedVentureId('');
+      await refresh();
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'Revenue attribution failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
@@ -72,7 +175,7 @@ export function GoalRevenuePortfolioPanel() {
           <h2 className="text-sm font-semibold text-slate-900">Goal-to-Revenue Portfolio</h2>
           <p className="mt-1 text-xs text-slate-500">Verified settlement evidence, business forecasts and delivery progress stay separate.</p>
         </div>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">Read-only · No spending authority</span>
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-600">Read-only reporting · Owner-controlled attribution</span>
       </div>
       {loading && <p className="text-xs text-slate-500">Loading reconciled portfolio…</p>}
       {error && <p role="status" className="text-xs text-amber-700">{error}</p>}
@@ -97,6 +200,46 @@ export function GoalRevenuePortfolioPanel() {
             </div>
           </div>
           {!data.ownerLedger.reconciled && <p className="text-xs text-amber-700">Owner financial summary is not reconciled. Financial totals are masked.</p>}
+          <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-800">Attribute a verified business receipt</h3>
+              <p className="mt-1 text-[10px] text-slate-500">Only confirmed, on-chain-verified Bitcoin business receipts appear here. The server independently rechecks the transaction and its posted, unreversed journal entry.</p>
+            </div>
+            <div className="grid gap-2 md:grid-cols-3">
+              <label className="space-y-1 text-[10px] text-slate-600">
+                <span>Verified receipt</span>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={selectedTransactionId} onChange={event => setSelectedTransactionId(event.target.value)}>
+                  <option value="">Select a receipt</option>
+                  {eligibleTransactions.map(tx => (
+                    <option key={tx.id} value={tx.id}>{tx.id.slice(0, 18)} · {usd(tx.usdValue ?? 0)}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-[10px] text-slate-600">
+                <span>Goal (optional if venture selected)</span>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={selectedGoalId} onChange={event => setSelectedGoalId(event.target.value)}>
+                  <option value="">No goal selected</option>
+                  {goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1 text-[10px] text-slate-600">
+                <span>Venture (optional)</span>
+                <select className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs" value={selectedVentureId} onChange={event => setSelectedVentureId(event.target.value)}>
+                  <option value="">No venture selected</option>
+                  {ventures.map(venture => <option key={venture.id} value={venture.id}>{venture.name}</option>)}
+                </select>
+              </label>
+            </div>
+            {selectedVenture?.linkedGoalId && <p className="text-[10px] text-slate-500">Selected venture is linked to goal {goals.find(goal => goal.id === selectedVenture.linkedGoalId)?.title ?? selectedVenture.linkedGoalId}.</p>}
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => void handleAttribute()} disabled={saving || !selectedTransactionId || (!selectedGoalId && !selectedVentureId)} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
+                {saving ? 'Attributing…' : 'Attribute verified receipt'}
+              </button>
+              <span className="text-[10px] text-slate-500">{eligibleTransactions.length} eligible, currently unattributed receipt(s)</span>
+            </div>
+            {notice && <p role="status" className="text-xs text-slate-600">{notice}</p>}
+            {eligibleTransactions.length === 0 && <p className="text-[10px] text-slate-500">No eligible unattributed Bitcoin business receipts are available in this workspace.</p>}
+          </div>
           <div className="space-y-2">
             {data.goals.length === 0 && <p className="text-xs text-slate-500">No goals have been added yet.</p>}
             {data.goals.map(goal => (
