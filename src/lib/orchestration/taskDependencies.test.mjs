@@ -4,6 +4,7 @@ import {
   assertDependencyGraphAcyclic,
   evaluateDependencies,
 } from './orchestrator.ts';
+import { summarizeTaskPortfolio } from './taskPortfolio.ts';
 
 const task = (id, status = 'discovered', dependencyTaskIds = [], verificationId = null) => ({
   id, status, dependencyTaskIds, verificationId,
@@ -80,4 +81,36 @@ test('typed dependencies enforce their distinct start, finish, approval and evid
     'not_started:prerequisite',
   ]);
   assert.equal(result.satisfied, false);
+});
+
+test('task portfolio summarizes blockers, review readiness, deadline pressure and critical path', () => {
+  const now = new Date('2026-12-03T12:00:00.000Z');
+  const make = (id, status, deps = [], verificationId = null, metadata = {}, priority = 3) => ({
+    id, title: id.toUpperCase(), status, dependencyTaskIds: deps, verificationId, metadata, priority,
+  });
+  const tasks = [
+    make('a', 'completed', [], 'verification-a'),
+    make('b', 'completed', ['a'], 'verification-b'),
+    make('c', 'planned', ['b'], null, { dueAt: '2026-12-04T12:00:00.000Z' }, 1),
+    make('d', 'discovered', ['missing'], null, { targetAt: '2026-12-02T12:00:00.000Z' }),
+    make('e', 'evaluated'),
+  ];
+  const summary = summarizeTaskPortfolio(tasks, now);
+  assert.equal(summary.total, 5);
+  assert.equal(summary.completed, 2);
+  assert.equal(summary.blocked, 2);
+  assert.equal(summary.readyForReview, 2);
+  assert.equal(summary.overdue, 1);
+  assert.equal(summary.dueSoon, 1);
+  assert.equal(summary.criticalPathLength, 3);
+  assert.deepEqual(summary.criticalPathTaskIds, ['a', 'b', 'c']);
+  assert.equal(summary.insights.find(item => item.taskId === 'd')?.blockerTitles[0], 'Missing task missing');
+  assert.equal(summary.insights.find(item => item.taskId === 'e')?.readyForReview, true);
+});
+
+test('task portfolio handles an empty task register', () => {
+  const summary = summarizeTaskPortfolio([], new Date('2026-12-03T12:00:00.000Z'));
+  assert.equal(summary.total, 0);
+  assert.equal(summary.criticalPathLength, 0);
+  assert.deepEqual(summary.criticalPathTaskIds, []);
 });
