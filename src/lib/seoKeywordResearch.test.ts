@@ -9,6 +9,8 @@ test('groups duplicate seeds and classifies common search intent modifiers', () 
   assert.ok(result.clusters.some(item => item.intent === 'commercial'));
   assert.ok(result.clusters.some(item => item.intent === 'informational'));
   assert.ok(result.clusters.some(item => item.intent === 'transactional'));
+  const genericWebsite = researchSeoKeywords({ seedKeywords: ['website design Lagos'] });
+  assert.equal(genericWebsite.clusters[0].intent, 'mixed');
   assert.ok(result.briefs.every(item => item.validationChecklist.length >= 4));
 });
 
