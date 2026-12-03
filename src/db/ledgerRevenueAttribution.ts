@@ -64,7 +64,7 @@ export async function attributeVerifiedBusinessRevenueForUser(input: {
     const ledgerResult = await client.query(
       `SELECT id, tx_type, asset, network, status, usd_value,
               is_verified_on_chain, tx_hash, verified_block_height,
-              verified_block_hash
+              verified_block_hash, goal_id, venture_id
          FROM ledger_transactions
         WHERE user_id = $1 AND tx_ref = $2
         FOR UPDATE`,
@@ -115,12 +115,24 @@ export async function attributeVerifiedBusinessRevenueForUser(input: {
     }
 
     const existing = ledger.goal_id === targets.goalId && ledger.venture_id === targets.ventureId;
-    await client.query(
-      `UPDATE ledger_transactions
-          SET goal_id = $3, venture_id = $4
-        WHERE user_id = $1 AND tx_ref = $2`,
-      [user.id, transactionId, targets.goalId, targets.ventureId],
-    );
+    if (!existing) {
+      const hadPriorAttribution = Boolean(ledger.goal_id || ledger.venture_id);
+      await client.query(
+        `INSERT INTO ledger_transaction_attribution_audit
+          (user_id, tx_ref, previous_goal_id, previous_venture_id,
+           goal_id, venture_id, journal_entry_id, action)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [user.id, transactionId, ledger.goal_id ?? null, ledger.venture_id ?? null,
+          targets.goalId, targets.ventureId, journal.rows[0].id,
+          hadPriorAttribution ? 'reassigned' : 'attributed'],
+      );
+      await client.query(
+        `UPDATE ledger_transactions
+            SET goal_id = $3, venture_id = $4
+          WHERE user_id = $1 AND tx_ref = $2`,
+        [user.id, transactionId, targets.goalId, targets.ventureId],
+      );
+    }
     await client.query('COMMIT');
     return {
       transactionId,
