@@ -206,7 +206,6 @@ class MainActivity : AppCompatActivity() {
             emergencyStopButton.isEnabled = false
         }
         if (::cloudRecoveryButton.isInitialized) cloudRecoveryButton.visibility = android.view.View.VISIBLE
-        if (::localUnlockButton.isInitialized) localUnlockButton.visibility = android.view.View.VISIBLE
         requestCloudEmergencyStop()
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
@@ -410,7 +409,7 @@ class MainActivity : AppCompatActivity() {
         // Keep the state transition isolated: persist ACTIVE first, then clear the process latch.
         // UI/bridge failures after this point must not misreport a successful unlock as a failed one.
         try {
-            emergencyStopController.activateAfterVerifiedCloudRecovery(epoch)
+            throw IllegalStateException("Local recovery is locked until a server-signed, device-bound authorization is verified natively.")
         } catch (error: Exception) {
             localDeviceCredentialConfirmed = false
             if (::localUnlockButton.isInitialized) {
@@ -1473,9 +1472,10 @@ class MainActivity : AppCompatActivity() {
         localUnlockButton = Button(this).apply {
             text = "UNLOCK DEVICE STOP"
             isEnabled = true
-            visibility = if (emergencyStopController.isStopped()) android.view.View.VISIBLE else android.view.View.GONE
-            contentDescription = "Confirm Android device credential and verify Jerry cloud execution is clear before unlocking the local stop"
-            setOnClickListener { beginLocalEmergencyStopRecovery() }
+            visibility = android.view.View.GONE
+            isEnabled = false
+            text = "LOCAL RECOVERY LOCKED"
+            contentDescription = "Local recovery is unavailable until cryptographic native authorization is implemented"
         }
         val localUnlockButtonParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
