@@ -53,6 +53,8 @@ import { validateSeoPageEvidence } from './src/lib/seoAuditRequest.ts';
 import { listSeoAuditsForUser, normalizeSeoHistoryLimit, saveSeoAuditForUser } from './src/db/seoAuditStore.ts';
 import { researchSeoKeywords } from './src/lib/seoKeywordResearch.ts';
 import { validateSeoKeywordResearch } from './src/lib/seoKeywordResearchRequest.ts';
+import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
+import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2048,6 +2050,21 @@ async function startServer() {
       res.json({ result, evidenceOnly: true, liveSearchPerformed: false, competitorVerificationPerformed: false, publishingAllowed: false });
     } catch {
       res.status(500).json({ error: 'Keyword research planning could not be completed.' });
+    }
+  });
+
+  // Generates a bounded editorial plan from supplied briefs; never schedules or publishes.
+  app.post('/api/brain/seo/content-calendar', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoContentCalendar(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    try {
+      const calendar = generateSeoContentCalendar(validation.input);
+      res.json({ calendar, planningOnly: true, scheduledExternally: false, published: false, approvalRequired: true });
+    } catch {
+      res.status(500).json({ error: 'SEO content calendar could not be generated safely.' });
     }
   });
 
