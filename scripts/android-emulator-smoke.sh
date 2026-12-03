@@ -77,7 +77,7 @@ fi
 grep -q 'Cloud-only recovery must not consume the one-time local assertion' "$main_activity"
 grep -q 'val assertionVerified = false' "$main_activity"
 
-gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
+gradle --no-daemon -p android-native :app:testDebugUnitTest :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
