@@ -97,7 +97,8 @@ export function createGscSeoPinnedHttpsTransport(): GscSeoPinnedHttpsTransport {
           servername: request.servername,
           rejectUnauthorized: true,
           agent: false,
-          lookup: createGscSeoPinnedLookup(request.address)
+          lookup: createGscSeoPinnedLookup(request.address),
+          signal: request.signal
         }, response => {
           const headers = normalizeHeaders(response.headers);
           const declaredLength = headers['content-length'];
