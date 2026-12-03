@@ -28,7 +28,10 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
   const [revisionHistory,setRevisionHistory]=useState<Array<{revisionNumber:number;createdAt:string}>>([]);
   const [revisionSaving,setRevisionSaving]=useState(false);
   const [editorialEvents,setEditorialEvents]=useState<EditorialEvent[]>([]);
-  const [editorialSaving,setEditorialSaving]=useState(false);\n  const [publishingPlatform,setPublishingPlatform]=useState<PublishingPlatform>('wordpress');\n  const [publishingPreflight,setPublishingPreflight]=useState<PublishingPreflight|null>(null);\n  const [preflightLoading,setPreflightLoading]=useState(false);
+  const [editorialSaving,setEditorialSaving]=useState(false);
+  const [publishingPlatform,setPublishingPlatform]=useState<PublishingPlatform>('wordpress');
+  const [publishingPreflight,setPublishingPreflight]=useState<PublishingPreflight|null>(null);
+  const [preflightLoading,setPreflightLoading]=useState(false);
   const [historyLoading,setHistoryLoading]=useState(true);
   const [draftLoading,setDraftLoading]=useState<string|null>(null);
   const [contentContext,setContentContext]=useState('');
