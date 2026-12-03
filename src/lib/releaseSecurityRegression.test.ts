@@ -57,6 +57,25 @@ test('shared emergency-stop recovery requires recent Firebase owner reauthentica
   assert.match(resume, /RESUME_JERRY_EXECUTION/);
 });
 
+test('emergency-stop recovery requires a fresh-authenticated one-time active-device signature', () => {
+  const start = server.indexOf("app.post('/api/security/emergency-stop'");
+  const end = server.indexOf("app.get('/api/security/contacts'", start);
+  const route = server.slice(start, end);
+  const resume = route.slice(route.indexOf("if (body.action === 'resume')"));
+  assert.match(resume, /getDeviceHttpRequestChallengeForUser/);
+  assert.match(resume, /verifyDeviceHttpRequestProof/);
+  assert.match(resume, /withConsumedDeviceHttpRequestChallenge/);
+  assert.match(resume, /challenge\.path === '\/api\/security\/emergency-stop'/);
+  assert.ok(resume.indexOf('hasRecentOwnerAuthentication') < resume.indexOf('verifyDeviceHttpRequestProof'));
+  assert.ok(resume.indexOf('verifyDeviceHttpRequestProof') < resume.indexOf('withConsumedDeviceHttpRequestChallenge'));
+  assert.match(resume, /already consumed, expired, or revoked/);
+  const challengeStart = server.indexOf("app.post('/api/memory/encrypted/challenge'");
+  const challengeEnd = server.indexOf('const executeEncryptedMemoryRequest', challengeStart);
+  const challengeRoute = server.slice(challengeStart, challengeEnd);
+  assert.doesNotMatch(challengeRoute, /requireExecutionEnabled/);
+  assert.match(challengeRoute, /isRecovery \? await createChallenge\(\) : await withSharedExecutionLease/);
+});
+
 test('trusted-device revocation requires recent owner authentication before signed execution', () => {
   const start = server.indexOf("app.post('/api/devices/:registrationId/revoke'");
   const end = server.indexOf("// Device enrollment is owner-scoped", start);
