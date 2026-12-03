@@ -382,30 +382,33 @@ async function startServer() {
         const objectId = randomUUID();
         const objectKey = `${storageOwnerPrefix(req.user!.uid)}${objectId}`;
         const fileName = sanitizeStorageFileName(req.header('x-jerry-file-name'));
-        const signed = createNeonStoragePresignedUrl({
-          method: 'PUT',
-          bucket: storageBucket,
-          objectKey,
-          contentType,
-          expiresInSeconds: 120,
+        await withSharedExecutionLease(async () => {
+          const signed = createNeonStoragePresignedUrl({
+            method: 'PUT',
+            bucket: storageBucket,
+            objectKey,
+            contentType,
+            expiresInSeconds: 120,
+          });
+          const uploaded = await fetch(signed.url, {
+            method: 'PUT',
+            headers: signed.headers,
+            body: new Uint8Array(req.body),
+            signal: AbortSignal.timeout(20_000),
+            redirect: 'error',
+          });
+          if (!uploaded.ok) {
+            res.status(502).json({ error: 'Private file storage rejected the upload.' });
+            return;
+          }
+          uploadedObjectKey = objectKey;
+          const metadata = await recordStorageObjectForUser(
+            req.user!.uid,
+            req.user!.email ?? 'owner@jerry.local',
+            { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
+          );
+          res.status(201).json({ ...metadata, stored: true });
         });
-        const uploaded = await fetch(signed.url, {
-          method: 'PUT',
-          headers: signed.headers,
-          body: new Uint8Array(req.body),
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!uploaded.ok) {
-          res.status(502).json({ error: 'Private file storage rejected the upload.' });
-          return;
-        }
-        uploadedObjectKey = objectKey;
-        const metadata = await recordStorageObjectForUser(
-          req.user!.uid,
-          req.user!.email ?? 'owner@jerry.local',
-          { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
-        );
-        res.status(201).json({ ...metadata, stored: true });
       } catch {
         if (uploadedObjectKey) {
           try {
