@@ -95,7 +95,7 @@ export function selectBrainSpecialist(message: string, task: ModelTask): BrainSp
 
   // Digital growth work has its own specialist so SEO and social strategy do not
   // disappear into generic business-development routing.
-  if (/\\b(seo|search engine optimization|social media|digital marketing|organic traffic|growth engine|content marketing|website ranking|google ranking|keyword strategy|content calendar)\\b/.test(value)) return SPECIALISTS.marketing_growth;
+  if (/\b(seo|search engine optimization|social media|digital marketing|organic traffic|growth engine|content marketing|website ranking|google ranking|keyword strategy|content calendar)\b/.test(value)) return SPECIALISTS.marketing_growth;
 
   // Business-building language is intentionally checked before generic revenue
   // analysis so "find a new revenue stream" is treated as opportunity discovery.
