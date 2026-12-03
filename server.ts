@@ -4330,8 +4330,7 @@ async function startServer() {
         archivedAt: null,
         metadata: {
           brainSpecialist: workforcePlan.specialist,
-          workforceRoutingStatus: workforcePlan.workforcePlan.status,
-          eligibleVerifiedAgentCount: workforcePlan.workforcePlan.eligibleAgentCount,
+          workforceRoutingStatusAtCreation: 'planning_only',
           workforceDispatchAllowed: false,
         },
         goalId: null,
