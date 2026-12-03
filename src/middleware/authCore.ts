@@ -31,3 +31,27 @@ export const createRequireAuth = (verifyIdToken: VerifyIdToken, policy: OwnerAut
       res.status(401).json({ error: 'Unauthorized: Invalid token' });
     }
   };
+
+
+/**
+ * Additional owner-only gate for especially sensitive controls. Unlike the
+ * general development auth policy, this always requires an explicitly
+ * configured owner UID and an already verified Firebase identity.
+ */
+export const createRequireConfiguredOwner = (policy: OwnerAuthPolicy = {}) =>
+  (req: AuthRequest, res: Response, next: NextFunction) => {
+    const ownerUid = policy.ownerUid?.trim();
+    if (!ownerUid) {
+      res.status(503).json({ error: 'Jerry owner authorization is not configured.' });
+      return;
+    }
+    if (!req.user?.uid) {
+      res.status(401).json({ error: 'A verified owner identity is required.' });
+      return;
+    }
+    if (req.user.uid !== ownerUid) {
+      res.status(403).json({ error: 'Forbidden: Only the configured Jerry owner may change emergency-stop state.' });
+      return;
+    }
+    next();
+  };
