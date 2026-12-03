@@ -1,6 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
-import { seoContentDraftRecords, seoContentDraftRevisions } from './schema.ts';
+import { seoContentDraftRecords, seoContentDraftRevisions, seoContentEditorialEvents } from './schema.ts';
 import { getOrCreateUser } from './users.ts';
 import type { SeoContentDraft } from '../lib/seoContentProduction.ts';
 
@@ -83,4 +83,49 @@ export async function getSeoContentDraftForUser(uid: string, email: string, draf
     .where(and(eq(seoContentDraftRecords.id, draftId), eq(seoContentDraftRecords.userId, user.id)))
     .limit(1);
   return row ? { id: row.id, createdAt: row.createdAt.toISOString(), draft: row.draftJson as SeoContentDraft } : null;
+}
+
+export type SeoEditorialAction = 'review_requested' | 'approved_for_publishing' | 'publication_authorized';
+export async function recordSeoEditorialActionForUser(
+ uid:string,email:string,actorUid:string,draftId:string,eventId:string,action:SeoEditorialAction,confirmation:string,
+):Promise<{draft:SeoContentDraft;event:{id:string;action:SeoEditorialAction;createdAt:string}}> {
+ const user=await getOrCreateUser(uid,email);
+ return db.transaction(async tx=>{
+  const [row]=await tx.select().from(seoContentDraftRecords)
+   .where(and(eq(seoContentDraftRecords.id,draftId),eq(seoContentDraftRecords.userId,user.id)))
+   .for('update').limit(1);
+  if(!row)throw new Error('SEO draft not found for this owner.');
+  const current=row.draftJson as SeoContentDraft;
+  let nextStatus:SeoContentDraft['status'];
+  if(action==='review_requested'){
+   if(current.status!=='draft'||current.qualityAssessment.readiness!=='reviewable')throw new Error('Only a draft that passes editorial checks can be submitted for owner review.');
+   if(confirmation!=='REQUEST_SEO_OWNER_REVIEW')throw new Error('Explicit review request confirmation is required.');
+   nextStatus='awaiting_owner_review';
+  } else if(action==='approved_for_publishing'){
+   if(current.status!=='awaiting_owner_review')throw new Error('Only a draft awaiting owner review can be approved.');
+   if(confirmation!=='APPROVE_SEO_CONTENT')throw new Error('Explicit owner approval confirmation is required.');
+   nextStatus='approved_for_publishing';
+  } else {
+   if(current.status!=='approved_for_publishing')throw new Error('Only an approved draft can receive publication authorization.');
+   if(confirmation!=='AUTHORIZE_SEO_PUBLICATION')throw new Error('Explicit publication authorization confirmation is required.');
+   nextStatus='publication_authorized';
+  }
+  const next={...current,status:nextStatus};
+  const [event]=await tx.insert(seoContentEditorialEvents).values({
+   id:eventId,draftId,userId:user.id,actorUid,eventType:action,
+   details:{from:current.status,to:nextStatus,confirmation},
+  }).returning();
+  await tx.update(seoContentDraftRecords).set({draftJson:next,title:next.article.title})
+   .where(and(eq(seoContentDraftRecords.id,draftId),eq(seoContentDraftRecords.userId,user.id)));
+  if(!event)throw new Error('Editorial audit event was not persisted.');
+  return {draft:next,event:{id:event.id,action,createdAt:event.createdAt.toISOString()}};
+ });
+}
+export async function listSeoEditorialEventsForUser(uid:string,email:string,draftId:string,limit=50){
+ if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new Error('Editorial event history limit must be 1–100.');
+ const user=await getOrCreateUser(uid,email);
+ const rows=await db.select().from(seoContentEditorialEvents)
+  .where(and(eq(seoContentEditorialEvents.draftId,draftId),eq(seoContentEditorialEvents.userId,user.id)))
+  .orderBy(desc(seoContentEditorialEvents.createdAt)).limit(limit);
+ return rows.map(row=>({id:row.id,action:row.eventType,actorUid:row.actorUid,revisionNumber:row.revisionNumber,details:row.details,createdAt:row.createdAt.toISOString()}));
 }
