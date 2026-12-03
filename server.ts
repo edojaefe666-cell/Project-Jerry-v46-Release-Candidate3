@@ -67,6 +67,7 @@ import {
   withConsumedDeviceHttpRequestChallenge,
 } from './src/db/deviceHttpRequestChallengeStore.ts';
 import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './src/lib/deviceHttpRequestProof.ts';
+import { issueEmergencyStopRecoveryAssertion } from './src/lib/emergencyStopRecoveryAssertion.ts';
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
@@ -1456,10 +1457,39 @@ async function startServer() {
           false,
           'Owner resumed execution with fresh authentication and active-device signature',
         );
+        // A server-signed assertion is an additional native-verification
+        // artifact only. Missing or invalid signing configuration never weakens
+        // the cloud stop gate and never clears the Android-local STOP latch.
+        let localRecoveryAssertion: string | null = null;
+        const recoveryPrivateKey = process.env.JERRY_EMERGENCY_STOP_RECOVERY_PRIVATE_KEY_PEM;
+        const recoveryKeyId = process.env.JERRY_EMERGENCY_STOP_RECOVERY_KEY_ID;
+        const recoveryIssuer = process.env.JERRY_EMERGENCY_STOP_RECOVERY_ISSUER;
+        const recoveryAudience = process.env.JERRY_EMERGENCY_STOP_RECOVERY_AUDIENCE;
+        if (recoveryPrivateKey && recoveryKeyId && recoveryIssuer && recoveryAudience && challenge) {
+          try {
+            localRecoveryAssertion = issueEmergencyStopRecoveryAssertion({
+              ownerUid: req.user!.uid,
+              deviceId: challenge.deviceId,
+              requestId: challenge.challengeId.replace(/-/g, '').toLowerCase(),
+              nonce: challenge.nonce,
+              stopEpoch: sharedControl.epoch,
+            }, {
+              privateKeyPem: recoveryPrivateKey,
+              keyId: recoveryKeyId,
+              issuer: recoveryIssuer,
+              audience: recoveryAudience,
+            }).assertion;
+          } catch {
+            // Cloud recovery is already committed; native local recovery stays
+            // unavailable unless a valid assertion can be issued and verified.
+            localRecoveryAssertion = null;
+          }
+        }
         const result = {
           ...control, sharedControl,
           hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
           executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+          localRecoveryAssertion,
         };
         res.setHeader('Cache-Control', 'no-store, private');
         res.setHeader('Pragma', 'no-cache');
