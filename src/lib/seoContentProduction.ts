@@ -13,7 +13,7 @@ export interface ProductionInput {
 export interface SeoContentDraft {
   topicId: string;
   primaryKeyword: string;
-  status: 'draft';
+  status: 'draft' | 'awaiting_owner_review' | 'approved_for_publishing' | 'publication_authorized';
   article: { title: string; h1: string; slug: string; metaTitle: string; metaDescription: string; markdown: string };
   socialVariants: Array<{ platform: ProductionPlatform; copy: string; suggestedHashtags: string[] }>;
   internalLinks: Array<{ url: string; label: string; reason: string }>;
