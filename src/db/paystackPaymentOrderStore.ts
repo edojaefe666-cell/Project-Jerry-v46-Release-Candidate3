@@ -600,7 +600,6 @@ export async function recordVerifiedPaystackRefund(input: {
   const evidenceSha256 = sha256(JSON.stringify({
     provider: 'paystack',
     refund,
-    signatureKeyId,
   }));
 
   const persisted = await inTransaction(async (client) => {
