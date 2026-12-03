@@ -73,6 +73,12 @@ test('rejects malformed bindings and invalid signing configuration', () => {
   assert.throws(() => issueEmergencyStopRecoveryAssertion({ ...input, requestId: 'not-a-request' }, config));
   assert.throws(() => issueEmergencyStopRecoveryAssertion({ ...input, deviceId: '../other-device-123' }, config));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, audience: 'browser' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'http://jerry.example' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://user@jerry.example' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example?mode=test' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example#fragment' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: 'https://jerry.example:99999' }));
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, issuer: ' https://jerry.example' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, keyId: 'bad key id' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, privateKeyPem: '' }));
   const other = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
