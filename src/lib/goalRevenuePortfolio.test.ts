@@ -76,7 +76,7 @@ test('joins goals, linked ventures, proposals and tasks without inventing goal r
   assert.equal(result.ownerLedger.verifiedSettledReceiptsUsd, 100);
   assert.equal(result.ownerLedger.pendingEventCount, 1);
   assert.match(result.forecastDisclaimer, /estimate/);
-  assert.match(result.attributionDisclaimer, /does not attribute receipts/);
+  assert.match(result.attributionDisclaimer, /unavailable until the owner-scoped journal attribution query is loaded/);
 });
 
 test('never combines venture forecasts with reconciled owner ledger receipts or profit', () => {
