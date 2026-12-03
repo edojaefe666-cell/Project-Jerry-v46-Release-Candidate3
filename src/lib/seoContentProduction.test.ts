@@ -36,3 +36,8 @@ test('validator bounds context, platforms and outline',()=>{
  assert.equal(validateSeoContentProduction({...input,platforms:['linkedin','x','facebook','instagram','x']}).ok,false);
  assert.equal(validateSeoContentProduction({...input,brief:{...input.brief,outline:[]}}).ok,false);
 });
+
+test('slug generation preserves Arabic and other Unicode letters',()=>{
+ const result=produceSeoContentDraft({...input,topic:{...input.topic,title:'تصميم مواقع الأعمال الصغيرة'}});
+ assert.match(result.article.slug,/^تصميم-مواقع-الأعمال-الصغيرة$/);
+});
