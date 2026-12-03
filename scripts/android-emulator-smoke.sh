@@ -19,6 +19,31 @@ done
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
 test "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
 
+# Credential-encrypted Android storage is unavailable until the primary
+# emulator user is unlocked. Explicitly dismiss the emulator keyguard before
+# running Keystore/SharedPreferences instrumentation; do not change app storage
+# semantics merely to accommodate a locked test device.
+adb_safe shell input keyevent 82 || true
+adb_safe shell wm dismiss-keyguard || true
+adb_safe shell input keyevent 66 || true
+user_unlocked=false
+for attempt in $(seq 1 30); do
+  user_state="$(adb_safe shell dumpsys user 2>/dev/null | tr -d '\\r' || true)"
+  if printf '%s\\n' "$user_state" | grep -q 'RUNNING_UNLOCKED'; then
+    user_unlocked=true
+    echo "Android primary user is unlocked (attempt $attempt)."
+    break
+  fi
+  echo "Waiting for Android primary user unlock (attempt $attempt/30)..."
+  sleep 2
+done
+if [[ "$user_unlocked" != "true" ]]; then
+  echo "Android primary user did not unlock; credential-encrypted storage tests cannot run."
+  adb_safe shell dumpsys user || true
+  adb_safe shell dumpsys window policy || true
+  exit 1
+fi
+
 # Probe the actual Package Manager operation rather than service check,
 # which is unreliable on some API 29 Google APIs emulator images.
 package_manager_ready=false
