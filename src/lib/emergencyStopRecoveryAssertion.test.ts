@@ -9,6 +9,7 @@ import {
 const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const config: EmergencyStopRecoverySigningConfig = {
   privateKeyPem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  publicKeyPem: pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
   keyId: 'jerry-recovery-test-key-v1',
   issuer: 'https://jerry.example',
   audience: 'com.projectjerry.android/emergency-stop-local-recovery',
@@ -54,6 +55,11 @@ test('rejects malformed bindings and invalid signing configuration', () => {
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, audience: 'browser' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, keyId: 'bad key id' }));
   assert.throws(() => issueEmergencyStopRecoveryAssertion(input, { ...config, privateKeyPem: '' }));
+  const other = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  assert.throws(() => issueEmergencyStopRecoveryAssertion(input, {
+    ...config,
+    publicKeyPem: other.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+  }), /does not match/);
 });
 
 test('rejects non-P-256 signing keys', () => {
