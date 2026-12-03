@@ -9,10 +9,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class EmergencyStopControllerTest {
-    @Before fun resetProcessStopLatchForIsolatedTest() {
-        EmergencyStopController(FakeStore("ACTIVE_V1"))
-            .resumeAfterOwnerReauthentication(true)
+    private lateinit var latch: EmergencyStopProcessLatch
+
+    @Before fun createIsolatedProcessLatch() {
+        latch = EmergencyStopProcessLatch()
     }
+
+    private fun controller(store: EmergencyStopStateStore) =
+        EmergencyStopController(store, latch)
 
     private class FakeStore(var value: String? = null) : EmergencyStopStateStore {
         var failReads = false
@@ -28,44 +32,63 @@ class EmergencyStopControllerTest {
     }
 
     @Test fun missingStateFailsClosed() {
-        val controller = EmergencyStopController(FakeStore())
-        assertTrue(controller.isStopped())
+        val stop = controller(FakeStore())
+        assertTrue(stop.isStopped())
         try {
-            controller.requireDispatchAllowed()
+            stop.requireDispatchAllowed()
             throw AssertionError("Dispatch should be blocked")
         } catch (_: EmergencyStopActiveException) { }
     }
 
     @Test fun unknownStateFailsClosed() {
-        assertTrue(EmergencyStopController(FakeStore("tampered")).isStopped())
+        assertTrue(controller(FakeStore("tampered")).isStopped())
     }
 
     @Test fun storageFailureFailsClosed() {
         val store = FakeStore("ACTIVE_V1").apply { failReads = true }
-        assertTrue(EmergencyStopController(store).isStopped())
+        assertTrue(controller(store).isStopped())
     }
 
     @Test fun engagePersistsStopAndBlocksDispatch() {
         val store = FakeStore("ACTIVE_V1")
-        val controller = EmergencyStopController(store)
-        controller.engage()
-        assertTrue(controller.isStopped())
+        val stop = controller(store)
+        stop.engage()
+        assertTrue(stop.isStopped())
         assertTrue(store.value == "STOPPED_V1")
     }
 
-    @Test fun ownerReauthenticationRequiredToResume() {
-        val store = FakeStore("STOPPED_V1")
-        val controller = EmergencyStopController(store)
-        assertFalse(controller.resumeAfterOwnerReauthentication(false))
-        assertTrue(controller.isStopped())
-        assertTrue(controller.resumeAfterOwnerReauthentication(true))
-        assertFalse(controller.isStopped())
-        controller.requireDispatchAllowed()
+    @Test fun noPublicResumePathExists() {
+        val stop = controller(FakeStore("STOPPED_V1"))
+        assertTrue(stop.isStopped())
+        try {
+            stop.withDispatchAllowed { throw AssertionError("Stopped dispatch must not run") }
+            throw AssertionError("Dispatch should be blocked")
+        } catch (_: EmergencyStopActiveException) { }
+    }
+
+    @Test fun stopLatchIsSharedAcrossControllersInSameProcess() {
+        val store = FakeStore("ACTIVE_V1")
+        controller(store).engage()
+        assertTrue(EmergencyStopController(store, latch).isStopped())
+    }
+
+    @Test fun failedStopPersistenceStillBlocksCurrentProcess() {
+        val store = FakeStore("ACTIVE_V1").apply { failWrites = true }
+        val stop = controller(store)
+        try {
+            stop.engage()
+            throw AssertionError("Persistence failure should be surfaced")
+        } catch (_: IllegalStateException) { }
+        assertTrue(stop.isStopped())
+        try {
+            stop.requireDispatchAllowed()
+            throw AssertionError("Dispatch should remain blocked")
+        } catch (_: EmergencyStopActiveException) { }
     }
 
     @Test fun stopWaitsForInFlightAtomicDispatchAndBlocksFollowingDispatch() {
         val store = FakeStore("ACTIVE_V1")
-        val controller = EmergencyStopController(store)
+        val stop = controller(store)
         val dispatchEntered = CountDownLatch(1)
         val allowDispatchToFinish = CountDownLatch(1)
         val stopFinished = CountDownLatch(1)
@@ -74,7 +97,7 @@ class EmergencyStopControllerTest {
 
         val dispatchThread = Thread {
             try {
-                controller.withDispatchAllowed {
+                stop.withDispatchAllowed {
                     dispatchEntered.countDown()
                     check(allowDispatchToFinish.await(2, TimeUnit.SECONDS))
                 }
@@ -87,7 +110,7 @@ class EmergencyStopControllerTest {
 
         val stopThread = Thread {
             stopStarted.countDown()
-            controller.engage()
+            stop.engage()
             stopFinished.countDown()
         }
         stopThread.start()
@@ -99,16 +122,16 @@ class EmergencyStopControllerTest {
         dispatchThread.join(2000)
         stopThread.join(2000)
         assertFalse(dispatchFailed.get())
-        assertTrue(controller.isStopped())
+        assertTrue(stop.isStopped())
         try {
-            controller.withDispatchAllowed { throw AssertionError("Stopped dispatch must not run") }
+            stop.withDispatchAllowed { throw AssertionError("Stopped dispatch must not run") }
             throw AssertionError("Dispatch should be blocked")
         } catch (_: EmergencyStopActiveException) { }
     }
 
-    @Test fun stopSurvivesControllerRecreation() {
+    @Test fun stopSurvivesControllerRecreationWhenStoreIsDurable() {
         val store = FakeStore("ACTIVE_V1")
-        EmergencyStopController(store).engage()
-        assertTrue(EmergencyStopController(store).isStopped())
+        controller(store).engage()
+        assertTrue(EmergencyStopController(store, EmergencyStopProcessLatch()).isStopped())
     }
 }
