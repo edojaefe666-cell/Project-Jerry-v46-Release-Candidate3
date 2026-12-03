@@ -2249,7 +2249,7 @@ async function startServer() {
       }).from(seoPublishingVaultRotationEvents).where(and(
         eq(seoPublishingVaultRotationEvents.rotationId, rotationId),
         eq(seoPublishingVaultRotationEvents.ownerUid, ownerUid),
-      )).orderBy(asc(seoPublishingVaultRotationEvents.createdAt)).limit(100);
+      )).orderBy(seoPublishingVaultRotationEvents.createdAt).limit(100);
       res.setHeader('Cache-Control', 'no-store');
       res.json({ events, appendOnly: true, tokenMaterialExposed: false });
     } catch {
