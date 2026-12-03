@@ -1465,7 +1465,8 @@ async function startServer() {
         const recoveryKeyId = process.env.JERRY_EMERGENCY_STOP_RECOVERY_KEY_ID;
         const recoveryIssuer = process.env.JERRY_EMERGENCY_STOP_RECOVERY_ISSUER;
         const recoveryAudience = process.env.JERRY_EMERGENCY_STOP_RECOVERY_AUDIENCE;
-        if (recoveryPrivateKey && recoveryKeyId && recoveryIssuer && recoveryAudience && challenge) {
+        const recoveryPublicKey = process.env.JERRY_EMERGENCY_STOP_RECOVERY_PUBLIC_KEY_PEM;
+        if (recoveryPrivateKey && recoveryPublicKey && recoveryKeyId && recoveryIssuer && recoveryAudience && challenge) {
           try {
             localRecoveryAssertion = issueEmergencyStopRecoveryAssertion({
               ownerUid: req.user!.uid,
@@ -1475,6 +1476,7 @@ async function startServer() {
               stopEpoch: sharedControl.epoch,
             }, {
               privateKeyPem: recoveryPrivateKey,
+              publicKeyPem: recoveryPublicKey,
               keyId: recoveryKeyId,
               issuer: recoveryIssuer,
               audience: recoveryAudience,
