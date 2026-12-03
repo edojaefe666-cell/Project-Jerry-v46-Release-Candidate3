@@ -383,7 +383,7 @@ export const seoPublishingConnections = pgTable('seo_publishing_connections', {
 export const seoPublishingTokenVaultRecords = pgTable('seo_publishing_token_vault_records', {
   reference: text('reference').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
-  ownerUid: text('owner_uid').notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
   platform: text('platform').notNull(),
   connectionId: text('connection_id').notNull(),
   envelope: jsonb('envelope').notNull(),
