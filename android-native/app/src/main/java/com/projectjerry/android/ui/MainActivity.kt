@@ -247,26 +247,38 @@ class MainActivity : AppCompatActivity() {
                     FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                         if (task.isSuccessful && !task.result.isNullOrBlank()) {
                             try {
-                                Voice.register(
-                                    accessToken,
-                                    Voice.RegistrationChannel.FCM,
-                                    task.result,
-                                    object : RegistrationListener {
-                                        override fun onRegistered(registeredAccessToken: String, fcmToken: String) {
-                                            getSharedPreferences(
-                                                com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
-                                                MODE_PRIVATE
-                                            ).edit().putBoolean(
-                                                com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
-                                                false
-                                            ).apply()
-                                            try {
-                                                replyProxy.postMessage(
-                                                    JSONObject().put("ok", true).put("requestId", requestId)
-                                                        .put("registered", true).toString()
-                                                )
-                                            } catch (_: Exception) { }
-                                        }
+                                emergencyStopController.withDispatchAllowed {
+                                    Voice.register(
+                                        accessToken,
+                                        Voice.RegistrationChannel.FCM,
+                                        task.result,
+                                        object : RegistrationListener {
+                                            override fun onRegistered(registeredAccessToken: String, fcmToken: String) {
+                                                try {
+                                                    emergencyStopController.withDispatchAllowed {
+                                                        getSharedPreferences(
+                                                            com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
+                                                            MODE_PRIVATE
+                                                        ).edit().putBoolean(
+                                                            com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
+                                                            false
+                                                        ).commit()
+                                                    }
+                                                    try {
+                                                        replyProxy.postMessage(
+                                                            JSONObject().put("ok", true).put("requestId", requestId)
+                                                                .put("registered", true).toString()
+                                                        )
+                                                    } catch (_: Exception) { }
+                                                } catch (_: EmergencyStopActiveException) {
+                                                    try {
+                                                        replyProxy.postMessage(
+                                                            JSONObject().put("ok", false).put("requestId", requestId)
+                                                                .put("error", "Jerry emergency stop is active; device registration remains disabled.").toString()
+                                                        )
+                                                    } catch (_: Exception) { }
+                                                }
+                                            }
 
                                         override fun onError(
                                             registrationException: RegistrationException,
@@ -281,7 +293,8 @@ class MainActivity : AppCompatActivity() {
                                             } catch (_: Exception) { }
                                         }
                                     }
-                                )
+                                    )
+                                }
                             } catch (_: Exception) {
                                 replyProxy.postMessage(
                                     JSONObject().put("ok", false).put("requestId", requestId)
