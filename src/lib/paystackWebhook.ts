@@ -50,7 +50,7 @@ export function parsePaystackSuccessfulCharge(rawBody: Buffer | Uint8Array): Pay
   return result;
 }
 
-export interface PaystackProcessedUsdRefund {
+export interface PaystackProcessedRefund {
   event: 'refund.processed';
   refundReference: string;
   transactionReference: string;
@@ -65,9 +65,9 @@ export interface PaystackProcessedUsdRefund {
  * decimal strings to preserve PostgreSQL bigint precision. NGN refunds must
  * not be linked to the USD reversal ledger without independently verified FX evidence.
  */
-export function parsePaystackProcessedUsdRefund(
+export function parsePaystackProcessedRefund(
   rawBody: Buffer | Uint8Array,
-): PaystackProcessedUsdRefund | null {
+): PaystackProcessedRefund | null {
   let value: any;
   try {
     value = JSON.parse(Buffer.from(rawBody).toString('utf8'));
