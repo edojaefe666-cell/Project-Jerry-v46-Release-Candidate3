@@ -3045,6 +3045,8 @@ async function startServer() {
           goalId: item.goalId,
           ventureId: item.ventureId,
           usdRevenue: item.usdRevenue,
+          grossUsdRevenue: item.grossUsdRevenue,
+          reversedUsdRevenue: item.reversedUsdRevenue,
         })),
       });
       res.setHeader('Cache-Control', 'no-store');
