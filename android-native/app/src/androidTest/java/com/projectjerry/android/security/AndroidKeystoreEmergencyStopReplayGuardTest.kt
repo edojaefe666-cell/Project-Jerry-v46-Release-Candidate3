@@ -19,6 +19,7 @@ class AndroidKeystoreEmergencyStopReplayGuardTest {
         val jti = "recoverytoken_1234567890"
         assertTrue(guard.consumeOnce(jti, now + 60))
         assertFalse(guard.consumeOnce(jti, now + 60))
+        assertFalse(AndroidKeystoreEmergencyStopReplayGuard(context).consumeOnce(jti, now + 60))
     }
 
     @Test fun rejectsExpiredAndOverlongReplayEntries() {
