@@ -96,16 +96,13 @@ export default function App() {
   const [backendProbeAttempt, setBackendProbeAttempt] = useState(0);
   const [workspaceLoadError, setWorkspaceLoadError] = useState(false);
   const autoSummaryTriggeredRef = useRef(false);
-  const pendingCloudEmergencyStop = useRef(false);
   const [cloudEmergencyStopStatus, setCloudEmergencyStopStatus] = useState<string | null>(null);
 
-  const synchronizeEmergencyStopToCloud = useCallback(async () => {
+  const synchronizeEmergencyStopToCloud = useCallback(async (): Promise<boolean> => {
     if (!idToken) {
-      pendingCloudEmergencyStop.current = true;
-      setCloudEmergencyStopStatus('Device stop is active. Sign in to synchronize the cloud emergency stop.');
-      return;
+      setCloudEmergencyStopStatus('Device stop is active. Sign in, then use RETRY CLOUD STOP to synchronize the cloud control.');
+      return false;
     }
-    pendingCloudEmergencyStop.current = false;
     try {
       const response = await apiFetch('/api/security/emergency-stop', {
         method: 'POST',
@@ -120,26 +117,32 @@ export default function App() {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'Cloud stop was not confirmed.');
       }
       setCloudEmergencyStopStatus('Cloud emergency stop confirmed. Android device stop remains engaged.');
+      return true;
     } catch (error) {
-      pendingCloudEmergencyStop.current = true;
       setCloudEmergencyStopStatus(error instanceof Error
         ? `Device stop is active, but cloud synchronization failed: ${error.message}`
         : 'Device stop is active, but cloud synchronization could not be confirmed.');
+      return false;
     }
   }, [idToken]);
 
   useEffect(() => {
-    const handleDeviceEmergencyStop = (event: Event) => {
-      const detail = (event as CustomEvent<{ stopped?: boolean }>).detail;
-      if (detail?.stopped === true) void synchronizeEmergencyStopToCloud();
+    const handleNativeEmergencyStopRequest = (event: Event) => {
+      const detail = (event as CustomEvent<{ requestId?: string }>).detail;
+      const requestId = detail?.requestId;
+      if (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/i.test(requestId)) return;
+      void synchronizeEmergencyStopToCloud().then((confirmed) => {
+        window.JerryNativeAuth?.postMessage(JSON.stringify({
+          type: 'emergencyStopCloudResult',
+          requestId,
+          ok: confirmed,
+          executionBlocked: confirmed,
+        }));
+      });
     };
-    window.addEventListener('jerry-emergency-stop', handleDeviceEmergencyStop);
-    return () => window.removeEventListener('jerry-emergency-stop', handleDeviceEmergencyStop);
+    window.addEventListener('jerry-native-emergency-stop-request', handleNativeEmergencyStopRequest);
+    return () => window.removeEventListener('jerry-native-emergency-stop-request', handleNativeEmergencyStopRequest);
   }, [synchronizeEmergencyStopToCloud]);
-
-  useEffect(() => {
-    if (idToken && pendingCloudEmergencyStop.current) void synchronizeEmergencyStopToCloud();
-  }, [idToken, synchronizeEmergencyStopToCloud]);
 
   useEffect(() => {
     let active = true;
