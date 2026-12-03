@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, ClipboardList, FileSearch, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ClipboardList, FileSearch, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import type { SeoPageAudit } from '../lib/seoGrowthEngine';
 
