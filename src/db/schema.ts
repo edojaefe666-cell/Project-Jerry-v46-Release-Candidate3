@@ -356,6 +356,7 @@ export const seoPublishingOAuthStates = pgTable('seo_publishing_oauth_states', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  connectionRecordedAt: timestamp('connection_recorded_at', { withTimezone: true }),
 }, (table) => ({
   ownerExpiryIndex: index('seo_publishing_oauth_states_owner_expiry_idx').on(table.userId, table.expiresAt),
 }));
