@@ -56,6 +56,7 @@ test('shared emergency-stop recovery requires recent Firebase owner reauthentica
 });
 
 test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
+  assert.match(androidMainActivity, /callToDisconnect\?\.disconnect\(\)/);
   assert.match(androidMainActivity, /PendingJerryCallInvites\.drainAll\(\)\.forEach/);
   assert.match(androidMainActivity, /invite\.reject\(applicationContext\)/);
   assert.match(androidMainActivity, /emergencyStopController\.withDispatchAllowed\s*\{\s*val call = invite\.accept/s);
