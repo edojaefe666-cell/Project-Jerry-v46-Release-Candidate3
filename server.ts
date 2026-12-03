@@ -4333,15 +4333,23 @@ async function startServer() {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
       ? req.body as Record<string, unknown>
       : {};
-    const allowedFields = new Set(['title', 'description', 'kind', 'priority']);
+    const allowedFields = new Set(['title', 'description', 'kind', 'priority', 'dependencyTaskIds']);
     if (Object.keys(body).some((key) => !allowedFields.has(key))) {
-      res.status(400).json({ error: 'Only title, description, kind and priority are accepted.' });
+      res.status(400).json({ error: 'Only title, description, kind, priority and dependencyTaskIds are accepted.' });
       return;
     }
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const description = typeof body.description === 'string' ? body.description.trim() : '';
     const kind = body.kind;
     const priority = body.priority === undefined ? 3 : body.priority;
+    const dependencyTaskIds = body.dependencyTaskIds === undefined ? [] : body.dependencyTaskIds;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!Array.isArray(dependencyTaskIds) || dependencyTaskIds.length > 50 ||
+        dependencyTaskIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
+        new Set(dependencyTaskIds).size !== dependencyTaskIds.length) {
+      res.status(400).json({ error: 'dependencyTaskIds must contain up to 50 unique task UUIDs.' });
+      return;
+    }
     const idempotencyHeader = req.headers['idempotency-key'];
     const idempotencyKey = typeof idempotencyHeader === 'string' ? idempotencyHeader.trim() : '';
     if (!title || title.length > 160 || description.length > 4000 ||
@@ -4395,7 +4403,7 @@ async function startServer() {
         priority: Number(priority) as 1 | 2 | 3 | 4 | 5,
         assignedEngineId: null,
         assignedAgentId: null,
-        dependencyTaskIds: [],
+        dependencyTaskIds: dependencyTaskIds as UUID[],
         idempotencyKey,
         attemptCount: 0,
         maxAttempts: 3,
@@ -4415,7 +4423,12 @@ async function startServer() {
         },
         failure: null,
       };
-      const persisted = await taskRepository.create(task);
+      let persisted = await taskRepository.create(task);
+      if (persisted.id === task.id && dependencyTaskIds.length > 0) {
+        persisted = await taskRepository.setDependencies(
+          persisted.id, tenantId, dependencyTaskIds as UUID[], persisted.version, tenantId,
+        );
+      }
       res.status(200).json({
         task: persisted,
         workforcePlan: workforcePlan.workforcePlan,
