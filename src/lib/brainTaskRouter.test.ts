@@ -14,6 +14,14 @@ test('routes implementation and debugging requests to coding models', () => {
   assert.equal(inferBrainTask('Debug this TypeScript error'), 'coding');
 });
 
+test('routes digital growth engine work to planning models', () => {
+  for (const message of [
+    'Build an SEO and social media growth engine',
+    'Improve Google ranking with organic traffic',
+    'Create a content marketing calendar',
+  ]) assert.equal(inferBrainTask(message), 'planning', message);
+});
+
 test('routes goal and execution roadmaps to planning models', () => {
   assert.equal(inferBrainTask('Create a roadmap with milestones'), 'planning');
   assert.equal(inferBrainTask('Plan the next steps for this goal'), 'planning');
