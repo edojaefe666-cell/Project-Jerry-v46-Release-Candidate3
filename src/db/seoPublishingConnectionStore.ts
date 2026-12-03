@@ -1,6 +1,11 @@
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { db } from './index.ts';
+import {
+  normalizeSeoPublishingScopes,
+  validateSeoPublishingSiteIdentifier,
+  validateSeoPublishingVaultReference,
+} from '../lib/seoPublishingConnectionPolicy.ts';
 import { getOrCreateUser } from './users.ts';
 import {
   seoPublishingConnections,
@@ -23,22 +28,6 @@ export interface StoredSeoPublishingConnection {
   createdAt: string;
   updatedAt: string;
   revokedAt: string | null;
-}
-
-function safeSiteIdentifier(value: string): string {
-  const site = value.trim();
-  if (!site || site.length > 512 || /[\u0000-\u001f\u007f]/.test(site)) {
-    throw new Error('A bounded provider site/account identifier is required.');
-  }
-  return site;
-}
-
-function safeScopes(scopes: string[]): string[] {
-  if (!Array.isArray(scopes) || scopes.length > 100 ||
-      scopes.some(scope => typeof scope !== 'string' || !/^[a-zA-Z0-9:_./-]{1,128}$/.test(scope))) {
-    throw new Error('Provider scopes must be a bounded list of valid scope identifiers.');
-  }
-  return [...new Set(scopes)].sort();
 }
 
 export async function issueSeoPublishingOAuthStateForUser(
@@ -69,7 +58,8 @@ export async function consumeSeoPublishingOAuthStateForUser(
   uid: string, email: string, state: string, platform: SeoPublishingOAuthPlatform, redirectUri: string,
 ): Promise<boolean> {
   const user = await getOrCreateUser(uid, email);
-  const stateHash = (await import('node:crypto')).createHash('sha256').update(state, 'utf8').digest('hex');
+  if (typeof state !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(state)) return false;
+  const stateHash = createHash('sha256').update(state, 'utf8').digest('hex');
   const now = new Date();
   return db.transaction(async tx => {
     const rows = await tx.update(seoPublishingOAuthStates)
@@ -101,12 +91,9 @@ export async function recordSeoPublishingConnectionForUser(
   },
 ): Promise<StoredSeoPublishingConnection> {
   if (!/^[-a-zA-Z0-9_]{8,128}$/.test(input.id)) throw new Error('Invalid connection identifier.');
-  const siteIdentifier = safeSiteIdentifier(input.siteIdentifier);
-  const scopes = safeScopes(input.grantedScopes);
-  const vaultRef = input.tokenVaultReference.trim();
-  if (!/^vault:[a-zA-Z0-9/_:.@-]{8,512}$/.test(vaultRef)) {
-    throw new Error('A secure token-vault reference is required; raw provider tokens are never accepted.');
-  }
+  const siteIdentifier = validateSeoPublishingSiteIdentifier(input.siteIdentifier);
+  const scopes = normalizeSeoPublishingScopes(input.grantedScopes);
+  const vaultRef = validateSeoPublishingVaultReference(input.tokenVaultReference);
   const user = await getOrCreateUser(uid, email);
   const now = new Date();
   return db.transaction(async tx => {
