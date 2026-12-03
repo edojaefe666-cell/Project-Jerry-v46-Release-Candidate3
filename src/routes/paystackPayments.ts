@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { initializePaystackTransaction } from '../lib/paystackPaymentInitialization.ts';
 import { parsePaystackSuccessfulCharge, verifyPaystackSigningSecret, verifyPaystackTransaction } from '../lib/paystackWebhook.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { withSharedExecutionLease } from '../db/executionControl.ts';
 import {
   createPaystackPaymentOrder,
   getPaystackPaymentOrder,
@@ -67,12 +68,14 @@ paystackPaymentsRouter.post('/orders/:orderId/initialize', requireAuth, async (r
       req.user!.uid,
       req.params.orderId,
     );
-    const checkout = await initializePaystackTransaction({
+    // The shared row lease serializes this external provider request with STOP.
+    // If STOP is already engaged, admission fails before Paystack is contacted.
+    const checkout = await withSharedExecutionLease(() => initializePaystackTransaction({
       amountKobo: prepared.order.amountMinor,
       email: prepared.email,
       reference: prepared.order.providerReference,
       secretKey,
-    });
+    }));
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
     res.status(200).json({
