@@ -151,6 +151,7 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
         refundId: verified.refundId,
         providerTransactionId: verified.providerTransactionId,
         amountMinor: verified.amountMinor,
+        originalTransactionAmountMinor: verified.originalTransactionAmountMinor,
         currency: verified.currency,
       });
       await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
