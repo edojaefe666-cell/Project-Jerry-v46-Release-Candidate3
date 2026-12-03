@@ -57,6 +57,20 @@ test('shared emergency-stop recovery requires recent Firebase owner reauthentica
   assert.match(resume, /RESUME_JERRY_EXECUTION/);
 });
 
+test('trusted-device revocation requires recent owner authentication before signed execution', () => {
+  const start = server.indexOf("app.post('/api/devices/:registrationId/revoke'");
+  const end = server.indexOf("// Device enrollment is owner-scoped", start);
+  const route = server.slice(start, end);
+  const freshAuth = route.indexOf('hasRecentOwnerAuthentication(req.user?.auth_time)');
+  const signedProof = route.indexOf('getDeviceHttpRequestChallengeForUser');
+  const execute = route.indexOf('executeEncryptedMemoryRequest(req, res');
+  assert.ok(freshAuth >= 0, 'revocation must require recent Firebase owner authentication');
+  assert.ok(signedProof > freshAuth, 'fresh authentication must precede trusted-device proof processing');
+  assert.ok(execute > signedProof, 'signed device proof must be checked before revocation executes');
+  assert.match(route, /status\(401\)/);
+  assert.match(route, /last active owner device/);
+});
+
 test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
   assert.match(androidMainActivity, /callToDisconnect\?\.disconnect\(\)/);
   assert.match(androidMainActivity, /PendingJerryCallInvites\.drainAll\(\)\.forEach/);
