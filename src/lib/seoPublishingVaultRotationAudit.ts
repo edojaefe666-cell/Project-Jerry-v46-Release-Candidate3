@@ -35,3 +35,50 @@ export function assessSeoPublishingVaultRotationReconciliation(
   }
   return { complete: true, reasonCode: 'verified' };
 }
+
+
+export interface SeoPublishingVaultRotationRetryInput {
+  status: 'running' | 'completed' | 'failed';
+  updatedAtMs: number;
+  nowMs: number;
+  targetKeyVersion: number;
+  availableKeyVersions: number[];
+  minimumIdleMs?: number;
+}
+
+export interface SeoPublishingVaultRotationRetryAssessment {
+  eligible: boolean;
+  reasonCode: 'eligible' | 'already_completed' | 'not_resumable' | 'not_interrupted' | 'target_key_unavailable' | 'invalid_retry_metadata';
+  targetKeyVersion: number | null;
+}
+
+/**
+ * Recovery never selects or changes a key version. A running rotation is
+ * considered interrupted only after the idle threshold; the exact persisted
+ * target key must still be available before a retry can be authorized.
+ */
+export function assessSeoPublishingVaultRotationRetry(
+  input: SeoPublishingVaultRotationRetryInput,
+): SeoPublishingVaultRotationRetryAssessment {
+  const threshold = input.minimumIdleMs ?? 120_000;
+  if (!Number.isSafeInteger(input.updatedAtMs) || !Number.isSafeInteger(input.nowMs) ||
+      !Number.isSafeInteger(input.targetKeyVersion) || input.targetKeyVersion < 1 ||
+      !Number.isSafeInteger(threshold) || threshold < 1 ||
+      !Array.isArray(input.availableKeyVersions) ||
+      input.availableKeyVersions.some(version => !Number.isSafeInteger(version) || version < 1)) {
+    return { eligible: false, reasonCode: 'invalid_retry_metadata', targetKeyVersion: null };
+  }
+  if (input.status === 'completed') {
+    return { eligible: false, reasonCode: 'already_completed', targetKeyVersion: input.targetKeyVersion };
+  }
+  if (input.status !== 'running') {
+    return { eligible: false, reasonCode: 'not_resumable', targetKeyVersion: input.targetKeyVersion };
+  }
+  if (input.nowMs < input.updatedAtMs || input.nowMs - input.updatedAtMs < threshold) {
+    return { eligible: false, reasonCode: 'not_interrupted', targetKeyVersion: input.targetKeyVersion };
+  }
+  if (!input.availableKeyVersions.includes(input.targetKeyVersion)) {
+    return { eligible: false, reasonCode: 'target_key_unavailable', targetKeyVersion: input.targetKeyVersion };
+  }
+  return { eligible: true, reasonCode: 'eligible', targetKeyVersion: input.targetKeyVersion };
+}
