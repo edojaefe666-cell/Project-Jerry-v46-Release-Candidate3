@@ -3,6 +3,7 @@ import { AlertTriangle, ClipboardList, FileSearch, Loader2, RefreshCw, ShieldChe
 import { apiFetch } from '../lib/apiClient';
 import type { SeoPageAudit } from '../lib/seoGrowthEngine';
 import type { KeywordResearchResult } from '../lib/seoKeywordResearch';
+import { SeoContentCalendarPanel } from './SeoContentCalendarPanel';
 
 type AuditResponse = {
   audit: SeoPageAudit;
@@ -209,6 +210,8 @@ export function SeoGrowthConsole() {
           <ul className="list-disc space-y-1 pl-5 text-[11px] text-amber-800">{keywordResult.limitations.map(item => <li key={item}>{item}</li>)}</ul>
         </>}
       </section>
+
+      {keywordResult && <SeoContentCalendarPanel briefs={keywordResult.briefs} />}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-7">
