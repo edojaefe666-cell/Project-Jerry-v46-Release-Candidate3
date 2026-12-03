@@ -2,7 +2,7 @@ import { and, asc, eq, gt } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import { getOrCreateUser } from './users.ts';
-import { seoPublishingTokenVaultRecords, seoPublishingVaultRotations } from './schema.ts';
+import { users, seoPublishingTokenVaultRecords, seoPublishingVaultRotations } from './schema.ts';
 import {
   reencryptSeoPublishingTokenEnvelope,
   type SeoPublishingVaultKeyring,
