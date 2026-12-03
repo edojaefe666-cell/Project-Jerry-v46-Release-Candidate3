@@ -643,6 +643,13 @@ export async function recordVerifiedPaystackRefund(input: {
         FOR SHARE`,
       [receipt.user_id, idempotencyKey, refund.refundReference],
     );
+    if ((existing.rowCount ?? existing.rows.length) > 1) {
+      // The idempotency key and provider reference are independently unique
+      // in normal operation. If legacy/corrupt data makes them resolve to
+      // different rows, never select an arbitrary first match and report a
+      // successful replay; stop for explicit reconciliation instead.
+      throw new Error('Multiple existing Paystack refund records match this verified refund; manual review required.');
+    }
     if (existing.rowCount) {
       const row = existing.rows[0];
       const expectedStatus = refund.currency === 'USD' ? 'verified' : 'pending';
