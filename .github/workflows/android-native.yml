@@ -127,10 +127,11 @@ jobs:
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
-      # Publish compiled candidates even if the emulator smoke test fails, so
-      # a device-installable diagnostic build is not lost with the test result.
+      # Artifact storage quotas must not prevent the Android 10 emulator test.
+      # If GitHub storage is full, keep build outputs on the runner and continue.
       - name: Publish Android build candidates and SHA-256 checksums
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: jerry-android-candidates-${{ github.sha }}
@@ -143,8 +144,8 @@ jobs:
           retention-days: 14
 
       # The Android 10 system image needs a 7.4 GB userdata file. Free
-      # Gradle's downloaded caches after the APK artifact is safely uploaded,
-      # so the hosted runner has enough disk to create the emulator partition.
+      # Gradle's downloaded caches after the APK build, so the hosted runner
+      # has enough disk to create the emulator partition even if artifact upload is unavailable.
       - name: Free build caches for Android emulator
         run: |
           rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/wrapper/dists" "$HOME/.gradle/daemon"
