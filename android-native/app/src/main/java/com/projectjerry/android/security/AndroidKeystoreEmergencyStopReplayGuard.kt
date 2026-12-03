@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -16,18 +18,32 @@ class AndroidKeystoreEmergencyStopReplayGuard(context: Context) :
     EmergencyStopRecoveryAssertionVerifier.ReplayGuard {
 
     private val prefs = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    // The process monitor serializes threads; the OS file lock also serializes
+    // callers if the app ever hosts this guard from more than one process.
+    private val lockFile = File(context.noBackupFilesDir, LOCK_FILE)
 
     override fun consumeOnce(jti: String, expiresAt: Long): Boolean {
-        return synchronized(PROCESS_LOCK) { try {
-        val now = System.currentTimeMillis() / 1000L
-        if (!jti.matches(Regex("[A-Za-z0-9_-]{16,128}")) ||
-            expiresAt <= now || expiresAt > now + MAX_TTL_SECONDS) return false
-        val entries = readEntries() ?: return false
-        entries.entries.removeAll { it.value <= now }
-        if (entries.containsKey(jti) || entries.size >= MAX_ENTRIES) return false
-        entries[jti] = expiresAt
-        writeEntries(entries)
-        } catch (_: Exception) { false } }
+        return synchronized(PROCESS_LOCK) {
+            var stream: FileOutputStream? = null
+            var fileLock: java.nio.channels.FileLock? = null
+            try {
+                val now = System.currentTimeMillis() / 1000L
+                if (!jti.matches(Regex("[A-Za-z0-9_-]{16,128}")) ||
+                    expiresAt <= now || expiresAt > now + MAX_TTL_SECONDS) return false
+                stream = FileOutputStream(lockFile, true)
+                fileLock = stream.channel.lock()
+                val entries = readEntries() ?: return false
+                entries.entries.removeAll { it.value <= now }
+                if (entries.containsKey(jti) || entries.size >= MAX_ENTRIES) return false
+                entries[jti] = expiresAt
+                writeEntries(entries)
+            } catch (_: Exception) {
+                false
+            } finally {
+                try { fileLock?.release() } catch (_: Exception) { }
+                try { stream?.close() } catch (_: Exception) { }
+            }
+        }
     }
 
     private fun readEntries(): MutableMap<String, Long>? {
@@ -81,6 +97,7 @@ class AndroidKeystoreEmergencyStopReplayGuard(context: Context) :
     private companion object {
         val PROCESS_LOCK = Any()
         const val PREFERENCES = "jerry_emergency_stop_replay_v1"
+        const val LOCK_FILE = "jerry_emergency_stop_replay_v1.lock"
         const val STATE_KEY = "consumed_assertions"
         const val KEY_ALIAS = "jerry_emergency_stop_replay_aes_gcm_v1"
         const val IV_BYTES = 12
