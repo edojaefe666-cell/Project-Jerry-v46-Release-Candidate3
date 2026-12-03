@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   doublePrecision,
   integer,
   index,
@@ -75,6 +76,10 @@ export const ledgerTransactionAttributionAudit = pgTable('ledger_transaction_att
 }, (table) => ({
   ownerTransactionHistoryIndex: index('ledger_transaction_attribution_audit_owner_tx_idx')
     .on(table.userId, table.txRef, table.createdAt, table.id),
+  validAction: check('ledger_transaction_attribution_audit_action_check',
+    sql`${table.action} IN ('attributed','reassigned')`),
+  hasTarget: check('ledger_transaction_attribution_audit_target_check',
+    sql`${table.goalId} IS NOT NULL OR ${table.ventureId} IS NOT NULL`),
 }));
 
 export const idempotencyKeys = pgTable('idempotency_keys', {
