@@ -7,7 +7,8 @@ type CalendarItem = { id:string; date:string; platform:'website'|'linkedin'|'x'|
 type CalendarResponse = { calendar?: { items:CalendarItem[]; warnings:string[]; policy:{scheduledExternally:boolean;published:boolean;approvalRequired:boolean} }; error?:string };
 type SavedDraft = { id:string; createdAt:string; draft:SeoContentDraft };
 type DraftResponse = { draft?:SeoContentDraft; savedDraft?:SavedDraft; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
-type DraftHistoryResponse = { drafts?:SavedDraft[]; ownerScoped?:boolean; readOnly?:boolean; error?:string };\ntype RevisionResponse = { revision?:{revisionNumber:number;draft:SeoContentDraft}; revisions?:Array<{revisionNumber:number;createdAt:string}>; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
+type DraftHistoryResponse = { drafts?:SavedDraft[]; ownerScoped?:boolean; readOnly?:boolean; error?:string };
+type RevisionResponse = { revision?:{revisionNumber:number;draft:SeoContentDraft}; revisions?:Array<{revisionNumber:number;createdAt:string}>; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
 export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }) {
   const [startDate,setStartDate]=useState(()=>new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10));
   const [weeks,setWeeks]=useState<2|4>(2);
@@ -17,7 +18,10 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
   const [warnings,setWarnings]=useState<string[]>([]);
   const [drafts,setDrafts]=useState<Record<string,SeoContentDraft>>({});
   const [savedDrafts,setSavedDrafts]=useState<SavedDraft[]>([]);
-  const [selectedSavedDraftId,setSelectedSavedDraftId]=useState<string|null>(null);\n  const [editingMarkdown,setEditingMarkdown]=useState('');\n  const [revisionHistory,setRevisionHistory]=useState<Array<{revisionNumber:number;createdAt:string}>>([]);\n  const [revisionSaving,setRevisionSaving]=useState(false);
+  const [selectedSavedDraftId,setSelectedSavedDraftId]=useState<string|null>(null);
+  const [editingMarkdown,setEditingMarkdown]=useState('');
+  const [revisionHistory,setRevisionHistory]=useState<Array<{revisionNumber:number;createdAt:string}>>([]);
+  const [revisionSaving,setRevisionSaving]=useState(false);
   const [historyLoading,setHistoryLoading]=useState(true);
   const [draftLoading,setDraftLoading]=useState<string|null>(null);
   const [contentContext,setContentContext]=useState('');
