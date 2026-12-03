@@ -207,6 +207,8 @@ export interface VerifiedProviderRevenueAttributionRow {
   provider: string;
   currency: string;
   sourceAmountMinor: number;
+  grossUsdRevenue: number;
+  reversedUsdRevenue: number;
   usdRevenue: number;
   verifiedAt: string;
   evidenceReference: string;
@@ -227,7 +229,7 @@ export async function listVerifiedProviderRevenueEventsForUser(input: {
     const result = await client.query(
       `SELECT event.id::text AS financial_event_id,event.source,event.currency,
               event.amount_minor::text,event.usd_amount_minor::text,event.verified_at,
-              event.evidence_reference,latest.goal_id,latest.venture_id,latest.id::text AS audit_id,
+              event.evidence_reference,latest.goal_id,latest.venture_id,latest.id::text AS audit_id,\n              COALESCE(reversals.reversed_minor,'0') AS reversed_minor,
               CASE WHEN event.currency='USD' THEN true
                    WHEN event.currency='NGN' AND event.source='paystack'
                      AND fx.id IS NOT NULL AND source_event.id IS NOT NULL
@@ -245,7 +247,7 @@ export async function listVerifiedProviderRevenueEventsForUser(input: {
             WHERE audit.user_id=event.user_id AND audit.financial_event_id=event.id
             ORDER BY audit.created_at DESC,audit.id DESC LIMIT 1
          ) latest ON true
-         LEFT JOIN jerry_fx_valuation_evidence fx
+         LEFT JOIN LATERAL (\n           SELECT COALESCE(SUM(link.amount_minor),0)::text AS reversed_minor\n             FROM jerry_business_financial_event_reversals link\n            WHERE link.user_id=event.user_id AND link.receipt_event_id=event.id\n              AND link.provider=event.source AND link.currency='USD'\n         ) reversals ON true\n         LEFT JOIN jerry_fx_valuation_evidence fx
            ON event.currency='NGN'
           AND fx.user_id=event.user_id
           AND fx.id=event.metadata->>'fxValuationEvidenceId'
@@ -276,18 +278,16 @@ export async function listVerifiedProviderRevenueEventsForUser(input: {
          ORDER BY event.verified_at DESC,event.id DESC`,
       [user.id],
     );
-    const rows = result.rows.map(row => ({
-      financialEventId: String(row.financial_event_id),
+    const rows = result.rows.map(row => {\n      const grossMinor = BigInt(safeMinor(row.usd_amount_minor, 'verified USD valuation'));\n      const reversedMinor = BigInt(String(row.reversed_minor ?? '0'));\n      if (reversedMinor < 0n || reversedMinor > grossMinor) {\n        throw new Error('Verified provider reversals exceed the original receipt.');\n      }\n      return ({\n      financialEventId: String(row.financial_event_id),
       provider: String(row.source),
       currency: String(row.currency),
       sourceAmountMinor: safeMinor(row.amount_minor, 'provider receipt'),
-      usdRevenue: safeMinor(row.usd_amount_minor, 'verified USD valuation') / 100,
+      grossUsdRevenue: Number(grossMinor) / 100,\n      reversedUsdRevenue: Number(reversedMinor) / 100,\n      usdRevenue: Number(grossMinor - reversedMinor) / 100,
       verifiedAt: new Date(row.verified_at).toISOString(),
       evidenceReference: String(row.evidence_reference),
       goalId: row.goal_id == null ? null : String(row.goal_id),
       ventureId: row.venture_id == null ? null : String(row.venture_id),
-      auditId: row.audit_id == null ? null : String(row.audit_id),
-    }));
+      auditId: row.audit_id == null ? null : String(row.audit_id),\n    });\n    });
     await client.query('COMMIT');
     return rows;
   } catch (error) {
