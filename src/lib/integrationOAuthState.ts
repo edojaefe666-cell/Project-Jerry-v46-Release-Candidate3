@@ -2,8 +2,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IntegrationCredentialContext, IntegrationCredentialProvider } from './integrationCredentialCrypto.ts';
 
 export const OAUTH_READ_ONLY_SCOPES: Partial<Record<IntegrationCredentialProvider, readonly string[]>> = {
-  google_search_console: ['https://www.googleapis.com/auth/webmasters.readonly'],
-  google_analytics: ['https://www.googleapis.com/auth/analytics.readonly'],
+  google_search_console: ['https://www.googleapis.com/auth/webmasters.readonly', 'openid'],
+  google_analytics: ['https://www.googleapis.com/auth/analytics.readonly', 'openid'],
 };
 
 export interface OAuthPkceMaterial {
