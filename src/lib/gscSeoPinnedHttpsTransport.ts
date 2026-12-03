@@ -1,4 +1,5 @@
 import https from 'node:https';
+import type { IncomingHttpHeaders } from 'node:http';
 import { isIP, type LookupFunction } from 'node:net';
 import {
   isGscSeoPublicAddress
@@ -30,7 +31,7 @@ export function createGscSeoPinnedLookup(address: string): LookupFunction {
 }
 
 function normalizeHeaders(
-  headers: typeof import('node:http').IncomingMessage.prototype.headers
+  headers: IncomingHttpHeaders
 ): Record<string, string | undefined> {
   const normalized: Record<string, string | undefined> = {};
   for (const [name, value] of Object.entries(headers)) {
