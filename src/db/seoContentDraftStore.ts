@@ -3,6 +3,7 @@ import { db } from './index.ts';
 import { seoContentDraftRecords, seoContentDraftRevisions, seoContentEditorialEvents } from './schema.ts';
 import { getOrCreateUser } from './users.ts';
 import type { SeoContentDraft } from '../lib/seoContentProduction.ts';
+import { resolveSeoEditorialTransition, type SeoEditorialAction } from '../lib/seoEditorialWorkflow.ts';
 
 export type StoredSeoContentDraft = { id: string; createdAt: string; draft: SeoContentDraft };
 
@@ -90,7 +91,6 @@ export async function getSeoContentDraftForUser(uid: string, email: string, draf
   return row ? { id: row.id, createdAt: row.createdAt.toISOString(), draft: row.draftJson as SeoContentDraft } : null;
 }
 
-export type SeoEditorialAction = 'review_requested' | 'approved_for_publishing' | 'publication_authorized';
 export async function recordSeoEditorialActionForUser(
  uid:string,email:string,actorUid:string,draftId:string,eventId:string,action:SeoEditorialAction,confirmation:string,
 ):Promise<{draft:SeoContentDraft;event:{id:string;action:SeoEditorialAction;createdAt:string}}> {
@@ -101,20 +101,9 @@ export async function recordSeoEditorialActionForUser(
    .for('update').limit(1);
   if(!row)throw new Error('SEO draft not found for this owner.');
   const current=row.draftJson as SeoContentDraft;
-  let nextStatus:SeoContentDraft['status'];
-  if(action==='review_requested'){
-   if(current.status!=='draft'||current.qualityAssessment.readiness!=='reviewable')throw new Error('Only a draft that passes editorial checks can be submitted for owner review.');
-   if(confirmation!=='REQUEST_SEO_OWNER_REVIEW')throw new Error('Explicit review request confirmation is required.');
-   nextStatus='awaiting_owner_review';
-  } else if(action==='approved_for_publishing'){
-   if(current.status!=='awaiting_owner_review')throw new Error('Only a draft awaiting owner review can be approved.');
-   if(confirmation!=='APPROVE_SEO_CONTENT')throw new Error('Explicit owner approval confirmation is required.');
-   nextStatus='approved_for_publishing';
-  } else {
-   if(current.status!=='approved_for_publishing')throw new Error('Only an approved draft can receive publication authorization.');
-   if(confirmation!=='AUTHORIZE_SEO_PUBLICATION')throw new Error('Explicit publication authorization confirmation is required.');
-   nextStatus='publication_authorized';
-  }
+  const transition=resolveSeoEditorialTransition(current.status,current.qualityAssessment.readiness,action,confirmation);
+  if(!transition.ok)throw new Error(transition.error);
+  const nextStatus=transition.status;
   const next={...current,status:nextStatus};
   const [event]=await tx.insert(seoContentEditorialEvents).values({
    id:eventId,draftId,userId:user.id,actorUid,eventType:action,
