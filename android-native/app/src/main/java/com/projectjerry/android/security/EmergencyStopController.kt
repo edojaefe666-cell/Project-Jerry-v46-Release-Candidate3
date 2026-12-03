@@ -30,7 +30,7 @@ internal class EmergencyStopProcessLatch {
     }
 }
 
-class EmergencyStopController(
+class EmergencyStopController internal constructor(
     private val store: EmergencyStopStateStore,
     private val processLatch: EmergencyStopProcessLatch = EmergencyStopProcessLatch.shared
 ) {
