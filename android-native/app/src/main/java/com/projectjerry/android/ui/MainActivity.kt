@@ -3,13 +3,19 @@ package com.projectjerry.android.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import android.net.Uri
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -29,7 +35,11 @@ import androidx.webkit.JavaScriptReplyProxy
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.projectjerry.android.security.DeviceSigningKeyStore
+import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.EmergencyStopStatus
+import com.projectjerry.android.security.EncryptedEmergencyStopStore
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -38,6 +48,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
+    private lateinit var emergencyStopButton: Button
+    private val emergencyStopController by lazy {
+        EmergencyStopController(EncryptedEmergencyStopStore(applicationContext))
+    }
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val authRequestInProgress = AtomicBoolean(false)
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
@@ -56,6 +70,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun beginNativeGoogleSignIn() {
+        if (emergencyStopController.isBlocked()) {
+            dispatchNativeAuthError()
+            return
+        }
         if (isFinishing || isDestroyed || !authRequestInProgress.compareAndSet(false, true)) return
 
         val googleIdOption = GetGoogleIdOption.Builder()
@@ -128,6 +146,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "signDeviceApprovalChallenge" -> {
+                    emergencyStopController.requireExecutionAllowed()
                     val challenge = message.optJSONObject("challenge")
                         ?: throw IllegalArgumentException("Approval challenge is required.")
                     val targetRegistrationId = challenge.optString("targetRegistrationId")
@@ -268,7 +287,23 @@ class MainActivity : AppCompatActivity() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
-                ) = assetLoader.shouldInterceptRequest(request.url)
+                ): WebResourceResponse? {
+                    val uri = request.url
+                    val trustedLocalOrigin = uri.scheme == "https" &&
+                        uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
+                    if (trustedLocalOrigin) return assetLoader.shouldInterceptRequest(uri)
+                    if (emergencyStopController.isBlocked()) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            503,
+                            "Jerry emergency stop",
+                            mapOf("Cache-Control" to "no-store"),
+                            ByteArrayInputStream("Jerry emergency stop is engaged.".toByteArray(Charsets.UTF_8))
+                        )
+                    }
+                    return null
+                }
 
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
@@ -278,6 +313,7 @@ class MainActivity : AppCompatActivity() {
                     val trustedLocalOrigin = uri.scheme == "https" &&
                         uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
                     if (trustedLocalOrigin) return false
+                    if (emergencyStopController.isBlocked()) return true
                     if (uri.scheme == "https") {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
                     }
@@ -313,7 +349,13 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                     if (data == "signInWithGoogle") {
-                        runOnUiThread { beginNativeGoogleSignIn() }
+                        if (emergencyStopController.isBlocked()) {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
+                            )
+                        } else {
+                            runOnUiThread { beginNativeGoogleSignIn() }
+                        }
                     } else {
                         handleNativeDeviceSigningMessage(data, replyProxy)
                     }
@@ -322,8 +364,97 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        setContentView(webView)
+        val root = FrameLayout(this)
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        emergencyStopButton = Button(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { onEmergencyStopButtonPressed() }
+        }
+        val stopButtonLayout = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            val margin = dp(12)
+            setMargins(margin, margin, margin, margin)
+        }
+        root.addView(emergencyStopButton, stopButtonLayout)
+        setContentView(root)
+        refreshEmergencyStopButton()
         webView.loadUrl("https://localhost/public/index.html")
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** Native owner control remains available even when the web UI or network is unavailable. */
+    private fun onEmergencyStopButtonPressed() {
+        when (emergencyStopController.snapshot().status) {
+            EmergencyStopStatus.RUNNING -> {
+                try {
+                    emergencyStopController.engage("Owner pressed the native STOP JERRY control")
+                    Toast.makeText(this, "Jerry stopped. External app requests are blocked.", Toast.LENGTH_LONG).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified.", Toast.LENGTH_LONG).show()
+                }
+                refreshEmergencyStopButton()
+            }
+            EmergencyStopStatus.STOPPED -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Resume Jerry?")
+                    .setMessage("The emergency stop is active. Resume only if you are the owner and intend to re-enable Jerry's app connections and actions.")
+                    .setNegativeButton("Keep stopped") { dialog, _ -> dialog.dismiss() }
+                    .setPositiveButton("Resume Jerry") { dialog, _ ->
+                        dialog.dismiss()
+                        try {
+                            emergencyStopController.release(ownerConfirmed = true)
+                            Toast.makeText(this, "Jerry resumed by owner confirmation.", Toast.LENGTH_LONG).show()
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "Jerry remains locked. Stop state could not be safely released.", Toast.LENGTH_LONG).show()
+                        }
+                        refreshEmergencyStopButton()
+                    }
+                    .show()
+            }
+            EmergencyStopStatus.LOCKED -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Jerry is locked")
+                    .setMessage("The emergency-stop state cannot be verified. All app-originated remote requests remain blocked. Do not clear app data or reinstall until the owner recovery procedure is completed.")
+                    .setPositiveButton("Close", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun refreshEmergencyStopButton() {
+        if (!::emergencyStopButton.isInitialized) return
+        when (emergencyStopController.snapshot().status) {
+            EmergencyStopStatus.RUNNING -> {
+                emergencyStopButton.text = "STOP JERRY"
+                emergencyStopButton.setBackgroundColor(Color.rgb(176, 0, 32))
+                emergencyStopButton.isEnabled = true
+                emergencyStopButton.contentDescription = "Engage Jerry emergency stop"
+            }
+            EmergencyStopStatus.STOPPED -> {
+                emergencyStopButton.text = "JERRY STOPPED"
+                emergencyStopButton.setBackgroundColor(Color.rgb(92, 0, 16))
+                emergencyStopButton.isEnabled = true
+                emergencyStopButton.contentDescription = "Jerry is stopped. Tap for owner-confirmed resume."
+            }
+            EmergencyStopStatus.LOCKED -> {
+                emergencyStopButton.text = "JERRY LOCKED"
+                emergencyStopButton.setBackgroundColor(Color.DKGRAY)
+                emergencyStopButton.isEnabled = true
+                emergencyStopButton.contentDescription = "Jerry is locked because emergency-stop state cannot be verified."
+            }
+        }
     }
 
     override fun onDestroy() {
