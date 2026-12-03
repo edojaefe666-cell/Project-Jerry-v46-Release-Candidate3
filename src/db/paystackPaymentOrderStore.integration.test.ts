@@ -74,3 +74,106 @@ test('Paystack payment orders persist and remain isolated between owners', {
     await pool.end();
   }
 });
+
+
+test('Paystack processed refunds persist immutable owner evidence and link only verified USD reversals', {
+  skip: !enabled ? 'Requires a disposable PostgreSQL database with Jerry migrations applied.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(/test|tenant/i.test(process.env.SQL_DB_NAME ?? ''));
+  const { createPool } = await import('./index.ts');
+  const { recordVerifiedPaystackRefund } = await import('./paystackPaymentOrderStore.ts');
+  const pool = createPool();
+  const suffix = randomUUID();
+  const owner = { uid: `paystack-refund-${suffix}`, email: `paystack-refund-${suffix}@example.invalid` };
+  const usdReceiptId = randomUUID();
+  const ngnReceiptId = randomUUID();
+  const refundIds = [201, 202, 203];
+  const transactionIds = [81001, 81002];
+  try {
+    await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [owner.uid, owner.email]);
+    const user = await pool.query('SELECT id FROM users WHERE uid=$1', [owner.uid]);
+    const userId = user.rows[0].id;
+    const usdReference = `TX-USD-${suffix}`;
+    const ngnReference = `TX-NGN-${suffix}`;
+    await pool.query(
+      `INSERT INTO jerry_business_financial_events
+        (id,user_id,event_type,status,amount_minor,currency,usd_amount_minor,occurred_at,verified_at,
+         source,provider_reference,evidence_reference,evidence_sha256,idempotency_key,metadata)
+       VALUES
+        ($1,$2,'receipt','verified',10000,'USD',10000,now(),now(),'paystack',$3,$4,repeat('a',64),$5,$6::jsonb),
+        ($7,$2,'receipt','pending',200000,'NGN',NULL,now(),NULL,'paystack',$8,$9,repeat('b',64),$10,$11::jsonb)`,
+      [usdReceiptId,userId,usdReference,`test://${usdReference}`,`paystack:settlement:${transactionIds[0]}`,
+       JSON.stringify({ providerTransactionId: transactionIds[0] }),
+       ngnReceiptId,ngnReference,`test://${ngnReference}`,`paystack:settlement:${transactionIds[1]}`,
+       JSON.stringify({ providerTransactionId: transactionIds[1] })],
+    );
+
+    const usdRefund = {
+      refundReference: `RF-USD-${suffix}`, transactionReference: usdReference,
+      refundId: refundIds[0], providerTransactionId: transactionIds[0],
+      amountMinor: '3000', currency: 'USD' as const, status: 'processed' as const,
+    };
+    const first = await recordVerifiedPaystackRefund({ refund: usdRefund, signatureKeyId: 'whk_initial' });
+    assert.equal(first.currency, 'USD');
+    assert.equal(first.linked, true);
+    assert.equal(first.reversal?.cumulativeReversedMinor, '3000');
+    assert.equal(first.reversal?.remainingReceiptMinor, '7000');
+
+    const replay = await recordVerifiedPaystackRefund({ refund: usdRefund, signatureKeyId: 'whk_rotated' });
+    assert.equal(replay.duplicate, true);
+    assert.equal(replay.linked, true);
+    assert.equal(replay.reversal?.duplicate, true);
+
+    const excessive = await recordVerifiedPaystackRefund({
+      refund: {
+        ...usdRefund, refundReference: `RF-OVER-${suffix}`,
+        refundId: refundIds[1], amountMinor: '8000',
+      },
+      signatureKeyId: 'whk_initial',
+    });
+    assert.equal(excessive.linked, false);
+    assert.equal(excessive.linkRequiresOwnerReview, true);
+    const linked = await pool.query(
+      'SELECT amount_minor::text FROM jerry_business_financial_event_reversals WHERE user_id=$1 AND receipt_event_id=$2',
+      [userId, usdReceiptId],
+    );
+    assert.deepEqual(linked.rows.map((row) => row.amount_minor), ['3000']);
+
+    const ngn = await recordVerifiedPaystackRefund({
+      refund: {
+        refundReference: `RF-NGN-${suffix}`, transactionReference: ngnReference,
+        refundId: refundIds[2], providerTransactionId: transactionIds[1],
+        amountMinor: '50000', currency: 'NGN', status: 'processed',
+      },
+      signatureKeyId: 'whk_initial',
+    });
+    assert.equal(ngn.currency, 'NGN');
+    assert.equal(ngn.linked, false);
+    const ngnEvent = await pool.query(
+      'SELECT status,currency,usd_amount_minor FROM jerry_business_financial_events WHERE id=$1',
+      [ngn.refundEventId],
+    );
+    assert.equal(ngnEvent.rows[0].status, 'pending');
+    assert.equal(ngnEvent.rows[0].currency, 'NGN');
+    assert.equal(ngnEvent.rows[0].usd_amount_minor, null);
+  } finally {
+    // Financial facts and reversal links are immutable in production. Disable
+    // only user triggers inside this explicitly disposable test database so
+    // the isolated fixture can be removed after assertions.
+    await pool.query('ALTER TABLE jerry_business_financial_event_reversals DISABLE TRIGGER USER');
+    await pool.query('ALTER TABLE jerry_business_financial_events DISABLE TRIGGER USER');
+    try {
+      const user = await pool.query('SELECT id FROM users WHERE uid=$1', [owner.uid]);
+      if (user.rows[0]) {
+        await pool.query('DELETE FROM jerry_business_financial_event_reversals WHERE user_id=$1', [user.rows[0].id]);
+        await pool.query('DELETE FROM jerry_business_financial_events WHERE user_id=$1', [user.rows[0].id]);
+      }
+      await pool.query('DELETE FROM users WHERE uid=$1', [owner.uid]);
+    } finally {
+      await pool.query('ALTER TABLE jerry_business_financial_events ENABLE TRIGGER USER');
+      await pool.query('ALTER TABLE jerry_business_financial_event_reversals ENABLE TRIGGER USER');
+      await pool.end();
+    }
+  }
+});
