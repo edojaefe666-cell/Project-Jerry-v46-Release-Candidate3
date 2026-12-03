@@ -24,6 +24,9 @@ export function resolveRevenueAttributionTargets(input: {
   if (ventureId && !venture) throw new Error('Revenue attribution venture does not belong to this owner workspace.');
 
   if (venture?.linkedGoalId) {
+    if (!input.goals.some(item => item.id === venture.linkedGoalId)) {
+      throw new Error('The selected venture references a goal outside this owner workspace.');
+    }
     if (goalId && goalId !== venture.linkedGoalId) {
       throw new Error('The selected venture is linked to a different goal.');
     }
