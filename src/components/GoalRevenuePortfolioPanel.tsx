@@ -8,7 +8,12 @@ interface GoalRevenueItem {
   linkedProposalStatus: string;
   linkedVentureCount: number;
   projectedMonthlyProfitUsd: number | null;
-  verifiedGoalRevenueUsd: number | null;\n  verifiedGoalGrossRevenueUsd: number | null;\n  verifiedGoalReversedUsd: number | null;\n  verifiedVentureRevenueUsd: number | null;\n  verifiedVentureGrossRevenueUsd: number | null;\n  verifiedVentureReversedUsd: number | null;
+  verifiedGoalRevenueUsd: number | null;
+  verifiedGoalGrossRevenueUsd: number | null;
+  verifiedGoalReversedUsd: number | null;
+  verifiedVentureRevenueUsd: number | null;
+  verifiedVentureGrossRevenueUsd: number | null;
+  verifiedVentureReversedUsd: number | null;
   revenueAttribution: 'verified_financial_evidence_attributed' | 'not_available_in_owner_ledger';
   taskCounts: {
     total: number;
@@ -34,7 +39,10 @@ interface ProviderReceipt {
   provider: 'paystack' | 'flutterwave' | 'stripe' | 'paypal';
   currency: string;
   sourceAmountMinor: number;
-  usdRevenue: number;\n  grossUsdRevenue: number;\n  reversedUsdRevenue: number;\n  verifiedAt: string;
+  usdRevenue: number;
+  grossUsdRevenue: number;
+  reversedUsdRevenue: number;
+  verifiedAt: string;
   evidenceReference: string;
   goalId: string | null;
   ventureId: string | null;
@@ -377,11 +385,16 @@ export function GoalRevenuePortfolioPanel(props: {
                     <p className="mt-1 text-[10px] text-slate-500">{goal.linkedVentureCount} linked venture(s) · {goal.taskCounts.completed}/{goal.taskCounts.total} tasks completed · {goal.linkedProposalStatus.replaceAll('_', ' ')}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] text-slate-500">Net verified goal revenue</p>\n                    <p className="text-sm font-semibold text-slate-900">{goal.verifiedGoalRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedGoalRevenueUsd)}</p>
+                    <p className="text-[10px] text-slate-500">Net verified goal revenue</p>
+                    <p className="text-sm font-semibold text-slate-900">{goal.verifiedGoalRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedGoalRevenueUsd)}</p>
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[10px] text-slate-500">
-                  <span>Venture net: {goal.verifiedVentureRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedVentureRevenueUsd)}</span>\n                  <span>Goal gross: {goal.verifiedGoalGrossRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedGoalGrossRevenueUsd)}</span>\n                  <span>Reversals: {goal.verifiedGoalReversedUsd === null ? 'Unavailable' : usd(goal.verifiedGoalReversedUsd)}</span>\n                  <span>Venture gross: {goal.verifiedVentureGrossRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedVentureGrossRevenueUsd)}</span>\n                  <span>Venture reversals: {goal.verifiedVentureReversedUsd === null ? 'Unavailable' : usd(goal.verifiedVentureReversedUsd)}</span>
+                  <span>Venture net: {goal.verifiedVentureRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedVentureRevenueUsd)}</span>
+                  <span>Goal gross: {goal.verifiedGoalGrossRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedGoalGrossRevenueUsd)}</span>
+                  <span>Reversals: {goal.verifiedGoalReversedUsd === null ? 'Unavailable' : usd(goal.verifiedGoalReversedUsd)}</span>
+                  <span>Venture gross: {goal.verifiedVentureGrossRevenueUsd === null ? 'Unavailable' : usd(goal.verifiedVentureGrossRevenueUsd)}</span>
+                  <span>Venture reversals: {goal.verifiedVentureReversedUsd === null ? 'Unavailable' : usd(goal.verifiedVentureReversedUsd)}</span>
                   <span>Projected monthly profit: {goal.projectedMonthlyProfitUsd === null ? 'No complete forecast' : usd(goal.projectedMonthlyProfitUsd) + ' estimated'}</span>
                 </div>
               </article>
