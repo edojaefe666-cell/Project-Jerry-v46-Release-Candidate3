@@ -8,5 +8,7 @@ import { createGscCompetitorRouter } from './gscCompetitors.ts';
  */
 export const gscCompetitorRouter = createGscCompetitorRouter({
   pool: createPool(),
-  requireAuth
+  requireAuth,
+  // Explicit single-owner Firebase UID; absent configuration disables approval management.
+  configuredOwnerUid: process.env.JERRY_OWNER_UID
 });
