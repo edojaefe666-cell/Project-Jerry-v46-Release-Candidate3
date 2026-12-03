@@ -55,6 +55,8 @@ import { researchSeoKeywords } from './src/lib/seoKeywordResearch.ts';
 import { validateSeoKeywordResearch } from './src/lib/seoKeywordResearchRequest.ts';
 import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
 import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
+import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
+import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2065,6 +2067,21 @@ async function startServer() {
       res.json({ calendar, planningOnly: true, scheduledExternally: false, published: false, approvalRequired: true });
     } catch {
       res.status(500).json({ error: 'SEO content calendar could not be generated safely.' });
+    }
+  });
+
+  // Produces article and social drafts from owner-supplied evidence only; never approves or publishes.
+  app.post('/api/brain/seo/content/draft', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoContentProduction(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    try {
+      const draft = produceSeoContentDraft(validation.input);
+      res.json({ draft, draftOnly: true, approved: false, published: false, scheduledExternally: false });
+    } catch {
+      res.status(500).json({ error: 'SEO content draft could not be generated safely.' });
     }
   });
 
