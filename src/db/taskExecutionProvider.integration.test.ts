@@ -218,6 +218,8 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     assert.equal(recoveredCleanup.reservationsReleased,1,
       'A later poll must recover a reservation left attached by an interrupted cleanup.');
     const duplicateCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(duplicateCleanup.examined,0,
+      'Cleanup must not keep rescanning terminal rows whose exact reservation is already released.');
     assert.equal(duplicateCleanup.reservationsReleased,0,
       'Repeated cleanup must not release or audit the same reservation twice.');
     const releasedAudit = await pool.query(
