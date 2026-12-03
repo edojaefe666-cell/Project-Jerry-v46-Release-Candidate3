@@ -77,6 +77,10 @@ interface GoalRevenuePortfolioResponse {
 const usd = (value: number) => new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 2,
 }).format(value);
+const usdMinor = (value: string) => {
+  const minor = BigInt(value);
+  return `${(minor / 100n).toLocaleString('en-US')}.${(minor % 100n).toString().padStart(2, '0')}`;
+};
 
 export function GoalRevenuePortfolioPanel(props: {
   goals: Goal[];
@@ -426,8 +430,8 @@ export function GoalRevenuePortfolioPanel(props: {
                   <div className="text-[10px] text-slate-600">
                     <p className="font-semibold text-slate-800">Refund {item.refundReference}</p>
                     <p>Original transaction: {item.transactionReference}</p>
-                    <p>Refund amount: {usd(Number(item.amountMinor) / 100)} · verified {new Date(item.verifiedAt).toLocaleString()}</p>
-                    <p>{item.receiptEventId ? `Original receipt found · ${usd(Number(item.receiptAmountMinor) / 100)} · already reversed ${usd(Number(item.cumulativeReversedMinor) / 100)}` : 'Original receipt not uniquely matched'}</p>
+                    <p>Refund amount: {usdMinor(item.amountMinor)} · verified {new Date(item.verifiedAt).toLocaleString()}</p>
+                    <p>{item.receiptEventId ? `Original receipt found · ${usdMinor(item.receiptAmountMinor!)} · already reversed ${usdMinor(item.cumulativeReversedMinor)}` : 'Original receipt not uniquely matched'}</p>
                   </div>
                   <button type="button" onClick={() => void handlePaystackRefundReview(item.refundEventId)} disabled={!item.canLink || refundReviewSavingId !== null} className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">
                     {refundReviewSavingId === item.refundEventId ? 'Reconciling…' : 'Confirm receipt link'}
