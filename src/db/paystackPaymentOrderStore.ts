@@ -588,6 +588,7 @@ export async function recordVerifiedPaystackRefund(input: {
       !Number.isSafeInteger(refund.refundId) || refund.refundId <= 0 ||
       !Number.isSafeInteger(refund.providerTransactionId) || refund.providerTransactionId <= 0 ||
       !/^[1-9][0-9]{0,17}$/.test(refund.amountMinor) ||
+      !/^[1-9][0-9]{0,17}$/.test(refund.originalTransactionAmountMinor) ||
       !['NGN', 'USD'].includes(refund.currency)) {
     throw new Error('Invalid independently verified Paystack refund facts.');
   }
@@ -623,7 +624,8 @@ export async function recordVerifiedPaystackRefund(input: {
     const receipt = receiptResult.rows[0];
     const receiptAmount = BigInt(String(receipt.amount_minor));
     const refundAmount = BigInt(refund.amountMinor);
-    if (receiptAmount <= 0n || refundAmount > receiptAmount ||
+    const verifiedTransactionAmount = BigInt(refund.originalTransactionAmountMinor);
+    if (receiptAmount <= 0n || verifiedTransactionAmount !== receiptAmount || refundAmount > receiptAmount ||
         receipt.source !== 'paystack' ||
         (refund.currency === 'USD' &&
           (receipt.currency !== 'USD' || receipt.status !== 'verified' ||
