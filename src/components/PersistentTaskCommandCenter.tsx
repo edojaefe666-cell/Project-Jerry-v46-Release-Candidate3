@@ -22,6 +22,7 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [transitioningId, setTransitioningId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | TaskStatus>('all');
@@ -55,6 +56,34 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
 
   const filtered = useMemo(() => filter === 'all' ? tasks : tasks.filter(t => t.status === filter), [tasks, filter]);
   const taskById = useMemo(() => new Map(tasks.map(t => [t.id, t])), [tasks]);
+
+
+  const ownerTransitions: Partial<Record<TaskStatus, TaskStatus[]>> = {
+    discovered: ['evaluated', 'rejected', 'cancelled'],
+    evaluated: ['planned', 'blocked', 'rejected', 'cancelled'],
+    planned: ['waiting_for_approval', 'blocked', 'cancelled'],
+    waiting_for_approval: ['blocked', 'rejected', 'cancelled'],
+    blocked: ['planned', 'cancelled', 'rejected'],
+  };
+
+  const transitionTask = async (task: Task, to: TaskStatus) => {
+    if (!idToken || transitioningId) return;
+    setTransitioningId(task.id); setError(null); setNotice(null);
+    try {
+      const response = await apiFetch(`/api/jerry/tasks/${encodeURIComponent(task.id)}/transition`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ to, reason: 'Owner reviewed in Jerry Task Command Center.' }),
+      });
+      const payload = await response.json() as { error?: string; transition?: { from: TaskStatus; to: TaskStatus; taskVersion: number } };
+      if (!response.ok || !payload.transition) throw new Error(payload.error || 'Task review transition was not saved.');
+      setNotice(`Task moved from ${statusLabel(payload.transition.from)} to ${statusLabel(payload.transition.to)}. No execution was started.`);
+      await loadTasks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Task review transition failed.');
+      await loadTasks();
+    } finally { setTransitioningId(null); }
+  };
 
   const createTask = async (event: FormEvent) => {
     event.preventDefault();
@@ -172,6 +201,16 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
                 {dependencies.length > 0 && <p className="mt-2 text-[11px] text-amber-800">Dependencies: {dependencies.join(' · ')}</p>}
                 {task.failure && <p className="mt-2 text-[11px] text-rose-700">Blocker: {task.failure.message}</p>}
                 {task.resultSummary && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700">Recorded result: {task.resultSummary}</p>}
+                {ownerTransitions[task.status] && ownerTransitions[task.status]!.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                    <span className="text-[10px] font-medium text-slate-500">Owner review:</span>
+                    {ownerTransitions[task.status]!.map(target => (
+                      <button key={target} type="button" disabled={transitioningId !== null} onClick={() => void transitionTask(task, target)} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-[10px] font-medium capitalize text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                        {transitioningId === task.id ? 'Saving…' : statusLabel(target)}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <p className="mt-3 text-[10px] text-slate-400">Updated {new Date(task.updatedAt).toLocaleString()} · v{task.version} · {task.id}</p>
               </article>;
             })}
