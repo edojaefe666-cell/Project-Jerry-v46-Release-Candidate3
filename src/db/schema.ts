@@ -380,6 +380,20 @@ export const seoPublishingConnections = pgTable('seo_publishing_connections', {
   ownerStatusIndex: index('seo_publishing_connections_owner_status_idx').on(table.userId, table.status, table.updatedAt),
 }));
 
+export const seoPublishingTokenVaultRecords = pgTable('seo_publishing_token_vault_records', {
+  reference: text('reference').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').notNull(),
+  platform: text('platform').notNull(),
+  connectionId: text('connection_id').notNull(),
+  envelope: jsonb('envelope').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerConnectionUnique: uniqueIndex('seo_publishing_token_vault_owner_connection_uidx').on(table.userId, table.platform, table.connectionId),
+  ownerLookupIndex: index('seo_publishing_token_vault_owner_lookup_idx').on(table.userId, table.reference),
+}));
+
 export const seoPublishingConnectionEvents = pgTable('seo_publishing_connection_events', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
