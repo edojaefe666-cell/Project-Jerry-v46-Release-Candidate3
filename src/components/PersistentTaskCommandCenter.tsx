@@ -31,6 +31,7 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<TaskKind>('research');
   const [priority, setPriority] = useState('3');
+  const [dueAt, setDueAt] = useState('');
   const [dependencyTaskIds, setDependencyTaskIds] = useState<string[]>([]);
   const [editingDependenciesFor, setEditingDependenciesFor] = useState<string | null>(null);
   const [dependencyDraft, setDependencyDraft] = useState<string[]>([]);
@@ -122,12 +123,12 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
       const response = await apiFetch('/api/jerry/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}`, 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({ title: title.trim(), description: description.trim(), kind, priority: Number(priority), dependencyTaskIds }),
+        body: JSON.stringify({ title: title.trim(), description: description.trim(), kind, priority: Number(priority), dependencyTaskIds, dueAt: dueAt ? new Date(dueAt).toISOString() : null }),
       });
       const payload = await response.json() as CreatePayload;
       if (!response.ok || !payload.task) throw new Error(payload.error || 'Task was not saved.');
       setNotice(payload.replayed ? 'Existing task returned safely for this idempotent request.' : 'Task saved to your private PostgreSQL task registry. It is discovered/planning-only; no agent was dispatched.');
-      setTitle(''); setDescription(''); setDependencyTaskIds([]);
+      setTitle(''); setDescription(''); setDependencyTaskIds([]); setDueAt('');
       await loadTasks();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Task creation failed.');
@@ -212,6 +213,9 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
               )}
             </div>
           </div>
+          <label className="sm:col-span-4 text-xs font-medium text-slate-700">Target deadline (optional)
+            <input type="datetime-local" value={dueAt} onChange={e => setDueAt(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
+          </label>
           <label className="sm:col-span-12 text-xs font-medium text-slate-700">Description / expected outcome
             <textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={2} placeholder="Describe the intended result, constraints and evidence needed. Do not include passwords or secrets." className="mt-1 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
           </label>
