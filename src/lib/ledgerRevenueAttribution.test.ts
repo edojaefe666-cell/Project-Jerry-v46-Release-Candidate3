@@ -30,6 +30,13 @@ test('rejects cross-goal venture attribution and targets outside the owner works
     goalId: 'someone-elses-goal', goals: [goal], ventures: [],
   }), /does not belong/);
   assert.throws(() => resolveRevenueAttributionTargets({
+    goalId: 'goal-a', ventureId: 'unlinked-venture',
+    goals: [goal], ventures: [{ id: 'unlinked-venture' } as BusinessVenture],
+  }), /Link the selected venture/);
+  assert.throws(() => resolveRevenueAttributionTargets({
+    ventureId: 'venture-b', goals: [goal], ventures: [otherVenture],
+  }), /outside this owner workspace/);
+  assert.throws(() => resolveRevenueAttributionTargets({
     goals: [], ventures: [],
   }), /Choose a goal or venture/);
 });
