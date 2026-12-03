@@ -3,7 +3,6 @@ package com.projectjerry.android.security
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.security.KeyStore
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,25 +13,35 @@ class EncryptedEmergencyStopStoreTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private fun newStore(): EncryptedEmergencyStopStore {
+    private data class StoreFixture(
+        val store: EncryptedEmergencyStopStore,
+        val encryptedPreferences: String,
+        val latchPreferences: String,
+        val keyAlias: String
+    )
+
+    private fun newFixture(): StoreFixture {
         val suffix = "test-${System.nanoTime()}"
-        return EncryptedEmergencyStopStore(
-            context,
-            "jerry-stop-encrypted-$suffix",
-            "jerry-stop-latch-$suffix",
-            "jerry-stop-key-$suffix"
+        val encrypted = "jerry-stop-encrypted-$suffix"
+        val latch = "jerry-stop-latch-$suffix"
+        val alias = "jerry-stop-key-$suffix"
+        return StoreFixture(
+            EncryptedEmergencyStopStore(context, encrypted, latch, alias),
+            encrypted,
+            latch,
+            alias
         )
     }
 
     @Test
     fun encryptedStopSurvivesStoreRecreationAndExplicitRelease() {
-        val store = newStore()
-        store.write(EmergencyStopRecord(true, 1, 100, "Instrumented stop"))
+        val fixture = newFixture()
+        fixture.store.write(EmergencyStopRecord(true, 1, 100, "Instrumented stop"))
         val restarted = EncryptedEmergencyStopStore(
             context,
-            storePreferencesName(store),
-            latchPreferencesName(store),
-            keyAlias(store)
+            fixture.encryptedPreferences,
+            fixture.latchPreferences,
+            fixture.keyAlias
         )
         assertTrue(restarted.read()!!.engaged)
 
@@ -42,40 +51,21 @@ class EncryptedEmergencyStopStoreTest {
 
     @Test
     fun independentLatchPreservesStopEvenWhenEncryptedRecordIsMissing() {
-        val store = newStore()
-        store.write(EmergencyStopRecord(true, 1, 100, "Stop before interrupted write"))
-        context.getSharedPreferences(storePreferencesName(store), Context.MODE_PRIVATE)
+        val fixture = newFixture()
+        fixture.store.write(EmergencyStopRecord(true, 1, 100, "Stop before interrupted write"))
+        context.getSharedPreferences(fixture.encryptedPreferences, Context.MODE_PRIVATE)
             .edit().clear().commit()
 
-        assertTrue(store.read()!!.engaged)
+        assertTrue(fixture.store.read()!!.engaged)
     }
 
     @Test
     fun corruptedEncryptedRecordFailsClosedWhenLatchIsNotEngaged() {
-        val store = newStore()
-        store.write(EmergencyStopRecord(false, 2, 200, "Running after owner release"))
-        context.getSharedPreferences(storePreferencesName(store), Context.MODE_PRIVATE)
+        val fixture = newFixture()
+        fixture.store.write(EmergencyStopRecord(false, 2, 200, "Running after owner release"))
+        context.getSharedPreferences(fixture.encryptedPreferences, Context.MODE_PRIVATE)
             .edit().putString("encrypted_record", "not-valid-ciphertext").commit()
 
-        org.junit.Assert.assertThrows(Exception::class.java) { store.read() }
+        org.junit.Assert.assertThrows(Exception::class.java) { fixture.store.read() }
     }
-
-    // Keep the test names unique without exposing production preference names.
-    private fun storePreferencesName(store: EncryptedEmergencyStopStore): String =
-        store.javaClass.getDeclaredField("preferencesName").let {
-            it.isAccessible = true
-            it.get(store) as String
-        }
-
-    private fun latchPreferencesName(store: EncryptedEmergencyStopStore): String =
-        store.javaClass.getDeclaredField("latchPreferencesName").let {
-            it.isAccessible = true
-            it.get(store) as String
-        }
-
-    private fun keyAlias(store: EncryptedEmergencyStopStore): String =
-        store.javaClass.getDeclaredField("keyAlias").let {
-            it.isAccessible = true
-            it.get(store) as String
-        }
 }
