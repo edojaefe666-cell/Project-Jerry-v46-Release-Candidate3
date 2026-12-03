@@ -1,7 +1,6 @@
 import { apiFetch, apiJson } from './apiClient.ts';
 import { digestDeviceHttpBody, type DeviceHttpRequestChallenge } from './deviceHttpRequestProof.ts';
 import { getOrCreateJerryDeviceId } from './deviceIdentity.ts';
-import { signNativeDeviceMemoryRequestChallenge } from './nativeDeviceSigning.ts';
 import {
   signNativeDeviceMemoryRequestChallenge,
   unwrapNativeDeviceMemoryKeyEnvelope,
