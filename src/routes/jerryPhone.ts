@@ -540,27 +540,34 @@ jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthReques
     return;
   }
   try {
-    const result = await pool.query(
-      `INSERT INTO jerry_phone_device_presence
-       (id,user_id,device_registration_id,connection_state,last_heartbeat_at,updated_at)
-       SELECT $1,u.id,d.id,$3,now(),now()
-       FROM users u
-       JOIN device_registrations d ON d.user_id=u.id
-       WHERE u.uid=$2 AND d.id=$4 AND d.status='active'
-       ON CONFLICT(user_id,device_registration_id) DO UPDATE SET
-         connection_state=EXCLUDED.connection_state,
-         last_heartbeat_at=now(),updated_at=now()
-       RETURNING connection_state,last_heartbeat_at`,
-      [randomUUID(), req.user!.uid, body.connectionState, body.deviceRegistrationId],
-    );
-    if (!result.rowCount) {
-      res.status(403).json({ error: 'The device is not registered and approved for this Jerry owner.' });
-      return;
-    }
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200).json({ presence: result.rows[0].connection_state, lastHeartbeatAt: result.rows[0].last_heartbeat_at });
-  } catch {
-    res.status(503).json({ error: 'Jerry device presence could not be updated.' });
+    await withSharedExecutionLease(async () => {
+      const result = await pool.query(
+        `INSERT INTO jerry_phone_device_presence
+         (id,user_id,device_registration_id,connection_state,last_heartbeat_at,updated_at)
+         SELECT $1,u.id,d.id,$3,now(),now()
+         FROM users u
+         JOIN device_registrations d ON d.user_id=u.id
+         WHERE u.uid=$2 AND d.id=$4 AND d.status='active'
+         ON CONFLICT(user_id,device_registration_id) DO UPDATE SET
+           connection_state=EXCLUDED.connection_state,
+           last_heartbeat_at=now(),updated_at=now()
+         RETURNING connection_state,last_heartbeat_at`,
+        [randomUUID(), req.user!.uid, body.connectionState, body.deviceRegistrationId],
+      );
+      if (!result.rowCount) {
+        res.status(403).json({ error: 'The device is not registered and approved for this Jerry owner.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ presence: result.rows[0].connection_state, lastHeartbeatAt: result.rows[0].last_heartbeat_at });
+    });
+  } catch (error) {
+    const stopped = error instanceof Error && /emergency stop is engaged/i.test(error.message);
+    res.status(stopped ? 423 : 503).json({
+      error: stopped
+        ? 'Jerry emergency stop is engaged; device presence updates are suspended.'
+        : 'Jerry device presence could not be updated.',
+    });
   }
 });
 
