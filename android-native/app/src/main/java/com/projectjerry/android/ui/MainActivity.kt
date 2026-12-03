@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var emergencyStopButton: Button
+    private lateinit var cloudRecoveryButton: Button
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val authRequestInProgress = AtomicBoolean(false)
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingNotificationPermissionRequestId: String? = null
     private var activeVoiceCall: Call? = null
     private var pendingCloudStopRequestId: String? = null
+    private var pendingCloudRecoveryRequestId: String? = null
     private var incomingCallReceiverRegistered = false
     private val incomingCallReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -181,6 +183,7 @@ class MainActivity : AppCompatActivity() {
             emergencyStopButton.text = if (persisted) "STOPPED · CLOUD UNCONFIRMED" else "STOPPED · STORAGE ERROR"
             emergencyStopButton.isEnabled = false
         }
+        if (::cloudRecoveryButton.isInitialized) cloudRecoveryButton.visibility = android.view.View.VISIBLE
         requestCloudEmergencyStop()
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
@@ -225,6 +228,59 @@ class MainActivity : AppCompatActivity() {
         }, 15_000)
     }
 
+    /** Cloud-only recovery; the durable Android STOP latch is never changed here. */
+    private fun requestCloudEmergencyStopRecovery() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed ||
+            !emergencyStopController.isStopped() || pendingCloudRecoveryRequestId != null) return
+        val requestId = java.util.UUID.randomUUID().toString().replace("-", "")
+        pendingCloudRecoveryRequestId = requestId
+        if (::cloudRecoveryButton.isInitialized) {
+            cloudRecoveryButton.text = "OWNER REAUTHENTICATION…"
+            cloudRecoveryButton.isEnabled = false
+        }
+        val quotedId = JSONObject.quote(requestId)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-recovery-request',{detail:{requestId:$quotedId}}))",
+                null
+            )
+        }
+        webView.postDelayed({
+            if (pendingCloudRecoveryRequestId == requestId) {
+                pendingCloudRecoveryRequestId = null
+                if (::cloudRecoveryButton.isInitialized) {
+                    cloudRecoveryButton.text = "RETRY CLOUD RECOVERY"
+                    cloudRecoveryButton.isEnabled = true
+                }
+            }
+        }, 60_000)
+    }
+
+    private fun handleCloudEmergencyStopRecoveryResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
+        val ok = message.optBoolean("ok", false) &&
+            !message.optBoolean("executionBlocked", true) && message.optLong("epoch", 0L) > 0L
+        if (pendingCloudRecoveryRequestId != requestId || !emergencyStopController.isStopped()) {
+            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                .put("error", "Stale recovery response ignored; Android STOP remains engaged.").toString())
+            return
+        }
+        pendingCloudRecoveryRequestId = null
+        if (::cloudRecoveryButton.isInitialized) {
+            cloudRecoveryButton.text = if (ok) "CLOUD RESUMED · DEVICE STOP ACTIVE" else "RETRY CLOUD RECOVERY"
+            cloudRecoveryButton.isEnabled = !ok
+        }
+        if (::webView.isInitialized) {
+            val detail = JSONObject().put("cloudResumed", ok).put("deviceStopped", true)
+                .put("scope", "cloud-only").put("epoch", message.optLong("epoch", 0L))
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop-cloud-recovery-result',{detail:$detail}))",
+                null
+            )
+        }
+        replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId)
+            .put("cloudResumed", ok).put("deviceStopped", true).toString())
+    }
+
     private fun handleCloudEmergencyStopResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
         val ok = message.optBoolean("ok", false) && message.optBoolean("executionBlocked", false)
         if (pendingCloudStopRequestId != requestId) {
@@ -266,6 +322,11 @@ class MainActivity : AppCompatActivity() {
                 "emergencyStopCloudResult" -> {
                     require(requestId.matches(Regex("[a-fA-F0-9]{32}"))) { "Cloud stop request ID is invalid." }
                     handleCloudEmergencyStopResult(message, replyProxy, requestId)
+                    true
+                }
+                "emergencyStopCloudRecoveryResult" -> {
+                    require(requestId.matches(Regex("[a-fA-F0-9]{32}"))) { "Cloud recovery request ID is invalid." }
+                    handleCloudEmergencyStopRecoveryResult(message, replyProxy, requestId)
                     true
                 }
                 "getEmergencyStopStatus" -> {
@@ -1217,6 +1278,22 @@ class MainActivity : AppCompatActivity() {
             marginEnd = (12 * resources.displayMetrics.density).toInt()
         }
         root.addView(emergencyStopButton, stopButtonParams)
+        cloudRecoveryButton = Button(this).apply {
+            text = "RECOVER CLOUD ONLY"
+            isEnabled = true
+            visibility = if (emergencyStopController.isStopped()) android.view.View.VISIBLE else android.view.View.GONE
+            contentDescription = "Reauthenticate and request signed cloud recovery; Android device emergency stop remains active"
+            setOnClickListener { requestCloudEmergencyStopRecovery() }
+        }
+        val recoveryButtonParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = (64 * resources.displayMetrics.density).toInt()
+            marginEnd = (12 * resources.displayMetrics.density).toInt()
+        }
+        root.addView(cloudRecoveryButton, recoveryButtonParams)
         setContentView(root)
         webView.loadUrl("https://localhost/public/index.html")
     }
