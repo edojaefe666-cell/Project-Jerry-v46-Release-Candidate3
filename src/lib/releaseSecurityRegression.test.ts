@@ -79,6 +79,18 @@ test('Android device stop synchronizes to the authoritative shared cloud emergen
   assert.match(androidMainActivity, /postDelayed\([\s\S]*?RETRY CLOUD STOP[\s\S]*?15_000/);
 });
 
+test('Tavily research requires spend policy, operation quota and shared emergency-stop admission', () => {
+  const start = server.indexOf("app.post('/api/brain/research'");
+  const end = server.indexOf("app.post('/api/brain/", start + 20);
+  const route = server.slice(start, end < 0 ? undefined : end);
+  assert.match(route, /assertHostedProviderSpendEnabled\('Tavily research intelligence'\)/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) =>/);
+  assert.match(route, /reserveConfiguredProviderOperation\(ownerUid\)/);
+  assert.match(route, /runResearchIntelligence\(/);
+  assert.ok(route.indexOf('assertHostedProviderSpendEnabled') < route.indexOf('runResearchIntelligence'));
+  assert.ok(route.indexOf('reserveConfiguredProviderOperation') < route.indexOf('runResearchIntelligence'));
+});
+
 test('Paystack external initialization is admitted through the shared emergency-stop lease', () => {
   assert.match(paystackPaymentsRoute, /withSharedExecutionLease/);
   assert.match(paystackPaymentsRoute, /withSharedExecutionLease\(\(\) => initializePaystackTransaction/);
