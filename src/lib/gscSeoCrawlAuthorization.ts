@@ -1,9 +1,9 @@
 import { validateGscSeoCrawlTarget } from './gscSeoAuditEngine.ts';
+import { type GscSeoDnsResolver } from './gscSeoDnsPolicy.ts';
 import {
   crawlGscSeoPage,
   type GscSeoCrawlerOptions,
   type GscSeoCrawlResult,
-  type GscSeoDnsResolver,
   type GscSeoPinnedHttpsTransport
 } from './gscSeoCrawler.ts';
 
