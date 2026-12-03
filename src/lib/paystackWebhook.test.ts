@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { parsePaystackSuccessfulCharge, verifyPaystackWebhookSignature, verifyPaystackTransaction } from './paystackWebhook.ts';
+import { parsePaystackSuccessfulCharge, parsePaystackProcessedUsdRefund, verifyPaystackWebhookSignature, verifyPaystackTransaction, verifyPaystackSigningSecret } from './paystackWebhook.ts';
 
 const secret = 'test_secret_only';
 const payload = Buffer.from(JSON.stringify({
@@ -40,6 +40,36 @@ test('rejects non-success, wrong currency, malformed amount, reference and times
     { ...base, data: { ...base.data, paid_at: 'not-a-date' } },
   ]) assert.equal(parsePaystackSuccessfulCharge(Buffer.from(JSON.stringify(change))), null);
   assert.equal(parsePaystackSuccessfulCharge(Buffer.from('{bad json')), null);
+});
+
+test('parses only final processed USD refund facts without numeric precision loss', () => {
+  const event = parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify({
+    event: 'refund.processed',
+    data: { status: 'processed', refund_reference: 'RF-100', transaction_reference: 'TX-200',
+      amount: '9007199254740991', currency: 'USD' },
+  })));
+  assert.deepEqual(event, {
+    event: 'refund.processed', refundReference: 'RF-100',
+    transactionReference: 'TX-200', amountMinor: '9007199254740991',
+    currency: 'USD', status: 'processed',
+  });
+});
+
+test('refund parser rejects pending, processing, failed, NGN and malformed evidence', () => {
+  const base = { event: 'refund.processed', data: { status: 'processed',
+    refund_reference: 'RF-100', transaction_reference: 'TX-200', amount: '10000', currency: 'USD' } };
+  for (const change of [
+    { ...base, event: 'refund.pending' },
+    { ...base, data: { ...base.data, status: 'pending' } },
+    { ...base, data: { ...base.data, status: 'processing' } },
+    { ...base, data: { ...base.data, status: 'failed' } },
+    { ...base, data: { ...base.data, currency: 'NGN' } },
+    { ...base, data: { ...base.data, amount: '0' } },
+    { ...base, data: { ...base.data, amount: '1.25' } },
+    { ...base, data: { ...base.data, refund_reference: null } },
+    { ...base, data: { ...base.data, transaction_reference: 'bad ref' } },
+  ]) assert.equal(parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify(change))), null);
+  assert.equal(parsePaystackProcessedUsdRefund(Buffer.from('{bad json')), null);
 });
 
 test('signature verification fails closed for empty secret and malformed digest', () => {
@@ -87,9 +117,6 @@ test('server verification rejects mismatched reference, amount, currency and pro
     fetchImpl: async () => new Response('{}', { status: 503 }),
   }), /HTTP 503/);
 });
-
-
-import { verifyPaystackSigningSecret } from './paystackWebhook.ts';
 
 test('verifies timestamped Paystack-Signature using whole whsec secret', () => {
   const signingSecret = 'whsec_test_signing_secret_123';
