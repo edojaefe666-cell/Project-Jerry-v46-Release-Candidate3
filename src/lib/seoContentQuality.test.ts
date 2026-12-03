@@ -19,4 +19,10 @@ test('quality assessment never labels an outline as publication-ready',()=>{
  const draft=produceSeoContentDraft(input);
  assert.notEqual(assessSeoContentQuality(draft).readiness,'reviewable');
 });
-\ntest('a populated evidence ledger remains unverified until owner review',()=>{\n const draft=produceSeoContentDraft({...input,sources:[{claim:'Service availability',sourceTitle:'Official page',sourceUrl:'https://example.com',publishedAt:'2026-11-20',verification:'owner_supplied_unverified'}]});\n assert.equal(draft.qualityAssessment.checks.evidenceLedgerPresent,true);\n assert.equal(draft.qualityAssessment.readiness,'needs_work');\n assert.ok(draft.qualityAssessment.findings.some(x=>x.includes('independently confirm')));\n});\n
+
+test('a populated evidence ledger remains unverified until owner review',()=>{
+ const draft=produceSeoContentDraft({...input,sources:[{claim:'Service availability',sourceTitle:'Official page',sourceUrl:'https://example.com',publishedAt:'2026-11-20',verification:'owner_supplied_unverified'}]});
+ assert.equal(draft.qualityAssessment.checks.evidenceLedgerPresent,true);
+ assert.equal(draft.qualityAssessment.readiness,'needs_work');
+ assert.ok(draft.qualityAssessment.findings.some(x=>x.includes('independently confirm')));
+});
