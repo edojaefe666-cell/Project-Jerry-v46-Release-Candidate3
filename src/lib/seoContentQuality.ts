@@ -31,7 +31,7 @@ export function assessSeoContentQuality(draft: { primaryKeyword: string; evidenc
   if (!checks.placeholdersRemoved) findings.push('Replace all author placeholders with complete, original content.');
   if (!checks.sourcesAdded) findings.push('Add reliable, dated sources and link them to the claims they support.');
   if (!checks.evidenceLedgerPresent) findings.push('Add a claim-by-claim evidence ledger with source title, URL and publication date.');
-  if ((draft.evidenceLedger ?? []).some(entry => entry.verification !== 'verified')) findings.push('Evidence ledger entries are references only; an owner must independently confirm each source and claim match.');
+  if ((draft.evidenceLedger ?? []).some(entry => entry.verification !== 'owner_attested')) findings.push('Evidence ledger entries require explicit owner attestation that each source directly supports its claim.');
   if (!checks.targetKeywordPresent) findings.push('Use the target keyword naturally in the article body or headings.');
   if (!checks.minimumBodyLengthMet) findings.push('Expand the article with useful, non-repetitive detail; current body is below 300 words.');
   return { readiness: findings.length === 0 ? 'reviewable' : 'needs_work', wordCount: words.length, findings, checks };
