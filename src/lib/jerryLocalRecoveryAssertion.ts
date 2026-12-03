@@ -10,26 +10,21 @@ export interface JerryRecoverySigningEnvironment {
   JERRY_RECOVERY_SIGNING_KEY_ID?: string;
   JERRY_RECOVERY_SIGNING_PRIVATE_KEY_PEM?: string;
   JERRY_RECOVERY_SIGNING_PUBLIC_KEY_PEM?: string;
+  JERRY_RECOVERY_ASSERTION_ISSUER?: string;
 }
 
 export interface JerryLocalRecoveryAssertionClaims {
-  iss: 'urn:jerry:android-local-recovery';
-  aud: 'com.projectjerry.android';
-  sub: string;
+  iss: string;
+  aud: 'com.projectjerry.android/emergency-stop-local-recovery';
+  purpose: 'jerry-local-emergency-stop-recovery-v1';
+  ownerUid: string;
   deviceId: string;
-  challengeId: string;
+  requestId: string;
   nonce: string;
-  action: 'UNLOCK_LOCAL_EMERGENCY_STOP';
-  executionEpoch: number;
+  stopEpoch: number;
+  jti: string;
   iat: number;
   exp: number;
-}
-
-export interface JerrySignedRecoveryAssertion {
-  keyId: string;
-  algorithm: 'ES256';
-  payload: string;
-  signature: string;
 }
 
 export interface JerryRecoverySigningKey {
@@ -38,103 +33,108 @@ export interface JerryRecoverySigningKey {
   publicKeyFingerprint: string;
 }
 
-const encodeBase64Url = (value: Buffer): string => value.toString('base64url');
-const decodePemEnvironmentValue = (value: string): string =>
-  value.replace(/\\n/g, '\n').trim();
+export interface JerrySignedRecoveryAssertion {
+  keyId: string;
+  algorithm: 'ES256';
+  compactJws: string;
+}
 
-function parseP256PrivateKey(pem: string): KeyObject {
+const encode = (value: Buffer): string => value.toString('base64url');
+const decodePem = (value: string): string => value.replace(/\\n/g, '\n').trim();
+
+function parsePrivate(pem: string): KeyObject {
   const key = createPrivateKey(pem);
   if (key.type !== 'private' || key.asymmetricKeyType !== 'ec' ||
       key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
-    throw new Error('Jerry recovery signing private key must be an EC P-256 key.');
+    throw new Error('Jerry recovery signing private key must be EC P-256.');
   }
   return key;
 }
 
-function parseP256PublicKey(pem: string): KeyObject {
+function parsePublic(pem: string): KeyObject {
   const key = createPublicKey(pem);
   if (key.type !== 'public' || key.asymmetricKeyType !== 'ec' ||
       key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
-    throw new Error('Jerry recovery signing public key must be an EC P-256 key.');
+    throw new Error('Jerry recovery signing public key must be EC P-256.');
   }
   return key;
 }
 
-/**
- * Loads a strictly paired ES256 key from server-only environment configuration.
- * No fallback key is generated: missing, malformed, or mismatched configuration
- * throws so the caller can fail closed. Production provisioning belongs in the
- * hosting provider's secret manager or a managed KMS/HSM.
- */
+/** Loads a paired server-only P-256 key. Missing or mismatched configuration fails closed. */
 export function loadJerryRecoverySigningKey(
   environment: JerryRecoverySigningEnvironment = process.env,
 ): JerryRecoverySigningKey {
   const keyId = environment.JERRY_RECOVERY_SIGNING_KEY_ID?.trim() ?? '';
   const privatePem = environment.JERRY_RECOVERY_SIGNING_PRIVATE_KEY_PEM?.trim() ?? '';
   const publicPem = environment.JERRY_RECOVERY_SIGNING_PUBLIC_KEY_PEM?.trim() ?? '';
-  if (!/^[A-Za-z0-9._-]{1,64}$/.test(keyId) || !privatePem || !publicPem) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId) || !privatePem || !publicPem) {
     throw new Error('Jerry local recovery signing key is not configured.');
   }
-
-  const privateKey = parseP256PrivateKey(decodePemEnvironmentValue(privatePem));
-  const configuredPublicKey = parseP256PublicKey(decodePemEnvironmentValue(publicPem));
-  const derivedPublicDer = createPublicKey(privateKey).export({ type: 'spki', format: 'der' });
-  const configuredPublicDer = configuredPublicKey.export({ type: 'spki', format: 'der' });
-  if (!Buffer.from(derivedPublicDer).equals(Buffer.from(configuredPublicDer))) {
+  const privateKey = parsePrivate(decodePem(privatePem));
+  const configuredPublic = parsePublic(decodePem(publicPem));
+  const derived = createPublicKey(privateKey).export({ type: 'spki', format: 'der' });
+  const supplied = configuredPublic.export({ type: 'spki', format: 'der' });
+  if (!Buffer.from(derived).equals(Buffer.from(supplied))) {
     throw new Error('Jerry recovery signing public key does not match its private key.');
   }
-
   return {
     keyId,
     privateKey,
-    publicKeyFingerprint: createHash('sha256').update(derivedPublicDer).digest('hex'),
+    publicKeyFingerprint: createHash('sha256').update(derived).digest('hex'),
   };
 }
 
-function validateClaims(claims: JerryLocalRecoveryAssertionClaims): void {
+function validateClaims(claims: JerryLocalRecoveryAssertionClaims, issuer: string): void {
   const now = Math.floor(Date.now() / 1000);
-  if (!claims || claims.iss !== 'urn:jerry:android-local-recovery' ||
-      claims.aud !== 'com.projectjerry.android' ||
-      typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 160 ||
+  if (!claims || !issuer || claims.iss !== issuer ||
+      claims.aud !== 'com.projectjerry.android/emergency-stop-local-recovery' ||
+      claims.purpose !== 'jerry-local-emergency-stop-recovery-v1' ||
+      typeof claims.ownerUid !== 'string' || !claims.ownerUid.trim() || claims.ownerUid.length > 160 ||
       !/^[A-Za-z0-9_-]{16,128}$/.test(claims.deviceId) ||
-      !/^[A-Za-z0-9_-]{16,128}$/.test(claims.challengeId) ||
-      !/^[A-Za-z0-9_-]{32,256}$/.test(claims.nonce) ||
-      claims.action !== 'UNLOCK_LOCAL_EMERGENCY_STOP' ||
-      !Number.isSafeInteger(claims.executionEpoch) || claims.executionEpoch <= 0 ||
+      !/^[a-f0-9]{32}$/.test(claims.requestId) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(claims.nonce) ||
+      !Number.isSafeInteger(claims.stopEpoch) || claims.stopEpoch <= 0 ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(claims.jti) ||
       !Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp) ||
-      claims.iat > now + 5 || claims.exp <= now || claims.exp <= claims.iat ||
-      claims.exp - claims.iat > 60) {
+      claims.iat <= 0 || claims.iat > now + 5 || claims.exp <= now ||
+      claims.exp <= claims.iat || claims.exp - claims.iat > 60) {
     throw new Error('Jerry local recovery assertion claims are invalid or expired.');
   }
 }
 
-/** Signs deterministic versioned claims using ES256/P-256 in IEEE-P1363 format. */
+/** Creates compact JWS ES256 matching Android EmergencyStopRecoveryAssertionVerifier. */
 export function signJerryLocalRecoveryAssertion(
   claims: JerryLocalRecoveryAssertionClaims,
   signingKey: JerryRecoverySigningKey,
+  issuer: string,
 ): JerrySignedRecoveryAssertion {
-  validateClaims(claims);
-  if (!signingKey || !/^[A-Za-z0-9._-]{1,64}$/.test(signingKey.keyId) ||
+  validateClaims(claims, issuer);
+  if (!signingKey || !/^[A-Za-z0-9_-]{1,64}$/.test(signingKey.keyId) ||
       signingKey.privateKey.type !== 'private' ||
       signingKey.privateKey.asymmetricKeyType !== 'ec' ||
       signingKey.privateKey.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
     throw new Error('Jerry recovery signing key is invalid.');
   }
-  const canonicalPayload = Buffer.from(JSON.stringify({
-    version: 1,
-    keyId: signingKey.keyId,
+  const header = encode(Buffer.from(JSON.stringify({
+    alg: 'ES256',
+    typ: 'JWT',
+    kid: signingKey.keyId,
+  }), 'utf8'));
+  const payload = encode(Buffer.from(JSON.stringify({
     iss: claims.iss,
     aud: claims.aud,
-    sub: claims.sub,
+    purpose: claims.purpose,
+    ownerUid: claims.ownerUid,
     deviceId: claims.deviceId,
-    challengeId: claims.challengeId,
+    requestId: claims.requestId,
     nonce: claims.nonce,
-    action: claims.action,
-    executionEpoch: claims.executionEpoch,
+    stopEpoch: claims.stopEpoch,
+    jti: claims.jti,
     iat: claims.iat,
     exp: claims.exp,
-  }), 'utf8');
-  const signature = cryptoSign('sha256', canonicalPayload, {
+  }), 'utf8'));
+  const signingInput = Buffer.from(header + '.' + payload, 'ascii');
+  const signature = cryptoSign('sha256', signingInput, {
     key: signingKey.privateKey,
     dsaEncoding: 'ieee-p1363',
   });
@@ -142,7 +142,6 @@ export function signJerryLocalRecoveryAssertion(
   return {
     keyId: signingKey.keyId,
     algorithm: 'ES256',
-    payload: encodeBase64Url(canonicalPayload),
-    signature: encodeBase64Url(signature),
+    compactJws: header + '.' + payload + '.' + encode(signature),
   };
 }
