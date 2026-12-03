@@ -15,6 +15,7 @@ on:
       - 'drizzle/0015_shared_provider_operations.sql'
       - 'drizzle/0016_global_sales_competitor_ledger.sql'
       - 'drizzle/0017_gsc_seo_crawl_approvals.sql'
+      # Include approval ledger migration, repository tests and PostgreSQL integration coverage.
       - 'src/db/gscSeoCrawlApprovalRepository*'
   workflow_dispatch:
 
