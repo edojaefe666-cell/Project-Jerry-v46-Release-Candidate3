@@ -26,6 +26,93 @@ export interface ClaimedTaskExecution {
   leaseExpiresAt: string;
 }
 
+
+export interface CleanupStaleAdmittedTaskExecutionsResult {
+  examined: number;
+  cancelled: number;
+  reservationsReleased: number;
+}
+
+/**
+ * Retire queued executions admitted under an older stop epoch. An epoch change
+ * permanently invalidates their authorization context; resuming execution must
+ * never silently promote those rows into the new epoch.
+ *
+ * Execution rows are terminalized first in one transaction. After commit, only
+ * the exact still-unused approval reservation is released, with the approval
+ * store's owner/id/reservation compare-and-set and audit event.
+ */
+export async function cleanupStaleAdmittedTaskExecutions(
+  pool: Pool,
+  options: { limit?: number } = {},
+): Promise<CleanupStaleAdmittedTaskExecutionsResult> {
+  const limit = options.limit ?? 50;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+    throw new Error('Stale admitted execution cleanup limit must be between 1 and 500.');
+  }
+  const client = await pool.connect();
+  const reservations: Array<{ approvalId: string; ownerUid: string; reservationId: string }> = [];
+  try {
+    await client.query('BEGIN');
+    const control = await client.query<{ epoch: string }>(
+      'SELECT epoch FROM jerry_execution_control WHERE id=1 FOR SHARE',
+    );
+    if (control.rowCount !== 1) throw new Error('Jerry execution-control row is missing; stale queue cleanup fails closed.');
+    const epoch = Number(control.rows[0].epoch);
+    if (!Number.isSafeInteger(epoch) || epoch < 1) {
+      throw new Error('Jerry execution-control epoch is invalid; stale queue cleanup fails closed.');
+    }
+    const stale = await client.query<{
+      execution_id: string;
+      tenant_id: string;
+      approval_id: string;
+      owner_uid: string;
+      approval_reservation_id: string;
+    }>(
+      `SELECT execution_id,tenant_id,approval_id,owner_uid,approval_reservation_id
+       FROM jerry_task_executions
+       WHERE status='admitted' AND stop_epoch < $1
+       ORDER BY created_at,execution_id
+       LIMIT $2
+       FOR UPDATE SKIP LOCKED`,
+      [epoch,limit],
+    );
+    for (const row of stale.rows) {
+      const changed = await client.query(
+        `UPDATE jerry_task_executions
+         SET status='cancelled',
+             failure_code='stale_stop_epoch_before_claim',
+             finished_at=clock_timestamp(),
+             updated_at=clock_timestamp()
+         WHERE execution_id=$1 AND tenant_id=$2
+           AND status='admitted' AND stop_epoch < $3
+         RETURNING execution_id`,
+        [row.execution_id,row.tenant_id,epoch],
+      );
+      if (changed.rowCount !== 1) continue;
+      reservations.push({
+        approvalId:row.approval_id,
+        ownerUid:row.owner_uid,
+        reservationId:row.approval_reservation_id,
+      });
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  let reservationsReleased = 0;
+  for (const reservation of reservations) {
+    if (await releaseSharedApprovalReservation(
+      reservation.approvalId,reservation.ownerUid,reservation.reservationId,
+    )) reservationsReleased += 1;
+  }
+  return { examined:reservations.length,cancelled:reservations.length,reservationsReleased };
+}
+
 export interface ClaimTaskExecutionOptions {
   workerId: string;
   leaseDurationMs?: number;
@@ -59,6 +146,7 @@ export async function claimNextTaskExecution(
   // Recovery only cancels pre-dispatch work or quarantines uncertain dispatches;
   // it never replays a provider request.
   await recoverExpiredTaskExecutions(pool,{limit:50});
+  await cleanupStaleAdmittedTaskExecutions(pool,{limit:50});
 
   const client: PoolClient = await pool.connect();
   try {
