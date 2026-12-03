@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { parsePaystackSuccessfulCharge, parsePaystackProcessedRefund, verifyPaystackWebhookSignature, verifyPaystackTransaction, verifyPaystackSigningSecret } from './paystackWebhook.ts';
+import { parsePaystackSuccessfulCharge, parsePaystackProcessedRefund, verifyPaystackWebhookSignature, verifyPaystackTransaction, verifyPaystackRefund, verifyPaystackSigningSecret } from './paystackWebhook.ts';
 
 const secret = 'test_secret_only';
 const payload = Buffer.from(JSON.stringify({
@@ -161,4 +161,51 @@ test('rejects stale/future timestamps, malformed and duplicate timestamps, wrong
   assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: 'wrong-secret' }], timestamp), null);
   assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp + 300), 'whk_test');
   assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp - 300), 'whk_test');
+});
+
+
+test('server-verifies processed refund against Paystack refund and original transaction records', async () => {
+  const requested: string[] = [];
+  const verified = await verifyPaystackRefund({
+    refundReference: 'RF-100', transactionReference: 'TX-200',
+    amountMinor: '2500', currency: 'USD', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => {
+      requested.push(String(url));
+      if (String(url).includes('/refund?')) return new Response(JSON.stringify({
+        status: true, data: [{ id: 71, reference: 'RF-100', transaction: 9001,
+          amount: 2500, currency: 'USD', status: 'processed' }],
+      }), { status: 200 });
+      return new Response(JSON.stringify({ status: true, data: {
+        id: 9001, reference: 'TX-200', amount: 10000, currency: 'USD', status: 'reversed',
+      }}), { status: 200 });
+    },
+  });
+  assert.equal(requested.length, 2);
+  assert.match(requested[0], /refund\\?reference=RF-100$/);
+  assert.match(requested[1], /transaction\\/verify\\/TX-200$/);
+  assert.deepEqual(verified, {
+    refundReference: 'RF-100', transactionReference: 'TX-200',
+    refundId: 71, providerTransactionId: 9001,
+    amountMinor: '2500', currency: 'USD', status: 'processed',
+  });
+});
+
+test('Paystack refund verification rejects mismatched refund facts and transaction binding', async () => {
+  const refund = { id: 71, reference: 'RF-100', transaction: 9001,
+    amount: 2500, currency: 'USD', status: 'processed' };
+  const transaction = { id: 9001, reference: 'TX-200', amount: 10000,
+    currency: 'USD', status: 'reversed' };
+  const call = (refundData: any, transactionData: any) => verifyPaystackRefund({
+    refundReference: 'RF-100', transactionReference: 'TX-200',
+    amountMinor: '2500', currency: 'USD', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => new Response(JSON.stringify({
+      status: true, data: String(url).includes('/refund?') ? [refundData] : transactionData,
+    }), { status: 200 }),
+  });
+  await assert.rejects(() => call({ ...refund, amount: 2501 }, transaction), /does not match/);
+  await assert.rejects(() => call({ ...refund, status: 'pending' }, transaction), /does not match/);
+  await assert.rejects(() => call(refund, { ...transaction, id: 9002 }), /not linked/);
+  await assert.rejects(() => call(refund, { ...transaction, reference: 'OTHER' }), /not linked/);
+  await assert.rejects(() => call(refund, { ...transaction, currency: 'NGN' }), /not linked/);
+  await assert.rejects(() => call(refund, { ...transaction, status: 'failed' }), /not linked/);
 });
