@@ -55,6 +55,7 @@ export interface PaystackProcessedRefund {
   refundReference: string;
   transactionReference: string;
   amountMinor: string;
+  originalTransactionAmountMinor: string;
   currency: 'NGN' | 'USD';
   status: 'processed';
 }
@@ -300,6 +301,7 @@ export async function verifyPaystackRefund(input: {
     refundId: refund.id,
     providerTransactionId: transaction.id,
     amountMinor: String(refund.amount),
+    originalTransactionAmountMinor: String(transaction.amount),
     currency: refund.currency,
     status: 'processed',
   };
