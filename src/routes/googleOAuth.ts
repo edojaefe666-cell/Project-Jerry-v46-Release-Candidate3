@@ -5,7 +5,7 @@ import { encryptIntegrationCredential } from '../lib/integrationCredentialCrypto
 import { persistOAuthState, consumeOAuthState } from '../db/integrationOAuthStateStore.ts';
 import { saveConnectedIntegrationCredential } from '../db/integrationCredentialStore.ts';
 import { createSharedOwnerRateLimiter } from '../db/rateLimitStore.ts';
-import { readSharedExecutionControl } from '../db/executionControl.ts';
+import { acquireSharedExecutionLease, readSharedExecutionControl } from '../db/executionControl.ts';
 import { SecurityStore } from '../lib/securityStore.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 
@@ -136,6 +136,10 @@ googleOAuthRouter.post(
       return;
     }
     try {
+      // Hold the shared stop-row lease across code exchange and credential persistence.
+      // Owner stop takes FOR UPDATE and therefore cannot commit during this protected section.
+      const executionLease = await acquireSharedExecutionLease();
+      try {
       const transaction = await consumeOAuthState({
         rawState: body.state,
         authenticatedOwnerUid: ownerUid,
@@ -179,6 +183,12 @@ googleOAuthRouter.post(
         expires_at: expiresAt,
       });
       const envelope = encryptIntegrationCredential(transaction.context, credentialPayload);
+      // Recheck process-local/out-of-band stops immediately before the durable write.
+      // The shared database stop remains protected by executionLease until finally.
+      if (process.env.JERRY_EMERGENCY_STOP === '1' || localSecurityStore.getEmergencyStop().stopped) {
+        res.status(423).json({ error: 'Jerry emergency stop is active; integration changes are suspended.' });
+        return;
+      }
       await saveConnectedIntegrationCredential({
         authenticatedOwnerUid: ownerUid,
         integrationId,
@@ -190,6 +200,9 @@ googleOAuthRouter.post(
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
       res.status(200).json({ connected: true, provider, integrationId, grantedScopes, expiresAt });
+      } finally {
+        await executionLease.release();
+      }
     } catch {
       res.status(502).json({ error: 'Google authorization could not be completed safely. Start a new owner-authorized connection.' });
     }
