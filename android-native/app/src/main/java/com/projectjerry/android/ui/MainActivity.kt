@@ -842,12 +842,13 @@ class MainActivity : AppCompatActivity() {
                         targetPath.matches(Regex("/api/memory/key-envelopes/[1-9][0-9]{0,8}"))
                     val isWrite = method == "POST" || method == "PUT"
                     val deviceRevocation = method == "POST" && targetPath.matches(Regex("/api/devices/[A-Za-z0-9_-]{16,128}/revoke"))
+                    val emergencyStopRecovery = method == "POST" && targetPath == "/api/security/emergency-stop"
                     val allowedWrite = (method == "POST" &&
-                        (targetPath == "/api/memory/encrypted" || targetPath == "/api/memory/key-envelopes" || deviceRevocation)) ||
+                        (targetPath == "/api/memory/encrypted" || targetPath == "/api/memory/key-envelopes" || deviceRevocation || emergencyStopRecovery)) ||
                         (method == "PUT" &&
                             targetPath.matches(Regex("/api/memory/encrypted/[A-Za-z0-9_-]{16,128}")))
                     require(collectionRead || recordRead || keyEnvelopeRead || allowedWrite) {
-                        "Only approved encrypted-memory and device-security requests can be signed."
+                        "Only approved encrypted-memory, device-security, and emergency-stop recovery requests can be signed."
                     }
                     val signAndReply = {
                         try {
@@ -865,9 +866,19 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (isWrite) {
                         AlertDialog.Builder(this)
-                            .setTitle(if (deviceRevocation) "Confirm Jerry device revocation?" else "Authorize Jerry memory change?")
+                            .setTitle(
+                                when {
+                                    emergencyStopRecovery -> "Confirm Jerry execution recovery?"
+                                    deviceRevocation -> "Confirm Jerry device revocation?"
+                                    else -> "Authorize Jerry memory change?"
+                                }
+                            )
                             .setMessage(
-                                if (deviceRevocation) {
+                                if (emergencyStopRecovery) {
+                                    "You are authorizing a signed, one-time request to resume Jerry cloud execution. " +
+                                        "This does not itself unlock the Android device's local emergency stop. " +
+                                        "Continue only if you deliberately initiated recovery."
+                                } else if (deviceRevocation) {
                                     "Jerry is requesting to revoke trusted device registration " +
                                         targetPath.removePrefix("/api/devices/").removeSuffix("/revoke") +
                                         ". Its future signed requests and key-envelope access will be blocked. Encrypted memory records will be preserved. This cannot remotely erase data or keys already on that device. Only continue if you initiated this action."
