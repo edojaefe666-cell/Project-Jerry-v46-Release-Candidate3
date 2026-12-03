@@ -104,11 +104,11 @@ export class PostgresGscSeoCrawlApprovalStore implements GscSeoCrawlApprovalStor
       approvalId: row.approval_id,
       canonicalUrl: row.canonical_url,
       status: row.status,
-      approvedAt: new Date(row.approved_at).toISOString(),
-      expiresAt: new Date(row.expires_at).toISOString(),
+      approvedAt: new Date(String(row.approved_at)).toISOString(),
+      expiresAt: new Date(String(row.expires_at)).toISOString(),
       maxRequests: row.max_requests,
       requestsUsed: row.requests_used,
-      revokedAt: row.revoked_at ? new Date(row.revoked_at).toISOString() : null
+      revokedAt: row.revoked_at ? new Date(String(row.revoked_at)).toISOString() : null
     }));
   }
 
