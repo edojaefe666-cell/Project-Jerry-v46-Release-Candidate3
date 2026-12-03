@@ -1440,7 +1440,7 @@ async function startServer() {
         const consumed = await withConsumedDeviceHttpRequestChallenge(
           req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
           challenge!.signingPublicKey, async (tx) => {
-            const [owner] = await tx.select({ id: users.id }).from(tx)
+            const [owner] = await tx.select({ id: users.id }).from(users)
               .where(eq(users.uid, req.user!.uid)).limit(1);
             return Boolean(owner);
           },
