@@ -1191,13 +1191,15 @@ async function startServer() {
         res.status(404).json({ error: 'File not found.' });
         return;
       }
-      const signed = createNeonStoragePresignedUrl({
-        method: 'GET',
-        bucket: storageBucket,
-        objectKey: metadata.objectKey,
-        expiresInSeconds: 120,
+      await withSharedExecutionLease(async () => {
+        const signed = createNeonStoragePresignedUrl({
+          method: 'GET',
+          bucket: storageBucket,
+          objectKey: metadata.objectKey,
+          expiresInSeconds: 120,
+        });
+        res.json({ url: signed.url, expiresAt: signed.expiresAt });
       });
-      res.json({ url: signed.url, expiresAt: signed.expiresAt });
     } catch {
       res.status(503).json({ error: 'Private file access is unavailable.' });
     }
