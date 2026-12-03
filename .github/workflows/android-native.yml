@@ -123,21 +123,6 @@ jobs:
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
-      # Publish compiled candidates even if the emulator smoke test fails, so
-      # a device-installable diagnostic build is not lost with the test result.
-      - name: Publish Android build candidates and SHA-256 checksums
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: jerry-android-candidates-${{ github.sha }}
-          path: |
-            android-native/app/build/outputs/apk/debug/app-debug.apk
-            android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
-            android-native/app/build/outputs/apk/release/*.apk
-            android-native/app/build/outputs/apk/release/*.sha256
-          if-no-files-found: warn
-          retention-days: 14
-
       - name: Smoke test Jerry on an Android 10 emulator
         timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@v2
@@ -153,3 +138,18 @@ jobs:
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh
 
+      # Publish compiled candidates even if the emulator smoke test fails, so
+      # a device-installable diagnostic build is not lost with the test result.
+      - name: Publish Android build candidates and SHA-256 checksums
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-android-candidates-${{ github.sha }}
+          path: |
+            android-native/app/build/outputs/apk/debug/app-debug.apk
+            android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-native/app/build/outputs/apk/release/*.apk
+            android-native/app/build/outputs/apk/release/*.sha256
+          if-no-files-found: warn
+          retention-days: 14
