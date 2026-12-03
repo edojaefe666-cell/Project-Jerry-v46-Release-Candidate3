@@ -38,12 +38,10 @@ export async function linkVerifiedBusinessFinancialReversalForUser(input: {
   receiptEventId: string;
   reversalEventId: string;
 }): Promise<BusinessFinancialReversalLinkResult> {
-  const uid = requiredText(input.uid, 'owner UID', 256);
   const receiptEventId = requiredText(input.receiptEventId, 'receipt event ID', 120);
   const reversalEventId = requiredText(input.reversalEventId, 'reversal event ID', 120);
   if (receiptEventId === reversalEventId) throw new Error('A financial event cannot reverse itself.');
 
-  const user = await getOrCreateUser(uid, input.email);
   const client = await createPool().connect();
   try {
     await client.query('BEGIN');
@@ -154,8 +152,6 @@ export async function linkVerifiedBusinessFinancialReversalForUser(input: {
 
 
 export interface VerifiedPaystackRefundRecordInput {
-  uid: string;
-  email: string;
   refundReference: string;
   transactionReference: string;
   refundId: number;
@@ -202,38 +198,34 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
   const evidenceSha256 = createHash('sha256').update(evidencePayload).digest('hex');
   try {
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
-    const duplicate = await client.query(
-      `SELECT id,metadata->>'sourceReceiptEventId' AS receipt_event_id
-         FROM jerry_business_financial_events
-        WHERE user_id=$1 AND idempotency_key=$2
-        FOR SHARE`,
-      [user.id, idempotencyKey],
-    );
-    if (duplicate.rows[0]) {
-      const prior = duplicate.rows[0];
-      await client.query('COMMIT');
-      return {
-        refundEventId: String(prior.id),
-        receiptEventId: prior.receipt_event_id ? String(prior.receipt_event_id) : null,
-        amountMinor: amountMinor.toString(), currency: input.currency, duplicate: true,
-      };
-    }
-
     const receiptResult = await client.query(
-      `SELECT id,event_type,status,amount_minor::text,currency,usd_amount_minor::text,
+      `SELECT id,user_id,event_type,status,amount_minor::text,currency,usd_amount_minor::text,
               source,provider_reference,metadata
          FROM jerry_business_financial_events
-        WHERE user_id=$1 AND event_type='receipt' AND source='paystack'
-          AND provider_reference=$2
-          AND metadata->>'providerTransactionId'=$3
+        WHERE event_type='receipt' AND source='paystack'
+          AND provider_reference=$1
+          AND metadata->>'providerTransactionId'=$2
         FOR UPDATE`,
-      [user.id, transactionReference, String(input.providerTransactionId)],
+      [transactionReference, String(input.providerTransactionId)],
     );
     if (receiptResult.rowCount !== 1) {
       throw new Error('Original Paystack receipt is missing or ambiguous for this owner.');
     }
     const receipt = receiptResult.rows[0];
+    const ownerId = Number(receipt.user_id);
+    if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw new Error('Original receipt owner is invalid.');
+    await client.query('SELECT pg_advisory_xact_lock($1::integer)', [ownerId]);
+    const duplicate = await client.query(
+      `SELECT id,metadata->>'sourceReceiptEventId' AS receipt_event_id
+         FROM jerry_business_financial_events
+        WHERE user_id=$1 AND idempotency_key=$2
+        FOR SHARE`, [ownerId, idempotencyKey]);
+    if (duplicate.rows[0]) {
+      const prior = duplicate.rows[0];
+      await client.query('COMMIT');
+      return { refundEventId: String(prior.id), receiptEventId: prior.receipt_event_id ? String(prior.receipt_event_id) : null,
+        amountMinor: amountMinor.toString(), currency: input.currency, duplicate: true };
+    }
     const receiptAmount = minorUnits(receipt.amount_minor, 'original receipt');
     if (receipt.currency !== input.currency ||
         (input.currency === 'USD' && (receipt.status !== 'verified' ||
@@ -252,7 +244,7 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
          occurred_at,verified_at,source,provider_reference,evidence_reference,
          evidence_sha256,idempotency_key,metadata)
        VALUES ($1,$2,'refund',$3,$4,$5,$6,$7,$8,'paystack',$9,$10,$11,$12,$13::jsonb)`,
-      [refundEventId,user.id,eventStatus,amountMinor.toString(),input.currency,usdAmountMinor,
+      [refundEventId,ownerId,eventStatus,amountMinor.toString(),input.currency,usdAmountMinor,
         verifiedAt, input.currency === 'USD' ? verifiedAt : null,
         refundReference,evidenceReference,evidenceSha256,idempotencyKey,
         JSON.stringify({ refundId: input.refundId, providerTransactionId: input.providerTransactionId,
@@ -274,7 +266,7 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
         `INSERT INTO jerry_business_financial_event_reversals
           (user_id,receipt_event_id,reversal_event_id,provider,currency,amount_minor)
          VALUES ($1,$2,$3,'paystack','USD',$4)`,
-        [user.id,String(receipt.id),refundEventId,amountMinor.toString()],
+        [ownerId,String(receipt.id),refundEventId,amountMinor.toString()],
       );
     }
     await client.query('COMMIT');
