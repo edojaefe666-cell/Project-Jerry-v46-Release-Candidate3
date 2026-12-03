@@ -12,6 +12,7 @@ export interface GscSeoPinnedHttpsRequest {
   headers: Readonly<Record<string, string>>;
   timeoutMs: number;
   maxBytes: number;
+  signal?: AbortSignal;
 }
 
 export interface GscSeoPinnedHttpsResponse {
@@ -45,6 +46,7 @@ export interface GscSeoCrawlerOptions {
   maxBytes?: number;
   maxRedirects?: number;
   userAgent?: string;
+  signal?: AbortSignal;
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -87,6 +89,7 @@ export async function crawlGscSeoPage(
   let current = new URL(value);
   let redirectsFollowed = 0;
   for (;;) {
+    if (options.signal?.aborted) throw new Error('SEO crawl aborted by owner emergency stop.');
     const target = await resolveGscSeoPublicTarget(current.href, resolver);
     const address = target.addresses[0];
     const hostHeader = target.url.port ? target.url.host : target.hostname;
@@ -106,7 +109,8 @@ export async function crawlGscSeoPage(
         'User-Agent': userAgent
       },
       timeoutMs,
-      maxBytes
+      maxBytes,
+      signal: options.signal
     });
 
     if (!response || !Number.isInteger(response.statusCode) ||
