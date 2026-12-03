@@ -265,7 +265,12 @@ class MainActivity : AppCompatActivity() {
     private fun handleCloudEmergencyStopRecoveryResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
         val ok = message.optBoolean("ok", false) &&
             !message.optBoolean("executionBlocked", true) && message.optLong("epoch", 0L) > 0L
-        // Verify the server assertion on-device and consume its jti durably.
+        if (pendingCloudRecoveryRequestId != requestId || !emergencyStopController.isStopped()) {
+            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                .put("error", "Stale recovery response ignored; Android STOP remains engaged.").toString())
+            return
+        }
+        // Verify only the current response. A stale response must not consume a valid jti.
         // This is evidence validation only: it deliberately does not clear the local STOP latch.
         val pin = EmergencyStopRecoveryKeyPin.loadOrNull()
         val assertion = message.optString("localRecoveryAssertion").takeIf { it.isNotBlank() }
@@ -293,11 +298,6 @@ class MainActivity : AppCompatActivity() {
                 expectedStopEpoch = message.optLong("epoch", 0L),
             ) != null
         } else false
-        if (pendingCloudRecoveryRequestId != requestId || !emergencyStopController.isStopped()) {
-            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
-                .put("error", "Stale recovery response ignored; Android STOP remains engaged.").toString())
-            return
-        }
         pendingCloudRecoveryRequestId = null
         if (::cloudRecoveryButton.isInitialized) {
             cloudRecoveryButton.text = if (ok) "CLOUD RESUMED · DEVICE STOP ACTIVE" else "RETRY CLOUD RECOVERY"
