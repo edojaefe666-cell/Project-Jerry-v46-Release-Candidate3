@@ -118,6 +118,17 @@ export function summarizeGoalRevenuePortfolio(input: {
   }
 
   const goalIds = new Set<string>();
+  const taskIds = new Set<string>();
+  const validTaskStatuses = new Set<AutonomousTask['status']>([
+    'queued', 'running', 'awaiting_approval', 'interrupted', 'completed', 'rejected',
+  ]);
+  for (const task of tasks) {
+    if (!task || typeof task.id !== 'string' || !task.id.trim() || taskIds.has(task.id) ||
+        !validTaskStatuses.has(task.status)) {
+      throw new Error('Goal portfolio contains a missing, duplicate or invalid task record.');
+    }
+    taskIds.add(task.id);
+  }
   const ventureIds = new Set<string>();
   for (const venture of ventures) {
     if (!venture || typeof venture.id !== 'string' || !venture.id.trim() || ventureIds.has(venture.id)) {
