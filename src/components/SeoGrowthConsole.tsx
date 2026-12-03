@@ -70,6 +70,18 @@ export function SeoGrowthConsole() {
     return () => { active = false; };
   }, []);
 
+  const historyComparison = useMemo(() => {
+    if (history.length < 2) return null;
+    const latest = history[0];
+    const previous = history.slice(1).find((item) => item.audit.url === latest.audit.url);
+    if (!previous) return null;
+    return {
+      delta: latest.audit.score - previous.audit.score,
+      previousScore: previous.audit.score,
+      currentScore: latest.audit.score,
+    };
+  }, [history]);
+
   const contentPlan = useMemo(() => {
     if (!audit) return [];
     return [...audit.findings]
@@ -234,6 +246,7 @@ export function SeoGrowthConsole() {
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold text-slate-900">Saved audit history</h2>
               <span className="text-[10px] text-slate-400">Owner-scoped · PostgreSQL</span>
+              {historyComparison && <span className={`text-[10px] font-semibold ${historyComparison.delta > 0 ? 'text-emerald-700' : historyComparison.delta < 0 ? 'text-rose-700' : 'text-slate-500'}`}>{historyComparison.delta > 0 ? '+' : ''}{historyComparison.delta} points vs previous same-page audit</span>}
             </div>
             {historyLoading ? <p className="mt-3 text-xs text-slate-500">Loading saved audits…</p> : history.length === 0 ? <p className="mt-3 text-xs text-slate-500">No saved audits yet.</p> : <ul className="mt-3 space-y-2">{history.map((item) => <li key={item.id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2"><div className="min-w-0"><p className="truncate text-xs font-medium text-slate-800">{item.audit.url}</p><p className="text-[10px] text-slate-400">{new Date(item.auditedAt).toLocaleString()}</p></div><span className="shrink-0 font-mono text-xs font-semibold text-slate-700">{item.audit.score}/100 · {item.audit.grade}</span></li>)}</ul>}
           </div>
