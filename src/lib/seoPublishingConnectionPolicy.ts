@@ -1,7 +1,7 @@
 export function validateSeoPublishingSiteIdentifier(value: unknown): string {
   if (typeof value !== 'string') throw new Error('A provider site/account identifier is required.');
   const site = value.trim();
-  if (!site || site.length > 512 || /[\\u0000-\\u001f\\u007f]/.test(site)) {
+  if (!site || site.length > 512 || /[\u0000-\u001f\u007f]/.test(site)) {
     throw new Error('A bounded provider site/account identifier is required.');
   }
   return site;
@@ -23,7 +23,7 @@ export function validateSeoPublishingVaultReference(value: unknown): string {
   const hasUnsafePathSegment = segments.some(segment => {
     let decoded = segment;
     try { decoded = decodeURIComponent(segment); } catch { return true; }
-    return decoded === '.' || decoded === '..' || /[\\\\\\u0000-\\u001f\\u007f]/.test(decoded);
+    return decoded === '.' || decoded === '..' || /[\\\u0000-\u001f\u007f]/.test(decoded);
   });
   if (!/^vault:[a-zA-Z0-9/_:.@-]{8,512}$/.test(ref) ||
       hasUnsafePathSegment || opaquePath.includes('//') || opaquePath.startsWith('/')) {
