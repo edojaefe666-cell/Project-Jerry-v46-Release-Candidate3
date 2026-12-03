@@ -50,6 +50,7 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
   }
 
   async put(context: SeoPublishingTokenContext, tokenSet: Record<string, unknown>): Promise<string> {
+    validatePublishingVaultContext(context);
     const user = await db.query.users.findFirst({ where: eq(users.uid, context.ownerUid) });
     if (!user) throw new Error('Publishing token owner does not exist.');
     const reference = createSeoPublishingVaultReference();
@@ -92,13 +93,26 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     validateSeoPublishingVaultReferenceShape(reference);
     const user = await db.query.users.findFirst({ where: eq(users.uid, context.ownerUid) });
     if (!user) return;
-    await db.delete(seoPublishingTokenVaultRecords).where(and(
-      eq(seoPublishingTokenVaultRecords.reference, reference),
-      eq(seoPublishingTokenVaultRecords.userId, user.id),
-      eq(seoPublishingTokenVaultRecords.ownerUid, context.ownerUid),
-      eq(seoPublishingTokenVaultRecords.platform, context.platform),
-      eq(seoPublishingTokenVaultRecords.connectionId, context.connectionId),
-    ));
+    await db.transaction(async tx => {
+      const [activeConnection] = await tx.select({ id: seoPublishingConnections.id })
+        .from(seoPublishingConnections).where(and(
+          eq(seoPublishingConnections.userId, user.id),
+          eq(seoPublishingConnections.platform, context.platform),
+          eq(seoPublishingConnections.id, context.connectionId),
+          eq(seoPublishingConnections.status, 'connected'),
+          eq(seoPublishingConnections.tokenVaultRef, reference),
+        )).limit(1);
+      if (activeConnection) {
+        throw new Error('Revoke the publishing connection before deleting its active token-vault record.');
+      }
+      await tx.delete(seoPublishingTokenVaultRecords).where(and(
+        eq(seoPublishingTokenVaultRecords.reference, reference),
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.ownerUid, context.ownerUid),
+        eq(seoPublishingTokenVaultRecords.platform, context.platform),
+        eq(seoPublishingTokenVaultRecords.connectionId, context.connectionId),
+      ));
+    });
   }
 }
 
