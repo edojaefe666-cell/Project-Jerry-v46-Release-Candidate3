@@ -42,7 +42,7 @@ test('rejects non-success, wrong currency, malformed amount, reference and times
   assert.equal(parsePaystackSuccessfulCharge(Buffer.from('{bad json')), null);
 });
 
-test('parses only final processed USD refund facts without numeric precision loss', () => {
+test('parses final processed USD refund facts without numeric precision loss', () => {
   const event = parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify({
     event: 'refund.processed',
     data: { status: 'processed', refund_reference: 'RF-100', transaction_reference: 'TX-200',
@@ -55,7 +55,17 @@ test('parses only final processed USD refund facts without numeric precision los
   });
 });
 
-test('refund parser rejects pending, processing, failed, NGN and malformed evidence', () => {
+test('parses documented processed NGN refund payload shape without treating it as USD', () => {
+  const event = parsePaystackProcessedUsdRefund(Buffer.from(JSON.stringify({
+    event: 'refund.processed', data: { status: 'processed', transaction_reference: 'tx_ref_123',
+      refund_reference: 'rf_ref_123', amount: '125000', currency: 'NGN' },
+  })));
+  assert.equal(event?.transactionReference, 'tx_ref_123');
+  assert.equal(event?.amountMinor, '125000');
+  assert.equal(event?.currency, 'NGN');
+});
+
+test('refund parser rejects pending, processing, failed and malformed evidence', () => {
   const base = { event: 'refund.processed', data: { status: 'processed',
     refund_reference: 'RF-100', transaction_reference: 'TX-200', amount: '10000', currency: 'USD' } };
   for (const change of [
@@ -63,7 +73,7 @@ test('refund parser rejects pending, processing, failed, NGN and malformed evide
     { ...base, data: { ...base.data, status: 'pending' } },
     { ...base, data: { ...base.data, status: 'processing' } },
     { ...base, data: { ...base.data, status: 'failed' } },
-    { ...base, data: { ...base.data, currency: 'NGN' } },
+    { ...base, data: { ...base.data, currency: 'EUR' } },
     { ...base, data: { ...base.data, amount: '0' } },
     { ...base, data: { ...base.data, amount: '1.25' } },
     { ...base, data: { ...base.data, refund_reference: null } },
