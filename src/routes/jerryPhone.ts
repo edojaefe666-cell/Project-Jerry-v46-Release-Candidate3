@@ -349,75 +349,78 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
       xml(res, 400, '<Response></Response>');
       return;
     }
-    const mediaUrl = `https://api.twilio.com${expectedPath}.mp3`;
-    const basic = Buffer.from(`${accountSid}:${authToken}`, 'utf8').toString('base64');
-    const mediaResponse = await fetch(mediaUrl, {
-      headers: { Authorization: `Basic ${basic}`, Accept: 'audio/mpeg' },
-      signal: AbortSignal.timeout(20_000),
-      redirect: 'error',
-    });
-    if (!mediaResponse.ok) {
-      xml(res, 503, '<Response></Response>');
-      return;
-    }
-    const media = await readBoundedResponse(mediaResponse, 7_800_000);
-    const encrypted = encryptVoicemailAudio(media, encryptionKey);
-    const ownerHash = createHash('sha256').update(owner.uid, 'utf8').digest('hex');
-    const objectKey = `owners/${ownerHash}/voicemail/${recordingSid}.jvvm`;
-    const objectId = randomUUID();
-    const signed = createNeonStoragePresignedUrl({
-      method: 'PUT', bucket, objectKey, contentType: 'application/octet-stream', expiresInSeconds: 120,
-    });
-    const uploaded = await fetch(signed.url, {
-      method: 'PUT', headers: signed.headers, body: new Uint8Array(encrypted),
-      signal: AbortSignal.timeout(20_000), redirect: 'error',
-    });
-    if (!uploaded.ok) {
-      xml(res, 503, '<Response></Response>');
-      return;
-    }
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const object = await client.query(
-        `INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size)
-         VALUES($1,$2,$3,'application/octet-stream',$4,$5)
-         ON CONFLICT(object_key) DO UPDATE SET object_key=EXCLUDED.object_key
-         RETURNING id`,
-        [objectId, owner.user_id, objectKey, `voicemail-${recordingSid}.jvvm`, encrypted.length],
-      );
-      const storageId = object.rows[0].id as string;
-      const savedCall = await client.query(
-        `UPDATE jerry_phone_calls
-         SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
-             call_status='completed',ended_at=now(),updated_at=now()
-         WHERE id=$1 AND voicemail_storage_object_id IS NULL RETURNING id`,
-        [owner.id, storageId, duration],
-      );
-      const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
-      if (savedCall.rowCount) {
-        await client.query(
-          `INSERT INTO jerry_phone_audit_events
-           (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
-           VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
-          [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
-        );
+    await withSharedExecutionLease(async () => {
+      const mediaUrl = `https://api.twilio.com${expectedPath}.mp3`;
+      const basic = Buffer.from(`${accountSid}:${authToken}`, 'utf8').toString('base64');
+      const mediaResponse = await fetch(mediaUrl, {
+        headers: { Authorization: `Basic ${basic}`, Accept: 'audio/mpeg' },
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'error',
+      });
+      if (!mediaResponse.ok) {
+        xml(res, 503, '<Response></Response>');
+        return;
       }
-      await client.query(
-        `INSERT INTO jerry_phone_webhook_inbox
-         (id,provider,provider_event_key,payload_sha256,signature_verified,processing_status,processed_at)
-         VALUES($1,'twilio',$2,$3,true,'processed',now())
-         ON CONFLICT(provider,provider_event_key) DO UPDATE
-         SET processing_status='processed',processed_at=now(),payload_sha256=EXCLUDED.payload_sha256`,
-        [randomUUID(), recordingSid, eventHash],
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+      const media = await readBoundedResponse(mediaResponse, 7_800_000);
+      const encrypted = encryptVoicemailAudio(media, encryptionKey);
+      const ownerHash = createHash('sha256').update(owner.uid, 'utf8').digest('hex');
+      const objectKey = `owners/${ownerHash}/voicemail/${recordingSid}.jvvm`;
+      const objectId = randomUUID();
+      const signed = createNeonStoragePresignedUrl({
+        method: 'PUT', bucket, objectKey, contentType: 'application/octet-stream', expiresInSeconds: 120,
+      });
+      const uploaded = await fetch(signed.url, {
+        method: 'PUT', headers: signed.headers, body: new Uint8Array(encrypted),
+        signal: AbortSignal.timeout(20_000), redirect: 'error',
+      });
+      if (!uploaded.ok) {
+        xml(res, 503, '<Response></Response>');
+        return;
+      }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const object = await client.query(
+          `INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size)
+           VALUES($1,$2,$3,'application/octet-stream',$4,$5)
+           ON CONFLICT(object_key) DO UPDATE SET object_key=EXCLUDED.object_key
+           RETURNING id`,
+          [objectId, owner.user_id, objectKey, `voicemail-${recordingSid}.jvvm`, encrypted.length],
+        );
+        const storageId = object.rows[0].id as string;
+        const savedCall = await client.query(
+          `UPDATE jerry_phone_calls
+           SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
+               call_status='completed',ended_at=now(),updated_at=now()
+           WHERE id=$1 AND voicemail_storage_object_id IS NULL RETURNING id`,
+          [owner.id, storageId, duration],
+        );
+        const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
+        if (savedCall.rowCount) {
+          await client.query(
+            `INSERT INTO jerry_phone_audit_events
+             (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+             VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
+            [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
+          );
+        }
+        await client.query(
+          `INSERT INTO jerry_phone_webhook_inbox
+           (id,provider,provider_event_key,payload_sha256,signature_verified,processing_status,processed_at)
+           VALUES($1,'twilio',$2,$3,true,'processed',now())
+           ON CONFLICT(provider,provider_event_key) DO UPDATE
+           SET processing_status='processed',processed_at=now(),payload_sha256=EXCLUDED.payload_sha256`,
+          [randomUUID(), recordingSid, eventHash],
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+
+    });
     xml(res, 200, '<Response></Response>');
   } catch {
     // Never log voicemail bytes, caller numbers, webhook fields, or provider credentials.
