@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assessSeoPublishingVaultRotationReconciliation } from './seoPublishingVaultRotationAudit.ts';
+import { assessSeoPublishingVaultRotationReconciliation, assessSeoPublishingVaultRotationRetry } from './seoPublishingVaultRotationAudit.ts';
 
 const valid = {
   expectedRecordCount: 3,
@@ -38,4 +38,46 @@ test('rejects malformed and unsafe counts', () => {
   assert.equal(assessSeoPublishingVaultRotationReconciliation({
     ...valid, processedCount: -1,
   }).reasonCode, 'invalid_counts');
+});
+
+
+const retryBase = {
+  status: 'running' as const,
+  updatedAtMs: 1_000,
+  nowMs: 200_000,
+  targetKeyVersion: 4,
+  availableKeyVersions: [2, 3, 4],
+};
+
+test('allows an interrupted rotation only with its original target key available', () => {
+  assert.deepEqual(assessSeoPublishingVaultRotationRetry(retryBase), {
+    eligible: true, reasonCode: 'eligible', targetKeyVersion: 4,
+  });
+});
+
+test('does not silently substitute a newer active key during recovery', () => {
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, targetKeyVersion: 4, availableKeyVersions: [2, 3, 5],
+  }).reasonCode, 'target_key_unavailable');
+});
+
+test('does not authorize a retry before the interruption threshold', () => {
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, nowMs: 100_000,
+  }).reasonCode, 'not_interrupted');
+});
+
+test('never retries completed or failed rotations through the generic resume path', () => {
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, status: 'completed',
+  }).reasonCode, 'already_completed');
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, status: 'failed',
+  }).reasonCode, 'not_resumable');
+});
+
+test('rejects invalid retry metadata', () => {
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, targetKeyVersion: -1,
+  }).reasonCode, 'invalid_retry_metadata');
 });
