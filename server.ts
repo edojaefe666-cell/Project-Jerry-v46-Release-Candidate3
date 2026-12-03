@@ -57,7 +57,8 @@ import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
 import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
 import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
 import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
-import { listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser } from './src/db/seoContentDraftStore.ts';
+import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser } from './src/db/seoContentDraftStore.ts';
+import { validateSeoDraftRevision } from './src/lib/seoDraftRevision.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
@@ -2087,6 +2088,29 @@ async function startServer() {
     } catch {
       res.status(500).json({ error: 'SEO content draft history could not be loaded.' });
     }
+  });
+
+  // Owner-scoped revision history; immutable revision snapshots are returned newest first.
+  app.get('/api/brain/seo/content/drafts/:draftId/revisions', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit = normalizeSeoDraftHistoryLimit(req.query.limit);
+    if (limit === null) { res.status(400).json({ error: 'Revision history limit must be an integer from 1 to 50.' }); return; }
+    try {
+      const revisions = await listSeoContentDraftRevisionsForUser(req.user!.uid, typeof req.user!.email === 'string' ? req.user!.email : '', req.params.draftId, limit);
+      res.json({ revisions, ownerScoped: true, readOnly: true });
+    } catch { res.status(500).json({ error: 'SEO draft revisions could not be loaded.' }); }
+  });
+
+  // Article-only edits create append-only snapshots; policy and evidence fields cannot be edited.
+  app.put('/api/brain/seo/content/drafts/:draftId', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    try {
+      const email = typeof req.user!.email === 'string' ? req.user!.email : '';
+      const current = await getSeoContentDraftForUser(req.user!.uid, email, req.params.draftId);
+      if (!current) { res.status(404).json({ error: 'SEO draft not found.' }); return; }
+      const validation = validateSeoDraftRevision(current.draft, req.body);
+      if (!validation.ok) { res.status(400).json({ error: validation.error }); return; }
+      const revision = await appendSeoContentDraftRevisionForUser(req.user!.uid, email, current.id, randomUUID(), validation.draft);
+      res.json({ revision, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
+    } catch { res.status(500).json({ error: 'SEO draft revision could not be saved safely.' }); }
   });
 
   // Produces article and social drafts from owner-supplied evidence only; never approves or publishes.
