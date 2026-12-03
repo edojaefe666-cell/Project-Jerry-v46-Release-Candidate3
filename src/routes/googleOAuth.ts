@@ -158,7 +158,9 @@ googleOAuthRouter.post(
       });
       const grantedScopes = tokens.scope.split(/\s+/).filter(Boolean);
       const requestedScopes = transaction.scopes;
-      if (requestedScopes.some(scope => !grantedScopes.includes(scope))) {
+      if (requestedScopes.length !== grantedScopes.length ||
+          requestedScopes.some(scope => !grantedScopes.includes(scope)) ||
+          grantedScopes.some(scope => !requestedScopes.includes(scope))) {
         res.status(403).json({ error: 'Google did not grant the complete requested read-only scope set.' });
         return;
       }
