@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl } from './executionControl.ts';
-import { beginTaskExecution, claimNextTaskExecution, recoverExpiredTaskExecutions, renewTaskExecutionLease } from './taskExecutionWorker.ts';
+import { beginTaskExecution, claimNextTaskExecution, cleanupStaleAdmittedTaskExecutions, recoverExpiredTaskExecutions, renewTaskExecutionLease } from './taskExecutionWorker.ts';
 import {
   ProviderConfirmedNotAcceptedError,
   runClaimedTaskExecution,
@@ -193,6 +193,81 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       'Resume must not revive a queued execution invalidated by the stop epoch change.');
     assert.ok(Number(resumedQueueRow.rows[0].stop_epoch) < (await readSharedExecutionControl(pool)).epoch,
       'The terminal row must retain its original stop epoch for auditability.');
+
+    // Simulate a process crash after execution terminalization but before the
+    // approval reservation CAS. The next cleanup poll must release the exact
+    // still-attached reservation and append one audit event; duplicate polls
+    // must be idempotent.
+    const interruptedCleanup = await admitQueued('interrupted-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:interruptedCleanup.ownerUid,
+      reason:'Integration test stale cleanup interruption',
+    });
+    const interruptedBefore = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [interruptedCleanup.executionId],
+    );
+    await pool.query(
+      `UPDATE jerry_task_executions
+       SET status='cancelled',failure_code='stale_stop_epoch_before_claim',
+           finished_at=clock_timestamp(),updated_at=clock_timestamp()
+       WHERE execution_id=$1 AND status='admitted'`,
+      [interruptedCleanup.executionId],
+    );
+    const recoveredCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(recoveredCleanup.reservationsReleased,1,
+      'A later poll must recover a reservation left attached by an interrupted cleanup.');
+    const duplicateCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(duplicateCleanup.reservationsReleased,0,
+      'Repeated cleanup must not release or audit the same reservation twice.');
+    const releasedAudit = await pool.query(
+      `SELECT event,details FROM jerry_security_approval_audit
+       WHERE owner_uid=$1 AND event='approval.reservation_released'
+         AND details->>'id'=$2 AND details->>'reservationId'=$3`,
+      [interruptedCleanup.ownerUid,interruptedBefore.rows[0].approval_id,
+       interruptedBefore.rows[0].approval_reservation_id],
+    );
+    assert.equal(releasedAudit.rowCount,1,
+      'Exactly one append-only audit event must describe the exact released reservation.');
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:interruptedCleanup.ownerUid,
+      reason:'Integration test resume after interrupted cleanup recovery',
+    });
+
+    // A mismatched reservation identifier must never be released, even when
+    // the execution row is stale and terminal.
+    const mismatchedCleanup = await admitQueued('mismatched-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:mismatchedCleanup.ownerUid,
+      reason:'Integration test mismatched reservation protection',
+    });
+    const mismatchIds = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [mismatchedCleanup.executionId],
+    );
+    await pool.query(
+      `UPDATE jerry_task_executions SET status='cancelled',
+       failure_code='stale_stop_epoch_before_claim',finished_at=clock_timestamp()
+       WHERE execution_id=$1`,
+      [mismatchedCleanup.executionId],
+    );
+    await pool.query(
+      'UPDATE jerry_security_approvals SET reservation_id=$1 WHERE id=$2 AND owner_uid=$3',
+      [randomUUID(),mismatchIds.rows[0].approval_id,mismatchedCleanup.ownerUid],
+    );
+    const mismatchCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(mismatchCleanup.reservationsReleased,0,
+      'Cleanup must not release a reservation whose identifier no longer matches.');
+    const mismatchApproval = await pool.query(
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [mismatchIds.rows[0].approval_id,mismatchedCleanup.ownerUid],
+    );
+    assert.notEqual(mismatchApproval.rows[0].reservation_id,null);
+    assert.equal(mismatchApproval.rows[0].consumed_at,null);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:mismatchedCleanup.ownerUid,
+      reason:'Integration test resume after mismatch protection',
+    });
 
     // A claim obtained before stop/resume cannot renew, begin, or dispatch under
     // the new epoch, even if its original lease has not expired.
