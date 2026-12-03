@@ -489,7 +489,7 @@ async function startServer() {
 
   type RawBodyAuthRequest = AuthRequest & { rawBody?: Buffer };
 
-  app.post('/api/memory/encrypted/challenge', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
+  app.post('/api/memory/encrypted/challenge', requireAuth, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
     try {
       const body = req.body as { deviceId?: unknown; method?: unknown; path?: unknown; bodySha256?: unknown };
       if (typeof body.deviceId !== 'string' || typeof body.method !== 'string' ||
@@ -498,10 +498,18 @@ async function startServer() {
         res.status(400).json({ error: 'A valid device and exact encrypted-memory request target are required.' });
         return;
       }
-      const challenge = await withSharedExecutionLease(() => createDeviceHttpRequestChallengeForUser(
+      const isRecovery = body.method === 'POST' && body.path === '/api/security/emergency-stop';
+      if (isRecovery && !hasRecentOwnerAuthentication(req.user?.auth_time)) {
+        res.status(401).json({ error: 'Recent owner sign-in is required before requesting a recovery challenge.' });
+        return;
+      }
+      const createChallenge = () => createDeviceHttpRequestChallengeForUser(
         req.user!.uid, req.user!.email ?? 'owner@jerry.local',
         body.deviceId as string, body.method as string, body.path as string, body.bodySha256 as string,
-      ));
+      );
+      // Recovery challenge issuance is the one narrow device-authenticated
+      // operation permitted while STOP is engaged. It does not resume execution.
+      const challenge = isRecovery ? await createChallenge() : await withSharedExecutionLease(createChallenge);
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json({ challenge });
     } catch {
@@ -1396,8 +1404,6 @@ async function startServer() {
       return;
     }
     if (body.action === 'resume') {
-      // A valid but old Firebase session is not sufficient to restore external
-      // execution. Require a fresh owner reauthentication (Firebase auth_time).
       if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
         res.status(401).json({ error: 'Recent owner reauthentication is required before Jerry execution can be resumed.' });
         return;
@@ -1410,37 +1416,72 @@ async function startServer() {
         res.status(400).json({ error: 'Explicit RESUME_JERRY_EXECUTION confirmation is required.' });
         return;
       }
+      const signedReq = req as RawBodyAuthRequest;
+      const challengeId = req.header('x-jerry-challenge-id') ?? '';
+      const signature = req.header('x-jerry-device-signature') ?? '';
+      const challenge = await getDeviceHttpRequestChallengeForUser(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
+      );
+      const rawBody = signedReq.rawBody;
+      const validProof = challenge && challenge.method === 'POST' &&
+        challenge.path === '/api/security/emergency-stop' && Boolean(rawBody) &&
+        await verifyDeviceHttpRequestProof(
+          challenge, { challengeId, signature }, challenge.signingPublicKey, rawBody ?? Buffer.alloc(0),
+        );
+      if (!validProof) {
+        res.status(403).json({ error: 'A valid one-time signature from an active owner device is required for recovery.' });
+        return;
+      }
+      try {
+        const result = await withSharedExecutionLease(async () => {
+          const consumed = await withConsumedDeviceHttpRequestChallenge(
+            req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
+            challenge!.signingPublicKey, async (tx) => {
+              const [owner] = await tx.select({ id: users.id }).from(users)
+                .where(eq(users.uid, req.user!.uid)).limit(1);
+              return Boolean(owner);
+            },
+          );
+          if (!consumed) throw new Error('Recovery challenge was already consumed, expired, or revoked.');
+          const control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
+          const sharedControl = await updateSharedExecutionControl({
+            stopped: false, actorUid: req.user!.uid, reason,
+          });
+          executionRegistry.setStopped(
+            isEmergencyStopActive() || sharedControl.stopped,
+            'Owner resumed execution with fresh authentication and active-device signature',
+          );
+          return {
+            ...control, sharedControl,
+            hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
+            executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+          };
+        });
+        res.setHeader('Cache-Control', 'no-store, private');
+        res.setHeader('Pragma', 'no-cache');
+        res.json(result);
+      } catch {
+        executionRegistry.setStopped(true, 'Emergency-stop recovery failed; execution remains blocked');
+        res.status(503).json({ error: 'Signed recovery could not be completed safely. Execution remains blocked.' });
+      }
+      return;
     }
     try {
-      let sharedControl;
-      let control;
-      if (body.action === 'stop') {
-        // Commit the shared stop first so every instance observes the stop
-        // before this instance performs local cancellation and audit updates.
-        sharedControl = await updateSharedExecutionControl({ stopped: true, actorUid: req.user!.uid, reason });
-        control = securityStore.setEmergencyStop(true, req.user!.uid, reason, sharedControl.epoch);
-      } else {
-        // Resume local state first; the shared latch is cleared last. If the
-        // shared write fails, other instances remain stopped (fail-safe).
-        control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
-        sharedControl = await updateSharedExecutionControl({ stopped: false, actorUid: req.user!.uid, reason });
-      }
-      executionRegistry.setStopped(
-        body.action === 'stop' || isEmergencyStopActive() || sharedControl.stopped,
-        body.action === 'stop' ? 'Owner emergency stop engaged' : 'Owner explicitly resumed shared execution',
-      );
+      const sharedControl = await updateSharedExecutionControl({
+        stopped: true, actorUid: req.user!.uid, reason,
+      });
+      const control = securityStore.setEmergencyStop(true, req.user!.uid, reason, sharedControl.epoch);
+      executionRegistry.setStopped(true, 'Owner emergency stop engaged');
       res.json({
-        ...control,
-        sharedControl,
+        ...control, sharedControl,
         hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
-        executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+        executionBlocked: true,
       });
     } catch {
       executionRegistry.setStopped(true, 'Emergency-stop update failed; fail closed');
       res.status(503).json({ error: 'Emergency-stop state could not be safely updated. Execution remains blocked on this instance.' });
     }
   });
-
   app.get('/api/security/contacts', requireAuth, async (req: AuthRequest, res) => {
     res.json({ contacts: await listSharedContacts(req.user!.uid) });
   });
