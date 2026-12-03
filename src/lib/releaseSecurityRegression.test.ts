@@ -41,6 +41,19 @@ test('health endpoint remains intentionally public', () => {
   assert.doesNotMatch(match[0], /requireAuth/);
 });
 
+test('shared emergency-stop recovery requires recent Firebase owner reauthentication', () => {
+  const start = server.indexOf("app.post('/api/security/emergency-stop'");
+  const end = server.indexOf("app.get('/api/security/contacts'", start);
+  const route = server.slice(start, end);
+  const resume = route.slice(route.indexOf("if (body.action === 'resume')"));
+  assert.match(route, /requireAuth/);
+  assert.match(resume, /hasRecentOwnerAuthentication\(req\.user\?\.auth_time\)/);
+  assert.match(resume, /status\(401\)/);
+  assert.ok(resume.indexOf('hasRecentOwnerAuthentication') < resume.indexOf('updateSharedExecutionControl'),
+    'fresh authentication must be checked before the shared stop latch can be cleared');
+  assert.match(resume, /RESUME_JERRY_EXECUTION/);
+});
+
 test('production security middleware disables fingerprinting and sets browser hardening headers', () => {
   assert.match(server, /app\.disable\('x-powered-by'\)/);
   for (const header of [
