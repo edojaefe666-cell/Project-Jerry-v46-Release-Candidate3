@@ -15,6 +15,7 @@ on:
       - "reconcile/jerry-owner-only-auth"
     paths:
       - "android-native/**"
+      - "scripts/**"
       - "src/**"
       - "vite.config.ts"
       - "package.json"
