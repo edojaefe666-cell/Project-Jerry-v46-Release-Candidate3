@@ -65,7 +65,7 @@ export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }
       </label>
       <label className="text-xs text-slate-700">Existing website pages for internal-link suggestions (JSON)
         <textarea value={internalPagesJson} onChange={e=>setInternalPagesJson(e.target.value)} rows={3} spellCheck={false} className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-mono text-[11px]"/>
-        <span className="mt-1 block text-[10px] text-slate-500">Example: [{"url":"https://example.com/services","label":"Services","topic":"website design"}]. Only supplied pages are considered.</span>
+        <span className="mt-1 block text-[10px] text-slate-500">Enter a JSON array of objects with url, label and topic fields. Only supplied pages are considered.</span>
       </label>
     </div>
     {error&&<p role="alert" className="text-xs text-rose-700">{error}</p>}
