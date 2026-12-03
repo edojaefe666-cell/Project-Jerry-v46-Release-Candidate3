@@ -31,6 +31,9 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
   const [kind, setKind] = useState<TaskKind>('research');
   const [priority, setPriority] = useState('3');
   const [dependencyTaskIds, setDependencyTaskIds] = useState<string[]>([]);
+  const [editingDependenciesFor, setEditingDependenciesFor] = useState<string | null>(null);
+  const [dependencyDraft, setDependencyDraft] = useState<string[]>([]);
+  const [savingDependenciesFor, setSavingDependenciesFor] = useState<string | null>(null);
 
   const loadTasks = useCallback(async () => {
     if (!idToken) { setTasks([]); setError('Sign in to load your private durable task records.'); return; }
@@ -84,6 +87,26 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
       setError(err instanceof Error ? err.message : 'Task review transition failed.');
       await loadTasks();
     } finally { setTransitioningId(null); }
+  };
+
+  const saveTaskDependencies = async (task: Task) => {
+    if (!idToken || savingDependenciesFor) return;
+    setSavingDependenciesFor(task.id); setError(null); setNotice(null);
+    try {
+      const response = await apiFetch(`/api/jerry/tasks/${encodeURIComponent(task.id)}/dependencies`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+        body: JSON.stringify({ dependencyTaskIds: dependencyDraft, expectedVersion: task.version }),
+      });
+      const payload = await response.json() as { task?: Task; error?: string };
+      if (!response.ok || !payload.task) throw new Error(payload.error || 'Prerequisites were not saved.');
+      setNotice('Prerequisites updated. No task was queued or executed.');
+      setEditingDependenciesFor(null); setDependencyDraft([]);
+      await loadTasks();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Prerequisite update failed.');
+      await loadTasks();
+    } finally { setSavingDependenciesFor(null); }
   };
 
   const createTask = async (event: FormEvent) => {
@@ -233,6 +256,41 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
                       : `Blocked by ${dependencyBlockers.length} prerequisite(s): ${dependencyBlockers.map(id => taskById.get(id)?.title ?? `Missing task ${id.slice(0, 8)}`).join(' · ')}. Each must reach completed with a verification record.`}</p>
                   </div>
                 )}
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  {editingDependenciesFor === task.id ? (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-semibold text-slate-700">Edit finish-to-start prerequisites</p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {tasks.filter(candidate => candidate.id !== task.id).map(candidate => (
+                          <label key={candidate.id} className="flex items-start gap-2 text-[11px] text-slate-700">
+                            <input type="checkbox" checked={dependencyDraft.includes(candidate.id)}
+                              onChange={event => setDependencyDraft(current => event.target.checked
+                                ? [...current, candidate.id] : current.filter(id => id !== candidate.id))}
+                              className="mt-0.5 rounded border-slate-300" />
+                            <span>{candidate.title}<span className="ml-1 text-slate-400">· {statusLabel(candidate.status)}</span></span>
+                          </label>
+                        ))}
+                        {tasks.length <= 1 && <p className="text-[11px] text-slate-500">Create another task before adding a prerequisite.</p>}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" disabled={savingDependenciesFor !== null}
+                          onClick={() => void saveTaskDependencies(task)}
+                          className="rounded-md bg-slate-900 px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50">
+                          {savingDependenciesFor === task.id ? 'Saving…' : 'Save prerequisites'}
+                        </button>
+                        <button type="button" disabled={savingDependenciesFor !== null}
+                          onClick={() => { setEditingDependenciesFor(null); setDependencyDraft([]); }}
+                          className="rounded-md border border-slate-300 px-3 py-1.5 text-[10px] font-medium text-slate-700 disabled:opacity-50">Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" disabled={savingDependenciesFor !== null || editingDependenciesFor !== null}
+                      onClick={() => { setEditingDependenciesFor(task.id); setDependencyDraft([...task.dependencyTaskIds]); }}
+                      className="rounded-md border border-slate-300 px-2.5 py-1.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                      Edit prerequisites
+                    </button>
+                  )}
+                </div>
                 {task.failure && <p className="mt-2 text-[11px] text-rose-700">Blocker: {task.failure.message}</p>}
                 {task.resultSummary && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700">Recorded result: {task.resultSummary}</p>}
                 {ownerTransitions[task.status] && ownerTransitions[task.status]!.length > 0 && (
