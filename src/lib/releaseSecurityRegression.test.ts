@@ -104,6 +104,8 @@ test('cloud emergency-stop recovery uses fresh auth, signed challenge and never 
   assert.match(authContext, /jerry-native-emergency-stop-recovery-request/);
   assert.match(authContext, /reauthenticateRef\.current\(\)/);
   assert.match(authContext, /emergencyStopCloudRecoveryResult/);
+  assert.match(appComponent, /Cloud execution resumed after owner reauthentication and device signature/);
+  assert.match(appComponent, /Android local STOP remains engaged/);
   assert.match(androidMainActivity, /RECOVER CLOUD ONLY/);
   assert.match(androidMainActivity, /CLOUD RESUMED · DEVICE STOP ACTIVE/);
   assert.match(androidMainActivity, /emergencyStopController\.isStopped\(\)/);
