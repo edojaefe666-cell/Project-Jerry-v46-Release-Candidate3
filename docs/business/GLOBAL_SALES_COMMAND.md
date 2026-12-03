@@ -102,3 +102,15 @@ Next gate: reconcile the archived package with the active branch's source and mi
 ### Migration sequence correction
 
 The target/base commit's tracked migration directory was inspected directly: it contains only `0015_shared_provider_operations.sql`. The GSC ledger migration is therefore numbered `0016_global_sales_competitor_ledger.sql`, the next available sequence number. The earlier `0018` filename was removed to avoid leaving unexplained sequence gaps. This corrects the filename only; the migration remains unapplied and must be checked against the authoritative extracted application source before any database change.
+
+
+### Owner-only SEO crawl approval management
+
+Migration `0017_gsc_seo_crawl_approvals.sql` and the PostgreSQL approval store add durable, owner-scoped crawl approvals. The authenticated management API is mounted with the existing Firebase-authenticated GSC router:
+
+- `POST /api/gsc/seo/crawl-approvals`: creates a single-URL approval with an explicit expiry (maximum 30 days) and request quota (1–100). The approval ID, URL, expiry and quota are validated; approval creation does not start a crawl.
+- `POST /api/gsc/seo/crawl-approvals/:approvalId/revoke`: revokes an active approval for the configured owner. Unknown or already inactive approvals return `revoked: false`.
+- Both endpoints require the verified Firebase UID to exactly match `JERRY_OWNER_UID`. If that environment variable is absent, the endpoints return 503 and perform no database write. A different authenticated UID receives 403. The value must be the owner's Firebase Auth UID, not an email address or project ID.
+- The repository binds all inserts and revocations to the configured owner UID. Crawl approvals remain exact-URL, expiring, bounded-quota capabilities; atomic consumption is still performed separately by the crawl authorization layer.
+
+The API deliberately does not expose a network crawl endpoint. The independent emergency-stop controller and final pinned-transport security review remain release blockers. No live crawl, production migration, campaign publication, customer outreach, purchase or paid deployment is enabled by these endpoints.
