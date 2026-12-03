@@ -148,6 +148,7 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
     assert.equal(ownerQueue[0].receiptEventId, usdReceiptId);
     assert.equal(ownerQueue[0].canLink, false,
       'An over-limit refund must be presented for owner review but cannot be linked.');
+    assert.equal(ownerQueue[0].reviewReason, 'cumulative_refund_limit_exceeded');
     assert.deepEqual(await listPaystackRefundsForOwnerReview(nonOwner), [],
       'The review queue must never disclose another owner’s refund evidence.');
 
