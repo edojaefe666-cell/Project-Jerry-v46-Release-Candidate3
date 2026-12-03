@@ -86,6 +86,27 @@ test('wrong owner and exhausted or revoked approvals fail closed', async () => {
   assert.equal(h.calls.length, 1);
 });
 
+test('approval listing is scoped to the configured owner and returns bounded management fields', async () => {
+  const h = makePool([{
+    approval_id: 'approval_123456',
+    canonical_url: 'https://example.com/',
+    status: 'active',
+    approved_at: new Date('2027-01-15T08:00:00.000Z'),
+    expires_at: new Date('2027-01-15T09:00:00.000Z'),
+    max_requests: 4,
+    requests_used: 2,
+    revoked_at: null
+  }] as never);
+  const store = new PostgresGscSeoCrawlApprovalStore(h.pool, 'owner-uid');
+  const approvals = await store.list();
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].sql, /WHERE owner_uid=\$1/);
+  assert.match(h.calls[0].sql, /LIMIT 100/);
+  assert.deepEqual(h.calls[0].values, ['owner-uid']);
+  assert.equal(approvals[0].requestsUsed, 2);
+  assert.equal(approvals[0].status, 'active');
+});
+
 test('revocation is owner-scoped and only revokes an active approval', async () => {
   const h = makePool([{ approval_id: 'approval_123456' }]);
   const store = new PostgresGscSeoCrawlApprovalStore(h.pool, 'owner-uid');
