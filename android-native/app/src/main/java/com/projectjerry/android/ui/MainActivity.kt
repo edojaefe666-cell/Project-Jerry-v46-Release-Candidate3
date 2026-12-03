@@ -873,27 +873,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
-            val call = invite.accept(this, object : Call.Listener {
-                override fun onRinging(call: Call) { dispatchCallState(callSid, "connecting") }
-                override fun onConnected(call: Call) { dispatchCallState(callSid, "connected") }
-                override fun onConnectFailure(call: Call, callException: CallException) {
-                    activeVoiceCall = null
-                    PendingJerryCallInvites.remove(callSid)
-                    dispatchCallState(callSid, "failed")
-                }
-                override fun onDisconnected(call: Call, callException: CallException?) {
-                    if (activeVoiceCall === call) activeVoiceCall = null
-                    PendingJerryCallInvites.remove(callSid)
-                    dispatchCallState(callSid, "disconnected")
-                }
-                override fun onReconnecting(call: Call, callException: CallException) {
-                    dispatchCallState(callSid, "reconnecting")
-                }
-                override fun onReconnected(call: Call) { dispatchCallState(callSid, "connected") }
-            })
-            activeVoiceCall = call
-            PendingJerryCallInvites.remove(callSid)
-            NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+            emergencyStopController.withDispatchAllowed {
+                val call = invite.accept(this, object : Call.Listener {
+                    override fun onRinging(call: Call) { dispatchCallState(callSid, "connecting") }
+                    override fun onConnected(call: Call) { dispatchCallState(callSid, "connected") }
+                    override fun onConnectFailure(call: Call, callException: CallException) {
+                        activeVoiceCall = null
+                        PendingJerryCallInvites.remove(callSid)
+                        dispatchCallState(callSid, "failed")
+                    }
+                    override fun onDisconnected(call: Call, callException: CallException?) {
+                        if (activeVoiceCall === call) activeVoiceCall = null
+                        PendingJerryCallInvites.remove(callSid)
+                        dispatchCallState(callSid, "disconnected")
+                    }
+                    override fun onReconnecting(call: Call, callException: CallException) {
+                        dispatchCallState(callSid, "reconnecting")
+                    }
+                    override fun onReconnected(call: Call) { dispatchCallState(callSid, "connected") }
+                })
+                // Publish the handle before releasing the stop lock so stop can disconnect it.
+                activeVoiceCall = call
+                PendingJerryCallInvites.remove(callSid)
+                NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+            }
             dispatchCallState(callSid, "connecting")
             replyToNative(replyProxy, requestId, true, accepted = true)
         } catch (_: SecurityException) {
