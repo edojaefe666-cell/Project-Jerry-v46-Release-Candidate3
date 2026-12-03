@@ -1,6 +1,7 @@
 import { apiFetch, apiJson } from './apiClient.ts';
 import { digestDeviceHttpBody, type DeviceHttpRequestChallenge } from './deviceHttpRequestProof.ts';
 import { getOrCreateJerryDeviceId } from './deviceIdentity.ts';
+import { signNativeDeviceMemoryRequestChallenge } from './nativeDeviceSigning.ts';
 import {
   signNativeDeviceMemoryRequestChallenge,
   unwrapNativeDeviceMemoryKeyEnvelope,
@@ -15,6 +16,72 @@ import type { DeviceKeyEnvelope } from './memoryKeyEnvelope.ts';
 export interface StoredEncryptedMemoryRecord extends EncryptedMemoryRecord {
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Resumes cloud execution only after Firebase fresh reauthentication and a
+ * native Android Keystore signature over the exact request body. This does
+ * not change Android's independent local emergency-stop latch.
+ */
+export async function resumeJerryCloudExecution(reason: string): Promise<{
+  executionBlocked: boolean;
+  sharedControl: { stopped: boolean; epoch: number };
+}> {
+  const safeReason = reason.trim();
+  if (safeReason.length < 5 || safeReason.length > 1000) {
+    throw new Error('A recovery reason of 5–1000 characters is required.');
+  }
+  const bodyText = JSON.stringify({
+    action: 'resume',
+    reason: safeReason,
+    confirmation: 'RESUME_JERRY_EXECUTION',
+  });
+  const bodySha256 = await digestDeviceHttpBody(new TextEncoder().encode(bodyText));
+  const challengeResponse = await apiJson<{ challenge: DeviceHttpRequestChallenge }>(
+    '/api/memory/encrypted/challenge',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        deviceId: getOrCreateJerryDeviceId(),
+        method: 'POST',
+        path: '/api/security/emergency-stop',
+        bodySha256,
+      }),
+      cache: 'no-store',
+    },
+  );
+  const challenge = challengeResponse.challenge;
+  if (!challenge || challenge.path !== '/api/security/emergency-stop' ||
+      challenge.method !== 'POST' || challenge.bodySha256 !== bodySha256) {
+    throw new Error('Jerry backend returned an invalid emergency-stop recovery challenge.');
+  }
+  const proof = await signNativeDeviceMemoryRequestChallenge(challenge);
+  const response = await apiFetch('/api/security/emergency-stop', {
+    method: 'POST',
+    body: bodyText,
+    headers: {
+      'X-Jerry-Challenge-Id': proof.challengeId,
+      'X-Jerry-Device-Signature': proof.signature,
+    },
+    cache: 'no-store',
+  });
+  const payload = await response.json().catch(() => ({})) as {
+    executionBlocked?: boolean;
+    sharedControl?: { stopped?: boolean; epoch?: number };
+    error?: string;
+  };
+  if (!response.ok) throw new Error(payload.error || `Jerry cloud recovery failed (${response.status}).`);
+  if (payload.executionBlocked !== false || payload.sharedControl?.stopped !== false ||
+      !Number.isSafeInteger(payload.sharedControl?.epoch)) {
+    throw new Error('Jerry did not confirm that cloud execution was safely resumed.');
+  }
+  return {
+    executionBlocked: false,
+    sharedControl: {
+      stopped: false,
+      epoch: payload.sharedControl.epoch as number,
+    },
+  };
 }
 
 async function signedEncryptedMemoryRequest<T>(
