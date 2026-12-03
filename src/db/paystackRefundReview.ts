@@ -14,6 +14,7 @@ export interface PaystackRefundReviewItem {
   cumulativeReversedMinor: string;
   remainingReceiptMinor: string | null;
   canLink: boolean;
+  reviewReason: 'original_receipt_not_unique' | 'cumulative_refund_limit_exceeded' | 'awaiting_owner_confirmation';
 }
 
 /** Owner-only view of verified USD Paystack refunds not yet linked to a receipt. */
@@ -81,6 +82,11 @@ export async function listPaystackRefundsForOwnerReview(input: {
       cumulativeReversedMinor: reversed.toString(),
       remainingReceiptMinor: receiptAmount == null ? null : (receiptAmount - reversed).toString(),
       canLink,
+      reviewReason: Number(row.receipt_match_count) !== 1 || receiptAmount == null
+        ? 'original_receipt_not_unique'
+        : reversed + amount > receiptAmount
+          ? 'cumulative_refund_limit_exceeded'
+          : 'awaiting_owner_confirmation',
     };
   });
 }
