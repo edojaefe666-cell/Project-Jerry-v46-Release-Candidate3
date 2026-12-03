@@ -1,3 +1,4 @@
+import { assessSeoContentQuality } from './seoContentQuality.ts';
 import type { SearchIntent } from './seoKeywordResearch.ts';
 export type ProductionPlatform = 'linkedin' | 'x' | 'facebook' | 'instagram';
 export interface ProductionInput {
@@ -16,6 +17,7 @@ export interface SeoContentDraft {
   internalLinks: Array<{ url: string; label: string; reason: string }>;
   qualityChecks: string[];
   limitations: string[];
+  qualityAssessment: import('./seoContentQuality.ts').SeoContentQualityAssessment;
   policy: { approved: false; published: false; scheduledExternally: false; ownerReviewRequired: true };
 }
 const slugify = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72) || 'article';
@@ -53,7 +55,7 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
     .filter(page => [page.label, page.topic].some(value => [...keywords].some(term => term.length > 2 && value.toLowerCase().includes(term))))
     .slice(0, 5)
     .map(page => ({ url: page.url, label: page.label, reason: 'Owner-supplied page has a topic overlap; verify the link is relevant in context.' }));
-  return {
+  const draft = {
     topicId: input.topic.id,
     primaryKeyword: keyword,
     status: 'draft',
@@ -74,4 +76,5 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
     ],
     policy: { approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true },
   };
+  return { ...draft, qualityAssessment: assessSeoContentQuality(draft) };
 }
