@@ -139,14 +139,16 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
     });
     assert.equal(excessive.linked, false);
     assert.equal(excessive.linkRequiresOwnerReview, true);
-    const { listPaystackRefundsRequiringOwnerReview } = await import('./paystackPaymentOrderStore.ts');
-    const ownerQueue = await listPaystackRefundsRequiringOwnerReview(owner.uid);
+    const { listPaystackRefundsForOwnerReview } = await import('./paystackRefundReview.ts');
+    const ownerQueue = await listPaystackRefundsForOwnerReview(owner);
     assert.equal(ownerQueue.length, 1);
     assert.equal(ownerQueue[0].refundReference, `RF-OVER-${suffix}`);
     assert.equal(ownerQueue[0].receiptEventId, usdReceiptId);
-    assert.equal(ownerQueue[0].reasonCode, 'verified_refund_not_linked');
-    assert.deepEqual(await listPaystackRefundsRequiringOwnerReview(`non-owner-${suffix}`), [],
-      'The review queue must never disclose another owner’s refund evidence.');
+    assert.equal(ownerQueue[0].canLink, false,
+      'An over-limit refund must be presented for owner review but cannot be linked.');
+    assert.deepEqual(await listPaystackRefundsForOwnerReview({
+      uid: `non-owner-${suffix}`, email: `non-owner-${suffix}@example.invalid`,
+    }), [], 'The review queue must never disclose another owner’s refund evidence.');
 
     const linked = await pool.query(
       'SELECT amount_minor::text FROM jerry_business_financial_event_reversals WHERE user_id=$1 AND receipt_event_id=$2',
