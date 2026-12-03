@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS seo_content_editorial_events (
   draft_id text NOT NULL REFERENCES seo_content_draft_records(id) ON DELETE CASCADE,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   actor_uid text NOT NULL,
-  event_type text NOT NULL CHECK (event_type IN ('review_requested','approved_for_publishing','publication_authorized','revision_created')),
+  event_type text NOT NULL CHECK (event_type IN ('review_requested','approved_for_publishing','publication_authorized','revision_created','evidence_attested')),
   revision_number integer,
   details jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
