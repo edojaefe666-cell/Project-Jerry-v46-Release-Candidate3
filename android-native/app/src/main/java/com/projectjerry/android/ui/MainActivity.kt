@@ -49,9 +49,6 @@ import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopActiveException
 import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
-import com.projectjerry.android.security.AndroidKeystoreEmergencyStopReplayGuard
-import com.projectjerry.android.security.EmergencyStopRecoveryAssertionVerifier
-import com.projectjerry.android.security.EmergencyStopRecoveryKeyPin
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,9 +66,6 @@ class MainActivity : AppCompatActivity() {
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
     private val emergencyStopController by lazy {
         EmergencyStopController(AndroidKeystoreEmergencyStopStateStore(applicationContext))
-    }
-    private val emergencyStopRecoveryReplayGuard by lazy {
-        AndroidKeystoreEmergencyStopReplayGuard(applicationContext)
     }
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
@@ -270,34 +264,10 @@ class MainActivity : AppCompatActivity() {
                 .put("error", "Stale recovery response ignored; Android STOP remains engaged.").toString())
             return
         }
-        // Verify only the current response. A stale response must not consume a valid jti.
-        // This is evidence validation only: it deliberately does not clear the local STOP latch.
-        val pin = EmergencyStopRecoveryKeyPin.loadOrNull()
-        val assertion = message.optString("localRecoveryAssertion").takeIf { it.isNotBlank() }
-        val assertionOwnerUid = message.optString("assertionOwnerUid")
-        val signedInOwnerUid = message.optString("signedInOwnerUid")
-        val assertionDeviceId = message.optString("assertionDeviceId")
-        val assertionRequestId = message.optString("assertionChallengeId")
-        val assertionNonce = message.optString("assertionNonce")
-        val assertionVerified = if (ok && pin != null && assertion != null &&
-            assertionOwnerUid.isNotBlank() && assertionOwnerUid == signedInOwnerUid &&
-            assertionRequestId.matches(Regex("[a-f0-9]{32}")) &&
-            assertionNonce.matches(Regex("[A-Za-z0-9_-]{43}")) &&
-            assertionDeviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) {
-            EmergencyStopRecoveryAssertionVerifier(
-                pinnedServerKey = pin.publicKey,
-                expectedKeyId = pin.keyId,
-                replayGuard = emergencyStopRecoveryReplayGuard,
-                expectedIssuer = pin.issuer,
-            ).verifyAndConsume(
-                compactJws = assertion,
-                expectedOwnerUid = assertionOwnerUid,
-                expectedDeviceId = assertionDeviceId,
-                expectedRequestId = assertionRequestId,
-                expectedNonce = assertionNonce,
-                expectedStopEpoch = message.optLong("epoch", 0L),
-            ) != null
-        } else false
+        // Cloud-only recovery must not consume the one-time local assertion.
+        // The Android-local STOP latch remains active; a future native recovery
+        // flow must verify and consume its assertion only at the actual unlock gate.
+        val assertionVerified = false
         pendingCloudRecoveryRequestId = null
         if (::cloudRecoveryButton.isInitialized) {
             cloudRecoveryButton.text = if (ok) "CLOUD RESUMED · DEVICE STOP ACTIVE" else "RETRY CLOUD RECOVERY"
