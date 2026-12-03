@@ -11,6 +11,7 @@ import {
   seoPublishingConnections,
   seoPublishingConnectionEvents,
   seoPublishingOAuthStates,
+  seoPublishingTokenVaultRecords,
 } from './schema.ts';
 import {
   createSeoPublishingOAuthState,
@@ -159,8 +160,16 @@ export async function revokeSeoPublishingConnectionForUser(
         eq(seoPublishingConnections.userId, user.id),
         eq(seoPublishingConnections.status, 'connected'),
       ))
-      .returning({ id: seoPublishingConnections.id, platform: seoPublishingConnections.platform });
+      .returning({ id: seoPublishingConnections.id, platform: seoPublishingConnections.platform, tokenVaultRef: seoPublishingConnections.tokenVaultRef });
     if (!row) return false;
+    if (row.tokenVaultRef) {
+      await tx.delete(seoPublishingTokenVaultRecords).where(and(
+        eq(seoPublishingTokenVaultRecords.reference, row.tokenVaultRef),
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.connectionId, row.id),
+        eq(seoPublishingTokenVaultRecords.platform, row.platform),
+      ));
+    }
     await tx.insert(seoPublishingConnectionEvents).values({
       id: randomUUID(), userId: user.id, connectionId: row.id,
       platform: row.platform, eventType: 'connection_revoked',
