@@ -54,6 +54,17 @@ class EmergencyStopController internal constructor(
         action()
     }
 
+    /**
+     * Clear the device latch only after MainActivity has independently confirmed
+     * Android's system device credential and a fresh, authoritative cloud status.
+     * Persist ACTIVE before clearing the process latch; persistence failure stays stopped.
+     */
+    internal fun activateAfterVerifiedCloudRecovery(cloudEpoch: Long) = synchronized(processLatch.lock) {
+        require(cloudEpoch > 0L) { "A verified cloud execution epoch is required." }
+        store.write(ACTIVE_MARKER)
+        processLatch.stopped = false
+    }
+
     /** Call before enqueueing; use withDispatchAllowed around the final dispatch step. */
     fun requireDispatchAllowed() {
         if (isStopped()) throw EmergencyStopActiveException()
