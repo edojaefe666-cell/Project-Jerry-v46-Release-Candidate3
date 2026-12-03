@@ -24,7 +24,7 @@ export interface GoalRevenuePortfolioItem {
   projectedMonthlyProfitUsd: number | null;
   verifiedGoalRevenueUsd: number | null;
   verifiedVentureRevenueUsd: number | null;
-  revenueAttribution: 'verified_journal_attributed' | 'not_available_in_owner_ledger';
+  revenueAttribution: 'verified_financial_evidence_attributed' | 'not_available_in_owner_ledger';
 }
 
 export interface GoalRevenuePortfolio {
@@ -76,6 +76,13 @@ export function summarizeGoalRevenuePortfolio(input: {
   ventures: BusinessVenture[];
   proposals: OpportunityProjectProposal[];
   ownerLedger: OwnerLedgerSummary;
+  providerAttributions?: Array<{
+    financialEventId: string;
+    provider: string;
+    goalId: string | null;
+    ventureId: string | null;
+    usdRevenue: number;
+  }>;
   attributedSettlements?: Array<{
     transactionId: string;
     goalId: string | null;
@@ -84,7 +91,7 @@ export function summarizeGoalRevenuePortfolio(input: {
     journalEntryId: string;
   }>;
 }): GoalRevenuePortfolio {
-  const { goals, tasks, ventures, proposals, ownerLedger, attributedSettlements } = input;
+  const { goals, tasks, ventures, proposals, ownerLedger, attributedSettlements, providerAttributions } = input;
   const totals = ownerLedger?.totals;
   const ledgerAmounts = totals ? [
     totals.verifiedSettledReceiptsUsd, totals.refundsAndChargebacksUsd,
@@ -99,7 +106,8 @@ export function summarizeGoalRevenuePortfolio(input: {
       !Number.isSafeInteger(totals.pendingEventCount) || totals.pendingEventCount < 0 ||
       !Number.isFinite(Date.parse(ownerLedger.asOf)) ||
       ledgerAmounts.some(value => !finiteUsd(value)) ||
-      (attributedSettlements !== undefined && !Array.isArray(attributedSettlements))) {
+      (attributedSettlements !== undefined && !Array.isArray(attributedSettlements)) ||
+      (providerAttributions !== undefined && !Array.isArray(providerAttributions))) {
     throw new Error('Goal revenue portfolio snapshot is invalid.');
   }
 
@@ -115,6 +123,7 @@ export function summarizeGoalRevenuePortfolio(input: {
   const attributedByVenture = new Map<string, number>();
   const attributedTransactionIds = new Set<string>();
   const attributedJournalEntryIds = new Set<string>();
+  const attributedProviderEventIds = new Set<string>();
   if (attributedSettlements !== undefined) {
     for (const settlement of attributedSettlements) {
       if (!settlement || typeof settlement.transactionId !== 'string' || !settlement.transactionId.trim() ||
@@ -146,6 +155,38 @@ export function summarizeGoalRevenuePortfolio(input: {
         const next = (attributedByVenture.get(settlement.ventureId) ?? 0) + cents;
         if (!Number.isSafeInteger(next)) throw new Error('Venture revenue total exceeds safe accounting precision.');
         attributedByVenture.set(settlement.ventureId, next);
+      }
+    }
+  }
+  if (providerAttributions !== undefined) {
+    for (const event of providerAttributions) {
+      if (!event || typeof event.financialEventId !== 'string' || !event.financialEventId.trim() ||
+          attributedProviderEventIds.has(event.financialEventId) ||
+          !['paystack','flutterwave','stripe','paypal'].includes(event.provider) ||
+          !finiteUsd(event.usdRevenue) || event.usdRevenue <= 0 ||
+          !Number.isSafeInteger(Math.round(event.usdRevenue * 100)) ||
+          (!event.goalId && !event.ventureId) ||
+          (event.goalId && !goals.some(goal => goal.id === event.goalId)) ||
+          (event.ventureId && !ventures.some(venture => venture.id === event.ventureId))) {
+        throw new Error('Provider-attributed revenue contains invalid, duplicate or foreign evidence.');
+      }
+      if (event.goalId && event.ventureId) {
+        const linkedVenture = ventures.find(venture => venture.id === event.ventureId);
+        if (linkedVenture?.linkedGoalId !== event.goalId) {
+          throw new Error('Provider-attributed revenue links a venture to a different goal.');
+        }
+      }
+      attributedProviderEventIds.add(event.financialEventId);
+      const cents = Math.round(event.usdRevenue * 100);
+      if (event.goalId) {
+        const next = (attributedByGoal.get(event.goalId) ?? 0) + cents;
+        if (!Number.isSafeInteger(next)) throw new Error('Goal provider revenue total exceeds safe accounting precision.');
+        attributedByGoal.set(event.goalId, next);
+      }
+      if (event.ventureId) {
+        const next = (attributedByVenture.get(event.ventureId) ?? 0) + cents;
+        if (!Number.isSafeInteger(next)) throw new Error('Venture provider revenue total exceeds safe accounting precision.');
+        attributedByVenture.set(event.ventureId, next);
       }
     }
   }
@@ -189,9 +230,9 @@ export function summarizeGoalRevenuePortfolio(input: {
       taskCounts,
       planningProgress: countPlanningSteps(goal),
       projectedMonthlyProfitUsd,
-      verifiedGoalRevenueUsd: attributedSettlements === undefined ? null :
+      verifiedGoalRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null :
         (attributedByGoal.get(goal.id) ?? 0) / 100,
-      verifiedVentureRevenueUsd: attributedSettlements === undefined ? null :
+      verifiedVentureRevenueUsd: attributedSettlements === undefined && providerAttributions === undefined ? null :
         (() => {
           const totalCents = linkedVentures.reduce((sum, venture) => {
             const next = sum + (attributedByVenture.get(venture.id) ?? 0);
@@ -200,9 +241,9 @@ export function summarizeGoalRevenuePortfolio(input: {
           }, 0);
           return totalCents / 100;
         })(),
-      revenueAttribution: attributedSettlements === undefined
+      revenueAttribution: attributedSettlements === undefined && providerAttributions === undefined
         ? 'not_available_in_owner_ledger'
-        : 'verified_journal_attributed',
+        : 'verified_financial_evidence_attributed',
     };
   });
 
@@ -218,8 +259,8 @@ export function summarizeGoalRevenuePortfolio(input: {
       pendingEventCount: totals.pendingEventCount,
     },
     forecastDisclaimer: 'Projected venture profit is an estimate, not realized revenue. It is excluded from all verified ledger totals.',
-    attributionDisclaimer: attributedSettlements === undefined
-      ? 'Goal-level verified revenue is unavailable until the owner-scoped journal attribution query is loaded.'
-      : 'Goal and venture revenue includes only confirmed on-chain business-revenue settlements with a current posted, unreversed double-entry journal entry. It excludes forecasts and unverified transactions.',
+    attributionDisclaimer: attributedSettlements === undefined && providerAttributions === undefined
+      ? 'Goal-level verified revenue is unavailable until owner-scoped attribution evidence is loaded.'
+      : 'Goal and venture revenue combines independently verified Bitcoin journal receipts and verified provider receipts with durable USD valuation evidence. It excludes pending, reversed, unvalued and forecast amounts.',
   };
 }
