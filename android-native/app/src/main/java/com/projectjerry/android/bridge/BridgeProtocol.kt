@@ -238,13 +238,14 @@ fun timeoutOutcome(commandType: CommandType): CommandStatus = when (commandType)
 
 fun validateAnswerCommand(command: AndroidBridgeCommand, nowMs: Long, currentCallId: String?, callIsRinging: Boolean,
                           authorizationValid: Boolean, handsFreeEnabled: Boolean, securityLocked: Boolean,
-                          lostDeviceMode: Boolean, callControlAvailable: Boolean, policyVersion: String?,
+                          emergencyStopActive: Boolean, lostDeviceMode: Boolean, callControlAvailable: Boolean, policyVersion: String?,
                           registryRevision: Long?): RejectionReason? {
     if (command.commandType != CommandType.ANSWER_INCOMING_CALL || command.callId.isNullOrBlank()) return RejectionReason.INVALID_COMMAND
     if (command.expiresAtEpochMs <= nowMs) return RejectionReason.EXPIRED_COMMAND
     if (command.callId != currentCallId) return RejectionReason.UNKNOWN_CALL
     if (!callIsRinging) return RejectionReason.CALL_NOT_RINGING
     if (!handsFreeEnabled) return RejectionReason.HANDSFREE_DISABLED
+    if (emergencyStopActive) return RejectionReason.EMERGENCY_STOP_ACTIVE
     if (securityLocked) return RejectionReason.SECURITY_LOCK_ACTIVE
     if (lostDeviceMode) return RejectionReason.LOST_DEVICE_MODE_ACTIVE
     if (!callControlAvailable) return RejectionReason.CALL_CONTROL_UNAVAILABLE
