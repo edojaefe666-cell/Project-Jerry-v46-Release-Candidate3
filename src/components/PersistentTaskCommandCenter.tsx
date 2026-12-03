@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { AlertTriangle, CheckCircle2, CircleDashed, Clock3, Loader2, Plus, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import type { Task, TaskKind, TaskStatus } from '../lib/orchestration/model';
+import { summarizeTaskPortfolio } from '../lib/orchestration/taskPortfolio';
 
 const KINDS: TaskKind[] = ['research', 'analysis', 'planning', 'engineering', 'marketing', 'customer_operations', 'financial', 'external_communication', 'verification', 'maintenance', 'purchase', 'investment', 'contract', 'deployment', 'device_action'];
 const STATUSES: TaskStatus[] = ['discovered', 'evaluated', 'planned', 'waiting_for_approval', 'authorized', 'queued', 'executing', 'verifying', 'verified', 'completed', 'blocked', 'failed', 'interrupted', 'recovery_required', 'cancelled', 'rejected'];
@@ -60,6 +61,9 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
 
   const filtered = useMemo(() => filter === 'all' ? tasks : tasks.filter(t => t.status === filter), [tasks, filter]);
   const taskById = useMemo(() => new Map(tasks.map(t => [t.id, t])), [tasks]);
+  const portfolio = useMemo(() => summarizeTaskPortfolio(tasks), [tasks]);
+  const reviewQueue = portfolio.insights.filter(item => item.readyForReview).slice(0, 4);
+  const deadlineAlerts = portfolio.insights.filter(item => item.deadlineState === 'overdue' || item.deadlineState === 'due_soon').slice(0, 4);
 
 
   const ownerTransitions: Partial<Record<TaskStatus, TaskStatus[]>> = {
@@ -212,6 +216,48 @@ export function PersistentTaskCommandCenter({ idToken }: { idToken: string | nul
             <textarea value={description} onChange={e => setDescription(e.target.value)} maxLength={4000} rows={2} placeholder="Describe the intended result, constraints and evidence needed. Do not include passwords or secrets." className="mt-1 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
           </label>
         </form>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Task portfolio intelligence</h2>
+          <p className="mt-1 text-xs text-slate-500">Dependency-aware planning insights from the loaded task records. Recommendations only; no task is automatically changed or executed.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ['Ready for owner review', portfolio.readyForReview],
+            ['Dependency blocked', portfolio.blocked],
+            ['Overdue', portfolio.overdue],
+            ['Due within 48 hours', portfolio.dueSoon],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] text-slate-500">{label}</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-slate-900">{value}</div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 p-3">
+            <h3 className="text-xs font-semibold text-slate-800">Critical dependency chain</h3>
+            <p className="mt-1 text-[11px] text-slate-500">Longest prerequisite chain: {portfolio.criticalPathLength} task(s). Chain length is not a duration estimate.</p>
+            {portfolio.criticalPathTaskIds.length > 0
+              ? <ol className="mt-2 space-y-1 text-[11px] text-slate-700">{portfolio.criticalPathTaskIds.map((id, index) => <li key={id}>{index + 1}. {taskById.get(id)?.title ?? id}</li>)}</ol>
+              : <p className="mt-2 text-[11px] text-slate-500">No tasks have been registered yet.</p>}
+          </div>
+          <div className="rounded-lg border border-slate-200 p-3">
+            <h3 className="text-xs font-semibold text-slate-800">Suggested owner review queue</h3>
+            {reviewQueue.length > 0
+              ? <ul className="mt-2 space-y-2">{reviewQueue.map(item => <li key={item.taskId} className="text-[11px]"><span className="font-medium text-slate-800">{item.title}</span><span className="ml-1 text-slate-500">· priority {item.priority}/5</span></li>)}</ul>
+              : <p className="mt-2 text-[11px] text-slate-500">No unblocked planning tasks are currently awaiting review.</p>}
+          </div>
+        </div>
+        <div className="rounded-lg border border-slate-200 p-3">
+          <h3 className="text-xs font-semibold text-slate-800">Deadline watch</h3>
+          {deadlineAlerts.length > 0
+            ? <ul className="mt-2 space-y-2">{deadlineAlerts.map(item => <li key={item.taskId} className="flex flex-wrap justify-between gap-2 text-[11px]"><span className="font-medium text-slate-800">{item.title}</span><span className={item.deadlineState === 'overdue' ? 'font-semibold text-rose-700' : 'font-semibold text-amber-700'}>{item.deadlineState === 'overdue' ? 'Overdue' : 'Due within 48 hours'} · {item.dueAt ? new Date(item.dueAt).toLocaleString() : ''}</span></li>)}</ul>
+            : <p className="mt-2 text-[11px] text-slate-500">No overdue or near-deadline tasks with recorded due dates.</p>}
+          <p className="mt-2 text-[10px] text-slate-400">Deadline alerts use valid dueAt or targetAt metadata. Missing dates are never guessed.</p>
+        </div>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4">
