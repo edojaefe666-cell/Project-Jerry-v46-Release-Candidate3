@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { AutonomousTask, BusinessVenture, Goal, OpportunityProjectProposal } from './types';
+import { summarizeOwnerLedgerRows } from './businessFinancialLedgerSummary.ts';
+import { summarizeGoalRevenuePortfolio } from './goalRevenuePortfolio.ts';
+
+const goal: Goal = {
+  id: 'goal-1', title: 'Build a digital product', strategy: 'Validate before scaling',
+  category: 'Revenue', status: 'in_progress', origin: 'owner_assigned',
+  evaluation: {
+    availableCapitalUsd: 0, requiredSkills: 'Existing skills', weeklyHoursRequired: 5,
+    technologyStack: 'Free-first', marketDemandSummary: 'Unverified',
+    profitabilityPotential: 'Estimate only',
+  },
+  phases: [{
+    id: 'phase-1', title: 'Validation', milestones: [{
+      id: 'milestone-1', title: 'Evidence', targetDate: '',
+      tasks: [{
+        id: 'task-node-1', title: 'Research', subtasks: [{
+          id: 'subtask-1', title: 'Sources', actionSteps: [{
+            id: 'step-1', title: 'Review sources',
+            execution: {
+              tools: [], resources: [], instructions: 'Research only', dependencies: [],
+              deadline: '', completionCheck: 'Evidence recorded', completed: true,
+            },
+          }],
+        }],
+      }],
+    }],
+  }],
+  createdAt: '2026-12-03T00:00:00.000Z',
+};
+
+const task = (id: string, status: AutonomousTask['status']): AutonomousTask => ({
+  id, goalId: goal.id, title: id, description: 'Portfolio test',
+  category: 'engineering', status, idempotencyKey: id, attempts: 0,
+  lastCheckpoint: '', requiresApproval: false, financialImpactUsd: 0,
+  backgroundEligible: false, updatedAt: '2026-12-03T00:00:00.000Z',
+});
+
+const venture: BusinessVenture = {
+  id: 'venture-1', name: 'Digital product', stage: 'Planning',
+  monthlyRevenueUsd: 0, monthlyExpensesUsd: 0, activeCustomers: 0,
+  businessPlanSummary: '', marketResearchSummary: '', acquisitionChannel: '',
+  targetCacUsd: 0, estimatedLtvUsd: 0, conversionRatePct: 0,
+  projectedMonthlyProfitUsd: 450, linkedGoalId: goal.id,
+};
+
+const proposal: OpportunityProjectProposal = {
+  id: 'proposal-1', opportunityId: 'alert-1', title: 'Opportunity',
+  objective: 'Validate demand', strategy: 'Research first', validationPlan: [],
+  resourceRequirements: [], risksAndAssumptions: [], evidenceStatus: 'unverified',
+  sourceReferences: [], status: 'accepted', goalId: goal.id,
+  createdAt: '2026-12-03T00:00:00.000Z',
+};
+
+const ledger = summarizeOwnerLedgerRows([
+  { eventType: 'receipt', status: 'verified', currency: 'USD', usdAmountMinor: '10000' },
+  { eventType: 'receipt', status: 'pending', currency: 'NGN', usdAmountMinor: null },
+], 2, '2026-12-03T01:00:00.000Z');
+
+test('joins goals, linked ventures, proposals and tasks without inventing goal revenue attribution', () => {
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [task('queued-1', 'queued'), task('running-1', 'running'), task('waiting-1', 'awaiting_approval')],
+    ventures: [venture], proposals: [proposal], ownerLedger: ledger,
+  });
+  assert.equal(result.goals[0].linkedProposalStatus, 'accepted');
+  assert.equal(result.goals[0].linkedVentureCount, 1);
+  assert.deepEqual(result.goals[0].taskCounts, {
+    total: 3, queued: 1, running: 1, awaitingApproval: 1, interrupted: 0, completed: 0, rejected: 0,
+  });
+  assert.deepEqual(result.goals[0].planningProgress, { milestones: 1, actionSteps: 1, stepsMarkedComplete: 1 });
+  assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
+  assert.equal(result.goals[0].verifiedGoalRevenueUsd, null);
+  assert.equal(result.goals[0].revenueAttribution, 'not_available_in_owner_ledger');
+  assert.equal(result.ownerLedger.verifiedSettledReceiptsUsd, 100);
+  assert.equal(result.ownerLedger.pendingEventCount, 1);
+  assert.match(result.forecastDisclaimer, /estimate/);
+  assert.match(result.attributionDisclaimer, /does not attribute receipts/);
+});
+
+test('never combines venture forecasts with reconciled owner ledger receipts or profit', () => {
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [], ownerLedger: ledger,
+  });
+  assert.equal(result.ownerLedger.verifiedSettledReceiptsUsd, 100);
+  assert.equal(result.ownerLedger.operatingProfitUsd, 100);
+  assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
+});
+
+test('marks a venture forecast unavailable if any linked venture forecast is missing or invalid', () => {
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [],
+    ventures: [venture, { ...venture, id: 'venture-2', projectedMonthlyProfitUsd: undefined }],
+    proposals: [], ownerLedger: ledger,
+  });
+  assert.equal(result.goals[0].projectedMonthlyProfitUsd, null);
+});
+
+test('fails closed for duplicate goals, duplicate proposal links and invalid snapshots', () => {
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [goal, goal], tasks: [], ventures: [], proposals: [], ownerLedger: ledger,
+  }), /duplicate goal ID/);
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [],
+    proposals: [proposal, { ...proposal, id: 'proposal-2' }], ownerLedger: ledger,
+  }), /multiple opportunity proposals/);
+  assert.throws(() => summarizeGoalRevenuePortfolio({
+    goals: [], tasks: [], ventures: [], proposals: [],
+    ownerLedger: { ...ledger, eventCount: -1 },
+  }), /snapshot is invalid/);
+});
+
+test('does not expose financial totals from an unreconciled owner ledger', () => {
+  const unreconciled = { ...ledger, totals: { ...ledger.totals, reconciled: false } };
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [], ownerLedger: unreconciled,
+  });
+  assert.equal(result.ownerLedger.reconciled, false);
+  assert.equal(result.ownerLedger.verifiedSettledReceiptsUsd, 0);
+  assert.equal(result.ownerLedger.operatingProfitUsd, 0);
+  assert.equal(result.ownerLedger.availableSurplusUsd, 0);
+  assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
+});
