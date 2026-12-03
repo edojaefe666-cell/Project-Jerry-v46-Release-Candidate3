@@ -11,6 +11,7 @@ import {
   recordPaystackWebhookReceipt,
   recordVerifiedPaystackSettlement,
   recordVerifiedPaystackRefund,
+  listPaystackRefundsRequiringOwnerReview,
   finishPaystackWebhookReceipt,
 } from '../db/paystackPaymentOrderStore.ts';
 
@@ -41,6 +42,17 @@ paystackPaymentsRouter.post('/orders', requireAuth, async (req: AuthRequest, res
     res.status(201).json({ order });
   } catch {
     res.status(503).json({ error: 'A payment order could not be created safely.' });
+  }
+});
+
+paystackPaymentsRouter.get('/refunds/review', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const items = await listPaystackRefundsRequiringOwnerReview(req.user!.uid);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.json({ items, limit: 100 });
+  } catch {
+    res.status(503).json({ error: 'Refund review queue is temporarily unavailable.' });
   }
 });
 
