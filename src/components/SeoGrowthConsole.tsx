@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, FileSearch, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import type { SeoPageAudit } from '../lib/seoGrowthEngine';
@@ -8,7 +8,10 @@ type AuditResponse = {
   evidenceOnly: true;
   liveCrawlPerformed: false;
   dispatchAllowed: false;
+  savedAudit: AuditHistoryItem;
 };
+
+type HistoryResponse = { audits: AuditHistoryItem[]; ownerScoped: true };
 
 type AuditHistoryItem = { id: string; auditedAt: string; audit: SeoPageAudit };
 
@@ -48,6 +51,24 @@ export function SeoGrowthConsole() {
   const [contentPlanOpen, setContentPlanOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch('/api/brain/seo/audits?limit=8')
+      .then(async (response) => {
+        const payload = await response.json() as Partial<HistoryResponse> & { error?: string };
+        if (!response.ok || !Array.isArray(payload.audits) || payload.ownerScoped !== true) {
+          throw new Error(payload.error || 'Saved SEO history could not be loaded.');
+        }
+        if (active) setHistory(payload.audits);
+      })
+      .catch((caught) => {
+        if (active) setError(caught instanceof Error ? caught.message : 'Saved SEO history could not be loaded.');
+      })
+      .finally(() => { if (active) setHistoryLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   const contentPlan = useMemo(() => {
     if (!audit) return [];
@@ -89,11 +110,9 @@ export function SeoGrowthConsole() {
       if (payload.liveCrawlPerformed !== false || payload.dispatchAllowed !== false) {
         throw new Error('Unexpected audit response. No result was accepted.');
       }
+      if (!payload.savedAudit?.id || !payload.savedAudit.auditedAt) throw new Error('Audit result was returned without a persisted history receipt.');
       setAudit(payload.audit);
-      setHistory((previous) => [
-        { id: `${Date.now()}-${previous.length}`, auditedAt: new Date().toISOString(), audit: payload.audit! },
-        ...previous,
-      ].slice(0, 8));
+      setHistory((previous) => [payload.savedAudit!, ...previous.filter((item) => item.id !== payload.savedAudit!.id)].slice(0, 8));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'SEO audit request failed.');
     } finally {
@@ -213,10 +232,10 @@ export function SeoGrowthConsole() {
           )}
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-slate-900">Recent session audits</h2>
-              <span className="text-[10px] text-slate-400">Not saved to cloud</span>
+              <h2 className="text-sm font-semibold text-slate-900">Saved audit history</h2>
+              <span className="text-[10px] text-slate-400">Owner-scoped · PostgreSQL</span>
             </div>
-            {history.length === 0 ? <p className="mt-3 text-xs text-slate-500">No audits in this session yet.</p> : <ul className="mt-3 space-y-2">{history.map((item) => <li key={item.id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2"><div className="min-w-0"><p className="truncate text-xs font-medium text-slate-800">{item.audit.url}</p><p className="text-[10px] text-slate-400">{new Date(item.auditedAt).toLocaleString()}</p></div><span className="shrink-0 font-mono text-xs font-semibold text-slate-700">{item.audit.score}/100 · {item.audit.grade}</span></li>)}</ul>}
+            {historyLoading ? <p className="mt-3 text-xs text-slate-500">Loading saved audits…</p> : history.length === 0 ? <p className="mt-3 text-xs text-slate-500">No saved audits yet.</p> : <ul className="mt-3 space-y-2">{history.map((item) => <li key={item.id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2"><div className="min-w-0"><p className="truncate text-xs font-medium text-slate-800">{item.audit.url}</p><p className="text-[10px] text-slate-400">{new Date(item.auditedAt).toLocaleString()}</p></div><span className="shrink-0 font-mono text-xs font-semibold text-slate-700">{item.audit.score}/100 · {item.audit.grade}</span></li>)}</ul>}
           </div>
         </section>
       </div>
