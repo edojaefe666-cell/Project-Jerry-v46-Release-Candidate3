@@ -13,6 +13,7 @@ function harness(overrides: {
   configuredOwner?: string;
   stopEngaged?: boolean;
   consume?: boolean;
+  stopAfterConsume?: boolean;
 } = {}) {
   const claims: GscSeoCrawlApprovalClaim[] = [];
   const requests: GscSeoPinnedHttpsRequest[] = [];
@@ -20,6 +21,7 @@ function harness(overrides: {
   const approvalStore: GscSeoCrawlApprovalStore = {
     async consumeApprovedRequest(claim) {
       claims.push(claim);
+      if (overrides.stopAfterConsume) controller.abort();
       return overrides.consume ?? true;
     }
   };
@@ -90,8 +92,7 @@ test('approved owner crawl consumes one exact-URL claim and propagates emergency
 });
 
 test('stop activated after approval but before request prevents the crawl', async () => {
-  const h = harness();
-  h.controller.abort();
+  const h = harness({ stopAfterConsume: true });
   await assert.rejects(() => crawlGscSeoPageWithOwnerAuthorization(h.input), /emergency stop was activated before/);
   assert.equal(h.claims.length, 1);
   assert.equal(h.requests.length, 0);
