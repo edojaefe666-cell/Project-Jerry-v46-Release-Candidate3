@@ -151,6 +151,21 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
     assert.deepEqual(await listPaystackRefundsForOwnerReview(nonOwner), [],
       'The review queue must never disclose another owner’s refund evidence.');
 
+    // The UI disables linking when a refund exceeds the receipt's remaining
+    // balance, but the server must independently enforce the same invariant.
+    // Calling the owner-review endpoint directly must not bypass that guard.
+    await assert.rejects(
+      () => linkPaystackRefundAfterOwnerReview({
+        uid: owner.uid, email: owner.email, refundEventId: excessive.refundEventId,
+      }),
+      /cannot exceed the original receipt/i,
+    );
+    assert.deepEqual(
+      (await listPaystackRefundsForOwnerReview(owner)).map(item => item.refundReference),
+      [`RF-OVER-${suffix}`],
+      'A rejected over-limit review must remain visible and unlinked.',
+    );
+
     const linked = await pool.query(
       'SELECT amount_minor::text FROM jerry_business_financial_event_reversals WHERE user_id=$1 AND receipt_event_id=$2',
       [userId, usdReceiptId],
