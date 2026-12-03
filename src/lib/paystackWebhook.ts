@@ -223,6 +223,7 @@ export interface PaystackVerifiedRefund {
   refundId: number;
   providerTransactionId: number;
   amountMinor: string;
+  originalTransactionAmountMinor: string;
   currency: 'NGN' | 'USD';
   status: 'processed';
 }
