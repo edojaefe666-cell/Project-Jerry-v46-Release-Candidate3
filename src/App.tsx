@@ -70,6 +70,7 @@ import { VoiceVisionStudio } from './components/VoiceVisionStudio';
 import { JerryPhonePanel } from './components/JerryPhonePanel';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
+import { SeoGrowthConsole } from './components/SeoGrowthConsole';
 
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Hub', icon: LayoutDashboard },
@@ -84,6 +85,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'self_growth', label: 'Self-Growth & Code', icon: Code2 },
   { id: 'memory', label: 'Memory & System', icon: Database },
   { id: 'approvals', label: 'Approval Center', icon: ShieldCheck },
+  { id: 'seo_growth', label: 'SEO Growth Engine', icon: TrendingUp },
 ];
 
 export default function App() {
@@ -1493,6 +1495,8 @@ export default function App() {
               )}
 
               {activeTab === 'approvals' && <SecurityApprovals />}
+
+              {activeTab === 'seo_growth' && <SeoGrowthConsole />}
 
               {activeTab === 'memory' && (
                 <MemoryAndSystem
