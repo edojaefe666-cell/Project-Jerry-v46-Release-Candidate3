@@ -1596,3 +1596,22 @@ test('provider token and USD settlements only claim reservations after the daily
     assert.ok(sql.indexOf('UPDATE ' + ledgerTable + ' AS reservation') > sql.indexOf('), claimed AS ('));
   }
 });
+
+
+test('server local-recovery assertion is issued only after cloud STOP recovery commits and matching key pins exist', () => {
+  const start = server.indexOf("app.post('/api/security/emergency-stop'");
+  const end = server.indexOf("app.get('/api/security/contacts'", start);
+  const route = server.slice(start, end);
+  const resume = route.slice(route.indexOf("if (body.action === 'resume')"));
+  const sharedCommit = resume.indexOf("const sharedControl = await updateSharedExecutionControl({");
+  const assertionIssue = resume.indexOf("issueEmergencyStopRecoveryAssertion({");
+  assert.ok(sharedCommit >= 0 && assertionIssue > sharedCommit,
+    'server assertion must be issued only after shared recovery state commits');
+  assert.match(resume, /JERRY_EMERGENCY_STOP_RECOVERY_PRIVATE_KEY_PEM/);
+  assert.match(resume, /JERRY_EMERGENCY_STOP_RECOVERY_PUBLIC_KEY_PEM/);
+  assert.match(resume, /publicKeyPem: recoveryPublicKey/);
+  assert.match(resume, /localRecoveryAssertion/);
+  assert.match(resume, /Cache-Control', 'no-store, private'/);
+  assert.match(resume, /Pragma', 'no-cache'/);
+  assert.match(resume, /catch \{[\s\S]*localRecoveryAssertion = null/);
+});
