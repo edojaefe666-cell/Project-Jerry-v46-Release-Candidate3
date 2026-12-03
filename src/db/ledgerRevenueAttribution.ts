@@ -3,6 +3,7 @@ import { getOrCreateUser } from './users.ts';
 import { getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
 import {
   assertVerifiedBusinessRevenueTransaction,
+  assertPersistedRevenueEvidenceMatches,
   resolveRevenueAttributionTargets,
 } from '../lib/ledgerRevenueAttribution.ts';
 import type { JerryState, WalletTransaction } from '../lib/types.ts';
@@ -75,10 +76,18 @@ export async function attributeVerifiedBusinessRevenueForUser(input: {
     if (ledger.tx_type !== 'business_revenue' || ledger.asset !== 'BTC' ||
         ledger.network !== 'Bitcoin Mainnet' || ledger.status !== 'confirmed' ||
         ledger.is_verified_on_chain !== true || !Number.isFinite(ledger.usd_value) ||
-        ledger.usd_value <= 0 ||
-        Math.round(ledger.usd_value * 100) !== Math.round((transaction.usdValue ?? 0) * 100)) {
+        ledger.usd_value <= 0) {
       throw new Error('Persisted ledger evidence does not match the verified workspace transaction.');
     }
+    assertPersistedRevenueEvidenceMatches({
+      transaction,
+      persisted: {
+        usdValue: ledger.usd_value,
+        txHash: ledger.tx_hash,
+        verifiedBlockHeight: ledger.verified_block_height,
+        verifiedBlockHash: ledger.verified_block_hash,
+      },
+    });
 
     const identity = getWalletJournalIdentity(transaction);
     const currentKey = `wallet-tx:${transaction.id}:confirmed:${identity}`;
@@ -172,7 +181,8 @@ export async function listVerifiedBusinessRevenueAttributionsForUser(input: {
     );
     const ledgerResult = await client.query(
       `SELECT tx_ref, tx_type, asset, network, status, usd_value,
-              is_verified_on_chain, goal_id, venture_id
+              is_verified_on_chain, tx_hash, verified_block_height,
+              verified_block_hash, goal_id, venture_id
          FROM ledger_transactions
         WHERE user_id = $1 AND (goal_id IS NOT NULL OR venture_id IS NOT NULL)
         ORDER BY timestamp DESC, id DESC`,
@@ -200,10 +210,18 @@ export async function listVerifiedBusinessRevenueAttributionsForUser(input: {
             row.tx_type !== 'business_revenue' || row.asset !== 'BTC' ||
             row.network !== 'Bitcoin Mainnet' || row.status !== 'confirmed' ||
             row.is_verified_on_chain !== true || !Number.isFinite(row.usd_value) ||
-            row.usd_value <= 0 ||
-            Math.round(row.usd_value * 100) !== Math.round((transaction.usdValue ?? 0) * 100)) {
+            row.usd_value <= 0) {
           return [];
         }
+        assertPersistedRevenueEvidenceMatches({
+          transaction,
+          persisted: {
+            usdValue: row.usd_value,
+            txHash: row.tx_hash,
+            verifiedBlockHeight: row.verified_block_height,
+            verifiedBlockHash: row.verified_block_hash,
+          },
+        });
         const identity = getWalletJournalIdentity(transaction);
         const keys = [`wallet-tx:${transaction.id}:confirmed:${identity}`];
         if ((transaction.journalCycle ?? 0) === 0) keys.push(`wallet-tx:${transaction.id}:confirmed`);
