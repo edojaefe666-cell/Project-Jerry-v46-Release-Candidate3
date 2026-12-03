@@ -142,8 +142,8 @@ test('reports attributed revenue only from unique posted-journal evidence and ke
   assert.equal(result.goals[0].verifiedGoalRevenueUsd, 125.75);
   assert.equal(result.goals[0].verifiedVentureRevenueUsd, 125.75);
   assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
-  assert.equal(result.goals[0].revenueAttribution, 'verified_journal_attributed');
-  assert.match(result.attributionDisclaimer, /posted, unreversed/);
+  assert.equal(result.goals[0].revenueAttribution, 'verified_financial_evidence_attributed');
+  assert.match(result.attributionDisclaimer, /independently verified Bitcoin journal receipts/);
 });
 
 test('rejects duplicate, unlinked, malformed or unsafe attributed settlement evidence', () => {
@@ -165,4 +165,36 @@ test('rejects duplicate, unlinked, malformed or unsafe attributed settlement evi
     proposals: [proposal], ownerLedger: ledger,
     attributedSettlements: [{ ...base, ventureId: 'venture-unlinked' }],
   }), /different goal or an unlinked venture/);
+});
+
+test('combines provider receipts with Bitcoin goal attribution without mixing forecasts into receipts', () => {
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [proposal], ownerLedger: ledger,
+    attributedSettlements: [{
+      transactionId: 'btc-receipt-1', goalId: goal.id, ventureId: venture.id,
+      usdRevenue: 125.75, journalEntryId: 'journal-1',
+    }],
+    providerAttributions: [{
+      financialEventId: 'provider-event-1', provider: 'paystack',
+      goalId: goal.id, ventureId: venture.id, usdRevenue: 24.25,
+    }],
+  });
+  assert.equal(result.goals[0].verifiedGoalRevenueUsd, 150);
+  assert.equal(result.goals[0].verifiedVentureRevenueUsd, 150);
+  assert.equal(result.goals[0].projectedMonthlyProfitUsd, 450);
+  assert.equal(result.ownerLedger.verifiedSettledReceiptsUsd, 100);
+});
+
+test('rejects duplicate and foreign provider attribution evidence', () => {
+  const base = {
+    financialEventId: 'provider-event-1', provider: 'stripe',
+    goalId: goal.id, ventureId: venture.id, usdRevenue: 10,
+  };
+  const summarize = (providerAttributions: typeof base[]) => summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [proposal], ownerLedger: ledger,
+    providerAttributions,
+  });
+  assert.throws(() => summarize([base, base]), /invalid, duplicate or foreign evidence/);
+  assert.throws(() => summarize([{ ...base, goalId: 'foreign' }]), /invalid, duplicate or foreign evidence/);
+  assert.throws(() => summarize([{ ...base, provider: 'manual_owner_verified' }]), /invalid, duplicate or foreign evidence/);
 });
