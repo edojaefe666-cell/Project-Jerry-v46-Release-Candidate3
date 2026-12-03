@@ -123,3 +123,27 @@ export async function listSeoEditorialEventsForUser(uid:string,email:string,draf
   .orderBy(desc(seoContentEditorialEvents.createdAt)).limit(limit);
  return rows.map(row=>({id:row.id,action:row.eventType,actorUid:row.actorUid,revisionNumber:row.revisionNumber,details:row.details,createdAt:row.createdAt.toISOString()}));
 }
+
+export async function attestSeoClaimEvidenceForUser(uid:string,email:string,actorUid:string,draftId:string,evidenceIndex:number,eventId:string){
+ const user=await getOrCreateUser(uid,email);
+ return db.transaction(async tx=>{
+  const [row]=await tx.select().from(seoContentDraftRecords)
+   .where(and(eq(seoContentDraftRecords.id,draftId),eq(seoContentDraftRecords.userId,user.id)))
+   .for('update').limit(1);
+  if(!row)throw new Error('SEO draft not found for this owner.');
+  const current=row.draftJson as SeoContentDraft;
+  if(!Number.isSafeInteger(evidenceIndex)||evidenceIndex<0||evidenceIndex>=current.evidenceLedger.length)throw new Error('Evidence record index is invalid.');
+  const evidence=[...current.evidenceLedger];
+  if(evidence[evidenceIndex].verification==='owner_attested')throw new Error('This evidence record has already been attested.');
+  evidence[evidenceIndex]={...evidence[evidenceIndex],verification:'owner_attested',verifiedBy:actorUid,verifiedAt:new Date().toISOString()};
+  const next={...current,evidenceLedger:evidence};
+  const [event]=await tx.insert(seoContentEditorialEvents).values({
+   id:eventId,draftId,userId:user.id,actorUid,eventType:'evidence_attested',
+   details:{evidenceIndex,claim:evidence[evidenceIndex].claim,sourceUrl:evidence[evidenceIndex].sourceUrl,attestation:'Owner confirms they reviewed the source and it supports the claim.'},
+  }).returning();
+  await tx.update(seoContentDraftRecords).set({draftJson:next,title:next.article.title})
+   .where(and(eq(seoContentDraftRecords.id,draftId),eq(seoContentDraftRecords.userId,user.id)));
+  if(!event)throw new Error('Evidence attestation audit event was not persisted.');
+  return {draft:next,eventId:event.id};
+ });
+}
