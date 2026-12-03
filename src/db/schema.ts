@@ -53,6 +53,8 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   confirmationDepth: integer('confirmation_depth'),
   verifiedBlockHeight: integer('verified_block_height'),
   verifiedBlockHash: text('verified_block_hash'),
+  goalId: text('goal_id'),
+  ventureId: text('venture_id'),
   createdAt: timestamp('created_at').defaultNow(),
 }, (table) => ({
   userTxRefUnique: uniqueIndex('ledger_transactions_user_tx_ref_unique').on(table.userId, table.txRef),
