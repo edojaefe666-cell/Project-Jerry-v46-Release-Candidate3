@@ -42,6 +42,8 @@ export async function listPaystackRefundsForOwnerReview(input: {
            FROM jerry_business_financial_events candidate
           WHERE candidate.user_id=refund.user_id
             AND candidate.source='paystack' AND candidate.event_type='receipt'
+            AND candidate.status='verified' AND candidate.currency='USD'
+            AND candidate.usd_amount_minor=candidate.amount_minor
             AND candidate.provider_reference=refund.metadata->>'transactionReference'
             AND candidate.metadata->>'providerTransactionId'=refund.metadata->>'providerTransactionId'
        ) receipt ON true
