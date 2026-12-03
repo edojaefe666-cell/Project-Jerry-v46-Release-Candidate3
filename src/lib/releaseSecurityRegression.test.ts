@@ -28,6 +28,7 @@ const androidMainActivity = fs.readFileSync(path.join(root, 'android-native/app/
 const androidDeviceSigningKeyStore = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/DeviceSigningKeyStore.kt'), 'utf8');
 const androidTwilioService = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/call/JerryTwilioMessagingService.kt'), 'utf8');
 const authContext = fs.readFileSync(path.join(root, 'src/lib/AuthContext.tsx'), 'utf8');
+const deviceManagementUi = fs.readFileSync(path.join(root, 'src/components/DeviceManagement.tsx'), 'utf8');
 const appComponent = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidAuthClient = fs.readFileSync(path.join(root, 'android-native/app/src/main/res/values/strings.xml'), 'utf8');
 
@@ -92,6 +93,23 @@ test('native emergency-stop recovery signing is exact-path gated and owner-confi
   assert.match(androidDeviceSigningKeyStore, /allowedEmergencyStopRecovery = path === "\/api\/security\/emergency-stop" && method === "POST"/);
   assert.match(androidDeviceSigningKeyStore, /require\(allowedEmergencyStopRecovery \|\| allowedCollection/);
   assert.match(server, /A valid one-time signature from an active owner device is required for recovery/);
+});
+
+test('owner recovery UI reauthenticates and signs the exact cloud resume request without unlocking local stop', () => {
+  const start = deviceManagementUi.indexOf('const recoverCloudExecution = async () =>');
+  const end = deviceManagementUi.indexOf('const restoreMemoryKey = async () =>', start);
+  const recovery = deviceManagementUi.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'cloud recovery action must be implemented');
+  assert.ok(recovery.indexOf('reauthenticateWithGoogle()') < recovery.indexOf('createDeviceHttpRequestChallenge'));
+  assert.match(recovery, /digestDeviceHttpBody/);
+  assert.match(recovery, /signNativeDeviceMemoryRequestChallenge/);
+  assert.match(recovery, /X-Jerry-Challenge-Id/);
+  assert.match(recovery, /X-Jerry-Device-Signature/);
+  assert.match(recovery, /RESUME_JERRY_EXECUTION/);
+  assert.match(recovery, /executionBlocked !== false/);
+  assert.match(deviceManagementUi, /does not unlock this phone/);
+  assert.match(deviceManagementUi, /local emergency stop remains engaged/);
+  assert.doesNotMatch(recovery, /releaseLocalEmergencyStop|resetEmergencyStop|clearDeviceEmergencyStop/);
 });
 
 test('trusted-device revocation requires recent owner authentication before signed execution', () => {
