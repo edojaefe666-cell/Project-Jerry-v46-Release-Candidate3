@@ -3,11 +3,14 @@ package com.projectjerry.android.security
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.security.KeyStore
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -30,6 +33,29 @@ class AndroidKeystoreEmergencyStopReplayGuardTest {
         assertTrue(guard.consumeOnce(jti, now + 60))
         assertFalse(guard.consumeOnce(jti, now + 60))
         assertFalse(AndroidKeystoreEmergencyStopReplayGuard(context).consumeOnce(jti, now + 60))
+    }
+
+    @Test fun concurrentInstancesConsumeTheSameAssertionOnlyOnce() {
+        val now = System.currentTimeMillis() / 1000L
+        val start = CountDownLatch(1)
+        val finished = CountDownLatch(2)
+        val accepted = AtomicInteger(0)
+        val jti = "recoverytoken_concurrent_123456"
+        repeat(2) {
+            Thread {
+                try {
+                    start.await()
+                    if (AndroidKeystoreEmergencyStopReplayGuard(context).consumeOnce(jti, now + 60)) {
+                        accepted.incrementAndGet()
+                    }
+                } finally {
+                    finished.countDown()
+                }
+            }.start()
+        }
+        start.countDown()
+        finished.await()
+        assertEquals(1, accepted.get())
     }
 
     @Test fun rejectsExpiredAndOverlongReplayEntries() {
