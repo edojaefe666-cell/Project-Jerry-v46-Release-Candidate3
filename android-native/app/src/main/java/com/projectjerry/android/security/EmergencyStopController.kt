@@ -22,11 +22,7 @@ class EmergencyStopController(
     // Shared across controller instances used by Activity and background services.
     fun isStopped(): Boolean = synchronized(PROCESS_LOCK) {
         if (processStopLatched) return@synchronized true
-        try {
-            store.read() != ACTIVE_MARKER
-        } catch (_: Exception) {
-            true
-        }
+        readStateIsStopped()
     }
 
     /** Engage immediately and persist before returning. */
@@ -47,9 +43,25 @@ class EmergencyStopController(
             true
         }
 
-    /** Call both before enqueueing and immediately before executing external work. */
+    /**
+     * Hold the same lock used by engage() across the final synchronous dispatch step.
+     * This closes the check-then-act race between a stop request and a dispatcher.
+     * Callers must keep [action] short and must not perform network waits inside it.
+     */
+    fun <T> withDispatchAllowed(action: () -> T): T = synchronized(lock) {
+        if (processStopLatched || readStateIsStopped()) throw EmergencyStopActiveException()
+        action()
+    }
+
+    /** Call before enqueueing; use withDispatchAllowed around the final dispatch step. */
     fun requireDispatchAllowed() {
         if (isStopped()) throw EmergencyStopActiveException()
+    }
+
+    private fun readStateIsStopped(): Boolean = try {
+        store.read() != ACTIVE_MARKER
+    } catch (_: Exception) {
+        true
     }
 
     companion object {
