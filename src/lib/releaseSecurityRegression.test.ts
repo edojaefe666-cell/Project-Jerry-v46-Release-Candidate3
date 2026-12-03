@@ -17,6 +17,7 @@ const providerUsageStore = fs.readFileSync(path.join(root, 'src/db/providerUsage
 const providerCostStore = fs.readFileSync(path.join(root, 'src/db/providerCostStore.ts'), 'utf8');
 const providerAdapters = fs.readFileSync(path.join(root, 'src/lib/providerAdapters.ts'), 'utf8');
 const paystackPaymentsRoute = fs.readFileSync(path.join(root, 'src/routes/paystackPayments.ts'), 'utf8');
+const jerryPhoneRoute = fs.readFileSync(path.join(root, 'src/routes/jerryPhone.ts'), 'utf8');
 const providerSpendPolicy = fs.readFileSync(path.join(root, 'src/lib/providerSpendPolicy.ts'), 'utf8');
 const environmentExample = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
 const apiClient = fs.readFileSync(path.join(root, 'src/lib/apiClient.ts'), 'utf8');
@@ -96,6 +97,29 @@ test('Paystack external initialization is admitted through the shared emergency-
   assert.match(paystackPaymentsRoute, /withSharedExecutionLease\(\(\) => initializePaystackTransaction/);
   assert.match(paystackPaymentsRoute, /preparePaystackPaymentOrderInitialization/);
   assert.match(paystackPaymentsRoute, /const secretKey = process\.env\.PAYSTACK_SECRET_KEY/);
+});
+
+test('private owner file uploads hold the shared emergency-stop lease through storage and metadata commit', () => {
+  const start = server.indexOf("app.post(\n    '/api/storage/upload'");
+  const end = server.indexOf('const encryptedMemoryRateLimit', start);
+  const route = server.slice(start, end);
+  assert.match(route, /requireAuth/);
+  assert.match(route, /requireExecutionEnabled/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{[\s\S]*?fetch\(signed\.url[\s\S]*?recordStorageObjectForUser/);
+  assert.match(route, /redirect: 'error'/);
+});
+
+test('Twilio voicemail retrieval and encrypted storage hold the shared emergency-stop lease', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording'");
+  const end = jerryPhoneRoute.indexOf('/** Owner-only call history', start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'voicemail external work must be admitted through the shared stop lease');
+  assert.ok(route.indexOf('fetch(mediaUrl') > lease, 'Twilio media retrieval must occur under the lease');
+  assert.ok(route.indexOf('fetch(signed.url') > lease, 'encrypted storage upload must occur under the lease');
+  assert.ok(route.indexOf("client.query('COMMIT')") > lease, 'voicemail metadata commit must remain within the lease');
+  assert.match(route, /redirect: 'error'/);
 });
 
 test('production security middleware disables fingerprinting and sets browser hardening headers', () => {
