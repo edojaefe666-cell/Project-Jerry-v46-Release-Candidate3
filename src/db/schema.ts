@@ -61,6 +61,22 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
 }));
 
 
+export const ledgerTransactionAttributionAudit = pgTable('ledger_transaction_attribution_audit', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'restrict' }).notNull(),
+  txRef: text('tx_ref').notNull(),
+  previousGoalId: text('previous_goal_id'),
+  previousVentureId: text('previous_venture_id'),
+  goalId: text('goal_id'),
+  ventureId: text('venture_id'),
+  journalEntryId: text('journal_entry_id').notNull(),
+  action: text('action').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerTransactionHistoryIndex: index('ledger_transaction_attribution_audit_owner_tx_idx')
+    .on(table.userId, table.txRef, table.createdAt, table.id),
+}));
+
 export const idempotencyKeys = pgTable('idempotency_keys', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').references(() => users.id).notNull(),
