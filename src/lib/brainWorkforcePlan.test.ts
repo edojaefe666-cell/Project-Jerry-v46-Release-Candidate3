@@ -8,6 +8,15 @@ import type { Agent } from "./orchestration/model.ts";
 const specialistFor = (message: string) =>
   selectBrainSpecialist(message, inferBrainTask(message));
 
+test("maps SEO and social growth requests to the marketing growth workforce", () => {
+  const message = "Build an SEO and social media growth engine";
+  const plan = resolveBrainWorkforcePlan(message, specialistFor(message));
+  assert.equal(plan.specialistId, "marketing_growth");
+  assert.ok(plan.candidates.length > 0);
+  assert.ok(plan.candidates.every(item => item.domainId === "marketing_growth"));
+  assert.equal(plan.dispatchAllowed, false);
+});
+
 test("maps Jerry Brain business requests to the business intelligence workforce", () => {
   const plan = resolveBrainWorkforcePlan(
     "Find business opportunities and research markets",
