@@ -419,6 +419,20 @@ export const seoPublishingVaultRotations = pgTable('seo_publishing_vault_rotatio
   statusCheck: check('seo_publishing_vault_rotations_status_check', sql`${table.status} IN ('running','completed','failed')`),
 }));
 
+export const seoPublishingVaultRotationEvents = pgTable('seo_publishing_vault_rotation_events', {
+  id: text('id').primaryKey(),
+  rotationId: text('rotation_id').references(() => seoPublishingVaultRotations.rotationId, { onDelete: 'cascade' }).notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
+  eventType: text('event_type').notNull(),
+  details: jsonb('details').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_publishing_vault_rotation_events_owner_created_idx').on(table.userId, table.createdAt),
+  rotationCreatedIndex: index('seo_publishing_vault_rotation_events_rotation_created_idx').on(table.rotationId, table.createdAt),
+  eventTypeCheck: check('seo_publishing_vault_rotation_events_type_check', sql`${table.eventType} IN ('rotation_started','batch_completed','rotation_completed','retry_eligibility_checked','retry_authorized','rotation_resumed','reconciliation_blocked')`),
+}));
+
 export const seoPublishingConnectionEvents = pgTable('seo_publishing_connection_events', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
