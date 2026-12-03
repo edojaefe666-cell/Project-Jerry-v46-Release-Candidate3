@@ -62,6 +62,7 @@ import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
 import { BrainConsole } from './components/BrainConsole';
 import { GoalsPlanner } from './components/GoalsPlanner';
+import { GoalRevenuePortfolioPanel } from './components/GoalRevenuePortfolioPanel';
 import { PersistentTaskCommandCenter } from './components/PersistentTaskCommandCenter';
 import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
@@ -1297,12 +1298,15 @@ export default function App() {
               )}
 
               {activeTab === 'goals' && (
-                <GoalsPlanner
-                  goals={state.goals}
-                  onAddGoal={handleAddGoal}
-                  onToggleStep={handleToggleGoalStep}
-                  onAuthorizeGoal={handleAuthorizeGoal}
-                />
+                <>
+                  <GoalRevenuePortfolioPanel />
+                  <GoalsPlanner
+                    goals={state.goals}
+                    onAddGoal={handleAddGoal}
+                    onToggleStep={handleToggleGoalStep}
+                    onAuthorizeGoal={handleAuthorizeGoal}
+                  />
+                </>
               )}
 
               {activeTab === 'tasks' && <PersistentTaskCommandCenter idToken={idToken} />}
