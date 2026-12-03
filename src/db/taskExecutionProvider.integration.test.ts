@@ -300,6 +300,37 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       reason:'Integration test resume after consumed approval protection',
     });
 
+    // A reservation now owned by a different identity is foreign to the
+    // execution. Retire the stale execution but do not mutate that approval.
+    const foreignCleanup = await admitQueued('foreign-owner-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:foreignCleanup.ownerUid,
+      reason:'Integration test foreign approval owner protection',
+    });
+    const foreignIds = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [foreignCleanup.executionId],
+    );
+    const foreignOwnerUid = `foreign-owner-${randomUUID()}`;
+    await pool.query(
+      'UPDATE jerry_security_approvals SET owner_uid=$1 WHERE id=$2 AND owner_uid=$3',
+      [foreignOwnerUid,foreignIds.rows[0].approval_id,foreignCleanup.ownerUid],
+    );
+    const foreignResult = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(foreignResult.cancelled,1);
+    assert.equal(foreignResult.reservationsReleased,0);
+    const foreignApproval = await pool.query(
+      'SELECT owner_uid,reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1',
+      [foreignIds.rows[0].approval_id],
+    );
+    assert.equal(foreignApproval.rows[0].owner_uid,foreignOwnerUid);
+    assert.equal(foreignApproval.rows[0].reservation_id,foreignIds.rows[0].approval_reservation_id);
+    assert.equal(foreignApproval.rows[0].consumed_at,null);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:foreignCleanup.ownerUid,
+      reason:'Integration test resume after foreign approval protection',
+    });
+
     // Two cleanup workers race over separate stale rows. SKIP LOCKED should
     // partition ownership; the aggregate must cancel and release each once.
     const concurrentA = await admitQueued('concurrent-stale-cleanup-a');
