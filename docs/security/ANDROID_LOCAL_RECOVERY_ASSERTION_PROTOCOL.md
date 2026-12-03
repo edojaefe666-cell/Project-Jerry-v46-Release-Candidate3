@@ -1,0 +1,82 @@
+# Android Local Recovery Assertion Protocol
+
+Status: design contract; implementation is gated on managed key provisioning.
+
+## Purpose
+
+Allow the owner to release the Android device-local emergency-stop latch only after independent checks succeed: recent Firebase owner reauthentication; proof from the registered Android Keystore P-256 device key; Android system device-credential confirmation; successful cloud recovery at a committed shared execution epoch; and native verification of a short-lived server-signed assertion bound to the exact owner, device, recovery challenge, and epoch.
+
+A cloud status response alone is never authority to clear the native latch. No JavaScript callback, network response, or UI action may directly resume native execution.
+
+## Protocol
+
+### 1. Prepare a recovery challenge
+
+- The app creates the exact recovery request body and computes its SHA-256 digest.
+- It requests a challenge for POST /api/security/emergency-stop, supplying the registered deviceId, method, exact path, and body digest.
+- The server requires a recently authenticated configured owner, verifies the device registration is active and belongs to that owner, and creates a cryptographically random, single-use challenge with a maximum 60-second lifetime.
+- The challenge is bound to owner UID, device ID, method, path, body digest, nonce, and expiry. The server returns no private material.
+
+### 2. Perform owner/device recovery
+
+- The app requires Android system credential confirmation. The app never receives or stores the credential.
+- The device signs the challenge-bound request with its existing Android Keystore P-256 key.
+- The server independently verifies Firebase identity, recent authentication, configured owner UID, exact request/body binding, active device registration, ECDSA proof, explicit RESUME_JERRY_EXECUTION confirmation, and one-time challenge consumption.
+- The server clears shared execution stop only if the out-of-band hard stop is not active. Any ambiguous failure reasserts stop and returns an error.
+- The server reports recovery success only after the durable shared control transition is committed.
+
+### 3. Issue the local recovery assertion
+
+Only after step 2 commits successfully, the server signs an assertion with the active server signing key. The payload must contain:
+
+- iss: fixed Jerry recovery issuer identifier.
+- aud: exact Android application audience, including package identity.
+- sub: configured owner UID.
+- deviceId: exact registered device identifier.
+- challengeId and nonce: exact one-time challenge values.
+- action: fixed UNLOCK_LOCAL_EMERGENCY_STOP value.
+- executionEpoch: positive committed shared-control epoch.
+- iat and exp: issued-at and expiry; maximum assertion lifetime 60 seconds.
+- keyId: server public-key identifier.
+
+The signature is over a versioned deterministic canonical byte representation. Field ordering, UTF-8 encoding, integer encoding, and signature algorithm must be fixed by test vectors before implementation. Do not sign arbitrary JSON serialization whose key ordering or whitespace can vary.
+
+Return the assertion over TLS with Cache-Control: no-store and Pragma: no-cache. Never store it in local preferences, logs, analytics, crash reports, or persistent notifications.
+
+### 4. Verify and clear the local latch
+
+Native Kotlin code—not JavaScript—must:
+
+1. Verify the signature using an embedded/pinned public key selected by keyId.
+2. Reject unknown key IDs, malformed payloads, unsupported versions/algorithms, invalid signatures, or non-canonical encodings.
+3. Check issuer, Android application audience, owner UID, device ID, action, challenge ID, nonce, iat, exp, and positive execution epoch against the exact pending operation.
+4. Require Android system credential confirmation for this same pending operation.
+5. Require fresh cloud status confirming executionBlocked=false, hardStop=false, sharedControl.stopped=false, and the same positive execution epoch.
+6. Persist the local ACTIVE marker durably before clearing the process-wide latch.
+7. If any check or durable write fails, remain STOPPED. Ignore stale, replayed, or cross-device responses.
+
+A server assertion never substitutes for local Android credential confirmation. A local credential result never substitutes for server signature verification.
+
+## Server signing-key lifecycle
+
+- Generate the P-256 signing key pair in an approved managed key service or controlled offline provisioning process. Never generate a production private key in application startup, a build job, source code, a client app, or a developer's ordinary workstation.
+- Keep the private key non-exportable where the chosen KMS/HSM supports signing. Otherwise store it only in the hosting provider's encrypted secret store with access restricted to the production service identity and a small authorized operator set.
+- The private key is server-only. Do not put it in GitHub Actions variables unless the workflow genuinely needs signing access; Android build workflows do not.
+- Pin only the public key and key ID in the Android app. Public-key pin updates require a reviewed app release.
+- Use an explicit key registry: one active signing key and, during rotation, a bounded set of accepted verification keys. Never accept a key supplied by the request or assertion payload unless it matches the app's trusted key registry.
+- Rotation sequence: ship an app version trusting the next public key; verify adoption; switch server signing to the new key; retain the old public key only for the maximum assertion lifetime plus clock-skew allowance; then remove the old key in a later app release. Emergency compromise requires disabling the key server-side and shipping a new trusted app release.
+- Missing, malformed, inaccessible, or revoked signing-key configuration makes assertion issuance fail closed. Never fall back to unsigned assertions, self-generated ephemeral keys, or a hardcoded development key.
+- Keep key IDs, activation/revocation times, and public-key fingerprints in an auditable non-secret registry. Never log private-key material or complete signed recovery tokens.
+
+## Required verification before enabling local recovery
+
+- Fixed protocol specification and cross-language canonical-signature test vectors.
+- Server tests: wrong owner, wrong device, revoked device, stale auth, altered body, altered path, expired/replayed challenge, hard-stop active, database failure, signing-key missing/revoked, and shared-stop commit failure.
+- Android unit tests: unknown key ID, wrong signature, wrong audience/owner/device/action/nonce/epoch, expired/future assertion, replay/stale callback, cancelled device credential, cloud epoch mismatch, storage failure, process recreation, and durable activation ordering.
+- Instrumentation tests on Android 10 / API 29 and a current Android release.
+- Review that every outbound dispatcher checks the native stop gate at the final dispatch boundary.
+- CI must execute Kotlin compilation, unit tests, Android build, server tests, and type checks. A queued job or runner-allocation failure is not a passing verification result.
+
+## Current implementation boundary
+
+The backend already has a 60-second one-time device challenge, active-device lookup, exact request/body binding, P-256 device signature verification, recent owner authentication, and explicit cloud recovery confirmation. The Android local resume path is intentionally absent. The assertion signer, server key registry/provisioning, native server-signature verifier, and end-to-end tests remain unimplemented. Do not enable local recovery until all are implemented and verified.
