@@ -50,6 +50,7 @@ import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from
 import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
 import { auditSeoPage } from './src/lib/seoGrowthEngine.ts';
 import { validateSeoPageEvidence } from './src/lib/seoAuditRequest.ts';
+import { listSeoAuditsForUser, normalizeSeoHistoryLimit, saveSeoAuditForUser } from './src/db/seoAuditStore.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
 import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
