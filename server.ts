@@ -2903,7 +2903,7 @@ async function startServer() {
       const email = req.user!.email ?? 'owner@jerry.workspace';
       const [workspace, ownerLedger, attributedSettlements] = await Promise.all([
         getWorkspaceForUser(req.user!.uid, email),
-        (await import('./src/db/paystackPaymentOrderStore.ts')).getOwnerBusinessFinancialLedgerSummary(req.user!.uid),
+        getOwnerBusinessFinancialLedgerSummary(req.user!.uid),
         listVerifiedBusinessRevenueAttributionsForUser({ uid: req.user!.uid, email }),
       ]);
       if (!workspace) {
