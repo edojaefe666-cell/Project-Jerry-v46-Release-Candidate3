@@ -25,8 +25,9 @@ export interface GscSeoCrawlApprovalStore {
 
 /**
  * The stop controller must be independent of the AI process and network being
- * stopped. acquire() atomically reports current state and subscribes to future
- * stop activation; its signal must abort active HTTPS requests immediately.
+ * stopped; a flag stored only in the same cloud process/database is insufficient.
+ * acquire() atomically reports current state and subscribes to future stop activation;
+ * its signal must abort active HTTPS requests immediately.
  */
 export interface GscSeoEmergencyStopController {
   acquire(ownerUid: string): Promise<{
