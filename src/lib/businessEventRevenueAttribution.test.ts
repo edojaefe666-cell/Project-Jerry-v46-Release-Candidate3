@@ -25,6 +25,7 @@ test('rejects pending, reversed, unvalued, or malformed provider events', () => 
 
 test('requires an approved FX evidence path for non-USD provider receipts', () => {
   assert.doesNotThrow(() => assertVerifiedProviderRevenueEvent({ ...base, currency: 'NGN', source: 'paystack' }));
+  assert.throws(() => assertVerifiedProviderRevenueEvent({ ...base, currency: 'NGN', source: 'stripe' }), /Paystack FX-evidence path/);
   assert.throws(() => assertVerifiedProviderRevenueEvent({ ...base, currency: 'GBP', source: 'paypal' }), /FX-evidence path/);
 });
 
