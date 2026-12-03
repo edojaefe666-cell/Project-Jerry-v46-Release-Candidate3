@@ -52,6 +52,8 @@ export async function cleanupStaleAdmittedTaskExecutions(
   }
   const client = await pool.connect();
   const reservations: Array<{ approvalId: string; ownerUid: string; reservationId: string }> = [];
+  let examined = 0;
+  let cancelled = 0;
   try {
     await client.query('BEGIN');
     const control = await client.query<{ epoch: string }>(
@@ -86,6 +88,7 @@ export async function cleanupStaleAdmittedTaskExecutions(
        FOR UPDATE SKIP LOCKED`,
       [epoch,limit],
     );
+    examined = stale.rows.length;
     for (const row of stale.rows) {
       if (row.status === 'admitted') {
         const changed = await client.query(
@@ -100,6 +103,7 @@ export async function cleanupStaleAdmittedTaskExecutions(
           [row.execution_id,row.tenant_id,epoch],
         );
         if (changed.rowCount !== 1) continue;
+        cancelled += 1;
       }
       // A previous cleanup may have terminalized the row but failed before
       // releasing its reservation. Revisit only while the exact reservation
@@ -124,7 +128,7 @@ export async function cleanupStaleAdmittedTaskExecutions(
       reservation.approvalId,reservation.ownerUid,reservation.reservationId,
     )) reservationsReleased += 1;
   }
-  return { examined:reservations.length,cancelled:reservations.length,reservationsReleased };
+  return { examined,cancelled,reservationsReleased };
 }
 
 export interface ClaimTaskExecutionOptions {
