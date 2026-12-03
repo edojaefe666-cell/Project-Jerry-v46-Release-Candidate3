@@ -1,0 +1,139 @@
+import { createPool } from './index.ts';
+import { getOrCreateUser } from './users.ts';
+import { getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
+import {
+  assertVerifiedBusinessRevenueTransaction,
+  resolveRevenueAttributionTargets,
+} from '../lib/ledgerRevenueAttribution.ts';
+import type { JerryState, WalletTransaction } from '../lib/types.ts';
+
+export interface LedgerRevenueAttributionResult {
+  transactionId: string;
+  goalId: string | null;
+  ventureId: string | null;
+  usdRevenue: number;
+  journalEntryId: string;
+  replayed: boolean;
+}
+
+/**
+ * Assigns one already-posted, verified BTC business-revenue transaction to
+ * workspace goal/venture records. It never creates a journal entry or moves
+ * funds. The owner lock serializes this with workspace edits.
+ */
+export async function attributeVerifiedBusinessRevenueForUser(input: {
+  uid: string;
+  email: string;
+  transactionId: string;
+  goalId?: string | null;
+  ventureId?: string | null;
+}): Promise<LedgerRevenueAttributionResult> {
+  const uid = input.uid?.trim();
+  const transactionId = input.transactionId?.trim();
+  if (!uid || uid.length > 256 || !transactionId || transactionId.length > 200) {
+    throw new Error('A valid owner and ledger transaction ID are required.');
+  }
+  const user = await getOrCreateUser(uid, input.email);
+  const pool = createPool();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [uid]);
+
+    const workspaceResult = await client.query(
+      'SELECT state_json FROM workspaces WHERE user_id = $1 FOR SHARE',
+      [user.id],
+    );
+    const state = workspaceResult.rows[0]?.state_json as JerryState | undefined;
+    if (!state || !Array.isArray(state.goals) || !Array.isArray(state.ventures) ||
+        !Array.isArray(state.transactions)) {
+      throw new Error('Owner workspace is unavailable or malformed.');
+    }
+
+    const transaction = state.transactions.find((item) => item.id === transactionId);
+    if (!transaction) throw new Error('Ledger transaction does not exist in the owner workspace.');
+    assertVerifiedBusinessRevenueTransaction(transaction);
+
+    const targets = resolveRevenueAttributionTargets({
+      goalId: input.goalId,
+      ventureId: input.ventureId,
+      goals: state.goals,
+      ventures: state.ventures,
+    });
+
+    const ledgerResult = await client.query(
+      `SELECT id, tx_type, asset, network, status, usd_value,
+              is_verified_on_chain, tx_hash, verified_block_height,
+              verified_block_hash
+         FROM ledger_transactions
+        WHERE user_id = $1 AND tx_ref = $2
+        FOR UPDATE`,
+      [user.id, transactionId],
+    );
+    if (!ledgerResult.rowCount) throw new Error('Owner-scoped ledger transaction was not found.');
+    const ledger = ledgerResult.rows[0];
+    if (ledger.tx_type !== 'business_revenue' || ledger.asset !== 'BTC' ||
+        ledger.network !== 'Bitcoin Mainnet' || ledger.status !== 'confirmed' ||
+        ledger.is_verified_on_chain !== true || !Number.isFinite(ledger.usd_value) ||
+        ledger.usd_value <= 0 ||
+        Math.round(ledger.usd_value * 100) !== Math.round((transaction.usdValue ?? 0) * 100)) {
+      throw new Error('Persisted ledger evidence does not match the verified workspace transaction.');
+    }
+
+    const identity = getWalletJournalIdentity(transaction);
+    const currentKey = `wallet-tx:${transaction.id}:confirmed:${identity}`;
+    let journal = await client.query(
+      `SELECT e.id::text
+         FROM journal_entries e
+        WHERE e.user_id = $1 AND e.idempotency_key = $2 AND e.status = 'posted'
+          AND NOT EXISTS (
+            SELECT 1 FROM journal_entries reversal
+             WHERE reversal.user_id = e.user_id
+               AND reversal.reversal_of = e.id
+               AND reversal.status = 'posted'
+          )
+        LIMIT 1`,
+      [user.id, currentKey],
+    );
+    if (!journal.rowCount && (transaction.journalCycle ?? 0) === 0) {
+      journal = await client.query(
+        `SELECT e.id::text
+           FROM journal_entries e
+          WHERE e.user_id = $1 AND e.idempotency_key = $2 AND e.status = 'posted'
+            AND NOT EXISTS (
+              SELECT 1 FROM journal_entries reversal
+               WHERE reversal.user_id = e.user_id
+                 AND reversal.reversal_of = e.id
+                 AND reversal.status = 'posted'
+            )
+          LIMIT 1`,
+        [user.id, `wallet-tx:${transaction.id}:confirmed`],
+      );
+    }
+    if (!journal.rowCount) {
+      throw new Error('A currently posted, non-reversed double-entry journal record is required before revenue attribution.');
+    }
+
+    const existing = ledger.goal_id === targets.goalId && ledger.venture_id === targets.ventureId;
+    await client.query(
+      `UPDATE ledger_transactions
+          SET goal_id = $3, venture_id = $4
+        WHERE user_id = $1 AND tx_ref = $2`,
+      [user.id, transactionId, targets.goalId, targets.ventureId],
+    );
+    await client.query('COMMIT');
+    return {
+      transactionId,
+      goalId: targets.goalId,
+      ventureId: targets.ventureId,
+      usdRevenue: Math.round(ledger.usd_value * 100) / 100,
+      journalEntryId: journal.rows[0].id,
+      replayed: existing,
+    };
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
