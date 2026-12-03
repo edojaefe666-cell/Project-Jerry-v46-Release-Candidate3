@@ -11,6 +11,7 @@ import {
   type SeoPublishingTokenContext,
   type SeoPublishingTokenVault,
 } from './seoPublishingTokenVault.ts';
+import { parseSeoPublishingVaultKeyring, reencryptSeoPublishingTokenEnvelope, type SeoPublishingVaultKeyring } from '../lib/seoPublishingTokenVaultKeyring.ts';
 
 function validateEnvelope(value: unknown): EncryptedSeoPublishingToken {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -30,23 +31,21 @@ function validateEnvelope(value: unknown): EncryptedSeoPublishingToken {
  * secret manager; never store the key beside the encrypted envelope.
  */
 export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault {
-  private readonly key: Buffer;
-  private readonly keyVersion: number;
+  private readonly keyring: SeoPublishingVaultKeyring;
 
-  constructor(key: Uint8Array, keyVersion = 1) {
-    if (!(key instanceof Uint8Array) || key.byteLength !== 32 ||
-        !Number.isSafeInteger(keyVersion) || keyVersion < 1) {
-      throw new Error('A valid 32-byte vault key and positive key version are required.');
+  constructor(keyring: SeoPublishingVaultKeyring) {
+    if (!keyring || !Number.isSafeInteger(keyring.activeVersion) ||
+        !keyring.keys?.has(keyring.activeVersion) || keyring.keys.size < 1 || keyring.keys.size > 8) {
+      throw new Error('A valid versioned publishing vault keyring is required.');
     }
-    this.key = Buffer.from(key);
-    this.keyVersion = keyVersion;
+    this.keyring = keyring;
   }
 
   static fromEnvironment(): PostgresSeoPublishingTokenVault {
-    return new PostgresSeoPublishingTokenVault(
-      parseSeoPublishingVaultKey(process.env.JERRY_SEO_PUBLISHING_VAULT_KEY),
-      1,
-    );
+    return new PostgresSeoPublishingTokenVault(parseSeoPublishingVaultKeyring(
+      process.env.JERRY_SEO_PUBLISHING_VAULT_KEYS,
+      process.env.JERRY_SEO_PUBLISHING_VAULT_ACTIVE_VERSION,
+    ));
   }
 
   async put(context: SeoPublishingTokenContext, tokenSet: Record<string, unknown>): Promise<string> {
@@ -54,7 +53,7 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     const user = await db.query.users.findFirst({ where: eq(users.uid, context.ownerUid) });
     if (!user) throw new Error('Publishing token owner does not exist.');
     const reference = createSeoPublishingVaultReference();
-    const envelope = encryptSeoPublishingTokenSet(tokenSet, context, this.key, this.keyVersion);
+    const envelope = encryptSeoPublishingTokenSet(tokenSet, context, this.keyring.keys.get(this.keyring.activeVersion)!, this.keyring.activeVersion);
     await db.insert(seoPublishingTokenVaultRecords).values({
       reference, userId: user.id, ownerUid: context.ownerUid,
       platform: context.platform, connectionId: context.connectionId,
@@ -85,7 +84,47 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
         eq(seoPublishingConnections.tokenVaultRef, reference),
       )).limit(1);
     if (!connection) return null;
-    return decryptSeoPublishingTokenSet(validateEnvelope(record.envelope), context, this.key);
+    const envelope = validateEnvelope(record.envelope);
+    const key = this.keyring.keys.get(envelope.keyVersion);
+    if (!key) throw new Error(`Publishing vault key version ${envelope.keyVersion} is unavailable; retrieval is blocked.`);
+    return decryptSeoPublishingTokenSet(envelope, context, key);
+  }
+
+
+  /**
+   * Re-encrypt one record under the active key while holding a row lock.
+   * The old envelope remains intact if authentication, verification or the
+   * database transaction fails. This operation never returns token plaintext.
+   */
+  async rotate(reference: string, context: SeoPublishingTokenContext): Promise<boolean> {
+    validatePublishingVaultContext(context);
+    validateSeoPublishingVaultReferenceShape(reference);
+    const user = await db.query.users.findFirst({ where: eq(users.uid, context.ownerUid) });
+    if (!user) return false;
+    return db.transaction(async tx => {
+      const [record] = await tx.select().from(seoPublishingTokenVaultRecords).where(and(
+        eq(seoPublishingTokenVaultRecords.reference, reference),
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.ownerUid, context.ownerUid),
+        eq(seoPublishingTokenVaultRecords.platform, context.platform),
+        eq(seoPublishingTokenVaultRecords.connectionId, context.connectionId),
+      )).limit(1).for('update');
+      if (!record) return false;
+      const current = validateEnvelope(record.envelope);
+      if (current.keyVersion === this.keyring.activeVersion) return false;
+      const rotated = reencryptSeoPublishingTokenEnvelope(current, context, this.keyring);
+      await tx.update(seoPublishingTokenVaultRecords).set({
+        envelope: rotated,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(seoPublishingTokenVaultRecords.reference, reference),
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.ownerUid, context.ownerUid),
+        eq(seoPublishingTokenVaultRecords.platform, context.platform),
+        eq(seoPublishingTokenVaultRecords.connectionId, context.connectionId),
+      ));
+      return true;
+    });
   }
 
   async delete(reference: string, context: SeoPublishingTokenContext): Promise<void> {
