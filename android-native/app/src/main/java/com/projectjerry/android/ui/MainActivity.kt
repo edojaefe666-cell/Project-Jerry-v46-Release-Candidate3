@@ -347,6 +347,11 @@ class MainActivity : AppCompatActivity() {
         if (!localDeviceCredentialConfirmed || !emergencyStopController.isStopped() ||
             !::webView.isInitialized || isFinishing || isDestroyed) {
             localDeviceCredentialConfirmed = false
+            pendingLocalUnlockRequestId = null
+            if (::localUnlockButton.isInitialized) {
+                localUnlockButton.text = "RETRY DEVICE UNLOCK"
+                localUnlockButton.isEnabled = true
+            }
             return
         }
         val requestId = java.util.UUID.randomUUID().toString().replace("-", "")
