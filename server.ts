@@ -11,6 +11,7 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { createRequireConfiguredOwner } from './src/middleware/authCore.ts';
 import { paystackPaymentsRouter } from './src/routes/paystackPayments.ts';
 import { wealthLedgerRouter } from './src/routes/wealthLedger.ts';
 import { jerryPhoneRouter } from './src/routes/jerryPhone.ts';
@@ -228,6 +229,8 @@ async function startServer() {
   // epoch synchronizer fences stale local state across instances.
 
   const securityStore = new SecurityStore();
+  // Emergency-stop state changes are owner-only in every environment, including development.
+  const requireEmergencyStopOwner = createRequireConfiguredOwner({ ownerUid: process.env.JERRY_OWNER_UID });
 
   // PostgreSQL is the authoritative cross-instance owner latch. SQLite
   // mirrors that state and preserves local audit evidence; the environment
@@ -1356,7 +1359,7 @@ async function startServer() {
     res.json({ approval });
   });
 
-  app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
+  app.get('/api/security/emergency-stop', requireAuth, requireEmergencyStopOwner, async (_req: AuthRequest, res) => {
     try {
       const sharedControl = await readSharedExecutionControl();
       const localControl = synchronizeLocalEmergencyControl(sharedControl, securityStore);
@@ -1372,7 +1375,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/security/emergency-stop', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/security/emergency-stop', requireAuth, requireEmergencyStopOwner, async (req: AuthRequest, res) => {
     const body = req.body as { action?: string; reason?: string; confirmation?: string };
     const reason = String(body.reason ?? '').trim();
     if (body.action !== 'stop' && body.action !== 'resume') {
