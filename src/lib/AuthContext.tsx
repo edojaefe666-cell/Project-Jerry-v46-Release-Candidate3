@@ -94,47 +94,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })();
     };
-    const handleNativeLocalUnlockCloudCheckRequest = (event: Event) => {
-      const detail = (event as CustomEvent<{ requestId?: string }>).detail;
-      const requestId = detail?.requestId;
-      if (!requestId || !/^[a-f0-9]{32}$/i.test(requestId)) return;
-      void (async () => {
-        try {
-          const currentUser = auth.currentUser;
-          if (!currentUser) throw new Error('Sign in to the Jerry owner account before unlocking the device stop.');
-          // Refresh the Firebase ID token immediately before reading authoritative cloud state.
-          await currentUser.getIdToken(true);
-          const status = await apiJson<{
-            executionBlocked?: boolean;
-            hardStop?: boolean;
-            sharedControl?: { stopped?: boolean; epoch?: number };
-          }>('/api/security/emergency-stop', { method: 'GET', cache: 'no-store' });
-          const epoch = status.sharedControl?.epoch ?? 0;
-          const verifiedClear = status.executionBlocked === false &&
-            status.hardStop === false &&
-            status.sharedControl?.stopped === false &&
-            Number.isSafeInteger(epoch) && epoch > 0;
-          window.JerryNativeAuth?.postMessage(JSON.stringify({
-            type: 'emergencyStopLocalUnlockCloudCheckResult',
-            requestId,
-            ok: verifiedClear,
-            executionBlocked: status.executionBlocked !== false,
-            hardStop: status.hardStop === true,
-            epoch,
-            error: verifiedClear ? undefined : 'Cloud execution is still blocked or its status could not be verified.',
-          }));
-        } catch (cause: unknown) {
-          window.JerryNativeAuth?.postMessage(JSON.stringify({
-            type: 'emergencyStopLocalUnlockCloudCheckResult',
-            requestId,
-            ok: false,
-            executionBlocked: true,
-            hardStop: true,
-            error: cause instanceof Error ? cause.message.slice(0, 180) : 'Cloud stop status could not be verified.',
-          }));
-        }
-      })();
-    };
     const handleNativeAuthResult = (event: Event) => {
       const detail = (event as CustomEvent<{ idToken?: string; mode?: string }>).detail;
       const idToken = detail?.idToken;
@@ -184,13 +143,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener('jerry-native-emergency-stop-request', handleNativeEmergencyStopRequest);
     window.addEventListener('jerry-native-emergency-stop-recovery-request', handleNativeEmergencyStopRecoveryRequest);
-    window.addEventListener('jerry-native-local-unlock-cloud-check-request', handleNativeLocalUnlockCloudCheckRequest);
     window.addEventListener('jerry-native-auth-result', handleNativeAuthResult);
     window.addEventListener('jerry-native-auth-error', handleNativeAuthError);
     return () => {
       window.removeEventListener('jerry-native-emergency-stop-request', handleNativeEmergencyStopRequest);
       window.removeEventListener('jerry-native-emergency-stop-recovery-request', handleNativeEmergencyStopRecoveryRequest);
-      window.removeEventListener('jerry-native-local-unlock-cloud-check-request', handleNativeLocalUnlockCloudCheckRequest);
       window.removeEventListener('jerry-native-auth-result', handleNativeAuthResult);
       window.removeEventListener('jerry-native-auth-error', handleNativeAuthError);
       const pending = pendingReauthentication.current;
