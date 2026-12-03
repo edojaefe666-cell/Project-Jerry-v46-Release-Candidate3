@@ -637,9 +637,11 @@ export async function recordVerifiedPaystackRefund(input: {
       `SELECT id,event_type,status,amount_minor::text,currency,usd_amount_minor::text,
               evidence_sha256,provider_reference
          FROM jerry_business_financial_events
-        WHERE user_id=$1 AND idempotency_key=$2
+        WHERE user_id=$1 AND (
+          idempotency_key=$2 OR (source='paystack' AND provider_reference=$3)
+        )
         FOR SHARE`,
-      [receipt.user_id, idempotencyKey],
+      [receipt.user_id, idempotencyKey, refund.refundReference],
     );
     if (existing.rowCount) {
       const row = existing.rows[0];
@@ -723,7 +725,10 @@ export async function recordVerifiedPaystackRefund(input: {
         duplicate: reversal.duplicate,
       },
     };
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '';
+    const requiresReview = /cannot exceed the original receipt|already linked to a different receipt|not an independently verified USD provider receipt|does not have an exact supported USD provider valuation|must be independently verified, USD-valued|USD reversal valuation must equal|cannot reverse itself/i.test(reason);
+    if (!requiresReview) throw error;
     // The immutable verified refund fact remains recorded, but an invalid,
     // over-limit or inconsistent link must never reduce portfolio revenue.
     return {
