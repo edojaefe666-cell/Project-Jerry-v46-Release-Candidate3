@@ -5,12 +5,22 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import java.security.KeyStore
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AndroidKeystoreEmergencyStopReplayGuardTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    @Before fun resetReplayStorage() {
+        context.deleteSharedPreferences("jerry_emergency_stop_replay_v1")
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry("jerry_emergency_stop_replay_aes_gcm_v1")
+        }
+    }
 
     @Test fun consumesAssertionIdExactlyOnce() {
         context.deleteSharedPreferences("jerry_emergency_stop_replay_v1")
