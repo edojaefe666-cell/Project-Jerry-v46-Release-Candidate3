@@ -156,8 +156,7 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
     return;
   }
   const charge = parsePaystackSuccessfulCharge(rawBody);
-  const refund = parsePaystackProcessedRefund(rawBody);
-  if (!charge && !refund) {
+  if (!charge) {
     // Authenticated but unsupported/malformed events are acknowledged without
     // ever changing payment or revenue records.
     res.sendStatus(200);
@@ -171,37 +170,10 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
   let inbox: { inboxId: string; duplicate: boolean };
   try {
     inbox = await recordPaystackWebhookReceipt({
-      eventKey: refund
-        ? `refund.processed:${refund.refundReference}`
-        : `charge.success:${charge!.reference}`,
+      eventKey: `charge.success:${charge.reference}`,
       rawBody,
     });
     if (inbox.duplicate) {
-      res.sendStatus(200);
-      return;
-    }
-
-    if (refund) {
-      const verifiedRefund = await verifyPaystackRefund({
-        refundReference: refund.refundReference,
-        transactionReference: refund.transactionReference,
-        amountMinor: refund.amountMinor,
-        currency: refund.currency,
-        secretKey,
-      });
-      const recorded = await recordVerifiedPaystackRefund({
-        refund: verifiedRefund,
-        signatureKeyId: keyId,
-      });
-      if (recorded.linkRequiresOwnerReview) {
-        await finishPaystackWebhookReceipt({
-          inboxId: inbox.inboxId,
-          status: 'rejected',
-          rejectionCode: 'refund_link_requires_owner_review',
-        });
-      } else {
-        await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
-      }
       res.sendStatus(200);
       return;
     }
