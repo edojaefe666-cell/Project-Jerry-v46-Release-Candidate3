@@ -2968,12 +2968,21 @@ async function startServer() {
         req.user!.email ?? 'owner@jerry.workspace',
         { query: message.trim(), limit: 8 },
       );
-      const brainRequest = prepareBrainRequest({
-        message: message.trim(),
-        history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
-        contextSummary,
-        memories: relevantMemories,
-      });
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const brainRequest = await prepareTenantBrainRequest(
+        {
+          message: message.trim(),
+          history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
+          contextSummary,
+          memories: relevantMemories,
+        },
+        tenantId,
+        new PostgresAgentRepository(),
+        new PostgresAgentCapabilityVerificationRepository(),
+      );
       const result = await generateWithModelFallback({
         task: brainRequest.task,
         systemInstruction: brainRequest.systemInstruction,
