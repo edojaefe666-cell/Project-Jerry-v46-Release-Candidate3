@@ -128,6 +128,33 @@ test('private voicemail playback holds the shared emergency-stop lease during ob
   assert.ok(route.indexOf('decryptVoicemailAudio') > lease, 'decryption and response must remain inside the lease');
 });
 
+test('Jerry Phone holds the shared stop lease through incoming voice instruction delivery', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voice/inbound'");
+  const end = jerryPhoneRoute.indexOf('/** Mark the inbound call complete', start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'inbound call instructions must be delivered under the shared stop lease');
+  assert.ok(route.indexOf('buildInboundVoicemailTwiml') > lease);
+});
+
+test('Jerry Phone holds the shared stop lease through voice token and call permit issuance', () => {
+  const tokenStart = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/voice/token'");
+  const tokenEnd = jerryPhoneRoute.indexOf("/** Issue a short-lived, call-specific permit", tokenStart);
+  const tokenRoute = jerryPhoneRoute.slice(tokenStart, tokenEnd);
+  const tokenLease = tokenRoute.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(tokenLease >= 0, 'voice token must be minted and returned under the shared stop lease');
+  assert.ok(tokenRoute.indexOf('createTwilioIncomingVoiceToken') > tokenLease);
+  assert.ok(tokenRoute.indexOf('res.status(200).json') > tokenLease);
+
+  const permitStart = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/voice/accept/authorize'");
+  const permitEnd = jerryPhoneRoute.indexOf('/** Consume the call-specific permit', permitStart);
+  const permitRoute = jerryPhoneRoute.slice(permitStart, permitEnd);
+  const permitLease = permitRoute.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(permitLease >= 0, 'one-time call permit must be persisted and returned under the shared stop lease');
+  assert.ok(permitRoute.indexOf('INSERT INTO jerry_phone_call_acceptance_grants') > permitLease);
+  assert.ok(permitRoute.indexOf('permit: rawPermit') > permitLease);
+});
+
 test('Twilio voicemail retrieval and encrypted storage hold the shared emergency-stop lease', () => {
   const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording'");
   const end = jerryPhoneRoute.indexOf('/** Owner-only call history', start);
