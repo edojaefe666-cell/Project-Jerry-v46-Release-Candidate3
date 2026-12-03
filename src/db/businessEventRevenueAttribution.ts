@@ -112,6 +112,13 @@ export async function attributeVerifiedBusinessFinancialEventForUser(input: {
            FROM jerry_fx_valuation_evidence f
            JOIN jerry_business_financial_events source
              ON source.user_id=f.user_id AND source.id=f.source_financial_event_id
+           JOIN jerry_payment_settlements settlement
+             ON settlement.user_id=source.user_id
+            AND settlement.provider='paystack'
+            AND settlement.provider_transaction_id=f.provider_transaction_id
+            AND settlement.provider_reference=source.provider_reference
+            AND settlement.amount_minor=source.amount_minor
+            AND settlement.currency=source.currency
           WHERE f.user_id=$1 AND f.id=$2 AND f.source_financial_event_id=$3
             AND f.provider_transaction_id::text=$4
             AND f.usd_amount_minor=$5
