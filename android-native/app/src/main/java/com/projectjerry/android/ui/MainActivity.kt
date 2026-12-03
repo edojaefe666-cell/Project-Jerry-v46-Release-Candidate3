@@ -1092,15 +1092,10 @@ class MainActivity : AppCompatActivity() {
                     if (url == "https://localhost/public/index.html") {
                         dispatchPendingIncomingCall()
                         if (emergencyStopController.isStopped()) {
-                            // Re-announce persisted/process-local STOPPED after the web app
-                            // mounts, so a stop engaged before sign-in still reaches cloud sync.
+                            // Re-run the authenticated native-to-web cloud-stop handshake
+                            // after the app mounts, including stops engaged before sign-in.
                             view.postDelayed({
-                                if (!isFinishing && !isDestroyed) {
-                                    view.evaluateJavascript(
-                                        "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local'}}))",
-                                        null
-                                    )
-                                }
+                                if (!isFinishing && !isDestroyed) requestCloudEmergencyStop()
                             }, 500)
                         }
                     }
