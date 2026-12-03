@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { users, seoPublishingConnections, seoPublishingTokenVaultRecords, seoPublishingVaultRotations } from '../db/schema.ts';
 import {
@@ -135,6 +135,104 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
         eq(seoPublishingTokenVaultRecords.connectionId, context.connectionId),
       ));
       return true;
+    });
+  }
+
+
+  /**
+   * Starts an owner-scoped resumable rotation for one source key version.
+   * No plaintext or token material is written to the checkpoint table.
+   */
+  async startRotation(ownerUid: string, fromKeyVersion: number): Promise<string> {
+    if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 256 ||
+        !Number.isSafeInteger(fromKeyVersion) || fromKeyVersion < 1 ||
+        fromKeyVersion === this.keyring.activeVersion ||
+        !this.keyring.keys.has(fromKeyVersion)) {
+      throw new Error('Vault rotation owner or source key version is invalid or unavailable.');
+    }
+    const user = await db.query.users.findFirst({ where: eq(users.uid, ownerUid) });
+    if (!user) throw new Error('Publishing token owner does not exist.');
+    const rotationId = createSeoPublishingVaultReference().slice(6);
+    await db.insert(seoPublishingVaultRotations).values({
+      rotationId, userId: user.id, ownerUid,
+      fromKeyVersion, toKeyVersion: this.keyring.activeVersion,
+      status: 'running', cursorReference: null,
+      processedCount: 0, verifiedCount: 0,
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+    return rotationId;
+  }
+
+  /**
+   * Processes a bounded page atomically. Re-running after interruption resumes
+   * strictly after the durable cursor; a batch either commits fully or not at all.
+   */
+  async processRotationBatch(ownerUid: string, rotationId: string, batchSize = 25): Promise<{
+    status: 'running' | 'completed' | 'failed';
+    processed: number;
+    verified: number;
+    cursorReference: string | null;
+  }> {
+    if (!ownerUid?.trim() || !/^[a-f0-9-]{36}$/.test(rotationId) ||
+        !Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 100) {
+      throw new Error('Vault rotation request is invalid.');
+    }
+    const user = await db.query.users.findFirst({ where: eq(users.uid, ownerUid) });
+    if (!user) throw new Error('Publishing token owner does not exist.');
+    return db.transaction(async tx => {
+      const [rotation] = await tx.select().from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.userId, user.id),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1).for('update');
+      if (!rotation) throw new Error('Vault rotation was not found for this owner.');
+      if (rotation.status !== 'running') {
+        return { status: rotation.status as 'completed' | 'failed', processed: 0, verified: 0, cursorReference: rotation.cursorReference };
+      }
+      const records = await tx.select().from(seoPublishingTokenVaultRecords).where(and(
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.ownerUid, ownerUid),
+        gt(seoPublishingTokenVaultRecords.reference, rotation.cursorReference ?? ''),
+        sql`(${seoPublishingTokenVaultRecords.envelope}->>'keyVersion') = ${String(rotation.fromKeyVersion)}`,
+      )).orderBy(asc(seoPublishingTokenVaultRecords.reference)).limit(batchSize + 1);
+      const page = records.slice(0, batchSize);
+      let verified = 0;
+      for (const record of page) {
+        const context: SeoPublishingTokenContext = {
+          ownerUid, platform: record.platform as SeoPublishingTokenContext['platform'],
+          connectionId: record.connectionId,
+        };
+        if (!['wordpress', 'shopify', 'webflow'].includes(context.platform)) {
+          throw new Error('Vault rotation encountered an unsupported provider record.');
+        }
+        const current = validateEnvelope(record.envelope);
+        const rotated = reencryptSeoPublishingTokenEnvelope(current, context, this.keyring, rotation.toKeyVersion);
+        await tx.update(seoPublishingTokenVaultRecords).set({
+          envelope: rotated, updatedAt: new Date(),
+        }).where(and(
+          eq(seoPublishingTokenVaultRecords.reference, record.reference),
+          eq(seoPublishingTokenVaultRecords.userId, user.id),
+          eq(seoPublishingTokenVaultRecords.ownerUid, ownerUid),
+          sql`(${seoPublishingTokenVaultRecords.envelope}->>'keyVersion') = ${String(rotation.fromKeyVersion)}`,
+        ));
+        verified++;
+      }
+      const cursorReference = page.length ? page[page.length - 1].reference : rotation.cursorReference;
+      const hasMore = records.length > batchSize;
+      const nextStatus = hasMore ? 'running' : 'completed';
+      const processedCount = rotation.processedCount + page.length;
+      const verifiedCount = rotation.verifiedCount + verified;
+      await tx.update(seoPublishingVaultRotations).set({
+        cursorReference, processedCount, verifiedCount,
+        status: nextStatus, updatedAt: new Date(),
+        completedAt: hasMore ? null : new Date(),
+        lastErrorCode: null,
+      }).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.userId, user.id),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      ));
+      return { status: nextStatus as 'running' | 'completed', processed: page.length, verified, cursorReference };
     });
   }
 
