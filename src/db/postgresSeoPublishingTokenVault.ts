@@ -11,6 +11,7 @@ import {
   type SeoPublishingTokenVault,
 } from './seoPublishingTokenVault.ts';
 import { parseSeoPublishingVaultKeyring, reencryptSeoPublishingTokenEnvelope, type SeoPublishingVaultKeyring } from '../lib/seoPublishingTokenVaultKeyring.ts';
+import { assessSeoPublishingVaultRotationReconciliation } from '../lib/seoPublishingVaultRotationAudit.ts';
 
 function validateEnvelope(value: unknown): EncryptedSeoPublishingToken {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -153,12 +154,30 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
     const user = await db.query.users.findFirst({ where: eq(users.uid, ownerUid) });
     if (!user) throw new Error('Publishing token owner does not exist.');
     const rotationId = createSeoPublishingVaultReference().slice(6);
-    await db.insert(seoPublishingVaultRotations).values({
-      rotationId, userId: user.id, ownerUid,
-      fromKeyVersion, toKeyVersion: this.keyring.activeVersion,
-      status: 'running', cursorReference: null,
-      processedCount: 0, verifiedCount: 0,
-      createdAt: new Date(), updatedAt: new Date(),
+    await db.transaction(async tx => {
+      // Share the owner-row lock used by put() so no token can appear between
+      // the baseline count and the durable rotation checkpoint.
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for('update');
+      const [active] = await tx.select({ rotationId: seoPublishingVaultRotations.rotationId })
+        .from(seoPublishingVaultRotations).where(and(
+          eq(seoPublishingVaultRotations.userId, user.id),
+          eq(seoPublishingVaultRotations.status, 'running'),
+        )).limit(1);
+      if (active) throw new Error('An owner vault key rotation is already running.');
+      const [baseline] = await tx.select({
+        count: sql<number>`count(*)::int`,
+      }).from(seoPublishingTokenVaultRecords).where(and(
+        eq(seoPublishingTokenVaultRecords.userId, user.id),
+        eq(seoPublishingTokenVaultRecords.ownerUid, ownerUid),
+      ));
+      await tx.insert(seoPublishingVaultRotations).values({
+        rotationId, userId: user.id, ownerUid,
+        fromKeyVersion, toKeyVersion: this.keyring.activeVersion,
+        status: 'running', cursorReference: null,
+        expectedRecordCount: Number(baseline?.count ?? 0),
+        processedCount: 0, verifiedCount: 0,
+        createdAt: new Date(), updatedAt: new Date(),
+      });
     });
     return rotationId;
   }
@@ -219,20 +238,43 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
       }
       const cursorReference = page.length ? page[page.length - 1].reference : rotation.cursorReference;
       const hasMore = records.length > batchSize;
-      const nextStatus = hasMore ? 'running' : 'completed';
       const processedCount = rotation.processedCount + page.length;
       const verifiedCount = rotation.verifiedCount + verified;
+      let nextStatus: 'running' | 'completed' = 'running';
+      if (!hasMore) {
+        // Reconcile the entire owner vault independently of the cursor. A
+        // missing, deleted, newly introduced or wrongly-versioned record
+        // prevents completion and rolls this batch back atomically.
+        const [totals] = await tx.select({
+          total: sql<number>`count(*)::int`,
+          targetVersion: sql<number>`count(*) FILTER (WHERE ${seoPublishingTokenVaultRecords.envelope}->>'keyVersion' = ${String(rotation.toKeyVersion)})::int`,
+        }).from(seoPublishingTokenVaultRecords).where(and(
+          eq(seoPublishingTokenVaultRecords.userId, user.id),
+          eq(seoPublishingTokenVaultRecords.ownerUid, ownerUid),
+        ));
+        const reconciliation = assessSeoPublishingVaultRotationReconciliation({
+          expectedRecordCount: rotation.expectedRecordCount,
+          processedCount,
+          verifiedCount,
+          totalRecordCount: Number(totals?.total ?? 0),
+          targetVersionRecordCount: Number(totals?.targetVersion ?? 0),
+        });
+        if (!reconciliation.complete) {
+          throw new Error(`Vault rotation reconciliation failed: ${reconciliation.reasonCode}`);
+        }
+        nextStatus = 'completed';
+      }
       await tx.update(seoPublishingVaultRotations).set({
         cursorReference, processedCount, verifiedCount,
         status: nextStatus, updatedAt: new Date(),
-        completedAt: hasMore ? null : new Date(),
+        completedAt: nextStatus === 'completed' ? new Date() : null,
         lastErrorCode: null,
       }).where(and(
         eq(seoPublishingVaultRotations.rotationId, rotationId),
         eq(seoPublishingVaultRotations.userId, user.id),
         eq(seoPublishingVaultRotations.ownerUid, ownerUid),
       ));
-      return { status: nextStatus as 'running' | 'completed', processed: page.length, verified, cursorReference };
+      return { status: nextStatus, processed: page.length, verified, cursorReference };
     });
   }
 
