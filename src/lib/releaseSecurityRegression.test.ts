@@ -69,6 +69,14 @@ test('emergency-stop recovery requires a fresh-authenticated one-time active-dev
   assert.ok(resume.indexOf('hasRecentOwnerAuthentication') < resume.indexOf('verifyDeviceHttpRequestProof'));
   assert.ok(resume.indexOf('verifyDeviceHttpRequestProof') < resume.indexOf('withConsumedDeviceHttpRequestChallenge'));
   assert.match(resume, /already consumed, expired, or revoked/);
+  const consumeBlock = resume.indexOf('withConsumedDeviceHttpRequestChallenge');
+  const localResume = resume.indexOf('securityStore.setEmergencyStop(false');
+  const sharedResume = resume.indexOf('updateSharedExecutionControl({');
+  assert.ok(consumeBlock < localResume && localResume < sharedResume,
+    'the one-time challenge must commit before local/shared execution state is changed');
+  assert.match(resume, /Signed recovery failed; fail closed/);
+  assert.match(resume, /securityStore\.setEmergencyStop\(true/);
+  assert.match(resume, /executionRegistry\.setStopped\(true/);
   const challengeStart = server.indexOf("app.post('/api/memory/encrypted/challenge'");
   const challengeEnd = server.indexOf('const executeEncryptedMemoryRequest', challengeStart);
   const challengeRoute = server.slice(challengeStart, challengeEnd);
