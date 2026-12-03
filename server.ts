@@ -2016,6 +2016,23 @@ async function startServer() {
     }
   });
 
+  // Owner-scoped persisted SEO audit history; read-only access remains available during emergency stop.
+  app.get('/api/brain/seo/audits', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit = normalizeSeoHistoryLimit(req.query.limit);
+    if (limit === null) {
+      res.status(400).json({ error: 'History limit must be an integer from 1 to 50.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : '';
+      const audits = await listSeoAuditsForUser(ownerUid, ownerEmail, limit);
+      res.json({ audits, limit, ownerScoped: true });
+    } catch {
+      res.status(503).json({ error: 'SEO audit history is unavailable.' });
+    }
+  });
+
   // Owner-authenticated, evidence-only SEO audit. The server never fetches caller URLs.
   app.post('/api/brain/seo/audit', requireAuth, requireEmergencyStopOwner, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
     const validation = validateSeoPageEvidence(req.body);
@@ -2031,8 +2048,12 @@ async function startServer() {
         return;
       }
       const audit = auditSeoPage(validation.evidence);
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : '';
+      const savedAudit = await saveSeoAuditForUser(ownerUid, ownerEmail, randomUUID(), audit);
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         audit,
+        savedAudit,
         evidenceOnly: true,
         liveCrawlPerformed: false,
         dispatchAllowed: false,
