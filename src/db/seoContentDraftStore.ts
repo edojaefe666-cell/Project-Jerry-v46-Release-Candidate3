@@ -8,7 +8,7 @@ export type StoredSeoContentDraft = { id: string; createdAt: string; draft: SeoC
 
 export function normalizeSeoDraftHistoryLimit(value: unknown): number | null {
   if (value === undefined) return 10;
-  if (typeof value !== 'string' || !/^\\d{1,3}$/.test(value)) return null;
+  if (typeof value !== 'string' || !/^\d{1,3}$/.test(value)) return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 50 ? parsed : null;
 }
