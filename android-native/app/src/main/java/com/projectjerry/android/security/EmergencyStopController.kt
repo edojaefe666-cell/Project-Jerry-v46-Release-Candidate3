@@ -20,8 +20,11 @@ class EmergencyStopController(
     private val store: EmergencyStopStateStore
 ) {
     private val lock = Any()
+    // In-process latch engages before disk I/O, so a storage failure cannot reopen dispatch.
+    private var processStopLatched = false
 
     fun isStopped(): Boolean = synchronized(lock) {
+        if (processStopLatched) return@synchronized true
         try {
             store.read() != ACTIVE_MARKER
         } catch (_: Exception) {
@@ -31,6 +34,7 @@ class EmergencyStopController(
 
     /** Engage immediately and persist before returning. */
     fun engage() = synchronized(lock) {
+        processStopLatched = true
         store.write(STOPPED_MARKER)
     }
 
@@ -42,6 +46,7 @@ class EmergencyStopController(
         synchronized(lock) {
             if (!ownerReauthenticated) return@synchronized false
             store.write(ACTIVE_MARKER)
+            processStopLatched = false
             true
         }
 
