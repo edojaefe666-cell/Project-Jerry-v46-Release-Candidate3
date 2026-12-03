@@ -184,19 +184,27 @@ export async function recordVerifiedPaystackRefundForUser(input: VerifiedPaystac
   })).digest('hex');
   try {
     await client.query('BEGIN');
+    const ownerLookup = await client.query(
+      `SELECT user_id FROM jerry_business_financial_events
+        WHERE event_type='receipt' AND source='paystack'
+          AND provider_reference=$1 AND metadata->>'providerTransactionId'=$2`,
+      [transactionReference, String(input.providerTransactionId)],
+    );
+    if (ownerLookup.rowCount !== 1) throw new Error('Original Paystack receipt is missing or ambiguous.');
+    const ownerId = Number(ownerLookup.rows[0].user_id);
+    if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw new Error('Original receipt owner is invalid.');
+    // Lock the original receipt before summing reversals. This is the same
+    // serialization point used by the general reversal-linking service.
     const receiptResult = await client.query(
       `SELECT id,user_id,status,amount_minor::text,currency,usd_amount_minor::text
          FROM jerry_business_financial_events
-        WHERE event_type='receipt' AND source='paystack'
-          AND provider_reference=$1 AND metadata->>'providerTransactionId'=$2
+        WHERE user_id=$1 AND event_type='receipt' AND source='paystack'
+          AND provider_reference=$2 AND metadata->>'providerTransactionId'=$3
         FOR UPDATE`,
-      [transactionReference, String(input.providerTransactionId)],
+      [ownerId, transactionReference, String(input.providerTransactionId)],
     );
-    if (receiptResult.rowCount !== 1) throw new Error('Original Paystack receipt is missing or ambiguous.');
+    if (receiptResult.rowCount !== 1) throw new Error('Original Paystack receipt changed during verification.');
     const receipt = receiptResult.rows[0];
-    const ownerId = Number(receipt.user_id);
-    if (!Number.isSafeInteger(ownerId) || ownerId <= 0) throw new Error('Original receipt owner is invalid.');
-    await client.query('SELECT pg_advisory_xact_lock($1::integer)', [ownerId]);
     const duplicate = await client.query(
       `SELECT id,amount_minor::text,currency,provider_reference,metadata->>'sourceReceiptEventId' AS receipt_event_id
          FROM jerry_business_financial_events WHERE user_id=$1 AND idempotency_key=$2 FOR SHARE`,
