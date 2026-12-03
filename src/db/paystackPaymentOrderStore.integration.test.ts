@@ -83,6 +83,7 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
   assert.ok(/test|tenant/i.test(process.env.SQL_DB_NAME ?? ''));
   const { createPool } = await import('./index.ts');
   const { recordVerifiedPaystackRefund } = await import('./paystackPaymentOrderStore.ts');
+  const { listPaystackRefundsForOwnerReview, linkPaystackRefundAfterOwnerReview } = await import('./paystackRefundReview.ts');
   const pool = createPool();
   const suffix = randomUUID();
   const owner = { uid: `paystack-refund-${suffix}`, email: `paystack-refund-${suffix}@example.invalid` };
@@ -188,6 +189,19 @@ test('Paystack processed refunds persist immutable owner evidence and link only 
       [userId, concurrentUsdReceiptId],
     );
     assert.deepEqual(concurrentLinks.rows.map((row) => row.amount_minor), ['6000']);
+
+    const ownerReview = await listPaystackRefundsForOwnerReview(owner);
+    const unmatchedConcurrentRefund = ownerReview.find(item =>
+      item.transactionReference === `TX-CONCURRENT-${suffix}`);
+    assert.ok(unmatchedConcurrentRefund, 'The unlinked verified refund must appear in owner review.');
+    assert.equal(unmatchedConcurrentRefund.canLink, false,
+      'The remaining receipt balance is too small for the unlinked refund.');
+    assert.equal(unmatchedConcurrentRefund.cumulativeReversedMinor, '6000');
+    assert.equal(unmatchedConcurrentRefund.remainingReceiptMinor, '4000');
+    await assert.rejects(() => linkPaystackRefundAfterOwnerReview({
+      ...owner,
+      refundEventId: unmatchedConcurrentRefund.refundEventId,
+    }), /cannot exceed the original receipt/);
 
     const ngn = await recordVerifiedPaystackRefund({
       refund: {
