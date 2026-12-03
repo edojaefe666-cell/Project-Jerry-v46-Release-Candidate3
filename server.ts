@@ -4433,6 +4433,47 @@ async function startServer() {
     }
   });
 
+
+  // Owner-managed prerequisite editing is tenant-scoped and cycle-safe.
+  app.put('/api/jerry/tasks/:taskId/dependencies', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = req.params.taskId;
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidPattern.test(taskId) ||
+        Object.keys(body).some((key) => !['dependencyTaskIds', 'expectedVersion'].includes(key)) ||
+        !Array.isArray(body.dependencyTaskIds) ||
+        body.dependencyTaskIds.length > 50 ||
+        body.dependencyTaskIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
+        !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1) {
+      res.status(400).json({ error: 'Provide a task UUID, up to 50 prerequisite UUIDs, and a positive expectedVersion.' });
+      return;
+    }
+    try {
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const task = await taskRepository.setDependencies(
+        taskId as UUID,
+        tenantId,
+        body.dependencyTaskIds as UUID[],
+        Number(body.expectedVersion),
+        tenantId,
+      );
+      res.json({ task, executionStatus: 'not_started' });
+    } catch (error) {
+      if (error instanceof OrchestratorError) {
+        const status = error.code === 'TASK_NOT_FOUND' ? 404
+          : error.code === 'CONCURRENT_MODIFICATION' ? 409 : 400;
+        res.status(status).json({ error: error.message, code: error.code, retryable: error.retryable });
+        return;
+      }
+      console.error('Jerry task dependency update failed:', error);
+      res.status(500).json({ error: 'Unable to update Jerry task dependencies.' });
+    }
+  });
+
   // Owner transitions are limited to planning/review states. This route never
   // grants execution authority or admits work to the queue.
   const taskOrchestrator = new OrchestratorService(taskRepository);
