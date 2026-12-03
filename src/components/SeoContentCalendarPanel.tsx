@@ -9,7 +9,7 @@ type SavedDraft = { id:string; createdAt:string; draft:SeoContentDraft };
 type DraftResponse = { draft?:SeoContentDraft; savedDraft?:SavedDraft; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
 type DraftHistoryResponse = { drafts?:SavedDraft[]; ownerScoped?:boolean; readOnly?:boolean; error?:string };
 export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }) {
-  const [startDate,setStartDate]=useState(new Date().toISOString().slice(0,10));
+  const [startDate,setStartDate]=useState(()=>new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10));
   const [weeks,setWeeks]=useState<2|4>(2);
   const [cadence,setCadence]=useState(3);
   const [platforms,setPlatforms]=useState<string[]>(['website','linkedin']);
