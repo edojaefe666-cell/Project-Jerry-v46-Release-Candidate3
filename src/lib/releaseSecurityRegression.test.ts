@@ -25,6 +25,7 @@ const appSource = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidManifest = fs.readFileSync(path.join(root, 'android-native/app/src/main/AndroidManifest.xml'), 'utf8');
 const androidPermissionManager = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/permissions/JerryPermissionManager.kt'), 'utf8');
 const androidMainActivity = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt'), 'utf8');
+const androidEmergencyStopController = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/EmergencyStopController.kt'), 'utf8');
 const androidDeviceSigningKeyStore = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/DeviceSigningKeyStore.kt'), 'utf8');
 const encryptedMemoryApi = fs.readFileSync(path.join(root, 'src/lib/encryptedMemoryApi.ts'), 'utf8');
 const androidTwilioService = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/call/JerryTwilioMessagingService.kt'), 'utf8');
@@ -150,6 +151,30 @@ test('trusted-device revocation requires recent owner authentication before sign
   assert.ok(execute > signedProof, 'signed device proof must be checked before revocation executes');
   assert.match(route, /status\(401\)/);
   assert.match(route, /last active owner device/);
+});
+
+test('Android local stop unlock requires system credential and a fresh clear cloud status', () => {
+  const start = androidMainActivity.indexOf('private fun beginLocalEmergencyStopRecovery()');
+  const end = androidMainActivity.indexOf('private fun handleCloudEmergencyStopResult', start);
+  const localRecovery = androidMainActivity.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'native local recovery flow must exist');
+  assert.match(localRecovery, /KeyguardManager/);
+  assert.match(localRecovery, /isDeviceSecure/);
+  assert.match(localRecovery, /createConfirmDeviceCredentialIntent/);
+  assert.ok(localRecovery.indexOf('RESULT_OK') < localRecovery.indexOf('requestCloudStatusForLocalUnlock'));
+  assert.match(localRecovery, /executionBlocked/);
+  assert.match(localRecovery, /hardStop/);
+  assert.match(localRecovery, /epoch > 0L/);
+  assert.match(localRecovery, /activateAfterVerifiedCloudRecovery\(epoch\)/);
+  assert.match(localRecovery, /Stale local recovery response ignored/);
+  assert.match(androidMainActivity, /pendingLocalUnlockRequestId != requestId/);
+  assert.match(androidMainActivity, /localDeviceCredentialConfirmed/);
+  assert.match(androidMainActivity, /emergencyStopLocalUnlockCloudCheckResult/);
+  assert.match(authContext, /getIdToken\(true\)/);
+  assert.match(authContext, /executionBlocked === false/);
+  assert.match(authContext, /sharedControl\?\.stopped === false/);
+  assert.match(authContext, /status\.hardStop === false/);
+  assert.match(androidEmergencyStopController, /store\.write\(ACTIVE_MARKER\)[\s\S]*?processLatch\.stopped = false/);
 });
 
 test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
