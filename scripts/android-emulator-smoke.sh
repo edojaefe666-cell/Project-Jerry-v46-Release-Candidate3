@@ -66,6 +66,17 @@ wait_for_package_manager() {
   return 1
 }
 
+# Cloud recovery is deliberately separate from Android-local recovery.
+# Do not consume a one-time local assertion from the cloud-only response handler.
+main_activity="android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt"
+if grep -q 'verifyAndConsume(' "$main_activity" ||
+   grep -q 'AndroidKeystoreEmergencyStopReplayGuard' "$main_activity"; then
+  echo "Cloud-only recovery must not consume or initialize the local assertion replay guard."
+  exit 1
+fi
+grep -q 'Cloud-only recovery must not consume the one-time local assertion' "$main_activity"
+grep -q 'val assertionVerified = false' "$main_activity"
+
 gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
 wait_for_package_manager
 
@@ -146,6 +157,8 @@ run_instrumentation_class() {
 run_instrumentation_class com.projectjerry.android.ui.MainActivitySmokeTest
 run_instrumentation_class com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest
 run_instrumentation_class com.projectjerry.android.security.DeviceSigningKeyStoreTest
+run_instrumentation_class com.projectjerry.android.security.AndroidKeystoreEmergencyStopReplayGuardTest
+run_instrumentation_class com.projectjerry.android.security.EmergencyStopControllerTest
 
 # Do not use am start -W here: on API 29 it can report Status: timeout
 # while the Activity is still starting, even though the instrumentation runner
