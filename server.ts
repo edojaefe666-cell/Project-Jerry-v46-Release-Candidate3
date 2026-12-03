@@ -57,7 +57,7 @@ import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
 import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
 import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
 import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
-import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser, recordSeoEditorialActionForUser, listSeoEditorialEventsForUser } from './src/db/seoContentDraftStore.ts';
+import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser, recordSeoEditorialActionForUser, listSeoEditorialEventsForUser, attestSeoClaimEvidenceForUser } from './src/db/seoContentDraftStore.ts';
 import { validateSeoDraftRevision } from './src/lib/seoDraftRevision.ts';
 import { PostgresAgentRepository } from './src/db/agentRepository.ts';
 import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
@@ -2116,6 +2116,25 @@ async function startServer() {
 
   // Editorial decisions require recent owner authentication. Authorization is recorded only;
   // this endpoint has no publisher, scheduler, network dispatch or external side effect.
+
+  app.post('/api/brain/seo/content/drafts/:draftId/evidence/:evidenceIndex/attest', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const body=req.body as {confirmation?:unknown}|undefined;
+    if(!body||Object.keys(body).length!==1||body.confirmation!=='I_REVIEWED_THIS_SOURCE_AND_IT_SUPPORTS_THE_CLAIM'){
+      res.status(400).json({error:'The exact owner source-review attestation is required.'});return;
+    }
+    if(!hasRecentOwnerAuthentication(req.user?.auth_time)){
+      res.status(401).json({error:'Recent owner reauthentication is required to attest claim evidence.'});return;
+    }
+    const index=Number(req.params.evidenceIndex);
+    try{
+      const result=await attestSeoClaimEvidenceForUser(req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',req.user!.uid,req.params.draftId,index,randomUUID());
+      res.json({draft:result.draft,evidenceAttested:true,attestedByOwner:true,sourceIndependentlyFetched:false,published:false});
+    }catch(error){
+      const message=error instanceof Error?error.message:'Evidence attestation failed.';
+      res.status(message.includes('not found')?404:409).json({error:message});
+    }
+  });
+
   app.post('/api/brain/seo/content/drafts/:draftId/editorial', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
     const body=req.body as { action?:unknown; confirmation?:unknown } | undefined;
     const actions=['review_requested','approved_for_publishing','publication_authorized'];
