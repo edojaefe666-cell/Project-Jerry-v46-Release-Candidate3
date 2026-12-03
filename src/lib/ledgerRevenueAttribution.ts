@@ -55,3 +55,38 @@ export function assertVerifiedBusinessRevenueTransaction(
     throw new Error('Only confirmed, on-chain-verified Bitcoin business revenue with a valid USD valuation can be attributed.');
   }
 }
+
+
+/** Ensures the durable ledger row still represents the exact verified chain generation in the owner workspace. */
+export function assertPersistedRevenueEvidenceMatches(input: {
+  transaction: WalletTransaction;
+  persisted: {
+    usdValue: unknown;
+    txHash: unknown;
+    verifiedBlockHeight: unknown;
+    verifiedBlockHash: unknown;
+  };
+}): void {
+  const { transaction, persisted } = input;
+  const expectedHash = transaction.txHash?.trim().toLowerCase() || null;
+  const persistedHash = typeof persisted.txHash === 'string'
+    ? persisted.txHash.trim().toLowerCase() || null
+    : null;
+  const expectedBlockHash = transaction.verifiedBlockHash?.trim().toLowerCase() || null;
+  const persistedBlockHash = typeof persisted.verifiedBlockHash === 'string'
+    ? persisted.verifiedBlockHash.trim().toLowerCase() || null
+    : null;
+  const expectedHeight = transaction.verifiedBlockHeight ?? null;
+  const persistedHeight = persisted.verifiedBlockHeight ?? null;
+  if (
+    !Number.isFinite(persisted.usdValue) ||
+    typeof persisted.usdValue !== 'number' ||
+    !Number.isSafeInteger(Math.round(persisted.usdValue * 100)) ||
+    Math.round(persisted.usdValue * 100) !== Math.round((transaction.usdValue ?? 0) * 100) ||
+    persistedHash !== expectedHash ||
+    persistedBlockHash !== expectedBlockHash ||
+    persistedHeight !== expectedHeight
+  ) {
+    throw new Error('Persisted ledger chain evidence does not match the verified workspace transaction.');
+  }
+}
