@@ -269,6 +269,72 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       reason:'Integration test resume after mismatch protection',
     });
 
+    // A consumed approval must not prevent stale execution terminalization,
+    // and cleanup must never clear or rewrite that consumed reservation.
+    const consumedCleanup = await admitQueued('consumed-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:consumedCleanup.ownerUid,
+      reason:'Integration test consumed approval remains untouched',
+    });
+    const consumedIds = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [consumedCleanup.executionId],
+    );
+    await pool.query(
+      'UPDATE jerry_security_approvals SET consumed_at=now() WHERE id=$1 AND owner_uid=$2',
+      [consumedIds.rows[0].approval_id,consumedCleanup.ownerUid],
+    );
+    const consumedResult = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(consumedResult.cancelled,1,
+      'A stale execution must be terminalized even when its approval has since been consumed.');
+    assert.equal(consumedResult.reservationsReleased,0,
+      'A consumed approval reservation must never be released.');
+    const consumedApproval = await pool.query(
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [consumedIds.rows[0].approval_id,consumedCleanup.ownerUid],
+    );
+    assert.equal(consumedApproval.rows[0].reservation_id,consumedIds.rows[0].approval_reservation_id);
+    assert.ok(consumedApproval.rows[0].consumed_at);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:consumedCleanup.ownerUid,
+      reason:'Integration test resume after consumed approval protection',
+    });
+
+    // Two cleanup workers race over separate stale rows. SKIP LOCKED should
+    // partition ownership; the aggregate must cancel and release each once.
+    const concurrentA = await admitQueued('concurrent-stale-cleanup-a');
+    const concurrentB = await admitQueued('concurrent-stale-cleanup-b');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:concurrentA.ownerUid,
+      reason:'Integration test concurrent cleanup workers',
+    });
+    const concurrentResults = await Promise.all([
+      cleanupStaleAdmittedTaskExecutions(pool,{limit:1}),
+      cleanupStaleAdmittedTaskExecutions(pool,{limit:1}),
+    ]);
+    assert.equal(concurrentResults.reduce((sum,result)=>sum+result.cancelled,0),2,
+      'Concurrent cleanup workers must each retire one distinct stale execution.');
+    assert.equal(concurrentResults.reduce((sum,result)=>sum+result.reservationsReleased,0),2,
+      'Concurrent cleanup workers must release the exact two reservations once each.');
+    for (const entry of [concurrentA,concurrentB]) {
+      const row = await pool.query(
+        'SELECT status,failure_code FROM jerry_task_executions WHERE execution_id=$1',
+        [entry.executionId],
+      );
+      assert.equal(row.rows[0].status,'cancelled');
+      assert.equal(row.rows[0].failure_code,'stale_stop_epoch_before_claim');
+      const approval = await pool.query(
+        'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=(SELECT approval_id FROM jerry_task_executions WHERE execution_id=$1)',
+        [entry.executionId],
+      );
+      assert.equal(approval.rows[0].reservation_id,null);
+      assert.equal(approval.rows[0].consumed_at,null);
+    }
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:concurrentA.ownerUid,
+      reason:'Integration test resume after concurrent stale cleanup',
+    });
+
     // A claim obtained before stop/resume cannot renew, begin, or dispatch under
     // the new epoch, even if its original lease has not expired.
     const staleClaim = await admitAndClaim('stale-claim-after-stop-resume');
