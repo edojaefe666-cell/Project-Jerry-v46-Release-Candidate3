@@ -31,13 +31,15 @@ class FakePool {
 async function withApi(
   pool: FakePool,
   auth: RequestHandler,
-  run: (baseUrl: string) => Promise<void>
+  run: (baseUrl: string) => Promise<void>,
+  configuredOwnerUid: string | null = 'firebase-owner-123'
 ): Promise<void> {
   const app = express();
   app.use(express.json());
   app.use('/api/gsc', createGscCompetitorRouter({
     pool,
     requireAuth: auth,
+    configuredOwnerUid: configuredOwnerUid ?? undefined,
     now: () => Date.parse('2026-12-01T12:00:00.000Z')
   }));
   const server = createServer(app);
@@ -54,6 +56,104 @@ const verifiedOwnerAuth: RequestHandler = (request, _response, next) => {
   (request as AuthRequest).user = { uid: 'firebase-owner-123' } as NonNullable<AuthRequest['user']>;
   next();
 };
+
+test('SEO crawl approval creation is restricted to the configured Firebase owner', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/crawl-approvals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        approvalId: 'approval-0001',
+        url: 'https://example.com/landing',
+        expiresAt: '2026-12-02T12:00:00.000Z',
+        maxRequests: 5
+      })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { crawlStarted: boolean; executionAuthorized: boolean };
+    assert.equal(payload.crawlStarted, false);
+    assert.equal(payload.executionAuthorized, false);
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /INSERT INTO jerry_gsc_seo_crawl_approvals/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.equal(pool.queries[0].values[1], 'approval-0001');
+  assert.equal(pool.queries[0].values[2], 'https://example.com/landing');
+  assert.equal(pool.queries[0].values[5], 5);
+});
+
+test('SEO crawl approval API denies a different authenticated Firebase UID', async () => {
+  const pool = new FakePool();
+  const otherOwner: RequestHandler = (request, _response, next) => {
+    (request as AuthRequest).user = { uid: 'firebase-other-user' } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  await withApi(pool, otherOwner, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/crawl-approvals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        approvalId: 'approval-0002',
+        url: 'https://example.com',
+        expiresAt: '2026-12-02T12:00:00.000Z',
+        maxRequests: 1
+      })
+    });
+    assert.equal(response.status, 403);
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
+test('SEO crawl approval API fails closed when JERRY_OWNER_UID is not configured', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/crawl-approvals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        approvalId: 'approval-0003',
+        url: 'https://example.com',
+        expiresAt: '2026-12-02T12:00:00.000Z',
+        maxRequests: 1
+      })
+    });
+    assert.equal(response.status, 503);
+  }, null);
+  assert.equal(pool.queries.length, 0);
+});
+
+test('SEO crawl approval API rejects insecure URLs, noncanonical expiry and invalid quota', async () => {
+  for (const invalid of [
+    { approvalId: 'approval-0004', url: 'http://example.com', expiresAt: '2026-12-02T12:00:00.000Z', maxRequests: 1 },
+    { approvalId: 'approval-0005', url: 'https://example.com', expiresAt: '2026-12-02', maxRequests: 1 },
+    { approvalId: 'approval-0006', url: 'https://example.com', expiresAt: '2026-12-02T12:00:00.000Z', maxRequests: 101 }
+  ]) {
+    const pool = new FakePool();
+    await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+      const response = await fetch(`${baseUrl}/api/gsc/seo/crawl-approvals`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(invalid)
+      });
+      assert.equal(response.status, 400);
+    });
+    assert.equal(pool.queries.length, 0);
+  }
+});
+
+test('SEO crawl approval revocation is owner-scoped and does not start a crawl', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/crawl-approvals/approval-0007/revoke`, { method: 'POST' });
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { revoked: false });
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /UPDATE jerry_gsc_seo_crawl_approvals/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.equal(pool.queries[0].values[1], 'approval-0007');
+});
 
 test('competitor history derives tenant scope from verified principal, not query parameters', async () => {
   const pool = new FakePool();
