@@ -5,7 +5,7 @@ import { produceSeoContentDraft, type ProductionInput } from './seoContentProduc
 const input:ProductionInput={topic:{id:'rev-1',title:'Website design guide',primaryKeyword:'website design',intent:'commercial',platform:'website'},brief:{supportingKeywords:[],outline:['Planning'],audience:'SMBs',market:'Nigeria',suggestedMetaDescription:'A useful guide about website design for small businesses.'},context:'',platforms:[],internalPages:[]};
 const draft=produceSeoContentDraft(input);
 test('allows bounded article edits while preserving non-editable draft policy and evidence',()=>{
- const result=validateSeoDraftRevision(draft,{article:{...draft.article,title:'Revised website design guide',markdown:'# Revised website design guide\\n\\nOwner edited content.'}});
+ const result=validateSeoDraftRevision(draft,{article:{...draft.article,title:'Revised website design guide',markdown:'# Revised website design guide\n\nOwner edited content.'}});
  assert.equal(result.ok,true);
  if(result.ok){assert.equal(result.draft.article.title,'Revised website design guide');assert.equal(result.draft.policy.approved,false);assert.equal(result.draft.policy.published,false);}
 });
