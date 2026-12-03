@@ -7,7 +7,7 @@ export function validateSeoContentCalendar(value: unknown): { ok: true; input: C
   const v = value as Record<string, unknown>;
   if (Object.keys(v).some(k => !['briefs','startDate','weeks','postsPerWeek','platforms'].includes(k))) return {ok:false,error:'Unsupported calendar field.'};
   if (!Array.isArray(v.briefs) || v.briefs.length < 1 || v.briefs.length > 30) return {ok:false,error:'Provide 1–30 keyword briefs.'};
-  if (typeof v.startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.startDate) || !Number.isFinite(Date.parse(v.startDate+'T00:00:00Z'))) return {ok:false,error:'Start date must be YYYY-MM-DD.'};
+  if (typeof v.startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.startDate) || !Number.isFinite(Date.parse(v.startDate+'T00:00:00Z')) || new Date(v.startDate+'T00:00:00Z').toISOString().slice(0,10) !== v.startDate) return {ok:false,error:'Start date must be YYYY-MM-DD.'};
   if (v.weeks !== 2 && v.weeks !== 4) return {ok:false,error:'Calendar duration must be 2 or 4 weeks.'};
   if (!Number.isInteger(v.postsPerWeek) || (v.postsPerWeek as number) < 1 || (v.postsPerWeek as number) > 7) return {ok:false,error:'Posts per week must be 1–7.'};
   if (!Array.isArray(v.platforms) || v.platforms.length < 1 || v.platforms.length > 5 || v.platforms.some(p => typeof p !== 'string' || !platforms.has(p as ContentPlatform)) || new Set(v.platforms).size !== v.platforms.length) return {ok:false,error:'Choose 1–5 unique supported platforms.'};
