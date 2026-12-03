@@ -21,6 +21,7 @@ export function assessSeoContentQuality(draft: { primaryKeyword: string; evidenc
     singleH1: h1Count === 1,
     placeholdersRemoved: !placeholder,
     sourcesAdded,
+    evidenceLedgerPresent: (draft.evidenceLedger ?? []).length > 0,
     targetKeywordPresent: keywordPresent,
     minimumBodyLengthMet: words.length >= 300,
   };
