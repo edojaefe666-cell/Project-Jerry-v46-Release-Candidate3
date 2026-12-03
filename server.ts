@@ -108,6 +108,7 @@ import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySn
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { attributeVerifiedBusinessRevenueForUser, listVerifiedBusinessRevenueAttributionsForUser } from './src/db/ledgerRevenueAttribution.ts';
+import { summarizeGoalRevenuePortfolio } from './src/lib/goalRevenuePortfolio.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
 import {
@@ -2894,6 +2895,40 @@ async function startServer() {
         return;
       }
       res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
+    }
+  });
+
+  app.get('/api/jerry/goal-revenue-portfolio', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const [workspace, ownerLedger, attributedSettlements] = await Promise.all([
+        getWorkspaceForUser(req.user!.uid, email),
+        (await import('./src/db/paystackPaymentOrderStore.ts')).getOwnerBusinessFinancialLedgerSummary(req.user!.uid),
+        listVerifiedBusinessRevenueAttributionsForUser({ uid: req.user!.uid, email }),
+      ]);
+      if (!workspace) {
+        res.status(404).json({ error: 'Owner workspace has not been initialized.' });
+        return;
+      }
+      const portfolio = summarizeGoalRevenuePortfolio({
+        goals: workspace.goals ?? [],
+        tasks: workspace.tasks ?? [],
+        ventures: workspace.ventures ?? [],
+        proposals: workspace.opportunityProjectProposals ?? [],
+        ownerLedger,
+        attributedSettlements,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        portfolio,
+        financialExecutionAuthorized: false,
+        note: 'Verified goal and venture revenue includes only owner-attributed Bitcoin settlements with a current posted, unreversed journal entry. No financial action is authorized.',
+      });
+    } catch (error) {
+      console.error('Goal-to-revenue portfolio read failed:', error);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ error: 'The goal-to-revenue portfolio is unavailable or cannot be reconciled.' });
     }
   });
 
