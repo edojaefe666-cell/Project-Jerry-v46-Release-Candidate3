@@ -130,6 +130,7 @@ jobs:
       # a device-installable diagnostic build is not lost with the test result.
       - name: Publish Android build candidates and SHA-256 checksums
         if: success()
+        continue-on-error: true # Artifact quota exhaustion must not prevent Android 10 runtime verification.
         uses: actions/upload-artifact@v4
         with:
           name: jerry-android-candidates-${{ github.sha }}
