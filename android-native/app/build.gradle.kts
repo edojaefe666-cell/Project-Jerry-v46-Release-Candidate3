@@ -21,9 +21,9 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        buildConfigField("String", "JERRY_RECOVERY_PUBLIC_KEY_DER_BASE64", "\\\"$recoveryPublicKeyDerBase64\\\"")
-        buildConfigField("String", "JERRY_RECOVERY_KEY_ID", "\\\"$recoveryKeyId\\\"")
-        buildConfigField("String", "JERRY_RECOVERY_ISSUER", "\\\"$recoveryIssuer\\\"")
+        buildConfigField("String", "JERRY_RECOVERY_PUBLIC_KEY_DER_BASE64", "\"$recoveryPublicKeyDerBase64\"")
+        buildConfigField("String", "JERRY_RECOVERY_KEY_ID", "\"$recoveryKeyId\"")
+        buildConfigField("String", "JERRY_RECOVERY_ISSUER", "\"$recoveryIssuer\"")
         applicationId = "com.projectjerry.android"
         minSdk = 29
         targetSdk = 35
