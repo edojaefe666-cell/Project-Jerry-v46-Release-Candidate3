@@ -3000,6 +3000,7 @@ async function startServer() {
         modelUsed: `${result.provider}:${result.model}`,
         brainTask: brainRequest.task,
         specialist: brainRequest.specialist,
+        workforcePlan: brainRequest.workforcePlan,
       }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
