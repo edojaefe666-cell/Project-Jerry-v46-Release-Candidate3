@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
     private var pendingNotificationPermissionRequestId: String? = null
     private var activeVoiceCall: Call? = null
+    private var pendingCloudStopRequestId: String? = null
     private var incomingCallReceiverRegistered = false
     private val incomingCallReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -172,9 +173,10 @@ class MainActivity : AppCompatActivity() {
             MODE_PRIVATE
         ).edit().putBoolean(JerryTwilioMessagingService.VOICE_REGISTRATION_STALE, true).commit()
         if (::emergencyStopButton.isInitialized) {
-            emergencyStopButton.text = if (persisted) "JERRY STOPPED" else "STOPPED · STORAGE ERROR"
+            emergencyStopButton.text = if (persisted) "STOPPED · CLOUD UNCONFIRMED" else "STOPPED · STORAGE ERROR"
             emergencyStopButton.isEnabled = false
         }
+        requestCloudEmergencyStop()
         if (::webView.isInitialized) {
             webView.evaluateJavascript(
                 "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local',persisted:$persisted}}))",
@@ -182,6 +184,49 @@ class MainActivity : AppCompatActivity() {
             )
         }
         return persisted
+    }
+
+
+    /**
+     * Ask the trusted bundled UI to call the cloud endpoint through its existing
+     * Firebase-authenticated apiClient. No bearer token is copied into native
+     * storage or interpolated into JavaScript.
+     */
+    private fun requestCloudEmergencyStop() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val requestId = java.util.UUID.randomUUID().toString().replace("-", "")
+        pendingCloudStopRequestId = requestId
+        val quotedId = JSONObject.quote(requestId)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-request',{detail:{requestId:$quotedId}}))",
+                null
+            )
+        }
+    }
+
+    private fun handleCloudEmergencyStopResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
+        val ok = message.optBoolean("ok", false) && message.optBoolean("executionBlocked", false)
+        if (pendingCloudStopRequestId != requestId) {
+            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                .put("error", "Stale cloud emergency-stop response ignored.").toString())
+            return
+        }
+        pendingCloudStopRequestId = null
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = if (ok) "STOPPED · CLOUD CONFIRMED" else "STOPPED · CLOUD UNCONFIRMED"
+            emergencyStopButton.isEnabled = false
+        }
+        if (::webView.isInitialized) {
+            val detail = JSONObject().put("stopped", true).put("scope", "android-device-and-cloud")
+                .put("cloudConfirmed", ok)
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop-cloud-result',{detail:$detail}))",
+                null
+            )
+        }
+        replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId)
+            .put("cloudConfirmed", ok).toString())
     }
 
     /**
@@ -198,6 +243,11 @@ class MainActivity : AppCompatActivity() {
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
             when (message.optString("type")) {
+                "emergencyStopCloudResult" -> {
+                    require(requestId.matches(Regex("[a-fA-F0-9]{32}"))) { "Cloud stop request ID is invalid." }
+                    handleCloudEmergencyStopResult(message, replyProxy, requestId)
+                    true
+                }
                 "getEmergencyStopStatus" -> {
                     replyProxy.postMessage(
                         JSONObject().put("ok", true).put("requestId", requestId)
