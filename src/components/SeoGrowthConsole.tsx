@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, ClipboardList, FileSearch, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import type { SeoPageAudit } from '../lib/seoGrowthEngine';
+import type { KeywordResearchResult } from '../lib/seoKeywordResearch';
 
 type AuditResponse = {
   audit: SeoPageAudit;
@@ -52,6 +53,12 @@ export function SeoGrowthConsole() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [keywordSeeds, setKeywordSeeds] = useState('website design Lagos\nsmall business website development\ne-commerce website Nigeria');
+  const [keywordAudience, setKeywordAudience] = useState('Small businesses and online sellers');
+  const [keywordMarket, setKeywordMarket] = useState('Nigeria');
+  const [keywordResult, setKeywordResult] = useState<KeywordResearchResult | null>(null);
+  const [keywordLoading, setKeywordLoading] = useState(false);
+  const [keywordError, setKeywordError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -94,6 +101,30 @@ export function SeoGrowthConsole() {
         reason: finding.evidence,
       }));
   }, [audit]);
+
+  const runKeywordResearch = async (event: FormEvent) => {
+    event.preventDefault();
+    if (keywordLoading) return;
+    const seedKeywords = keywordSeeds.split(/\r?\n|,/).map(item => item.trim()).filter(Boolean);
+    setKeywordError(null);
+    setKeywordResult(null);
+    setKeywordLoading(true);
+    try {
+      const response = await apiFetch('/api/brain/seo/keywords/research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seedKeywords, audience: keywordAudience, market: keywordMarket }),
+      });
+      const payload = await response.json() as { result?: KeywordResearchResult; error?: string; liveSearchPerformed?: boolean; publishingAllowed?: boolean };
+      if (!response.ok || !payload.result) throw new Error(payload.error || 'Keyword planning failed.');
+      if (payload.liveSearchPerformed !== false || payload.publishingAllowed !== false) throw new Error('Unexpected keyword research response.');
+      setKeywordResult(payload.result);
+    } catch (caught) {
+      setKeywordError(caught instanceof Error ? caught.message : 'Keyword research request failed.');
+    } finally {
+      setKeywordLoading(false);
+    }
+  };
 
   const runAudit = async (event: FormEvent) => {
     event.preventDefault();
@@ -144,6 +175,40 @@ export function SeoGrowthConsole() {
           <ShieldCheck className="h-3.5 w-3.5" /> Owner-authenticated
         </span>
       </header>
+
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">Research planning</p><h2 className="mt-1 text-lg font-semibold text-slate-950">Keyword clusters and content briefs</h2><p className="mt-1 text-xs text-slate-500">Build structured hypotheses from seed phrases. No live search or volume estimates are claimed.</p></div>
+          <ClipboardList className="h-6 w-6 text-blue-700" />
+        </div>
+        <form onSubmit={(event) => void runKeywordResearch(event)} className="grid gap-3 md:grid-cols-3">
+          <label className="text-xs font-medium text-slate-700 md:col-span-3">Seed keywords (one per line)
+            <textarea value={keywordSeeds} onChange={event => setKeywordSeeds(event.target.value)} rows={4} className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">Target audience
+            <input value={keywordAudience} onChange={event => setKeywordAudience(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+          </label>
+          <label className="text-xs font-medium text-slate-700">Target market
+            <input value={keywordMarket} onChange={event => setKeywordMarket(event.target.value)} maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+          </label>
+          <div className="flex items-end"><button type="submit" disabled={keywordLoading} className="w-full rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{keywordLoading ? 'Building clusters…' : 'Research keywords'}</button></div>
+        </form>
+        {keywordError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{keywordError}</p>}
+        {keywordResult && <>
+          <div className="flex flex-wrap gap-2 text-[11px] text-slate-600"><span className="rounded-full bg-slate-100 px-2.5 py-1">{keywordResult.evidence.seedCount} unique seeds</span><span className="rounded-full bg-slate-100 px-2.5 py-1">{keywordResult.clusters.length} clusters</span><span className="rounded-full bg-slate-100 px-2.5 py-1">No live volume data</span></div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {keywordResult.briefs.map((brief, index) => <article key={keywordResult.clusters[index]?.id ?? brief.primaryKeyword} className="rounded-xl border border-slate-200 p-4">
+              <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-slate-900">{brief.primaryKeyword}</h3><span className="text-[10px] uppercase text-slate-500">{brief.intent}</span></div>
+              <p className="mt-2 text-xs text-slate-600">Supporting: {brief.supportingKeywords.join(', ') || 'None supplied'}</p>
+              <p className="mt-2 text-xs font-medium text-slate-800">Title draft: {brief.suggestedTitle}</p>
+              <p className="mt-1 text-xs text-slate-600">{brief.suggestedMetaDescription}</p>
+              <ol className="mt-3 list-decimal space-y-1 pl-4 text-xs text-slate-600">{brief.outline.map(item => <li key={item}>{item}</li>)}</ol>
+              <p className="mt-3 text-[10px] text-slate-500">Validate live demand and SERP intent before production.</p>
+            </article>)}
+          </div>
+          <ul className="list-disc space-y-1 pl-5 text-[11px] text-amber-800">{keywordResult.limitations.map(item => <li key={item}>{item}</li>)}</ul>
+        </>}
+      </section>
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-7">
