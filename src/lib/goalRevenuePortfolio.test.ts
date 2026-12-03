@@ -210,3 +210,18 @@ test('rejects inconsistent provider gross, reversal and net revenue amounts', ()
     providerAttributions: [{ financialEventId: 'provider-event-bad', provider: 'stripe', goalId: goal.id, ventureId: venture.id, usdRevenue: 20, grossUsdRevenue: 24, reversedUsdRevenue: 3 }],
   }), /invalid, duplicate or foreign evidence/);
 });
+
+
+test('keeps a fully reversed attributed provider receipt at zero net without erasing gross or reversal totals', () => {
+  const result = summarizeGoalRevenuePortfolio({
+    goals: [goal], tasks: [], ventures: [venture], proposals: [proposal], ownerLedger: ledger,
+    providerAttributions: [{
+      financialEventId: 'provider-event-fully-reversed', provider: 'stripe',
+      goalId: goal.id, ventureId: venture.id, usdRevenue: 0, grossUsdRevenue: 50, reversedUsdRevenue: 50,
+    }],
+  });
+  assert.equal(result.goals[0].verifiedGoalRevenueUsd, 0);
+  assert.equal(result.goals[0].verifiedGoalGrossRevenueUsd, 50);
+  assert.equal(result.goals[0].verifiedGoalReversedUsd, 50);
+  assert.equal(result.goals[0].verifiedVentureRevenueUsd, 0);
+});
