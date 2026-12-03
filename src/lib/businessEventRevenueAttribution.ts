@@ -44,6 +44,9 @@ export function assertVerifiedProviderRevenueEvent(
   ) {
     throw new Error('Only independently verified provider receipts with durable positive USD valuation and evidence can be attributed.');
   }
+  if (event.currency === 'NGN' && event.source !== 'paystack') {
+    throw new Error('NGN goal attribution currently requires the verified Paystack FX-evidence path.');
+  }
   if (event.currency !== 'USD' && event.currency !== 'NGN') {
     throw new Error('This currency does not yet have an approved provider FX-evidence path for goal attribution.');
   }
