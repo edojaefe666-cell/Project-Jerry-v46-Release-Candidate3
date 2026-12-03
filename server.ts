@@ -110,7 +110,7 @@ import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySn
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { attributeVerifiedBusinessRevenueForUser, listVerifiedBusinessRevenueAttributionsForUser } from './src/db/ledgerRevenueAttribution.ts';
-import { attributeVerifiedBusinessFinancialEventForUser } from './src/db/businessEventRevenueAttribution.ts';
+import { attributeVerifiedBusinessFinancialEventForUser, listVerifiedProviderRevenueEventsForUser } from './src/db/businessEventRevenueAttribution.ts';
 import { summarizeGoalRevenuePortfolio } from './src/lib/goalRevenuePortfolio.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
@@ -2943,10 +2943,11 @@ async function startServer() {
   app.get('/api/jerry/goal-revenue-portfolio', requireAuth, async (req: AuthRequest, res) => {
     try {
       const email = req.user!.email ?? 'owner@jerry.workspace';
-      const [workspace, ownerLedger, attributedSettlements] = await Promise.all([
+      const [workspace, ownerLedger, attributedSettlements, providerAttributions] = await Promise.all([
         getWorkspaceForUser(req.user!.uid, email),
         getOwnerBusinessFinancialLedgerSummary(req.user!.uid),
         listVerifiedBusinessRevenueAttributionsForUser({ uid: req.user!.uid, email }),
+        listVerifiedProviderRevenueEventsForUser({ uid: req.user!.uid, email }),
       ]);
       if (!workspace) {
         res.status(404).json({ error: 'Owner workspace has not been initialized.' });
@@ -2959,13 +2960,20 @@ async function startServer() {
         proposals: workspace.opportunityProjectProposals ?? [],
         ownerLedger,
         attributedSettlements,
+        providerAttributions: providerAttributions.filter(item => item.goalId || item.ventureId).map(item => ({
+          financialEventId: item.financialEventId,
+          provider: item.provider,
+          goalId: item.goalId,
+          ventureId: item.ventureId,
+          usdRevenue: item.usdRevenue,
+        })),
       });
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Pragma', 'no-cache');
       res.status(200).json({
         portfolio,
         financialExecutionAuthorized: false,
-        note: 'Verified goal and venture revenue includes only owner-attributed Bitcoin settlements with a current posted, unreversed journal entry. No financial action is authorized.',
+        note: 'Verified goal and venture revenue combines owner-attributed Bitcoin settlements with verified Paystack, Flutterwave, Stripe and PayPal receipts carrying durable USD valuation evidence. Pending, reversed and unvalued receipts are excluded. No financial action is authorized.',
       });
     } catch (error) {
       console.error('Goal-to-revenue portfolio read failed:', error);
@@ -3015,6 +3023,21 @@ async function startServer() {
       }
       console.error('Verified revenue attribution failed:', error);
       res.status(500).json({ error: 'Verified revenue attribution failed.' });
+    }
+  });
+
+  app.get('/api/wallet/provider-revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const events = await listVerifiedProviderRevenueEventsForUser({
+        uid: req.user!.uid,
+        email: req.user!.email ?? 'owner@jerry.workspace',
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({ events, count: events.length });
+    } catch (error) {
+      console.error('Verified provider revenue listing failed:', error);
+      res.status(500).json({ error: 'Verified provider revenue listing failed.' });
     }
   });
 
