@@ -55,6 +55,28 @@ class DeviceSigningKeyStoreTest {
     }
 
     @Test
+    fun refusesToSignEmergencyStopUntilServerEnforcesDeviceProof() {
+        val alias = "jerry-test-stop-proof-${System.nanoTime()}"
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            val challenge = org.json.JSONObject()
+                .put("challengeId", "challenge_1234567890123456")
+                .put("nonce", "n".repeat(48))
+                .put("ownerUid", "owner-uid-123")
+                .put("deviceId", "device_1234567890123456")
+                .put("method", "POST")
+                .put("path", "/api/security/emergency-stop")
+                .put("bodySha256", "A".repeat(43))
+                .put("expiresAt", java.time.Instant.now().plusSeconds(30).toString())
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                store.signMemoryRequestChallenge(challenge.toString())
+            }
+        } finally {
+            store.deleteKey()
+        }
+    }
+
+    @Test
     fun signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge() {
         val alias = "jerry-test-approval-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
