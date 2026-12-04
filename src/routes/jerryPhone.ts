@@ -247,18 +247,10 @@ jerryPhoneRouter.post('/webhooks/twilio/voice/inbound', async (req, res) => {
         [randomUUID(), owner.user_id, owner.id, callSid, eventHash],
       );
     }
-    // Re-check immediately before returning provider instructions: the emergency stop may
-    // have been engaged while the webhook was validating or writing the call record.
-    try {
-      if (await isSharedExecutionStopped()) {
-        xml(res, 423, '<Response><Hangup/></Response>');
-        return;
-      }
-    } catch {
-      xml(res, 503, '<Response><Hangup/></Response>');
-      return;
-    }
-    xml(res, 200, buildInboundVoicemailTwiml(recordingCallback, actionCallback));
+    // Hold the shared stop lease through delivery of call-control instructions.
+    await withSharedExecutionLease(async () => {
+      xml(res, 200, buildInboundVoicemailTwiml(recordingCallback, actionCallback));
+    });
   } catch {
     xml(res, 503, '<Response><Say>Jerry phone service is temporarily unavailable.</Say><Hangup/></Response>');
   }
@@ -349,75 +341,72 @@ jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording', async (req, res) =
       xml(res, 400, '<Response></Response>');
       return;
     }
-    const mediaUrl = `https://api.twilio.com${expectedPath}.mp3`;
-    const basic = Buffer.from(`${accountSid}:${authToken}`, 'utf8').toString('base64');
-    const mediaResponse = await fetch(mediaUrl, {
-      headers: { Authorization: `Basic ${basic}`, Accept: 'audio/mpeg' },
-      signal: AbortSignal.timeout(20_000),
-      redirect: 'error',
-    });
-    if (!mediaResponse.ok) {
-      xml(res, 503, '<Response></Response>');
-      return;
-    }
-    const media = await readBoundedResponse(mediaResponse, 7_800_000);
-    const encrypted = encryptVoicemailAudio(media, encryptionKey);
-    const ownerHash = createHash('sha256').update(owner.uid, 'utf8').digest('hex');
-    const objectKey = `owners/${ownerHash}/voicemail/${recordingSid}.jvvm`;
-    const objectId = randomUUID();
-    const signed = createNeonStoragePresignedUrl({
-      method: 'PUT', bucket, objectKey, contentType: 'application/octet-stream', expiresInSeconds: 120,
-    });
-    const uploaded = await fetch(signed.url, {
-      method: 'PUT', headers: signed.headers, body: new Uint8Array(encrypted),
-      signal: AbortSignal.timeout(20_000), redirect: 'error',
-    });
-    if (!uploaded.ok) {
-      xml(res, 503, '<Response></Response>');
-      return;
-    }
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const object = await client.query(
-        `INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size)
-         VALUES($1,$2,$3,'application/octet-stream',$4,$5)
-         ON CONFLICT(object_key) DO UPDATE SET object_key=EXCLUDED.object_key
-         RETURNING id`,
-        [objectId, owner.user_id, objectKey, `voicemail-${recordingSid}.jvvm`, encrypted.length],
-      );
-      const storageId = object.rows[0].id as string;
-      const savedCall = await client.query(
-        `UPDATE jerry_phone_calls
-         SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
-             call_status='completed',ended_at=now(),updated_at=now()
-         WHERE id=$1 AND voicemail_storage_object_id IS NULL RETURNING id`,
-        [owner.id, storageId, duration],
-      );
-      const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
-      if (savedCall.rowCount) {
-        await client.query(
-          `INSERT INTO jerry_phone_audit_events
-           (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
-           VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
-          [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
+    await withSharedExecutionLease(async () => {
+      const mediaUrl = `https://api.twilio.com${expectedPath}.mp3`;
+      const basic = Buffer.from(`${accountSid}:${authToken}`, 'utf8').toString('base64');
+      const mediaResponse = await fetch(mediaUrl, {
+        headers: { Authorization: `Basic ${basic}`, Accept: 'audio/mpeg' },
+        signal: AbortSignal.timeout(20_000),
+        redirect: 'error',
+      });
+      if (!mediaResponse.ok) throw new Error('Twilio voicemail media retrieval failed.');
+      const media = await readBoundedResponse(mediaResponse, 7_800_000);
+      const encrypted = encryptVoicemailAudio(media, encryptionKey);
+      const ownerHash = createHash('sha256').update(owner.uid, 'utf8').digest('hex');
+      const objectKey = `owners/${ownerHash}/voicemail/${recordingSid}.jvvm`;
+      const objectId = randomUUID();
+      const signed = createNeonStoragePresignedUrl({
+        method: 'PUT', bucket, objectKey, contentType: 'application/octet-stream', expiresInSeconds: 120,
+      });
+      const uploaded = await fetch(signed.url, {
+        method: 'PUT', headers: signed.headers, body: new Uint8Array(encrypted),
+        signal: AbortSignal.timeout(20_000), redirect: 'error',
+      });
+      if (!uploaded.ok) throw new Error('Private voicemail storage rejected the upload.');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const object = await client.query(
+          `INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size)
+           VALUES($1,$2,$3,'application/octet-stream',$4,$5)
+           ON CONFLICT(object_key) DO UPDATE SET object_key=EXCLUDED.object_key
+           RETURNING id`,
+          [objectId, owner.user_id, objectKey, `voicemail-${recordingSid}.jvvm`, encrypted.length],
         );
+        const storageId = object.rows[0].id as string;
+        const savedCall = await client.query(
+          `UPDATE jerry_phone_calls
+           SET voicemail_storage_object_id=$2,voicemail_duration_seconds=$3,
+               call_status='completed',ended_at=now(),updated_at=now()
+           WHERE id=$1 AND voicemail_storage_object_id IS NULL RETURNING id`,
+          [owner.id, storageId, duration],
+        );
+        const eventHash = createHash('sha256').update(JSON.stringify(parameters)).digest('hex');
+        if (savedCall.rowCount) {
+          await client.query(
+            `INSERT INTO jerry_phone_audit_events
+             (id,user_id,phone_config_id,event_type,subject_id,event_sha256,metadata)
+             VALUES($1,$2,$3,'voicemail_saved',$4,$5,'{"encrypted":true,"storage":"private"}')`,
+            [randomUUID(), owner.user_id, owner.phone_config_id, owner.id, eventHash],
+          );
+        }
+        await client.query(
+          `INSERT INTO jerry_phone_webhook_inbox
+           (id,provider,provider_event_key,payload_sha256,signature_verified,processing_status,processed_at)
+           VALUES($1,'twilio',$2,$3,true,'processed',now())
+           ON CONFLICT(provider,provider_event_key) DO UPDATE
+           SET processing_status='processed',processed_at=now(),payload_sha256=EXCLUDED.payload_sha256`,
+          [randomUUID(), recordingSid, eventHash],
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
       }
-      await client.query(
-        `INSERT INTO jerry_phone_webhook_inbox
-         (id,provider,provider_event_key,payload_sha256,signature_verified,processing_status,processed_at)
-         VALUES($1,'twilio',$2,$3,true,'processed',now())
-         ON CONFLICT(provider,provider_event_key) DO UPDATE
-         SET processing_status='processed',processed_at=now(),payload_sha256=EXCLUDED.payload_sha256`,
-        [randomUUID(), recordingSid, eventHash],
-      );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+
+    });
     xml(res, 200, '<Response></Response>');
   } catch {
     // Never log voicemail bytes, caller numbers, webhook fields, or provider credentials.
@@ -479,22 +468,24 @@ jerryPhoneRouter.get('/voicemails/:callId/audio', requireAuth, async (req: AuthR
       res.status(404).json({ error: 'Voicemail not found.' });
       return;
     }
-    const bucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
-    const signed = createNeonStoragePresignedUrl({
-      method: 'GET', bucket, objectKey: result.rows[0].object_key as string, expiresInSeconds: 60,
+    await withSharedExecutionLease(async () => {
+      const bucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
+      const signed = createNeonStoragePresignedUrl({
+        method: 'GET', bucket, objectKey: result.rows[0].object_key as string, expiresInSeconds: 60,
+      });
+      const stored = await fetch(signed.url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
+      if (!stored.ok) {
+        res.status(503).json({ error: 'Jerry voicemail storage is unavailable.' });
+        return;
+      }
+      const envelope = await readBoundedResponse(stored, 8_000_000);
+      const audio = decryptVoicemailAudio(envelope, key);
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Content-Disposition', 'inline; filename="jerry-voicemail.mp3"');
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(audio);
     });
-    const stored = await fetch(signed.url, { signal: AbortSignal.timeout(15_000), redirect: 'error' });
-    if (!stored.ok) {
-      res.status(503).json({ error: 'Jerry voicemail storage is unavailable.' });
-      return;
-    }
-    const envelope = await readBoundedResponse(stored, 8_000_000);
-    const audio = decryptVoicemailAudio(envelope, key);
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Content-Disposition', 'inline; filename="jerry-voicemail.mp3"');
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.status(200).send(audio);
   } catch {
     res.status(503).json({ error: 'Jerry voicemail playback is temporarily unavailable.' });
   }
@@ -549,27 +540,34 @@ jerryPhoneRouter.post('/presence/heartbeat', requireAuth, async (req: AuthReques
     return;
   }
   try {
-    const result = await pool.query(
-      `INSERT INTO jerry_phone_device_presence
-       (id,user_id,device_registration_id,connection_state,last_heartbeat_at,updated_at)
-       SELECT $1,u.id,d.id,$3,now(),now()
-       FROM users u
-       JOIN device_registrations d ON d.user_id=u.id
-       WHERE u.uid=$2 AND d.id=$4 AND d.status='active'
-       ON CONFLICT(user_id,device_registration_id) DO UPDATE SET
-         connection_state=EXCLUDED.connection_state,
-         last_heartbeat_at=now(),updated_at=now()
-       RETURNING connection_state,last_heartbeat_at`,
-      [randomUUID(), req.user!.uid, body.connectionState, body.deviceRegistrationId],
-    );
-    if (!result.rowCount) {
-      res.status(403).json({ error: 'The device is not registered and approved for this Jerry owner.' });
-      return;
-    }
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(200).json({ presence: result.rows[0].connection_state, lastHeartbeatAt: result.rows[0].last_heartbeat_at });
-  } catch {
-    res.status(503).json({ error: 'Jerry device presence could not be updated.' });
+    await withSharedExecutionLease(async () => {
+      const result = await pool.query(
+        `INSERT INTO jerry_phone_device_presence
+         (id,user_id,device_registration_id,connection_state,last_heartbeat_at,updated_at)
+         SELECT $1,u.id,d.id,$3,now(),now()
+         FROM users u
+         JOIN device_registrations d ON d.user_id=u.id
+         WHERE u.uid=$2 AND d.id=$4 AND d.status='active'
+         ON CONFLICT(user_id,device_registration_id) DO UPDATE SET
+           connection_state=EXCLUDED.connection_state,
+           last_heartbeat_at=now(),updated_at=now()
+         RETURNING connection_state,last_heartbeat_at`,
+        [randomUUID(), req.user!.uid, body.connectionState, body.deviceRegistrationId],
+      );
+      if (!result.rowCount) {
+        res.status(403).json({ error: 'The device is not registered and approved for this Jerry owner.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ presence: result.rows[0].connection_state, lastHeartbeatAt: result.rows[0].last_heartbeat_at });
+    });
+  } catch (error) {
+    const stopped = error instanceof Error && /emergency stop is engaged/i.test(error.message);
+    res.status(stopped ? 423 : 503).json({
+      error: stopped
+        ? 'Jerry emergency stop is engaged; device presence updates are suspended.'
+        : 'Jerry device presence could not be updated.',
+    });
   }
 });
 
@@ -623,17 +621,19 @@ jerryPhoneRouter.post('/voice/token', requireAuth, async (req: AuthRequest, res)
       res.status(423).json({ error: 'Jerry emergency stop is engaged; incoming voice access is disabled.' });
       return;
     }
-    const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
-    const token = createTwilioIncomingVoiceToken({
-      accountSid, apiKeySid, apiKeySecret, identity, pushCredentialSid, ttlSeconds: 60,
-    });
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Pragma', 'no-cache');
-    res.status(200).json({
-      token: token.token,
-      identity: token.identity,
-      expiresAt: token.expiresAt,
-      capabilities: { incoming: true, outgoing: false },
+    await withSharedExecutionLease(async () => {
+      const identity = `jerry_${createHash('sha256').update(req.user!.uid, 'utf8').digest('hex').slice(0, 32)}`;
+      const token = createTwilioIncomingVoiceToken({
+        accountSid, apiKeySid, apiKeySecret, identity, pushCredentialSid, ttlSeconds: 60,
+      });
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        token: token.token,
+        identity: token.identity,
+        expiresAt: token.expiresAt,
+        capabilities: { incoming: true, outgoing: false },
+      });
     });
   } catch {
     res.status(503).json({ error: 'Jerry incoming voice token could not be issued.' });
@@ -688,38 +688,36 @@ jerryPhoneRouter.post('/voice/accept/authorize', requireAuth, async (req: AuthRe
       res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
       return;
     }
-    const rawPermit = randomBytes(32).toString('base64url');
-    const permitHash = createHash('sha256').update(rawPermit, 'utf8').digest('hex');
-    await pool.query(
-      `DELETE FROM jerry_phone_call_acceptance_grants
-       WHERE provider_call_sid=$1 AND consumed_at IS NULL AND expires_at<=now()`,
-      [body.callSid],
-    );
-    const grant = await pool.query(
-      `INSERT INTO jerry_phone_call_acceptance_grants
-       (id,user_id,phone_config_id,phone_call_id,provider_call_sid,device_registration_id,
-        permit_sha256,expires_at,created_at)
-       VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4,$5,$6,$7,now()+interval '30 seconds',now())
-       ON CONFLICT(provider_call_sid) DO NOTHING
-       RETURNING expires_at`,
-      [randomUUID(), req.user!.uid, eligible.rows[0].config_id, eligible.rows[0].call_id,
-        body.callSid, eligible.rows[0].device_id, permitHash],
-    );
-    if (!grant.rowCount) {
-      res.status(409).json({ error: 'A permit for this call is already active or has already been consumed.' });
-      return;
-    }
-    if (await isSharedExecutionStopped()) {
-      res.status(423).json({ error: 'Jerry emergency stop is engaged; call acceptance is disabled.' });
-      return;
-    }
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Pragma', 'no-cache');
-    res.status(200).json({
-      authorized: true,
-      callSid: body.callSid,
-      permit: rawPermit,
-      expiresAt: grant.rows[0].expires_at,
+    await withSharedExecutionLease(async () => {
+      const rawPermit = randomBytes(32).toString('base64url');
+      const permitHash = createHash('sha256').update(rawPermit, 'utf8').digest('hex');
+      await pool.query(
+        `DELETE FROM jerry_phone_call_acceptance_grants
+         WHERE provider_call_sid=$1 AND consumed_at IS NULL AND expires_at<=now()`,
+        [body.callSid],
+      );
+      const grant = await pool.query(
+        `INSERT INTO jerry_phone_call_acceptance_grants
+         (id,user_id,phone_config_id,phone_call_id,provider_call_sid,device_registration_id,
+          permit_sha256,expires_at,created_at)
+         VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4,$5,$6,$7,now()+interval '30 seconds',now())
+         ON CONFLICT(provider_call_sid) DO NOTHING
+         RETURNING expires_at`,
+        [randomUUID(), req.user!.uid, eligible.rows[0].config_id, eligible.rows[0].call_id,
+          body.callSid, eligible.rows[0].device_id, permitHash],
+      );
+      if (!grant.rowCount) {
+        res.status(409).json({ error: 'A permit for this call is already active or has already been consumed.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        authorized: true,
+        callSid: body.callSid,
+        permit: rawPermit,
+        expiresAt: grant.rows[0].expires_at,
+      });
     });
   } catch {
     res.status(503).json({ error: 'Jerry could not authorize this incoming call.' });

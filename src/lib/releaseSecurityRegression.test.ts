@@ -16,6 +16,8 @@ const opportunityRadar = fs.readFileSync(path.join(root, 'src/lib/opportunityRad
 const providerUsageStore = fs.readFileSync(path.join(root, 'src/db/providerUsageStore.ts'), 'utf8');
 const providerCostStore = fs.readFileSync(path.join(root, 'src/db/providerCostStore.ts'), 'utf8');
 const providerAdapters = fs.readFileSync(path.join(root, 'src/lib/providerAdapters.ts'), 'utf8');
+const paystackPaymentsRoute = fs.readFileSync(path.join(root, 'src/routes/paystackPayments.ts'), 'utf8');
+const jerryPhoneRoute = fs.readFileSync(path.join(root, 'src/routes/jerryPhone.ts'), 'utf8');
 const providerSpendPolicy = fs.readFileSync(path.join(root, 'src/lib/providerSpendPolicy.ts'), 'utf8');
 const environmentExample = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
 const apiClient = fs.readFileSync(path.join(root, 'src/lib/apiClient.ts'), 'utf8');
@@ -23,7 +25,12 @@ const appSource = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidManifest = fs.readFileSync(path.join(root, 'android-native/app/src/main/AndroidManifest.xml'), 'utf8');
 const androidPermissionManager = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/permissions/JerryPermissionManager.kt'), 'utf8');
 const androidMainActivity = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt'), 'utf8');
+const androidEmergencyStopController = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/EmergencyStopController.kt'), 'utf8');
+const androidDeviceSigningKeyStore = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/security/DeviceSigningKeyStore.kt'), 'utf8');
+const encryptedMemoryApi = fs.readFileSync(path.join(root, 'src/lib/encryptedMemoryApi.ts'), 'utf8');
+const androidTwilioService = fs.readFileSync(path.join(root, 'android-native/app/src/main/java/com/projectjerry/android/call/JerryTwilioMessagingService.kt'), 'utf8');
 const authContext = fs.readFileSync(path.join(root, 'src/lib/AuthContext.tsx'), 'utf8');
+const deviceManagementUi = fs.readFileSync(path.join(root, 'src/components/DeviceManagement.tsx'), 'utf8');
 const appComponent = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
 const androidAuthClient = fs.readFileSync(path.join(root, 'android-native/app/src/main/res/values/strings.xml'), 'utf8');
 
@@ -39,6 +46,243 @@ test('health endpoint remains intentionally public', () => {
   const match = server.match(/app\.get\('\/api\/health'[^\n]+/);
   assert.ok(match);
   assert.doesNotMatch(match[0], /requireAuth/);
+});
+
+test('shared emergency-stop recovery requires recent Firebase owner reauthentication', () => {
+  const start = server.indexOf("app.post('/api/security/emergency-stop'");
+  const end = server.indexOf("app.get('/api/security/contacts'", start);
+  const route = server.slice(start, end);
+  const resume = route.slice(route.indexOf("if (body.action === 'resume')"));
+  assert.match(route, /requireAuth/);
+  assert.match(resume, /hasRecentOwnerAuthentication\(req\.user\?\.auth_time\)/);
+  assert.match(resume, /status\(401\)/);
+  assert.ok(resume.indexOf('hasRecentOwnerAuthentication') < resume.indexOf('updateSharedExecutionControl'),
+    'fresh authentication must be checked before the shared stop latch can be cleared');
+  assert.match(resume, /RESUME_JERRY_EXECUTION/);
+});
+
+test('emergency-stop recovery requires a fresh-authenticated one-time active-device signature', () => {
+  const start = server.indexOf("app.post('/api/security/emergency-stop'");
+  const end = server.indexOf("app.get('/api/security/contacts'", start);
+  const route = server.slice(start, end);
+  const resume = route.slice(route.indexOf("if (body.action === 'resume')"));
+  assert.match(resume, /getDeviceHttpRequestChallengeForUser/);
+  assert.match(resume, /verifyDeviceHttpRequestProof/);
+  assert.match(resume, /withConsumedDeviceHttpRequestChallenge/);
+  assert.match(resume, /challenge\.path === '\/api\/security\/emergency-stop'/);
+  assert.ok(resume.indexOf('hasRecentOwnerAuthentication') < resume.indexOf('verifyDeviceHttpRequestProof'));
+  assert.ok(resume.indexOf('verifyDeviceHttpRequestProof') < resume.indexOf('withConsumedDeviceHttpRequestChallenge'));
+  assert.match(resume, /already consumed, expired, or revoked/);
+  const consumeBlock = resume.indexOf('withConsumedDeviceHttpRequestChallenge');
+  const localResume = resume.indexOf('securityStore.setEmergencyStop(false');
+  const sharedResume = resume.indexOf('updateSharedExecutionControl({');
+  assert.ok(consumeBlock < localResume && localResume < sharedResume,
+    'the one-time challenge must commit before local/shared execution state is changed');
+  assert.match(resume, /Signed recovery failed; fail closed/);
+  assert.match(resume, /securityStore\.setEmergencyStop\(true/);
+  assert.match(resume, /executionRegistry\.setStopped\(true/);
+  const challengeStart = server.indexOf("app.post('/api/memory/encrypted/challenge'");
+  const challengeEnd = server.indexOf('const executeEncryptedMemoryRequest', challengeStart);
+  const challengeRoute = server.slice(challengeStart, challengeEnd);
+  assert.doesNotMatch(challengeRoute, /requireExecutionEnabled/);
+  assert.match(challengeRoute, /isRecovery \? await createChallenge\(\) : await withSharedExecutionLease/);
+});
+
+test('cloud emergency-stop recovery uses fresh auth, signed challenge and never unlocks Android-local STOP', () => {
+  const stopStart = server.indexOf("app.post('/api/security/emergency-stop'");
+  const stopEnd = server.indexOf("app.get('/api/security/contacts'", stopStart);
+  const stopRoute = server.slice(stopStart, stopEnd);
+  const recovery = stopRoute.slice(stopRoute.indexOf("if (body.action === 'resume')"));
+  assert.match(recovery, /hasRecentOwnerAuthentication/);
+  assert.match(recovery, /verifyDeviceHttpRequestProof/);
+  assert.match(recovery, /withConsumedDeviceHttpRequestChallenge/);
+  assert.match(recovery, /updateSharedExecutionControl\(\{\s*stopped: false/);
+  assert.doesNotMatch(recovery, /withSharedExecutionLease/);
+  assert.match(encryptedMemoryApi, /path: '\/api\/security\/emergency-stop'/);
+  assert.match(encryptedMemoryApi, /signNativeDeviceMemoryRequestChallenge/);
+  assert.match(encryptedMemoryApi, /X-Jerry-Device-Signature/);
+  assert.match(encryptedMemoryApi, /payload\.executionBlocked !== false/);
+  assert.match(authContext, /jerry-native-emergency-stop-recovery-request/);
+  assert.match(authContext, /reauthenticateRef\.current\(\)/);
+  assert.match(authContext, /emergencyStopCloudRecoveryResult/);
+  assert.match(appComponent, /Cloud execution resumed after owner reauthentication and device signature/);
+  assert.match(appComponent, /Android local STOP remains engaged/);
+  assert.match(androidMainActivity, /RECOVER CLOUD ONLY/);
+  assert.match(androidMainActivity, /CLOUD RESUMED · DEVICE STOP ACTIVE/);
+  assert.match(androidMainActivity, /emergencyStopController\.isStopped\(\)/);
+  assert.doesNotMatch(androidMainActivity, /resumeAfterOwnerReauthentication\(/);
+});
+
+test('native emergency-stop recovery signing is exact-path gated and owner-confirmed', () => {
+  assert.match(androidMainActivity, /targetPath === "\/api\/security\/emergency-stop"/);
+  assert.match(androidMainActivity, /emergencyStopRecovery -> "Confirm Jerry execution recovery\?"/);
+  assert.match(androidMainActivity, /does not itself unlock the Android device's local emergency stop/);
+  assert.match(androidDeviceSigningKeyStore, /allowedEmergencyStopRecovery = path === "\/api\/security\/emergency-stop" && method === "POST"/);
+  assert.match(androidDeviceSigningKeyStore, /require\(allowedEmergencyStopRecovery \|\| allowedCollection/);
+  assert.match(server, /A valid one-time signature from an active owner device is required for recovery/);
+});
+
+test('owner recovery UI reauthenticates and signs the exact cloud resume request without unlocking local stop', () => {
+  const start = deviceManagementUi.indexOf('const recoverCloudExecution = async () =>');
+  const end = deviceManagementUi.indexOf('const restoreMemoryKey = async () =>', start);
+  const recovery = deviceManagementUi.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'cloud recovery action must be implemented');
+  assert.ok(recovery.indexOf('reauthenticateWithGoogle()') < recovery.indexOf("'/api/memory/encrypted/challenge'"));
+  assert.match(recovery, /digestDeviceHttpBody/);
+  assert.match(recovery, /signNativeDeviceMemoryRequestChallenge/);
+  assert.match(recovery, /X-Jerry-Challenge-Id/);
+  assert.match(recovery, /X-Jerry-Device-Signature/);
+  assert.match(recovery, /RESUME_JERRY_EXECUTION/);
+  assert.match(recovery, /executionBlocked !== false/);
+  assert.match(deviceManagementUi, /does not unlock this phone/);
+  assert.match(deviceManagementUi, /local emergency stop remains engaged/);
+  assert.doesNotMatch(recovery, /releaseLocalEmergencyStop|resetEmergencyStop|clearDeviceEmergencyStop/);
+});
+
+test('trusted-device revocation requires recent owner authentication before signed execution', () => {
+  const start = server.indexOf("app.post('/api/devices/:registrationId/revoke'");
+  const end = server.indexOf("// Device enrollment is owner-scoped", start);
+  const route = server.slice(start, end);
+  const freshAuth = route.indexOf('hasRecentOwnerAuthentication(req.user?.auth_time)');
+  const signedProof = route.indexOf('getDeviceHttpRequestChallengeForUser');
+  const execute = route.indexOf('executeEncryptedMemoryRequest(req, res');
+  assert.ok(freshAuth >= 0, 'revocation must require recent Firebase owner authentication');
+  assert.ok(signedProof > freshAuth, 'fresh authentication must precede trusted-device proof processing');
+  assert.ok(execute > signedProof, 'signed device proof must be checked before revocation executes');
+  assert.match(route, /status\(401\)/);
+  assert.match(route, /last active owner device/);
+});
+
+test('Android local emergency stop has no unsigned recovery bridge or resume path', () => {
+  assert.doesNotMatch(androidMainActivity, /beginLocalEmergencyStopRecovery|handleLocalUnlockCloudCheckResult|emergencyStopLocalUnlockCloudCheckResult|activateAfterVerifiedCloudRecovery/);
+  assert.doesNotMatch(androidMainActivity, /localUnlockButton|pendingLocalUnlockRequestId|localDeviceCredentialConfirmed/);
+  assert.doesNotMatch(authContext, /jerry-native-local-unlock-cloud-check-request|emergencyStopLocalUnlockCloudCheckResult/);
+  assert.match(androidEmergencyStopController, /There is deliberately no reset or resume operation/);
+  assert.doesNotMatch(androidEmergencyStopController, /fun\s+(?:activate|resume|reset)\w*\s*\(/i);
+  assert.match(androidEmergencyStopController, /processLatch\.stopped = true/);
+  assert.match(androidEmergencyStopController, /store\.write\(STOPPED_MARKER\)/);
+});
+
+test('Android emergency stop rejects queued Twilio invites and gates incoming-call dispatch', () => {
+  assert.match(androidMainActivity, /callToDisconnect\?\.disconnect\(\)/);
+  assert.match(androidMainActivity, /PendingJerryCallInvites\.drainAll\(\)\.forEach/);
+  assert.match(androidMainActivity, /invite\.reject\(applicationContext\)/);
+  assert.match(androidMainActivity, /emergencyStopController\.withDispatchAllowed\s*\{\s*val call = invite\.accept/s);
+  assert.match(androidTwilioService, /emergencyStopController\.withDispatchAllowed\s*\{[\s\S]*?PendingJerryCallInvites\.put\(callInvite\)/);
+  assert.match(androidTwilioService, /catch \(_:\s*EmergencyStopActiveException\)[\s\S]*?callInvite\.reject\(applicationContext\)/);
+  assert.match(androidTwilioService, /fun drainAll\(\): List<CallInvite>/);
+});
+
+test('Android device stop synchronizes to the authoritative shared cloud emergency stop', () => {
+  assert.match(androidMainActivity, /jerry-emergency-stop/);
+  assert.match(authContext, /window\.addEventListener\('jerry-native-emergency-stop-request'/);
+  assert.match(authContext, /apiJson<\{ executionBlocked\?: boolean \}>\('\/api\/security\/emergency-stop'/);
+  assert.match(authContext, /action: 'stop'/);
+  assert.match(authContext, /executionBlocked === true/);
+  assert.match(authContext, /type: 'emergencyStopCloudResult'/);
+  assert.match(authContext, /window\.JerryNativeAuth\?\.postMessage/);
+  assert.doesNotMatch(appComponent, /jerry-native-emergency-stop-request/);
+  assert.match(appComponent, /jerry-emergency-stop-cloud-result/);
+  assert.match(androidMainActivity, /postDelayed\([\s\S]*?RETRY CLOUD STOP[\s\S]*?15_000/);
+});
+
+test('Tavily research requires spend policy, operation quota and shared emergency-stop admission', () => {
+  const start = server.indexOf("app.post('/api/brain/research'");
+  const end = server.indexOf("app.post('/api/brain/", start + 20);
+  const route = server.slice(start, end < 0 ? undefined : end);
+  assert.match(route, /assertHostedProviderSpendEnabled\('Tavily research intelligence'\)/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) =>/);
+  assert.match(route, /reserveConfiguredProviderOperation\(ownerUid\)/);
+  assert.match(route, /runResearchIntelligence\(/);
+  assert.ok(route.indexOf('assertHostedProviderSpendEnabled') < route.indexOf('runResearchIntelligence'));
+  assert.ok(route.indexOf('reserveConfiguredProviderOperation') < route.indexOf('runResearchIntelligence'));
+});
+
+test('Paystack external initialization is admitted through the shared emergency-stop lease', () => {
+  assert.match(paystackPaymentsRoute, /withSharedExecutionLease/);
+  assert.match(paystackPaymentsRoute, /withSharedExecutionLease\(\(\) => initializePaystackTransaction/);
+  assert.match(paystackPaymentsRoute, /preparePaystackPaymentOrderInitialization/);
+  assert.match(paystackPaymentsRoute, /const secretKey = process\.env\.PAYSTACK_SECRET_KEY/);
+});
+
+test('private owner file uploads hold the shared emergency-stop lease through storage and metadata commit', () => {
+  const start = server.indexOf("app.post(\n    '/api/storage/upload'");
+  const end = server.indexOf('const encryptedMemoryRateLimit', start);
+  const route = server.slice(start, end);
+  assert.match(route, /requireAuth/);
+  assert.match(route, /requireExecutionEnabled/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{[\s\S]*?fetch\(signed\.url[\s\S]*?recordStorageObjectForUser/);
+  assert.match(route, /redirect: 'error'/);
+});
+
+test('private storage download capabilities are issued only under the shared emergency-stop lease', () => {
+  const start = server.indexOf("app.post('/api/storage/download-url'");
+  const end = server.indexOf("app.delete('/api/storage/files/:id'", start);
+  const route = server.slice(start, end);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{/);
+  assert.match(route, /withSharedExecutionLease\(async \(\) => \{[\s\S]*?createNeonStoragePresignedUrl\([\s\S]*?method: 'GET'/);
+});
+
+test('private voicemail playback holds the shared emergency-stop lease during object retrieval', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.get('/voicemails/:callId/audio'");
+  const end = jerryPhoneRoute.indexOf('/** Owner-only SMS inbox', start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'voicemail playback must be admitted through the shared stop lease');
+  assert.ok(route.indexOf('fetch(signed.url') > lease, 'private audio retrieval must occur under the lease');
+  assert.ok(route.indexOf('decryptVoicemailAudio') > lease, 'decryption and response must remain inside the lease');
+});
+
+test('Jerry device presence heartbeat is suspended atomically by the shared emergency stop', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/presence/heartbeat'");
+  const end = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/voice/token'", start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'presence updates must be serialized with emergency stop');
+  assert.ok(route.indexOf('INSERT INTO jerry_phone_device_presence') > lease);
+  assert.match(route, /stopped \? 423 : 503/);
+  assert.match(route, /device presence updates are suspended/);
+});
+test('Jerry Phone holds the shared stop lease through incoming voice instruction delivery', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voice/inbound'");
+  const end = jerryPhoneRoute.indexOf('/** Mark the inbound call complete', start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'inbound call instructions must be delivered under the shared stop lease');
+  assert.ok(route.indexOf('buildInboundVoicemailTwiml') > lease);
+});
+
+test('Jerry Phone holds the shared stop lease through voice token and call permit issuance', () => {
+  const tokenStart = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/voice/token'");
+  const tokenEnd = jerryPhoneRoute.indexOf("/** Issue a short-lived, call-specific permit", tokenStart);
+  const tokenRoute = jerryPhoneRoute.slice(tokenStart, tokenEnd);
+  const tokenLease = tokenRoute.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(tokenLease >= 0, 'voice token must be minted and returned under the shared stop lease');
+  assert.ok(tokenRoute.indexOf('createTwilioIncomingVoiceToken') > tokenLease);
+  assert.ok(tokenRoute.indexOf('res.status(200).json') > tokenLease);
+
+  const permitStart = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/voice/accept/authorize'");
+  const permitEnd = jerryPhoneRoute.indexOf('/** Consume the call-specific permit', permitStart);
+  const permitRoute = jerryPhoneRoute.slice(permitStart, permitEnd);
+  const permitLease = permitRoute.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(permitLease >= 0, 'one-time call permit must be persisted and returned under the shared stop lease');
+  assert.ok(permitRoute.indexOf('INSERT INTO jerry_phone_call_acceptance_grants') > permitLease);
+  assert.ok(permitRoute.indexOf('permit: rawPermit') > permitLease);
+});
+
+test('Twilio voicemail retrieval and encrypted storage hold the shared emergency-stop lease', () => {
+  const start = jerryPhoneRoute.indexOf("jerryPhoneRouter.post('/webhooks/twilio/voicemail/recording'");
+  const end = jerryPhoneRoute.indexOf('/** Owner-only call history', start);
+  const route = jerryPhoneRoute.slice(start, end);
+  const lease = route.indexOf('withSharedExecutionLease(async () => {');
+  assert.ok(lease >= 0, 'voicemail external work must be admitted through the shared stop lease');
+  assert.ok(route.indexOf('fetch(mediaUrl') > lease, 'Twilio media retrieval must occur under the lease');
+  assert.ok(route.indexOf('fetch(signed.url') > lease, 'encrypted storage upload must occur under the lease');
+  assert.ok(route.indexOf("client.query('COMMIT')") > lease, 'voicemail metadata commit must remain within the lease');
+  assert.match(route, /redirect: 'error'/);
+  assert.match(route, /if \(!mediaResponse\.ok\) throw/);
+  assert.match(route, /if \(!uploaded\.ok\) throw/);
 });
 
 test('production security middleware disables fingerprinting and sets browser hardening headers', () => {
@@ -1351,4 +1595,23 @@ test('provider token and USD settlements only claim reservations after the daily
     assert.ok(sql.indexOf('), claimed AS (') > sql.indexOf('RETURNING candidate.reservation_id'));
     assert.ok(sql.indexOf('UPDATE ' + ledgerTable + ' AS reservation') > sql.indexOf('), claimed AS ('));
   }
+});
+
+
+test('server local-recovery assertion is issued only after cloud STOP recovery commits and matching key pins exist', () => {
+  const start = server.indexOf("app.post('/api/security/emergency-stop'");
+  const end = server.indexOf("app.get('/api/security/contacts'", start);
+  const route = server.slice(start, end);
+  const resume = route.slice(route.indexOf("if (body.action === 'resume')"));
+  const sharedCommit = resume.indexOf("const sharedControl = await updateSharedExecutionControl({");
+  const assertionIssue = resume.indexOf("issueEmergencyStopRecoveryAssertion({");
+  assert.ok(sharedCommit >= 0 && assertionIssue > sharedCommit,
+    'server assertion must be issued only after shared recovery state commits');
+  assert.match(resume, /JERRY_EMERGENCY_STOP_RECOVERY_PRIVATE_KEY_PEM/);
+  assert.match(resume, /JERRY_EMERGENCY_STOP_RECOVERY_PUBLIC_KEY_PEM/);
+  assert.match(resume, /publicKeyPem: recoveryPublicKey/);
+  assert.match(resume, /localRecoveryAssertion/);
+  assert.match(resume, /Cache-Control', 'no-store, private'/);
+  assert.match(resume, /Pragma', 'no-cache'/);
+  assert.match(resume, /catch \{[\s\S]*localRecoveryAssertion = null/);
 });

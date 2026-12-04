@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { parsePaystackSuccessfulCharge, verifyPaystackWebhookSignature, verifyPaystackTransaction } from './paystackWebhook.ts';
+import { parsePaystackSuccessfulCharge, parsePaystackProcessedRefund, verifyPaystackWebhookSignature, verifyPaystackTransaction, verifyPaystackRefund, verifyPaystackSigningSecret } from './paystackWebhook.ts';
 
 const secret = 'test_secret_only';
 const payload = Buffer.from(JSON.stringify({
@@ -40,6 +40,46 @@ test('rejects non-success, wrong currency, malformed amount, reference and times
     { ...base, data: { ...base.data, paid_at: 'not-a-date' } },
   ]) assert.equal(parsePaystackSuccessfulCharge(Buffer.from(JSON.stringify(change))), null);
   assert.equal(parsePaystackSuccessfulCharge(Buffer.from('{bad json')), null);
+});
+
+test('parses final processed USD refund facts without numeric precision loss', () => {
+  const event = parsePaystackProcessedRefund(Buffer.from(JSON.stringify({
+    event: 'refund.processed',
+    data: { status: 'processed', refund_reference: 'RF-100', transaction_reference: 'TX-200',
+      amount: '9007199254740991', currency: 'USD' },
+  })));
+  assert.deepEqual(event, {
+    event: 'refund.processed', refundReference: 'RF-100',
+    transactionReference: 'TX-200', amountMinor: '9007199254740991',
+    currency: 'USD', status: 'processed',
+  });
+});
+
+test('parses documented processed NGN refund payload shape without treating it as USD', () => {
+  const event = parsePaystackProcessedRefund(Buffer.from(JSON.stringify({
+    event: 'refund.processed', data: { status: 'processed', transaction_reference: 'tx_ref_123',
+      refund_reference: 'rf_ref_123', amount: '125000', currency: 'NGN' },
+  })));
+  assert.equal(event?.transactionReference, 'tx_ref_123');
+  assert.equal(event?.amountMinor, '125000');
+  assert.equal(event?.currency, 'NGN');
+});
+
+test('refund parser rejects pending, processing, failed and malformed evidence', () => {
+  const base = { event: 'refund.processed', data: { status: 'processed',
+    refund_reference: 'RF-100', transaction_reference: 'TX-200', amount: '10000', currency: 'USD' } };
+  for (const change of [
+    { ...base, event: 'refund.pending' },
+    { ...base, data: { ...base.data, status: 'pending' } },
+    { ...base, data: { ...base.data, status: 'processing' } },
+    { ...base, data: { ...base.data, status: 'failed' } },
+    { ...base, data: { ...base.data, currency: 'EUR' } },
+    { ...base, data: { ...base.data, amount: '0' } },
+    { ...base, data: { ...base.data, amount: '1.25' } },
+    { ...base, data: { ...base.data, refund_reference: null } },
+    { ...base, data: { ...base.data, transaction_reference: 'bad ref' } },
+  ]) assert.equal(parsePaystackProcessedRefund(Buffer.from(JSON.stringify(change))), null);
+  assert.equal(parsePaystackProcessedRefund(Buffer.from('{bad json')), null);
 });
 
 test('signature verification fails closed for empty secret and malformed digest', () => {
@@ -88,9 +128,6 @@ test('server verification rejects mismatched reference, amount, currency and pro
   }), /HTTP 503/);
 });
 
-
-import { verifyPaystackSigningSecret } from './paystackWebhook.ts';
-
 test('verifies timestamped Paystack-Signature using whole whsec secret', () => {
   const signingSecret = 'whsec_test_signing_secret_123';
   const timestamp = 1795860000;
@@ -124,4 +161,86 @@ test('rejects stale/future timestamps, malformed and duplicate timestamps, wrong
   assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: 'wrong-secret' }], timestamp), null);
   assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp + 300), 'whk_test');
   assert.equal(verifyPaystackSigningSecret(payload, header, [{ secret: signingSecret }], timestamp - 300), 'whk_test');
+});
+
+
+test('server-verifies processed refund against Paystack refund and original transaction records', async () => {
+  const requested: string[] = [];
+  const verified = await verifyPaystackRefund({
+    refundReference: 'RF-100', transactionReference: 'TX-200',
+    amountMinor: '2500', currency: 'USD', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => {
+      requested.push(String(url));
+      if (String(url).includes('/refund?')) return new Response(JSON.stringify({
+        status: true, data: [{ id: 71, reference: 'RF-100', transaction: 9001,
+          amount: 2500, currency: 'USD', status: 'processed' }],
+      }), { status: 200 });
+      return new Response(JSON.stringify({ status: true, data: {
+        id: 9001, reference: 'TX-200', amount: 10000, currency: 'USD', status: 'reversed',
+      }}), { status: 200 });
+    },
+  });
+  assert.equal(requested.length, 2);
+  assert.ok(requested[0].includes('/refund?reference=RF-100'));
+  assert.ok(requested[1].includes('/transaction/verify/TX-200'));
+  assert.deepEqual(verified, {
+    refundReference: 'RF-100', transactionReference: 'TX-200',
+    refundId: 71, providerTransactionId: 9001,
+    amountMinor: '2500', originalTransactionAmountMinor: '10000', currency: 'USD', status: 'processed',
+  });
+});
+
+test('Paystack refund verification rejects mismatched refund facts and transaction binding', async () => {
+  const refund = { id: 71, reference: 'RF-100', transaction: 9001,
+    amount: 2500, currency: 'USD', status: 'processed' };
+  const transaction = { id: 9001, reference: 'TX-200', amount: 10000,
+    currency: 'USD', status: 'reversed' };
+  const call = (refundData: any, transactionData: any) => verifyPaystackRefund({
+    refundReference: 'RF-100', transactionReference: 'TX-200',
+    amountMinor: '2500', currency: 'USD', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => new Response(JSON.stringify({
+      status: true, data: String(url).includes('/refund?') ? [refundData] : transactionData,
+    }), { status: 200 }),
+  });
+  await assert.rejects(() => call({ ...refund, amount: 2501 }, transaction), /does not match/);
+  await assert.rejects(() => call({ ...refund, status: 'pending' }, transaction), /does not match/);
+  await assert.rejects(() => call(refund, { ...transaction, id: 9002 }), /not linked/);
+  await assert.rejects(() => call(refund, { ...transaction, reference: 'OTHER' }), /not linked/);
+  await assert.rejects(() => call(refund, { ...transaction, currency: 'NGN' }), /not linked/);
+  await assert.rejects(() => call(refund, { ...transaction, status: 'failed' }), /not linked/);
+});
+
+
+test('Paystack refund verification rejects a refund larger than the verified original transaction', async () => {
+  await assert.rejects(() => verifyPaystackRefund({
+    refundReference: 'RF-OVER', transactionReference: 'TX-ORIGINAL',
+    amountMinor: '10001', currency: 'USD', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => String(url).includes('/refund?')
+      ? new Response(JSON.stringify({ status: true, data: [{
+          id: 88, reference: 'RF-OVER', transaction: 9002,
+          amount: 10001, currency: 'USD', status: 'processed',
+        }] }), { status: 200 })
+      : new Response(JSON.stringify({ status: true, data: {
+          id: 9002, reference: 'TX-ORIGINAL', amount: 10000,
+          currency: 'USD', status: 'reversed',
+        }}), { status: 200 }),
+  }), /not linked/);
+});
+
+test('Paystack refund verification supports an exact NGN refund without USD conversion', async () => {
+  const verified = await verifyPaystackRefund({
+    refundReference: 'RF-NGN-1', transactionReference: 'TX-NGN-1',
+    amountMinor: '125000', currency: 'NGN', secretKey: 'sk_test_secret',
+    fetchImpl: async (url) => String(url).includes('/refund?')
+      ? new Response(JSON.stringify({ status: true, data: [{
+          id: 89, reference: 'RF-NGN-1', transaction: 9003,
+          amount: 125000, currency: 'NGN', status: 'processed',
+        }] }), { status: 200 })
+      : new Response(JSON.stringify({ status: true, data: {
+          id: 9003, reference: 'TX-NGN-1', amount: 250000,
+          currency: 'NGN', status: 'success',
+        }}), { status: 200 }),
+  });
+  assert.equal(verified.currency, 'NGN');
+  assert.equal(verified.amountMinor, '125000');
 });

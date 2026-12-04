@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - "reconcile/jerry-owner-only-auth"
+      - "feature/brain-workforce-selection"
     paths:
       - "android-native/**"
       - "src/**"
@@ -32,7 +33,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-22.04
-    timeout-minutes: 50
+    timeout-minutes: 55
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -126,10 +127,11 @@ jobs:
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
-      # Publish compiled candidates even if the emulator smoke test fails, so
-      # a device-installable diagnostic build is not lost with the test result.
+      # Artifact storage quotas must not prevent the Android 10 emulator test.
+      # If GitHub storage is full, keep build outputs on the runner and continue.
       - name: Publish Android build candidates and SHA-256 checksums
         if: success()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: jerry-android-candidates-${{ github.sha }}
@@ -142,15 +144,15 @@ jobs:
           retention-days: 14
 
       # The Android 10 system image needs a 7.4 GB userdata file. Free
-      # Gradle's downloaded caches after the APK artifact is safely uploaded,
-      # so the hosted runner has enough disk to create the emulator partition.
+      # Gradle's downloaded caches after the APK build, so the hosted runner
+      # has enough disk to create the emulator partition even if artifact upload is unavailable.
       - name: Free build caches for Android emulator
         run: |
           rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/wrapper/dists" "$HOME/.gradle/daemon"
           df -h "$HOME"
 
       - name: Smoke test Jerry on an Android 10 emulator
-        timeout-minutes: 35
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -163,7 +165,7 @@ jobs:
           # userdata partition needs ~7.4 GB and aborts before ADB starts.
           # Keep the Android 10 test image within the available disk budget.
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2 -wipe-data
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           # Do not ask the emulator action to mutate global animation settings: on
           # this constrained API 29 image that ADB call can break the pipe after boot.

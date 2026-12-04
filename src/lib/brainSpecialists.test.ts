@@ -15,6 +15,19 @@ test('sensitive domain specialists take precedence over generic task routing', (
   assert.equal(selectBrainSpecialist('Analyze cash flow and profit', 'chat').id, 'financial_analyst');
 });
 
+test('routes SEO and social growth work to the dedicated marketing specialist', () => {
+  for (const message of [
+    'Build an SEO and social media growth engine',
+    'Improve Google ranking with organic traffic',
+    'Create a content marketing calendar',
+  ]) {
+    assert.equal(selectBrainSpecialist(message, inferBrainTask(message)).id, 'marketing_growth', message);
+  }
+  const instruction = buildBrainSpecialistInstruction(selectBrainSpecialist('Build an SEO growth engine', 'planning'));
+  assert.match(instruction, /Do not publish, contact prospects/i);
+  assert.match(instruction, /never incur a subscription, advertising charge/i);
+});
+
 test('selects business development and project delivery specialists', () => {
   assert.equal(selectBrainSpecialist('Find a business opportunity and go-to-market strategy', 'research').id, 'business_developer');
   assert.equal(selectBrainSpecialist('Review project progress and blocked tasks', 'planning').id, 'project_manager');

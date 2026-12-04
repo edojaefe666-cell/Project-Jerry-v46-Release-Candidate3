@@ -5,7 +5,8 @@ import { useAuth } from '../lib/AuthContext';
 import { fetchAndInstallDeviceMemoryKeyEnvelope, isAndroidMemoryKeyInstalled, revokeApprovedJerryDevice, shareAndroidMemoryKeyWithApprovedDevice, storeOwnerMemoryRecoveryEnvelope, getOwnerMemoryRecoveryEnvelope } from '../lib/encryptedMemoryApi';
 import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment, approvePendingJerryDevice } from '../lib/deviceEnrollmentApi';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
-import { createNativeOwnerMemoryRecoveryEnvelope, restoreNativeOwnerMemoryRecoveryEnvelope } from '../lib/nativeDeviceSigning';
+import { createNativeOwnerMemoryRecoveryEnvelope, restoreNativeOwnerMemoryRecoveryEnvelope, signNativeDeviceMemoryRequestChallenge, type NativeDeviceHttpChallenge } from '../lib/nativeDeviceSigning';
+import { digestDeviceHttpBody } from '../lib/deviceHttpRequestProof';
 
 interface DeviceRecord {
   id: string;
@@ -37,6 +38,8 @@ export function DeviceManagement() {
   const [recoveryBackupAcknowledged, setRecoveryBackupAcknowledged] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
   const [recoveryConfigured, setRecoveryConfigured] = useState(false);
+  const [recoveringCloud, setRecoveringCloud] = useState(false);
+  const [cloudRecoveryConfirmed, setCloudRecoveryConfirmed] = useState(false);
   const { user, reauthenticateWithGoogle } = useAuth();
   const activeOwnerUidRef = useRef<string | null>(user?.uid ?? null);
 
@@ -127,6 +130,61 @@ export function DeviceManagement() {
   };
 
   const currentRecord = devices.find((device) => device.deviceId === currentDeviceId);
+
+  /**
+   * Cloud recovery is a separate owner-authorized action. It deliberately does
+   * not clear the Android Keystore emergency-stop latch.
+   */
+  const recoverCloudExecution = async () => {
+    if (!user?.uid || !currentDeviceId || currentRecord?.status !== 'active' || !nativeAvailable) {
+      setError('Cloud recovery requires this phone to be an active owner-approved signing device.');
+      return;
+    }
+    const ownerUid = user.uid;
+    setRecoveringCloud(true); setCloudRecoveryConfirmed(false); setError(null); setMessage(null);
+    try {
+      await reauthenticateWithGoogle();
+      if (activeOwnerUidRef.current !== ownerUid) throw new Error('The signed-in owner account changed. Recovery was cancelled.');
+      const requestBody = JSON.stringify({
+        action: 'resume',
+        reason: 'Owner-authorized cloud recovery from the active Android device',
+        confirmation: 'RESUME_JERRY_EXECUTION',
+      });
+      const bodySha256 = await digestDeviceHttpBody(new TextEncoder().encode(requestBody));
+      const challengeResult = await apiJson<{ challenge: NativeDeviceHttpChallenge }>(
+        '/api/memory/encrypted/challenge',
+        { method: 'POST', body: JSON.stringify({
+          deviceId: currentDeviceId, method: 'POST',
+          path: '/api/security/emergency-stop', bodySha256,
+        }) },
+      );
+      if (!challengeResult.challenge || challengeResult.challenge.ownerUid !== ownerUid ||
+          challengeResult.challenge.deviceId !== currentDeviceId ||
+          challengeResult.challenge.path !== '/api/security/emergency-stop' ||
+          challengeResult.challenge.method !== 'POST' ||
+          challengeResult.challenge.bodySha256 !== bodySha256) {
+        throw new Error('The server returned a recovery challenge that does not match this phone and request.');
+      }
+      const proof = await signNativeDeviceMemoryRequestChallenge(challengeResult.challenge);
+      if (activeOwnerUidRef.current !== ownerUid) throw new Error('The signed-in owner account changed before recovery completed.');
+      const result = await apiJson<{ executionBlocked?: boolean; hardStop?: boolean }>(
+        '/api/security/emergency-stop',
+        { method: 'POST', body: requestBody, headers: {
+          'X-Jerry-Challenge-Id': proof.challengeId,
+          'X-Jerry-Device-Signature': proof.signature,
+        } },
+      );
+      if (result.executionBlocked !== false) {
+        throw new Error(result.hardStop
+          ? 'The out-of-band emergency-stop switch is still active. Cloud execution remains blocked.'
+          : 'The server did not confirm that cloud execution is unblocked.');
+      }
+      setCloudRecoveryConfirmed(true);
+      setMessage('Cloud execution recovery was confirmed. This Android phone remains locally STOPPED; a separate deliberate on-device recovery is still required.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Signed cloud recovery failed. The device-local stop remains active.');
+    } finally { setRecoveringCloud(false); }
+  };
 
   const restoreMemoryKey = async () => {
     if (!user?.uid || !currentRecord || currentRecord.status !== 'active' || !nativeAvailable) return;
@@ -250,6 +308,14 @@ export function DeviceManagement() {
         </div>}
         <p className="mt-3 text-[11px] text-slate-500">Enrollment stores only public keys on Jerry’s server. Android signing keys remain in Android Keystore; the Android 10 exchange private key is locally encrypted using an Android Keystore-protected AES key.</p>
       </div>
+
+      <section className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-5 space-y-3">
+        <div><h2 className="text-sm font-semibold text-white">Emergency-stop recovery</h2><p className="mt-1 text-xs text-slate-300">Cloud recovery requires a fresh Google reauthentication, an active owner-approved device, a one-time server challenge and an Android Keystore signature.</p></div>
+        <p className="text-xs text-amber-200">Important: confirming cloud recovery does not unlock this phone. Its local emergency stop remains engaged until a separate, deliberate on-device recovery is completed.</p>
+        <button type="button" onClick={() => void recoverCloudExecution()} disabled={recoveringCloud || busy || !nativeAvailable || !user?.uid || currentRecord?.status !== 'active'} className="rounded-lg border border-amber-400/50 px-3 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40">{recoveringCloud ? 'Reauthenticating and signing…' : 'Reauthenticate and recover cloud execution'}</button>
+        {cloudRecoveryConfirmed && <p role="status" className="text-xs text-emerald-300">Cloud recovery confirmed. Android local stop is still active.</p>}
+        {currentRecord?.status !== 'active' && <p className="text-xs text-slate-400">This phone must be enrolled and active before it can authorize cloud recovery.</p>}
+      </section>
 
       <section className="rounded-xl border border-cyan-900/60 bg-slate-950/60 p-5 space-y-4">
         <div><h2 className="text-sm font-semibold text-white">Owner-held encrypted memory recovery</h2><p className="mt-1 text-xs text-slate-400">Your recovery secret stays with you. Jerry stores only the encrypted envelope and cannot unlock it.</p></div>

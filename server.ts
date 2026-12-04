@@ -11,6 +11,7 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { createRequireConfiguredOwner } from './src/middleware/authCore.ts';
 import { paystackPaymentsRouter } from './src/routes/paystackPayments.ts';
 import { wealthLedgerRouter } from './src/routes/wealthLedger.ts';
 import { jerryPhoneRouter } from './src/routes/jerryPhone.ts';
@@ -33,26 +34,52 @@ import { getTaskTenantForOwner } from './src/db/taskTenant.ts';
 import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/model.ts';
 import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/orchestrator.ts';
 import { isOwnerManagedTaskStatus } from './src/lib/taskOwnerTransition.ts';
-import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { acquireSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
 import { searchLiveResearch } from './src/lib/liveResearch.ts';
+import { runResearchIntelligence } from './src/lib/researchIntelligenceSpecialist.ts';
+import { runMarketValidationSpecialist, validateMarketValidationInput } from './src/lib/marketValidationSpecialist.ts';
+import { createResearchMemoryEntry } from './src/lib/researchMemoryArchive.ts';
+import { buildPriorResearchContext } from './src/lib/researchMemoryRetrieval.ts';
+import { analyzeResearchSources } from './src/lib/researchAnalysisEngine.ts';
 import { buildDailyDiscoverySourceContext, selectDailyDiscoverySourceUrls } from './src/lib/dailyDiscoveryResearch.ts';
-import { prepareBrainRequest } from './src/lib/brainRequest.ts';
+import { prepareTenantBrainRequest } from './src/lib/brainRequest.ts';
+import { auditSeoPage } from './src/lib/seoGrowthEngine.ts';
+import { validateSeoPageEvidence } from './src/lib/seoAuditRequest.ts';
+import { listSeoAuditsForUser, normalizeSeoHistoryLimit, saveSeoAuditForUser } from './src/db/seoAuditStore.ts';
+import { researchSeoKeywords } from './src/lib/seoKeywordResearch.ts';
+import { validateSeoKeywordResearch } from './src/lib/seoKeywordResearchRequest.ts';
+import { generateSeoContentCalendar } from './src/lib/seoContentCalendar.ts';
+import { validateSeoContentCalendar } from './src/lib/seoContentCalendarRequest.ts';
+import { produceSeoContentDraft } from './src/lib/seoContentProduction.ts';
+import { validateSeoContentProduction } from './src/lib/seoContentProductionRequest.ts';
+import { appendSeoContentDraftRevisionForUser, getSeoContentDraftForUser, listSeoContentDraftRevisionsForUser, listSeoContentDraftsForUser, normalizeSeoDraftHistoryLimit, saveSeoContentDraftForUser, recordSeoEditorialActionForUser, listSeoEditorialEventsForUser, attestSeoClaimEvidenceForUser } from './src/db/seoContentDraftStore.ts';
+import { validateSeoDraftRevision } from './src/lib/seoDraftRevision.ts';
+import { SEO_PUBLISHING_ADAPTERS, assessSeoPublishingPreflight, type SeoPublishingPlatform } from './src/lib/seoPublishingPreflight.ts';
+import { PostgresAgentRepository } from './src/db/agentRepository.ts';
+import { PostgresAgentCapabilityVerificationRepository } from './src/db/agentCapabilityVerificationRepository.ts';
+import type { CapabilityVerificationEvidence } from './src/lib/agentCapabilityVerification.ts';
+import { runTrustedCapabilitySuite } from './src/lib/trustedCapabilityTestRunner.ts';
+import { createResearchIntelligenceVerificationSuite } from './src/lib/researchIntelligenceVerificationSuite.ts';
+import { hasTrustedVerifierBearerToken, isTrustedVerificationUuid } from './src/lib/trustedCapabilityVerificationRequest.ts';
+import { createOwnerRegisteredAgent } from './src/lib/agentOnboarding.ts';
+import { getWorkforceCapability } from './src/lib/agentWorkforceRegistry.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
 import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser, isActiveDeviceForUser } from './src/db/deviceRegistrationStore.ts';
-import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes, memoryRotationSnapshots, memoryRotationSnapshotRecords } from './src/db/schema.ts';
+import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes, memoryRotationSnapshots, memoryRotationSnapshotRecords, seoPublishingVaultRotations, seoPublishingVaultRotationEvents } from './src/db/schema.ts';
 import {
   createDeviceHttpRequestChallengeForUser,
   getDeviceHttpRequestChallengeForUser,
   withConsumedDeviceHttpRequestChallenge,
 } from './src/db/deviceHttpRequestChallengeStore.ts';
 import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './src/lib/deviceHttpRequestProof.ts';
+import { issueEmergencyStopRecoveryAssertion } from './src/lib/emergencyStopRecoveryAssertion.ts';
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
@@ -64,21 +91,31 @@ import {
 import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
+import { assessSeoPublishingVaultRotationRetry, isSeoPublishingVaultRotationRecoveryConfirmation } from './src/lib/seoPublishingVaultRotationAudit.ts';
+import { PostgresSeoPublishingTokenVault } from './src/db/postgresSeoPublishingTokenVault.ts';
+import { parseSeoPublishingVaultKeyring } from './src/lib/seoPublishingTokenVaultKeyring.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
 import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
 import { getProviderCostAudit } from './src/db/providerCostStore.ts';
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
+import { evaluateBusinessFeasibility } from './src/lib/businessFeasibilityEngine.ts';
+import { buildMarketFeasibilityBridge } from './src/lib/marketFeasibilityBridge.ts';
+import { attachOpportunityRankingAssessment } from './src/lib/opportunityRankingPersistence.ts';
+import { attachOpportunityFeasibilityAssessment } from './src/lib/opportunityFeasibility.ts';
 import { mergePersistedOpportunityAlerts } from './src/lib/opportunityScan.ts';
 import { reviewOpportunityAlert } from './src/lib/opportunityWorkflow.ts';
 import { addOpportunityProjectProposal, createOpportunityProjectProposal } from './src/lib/opportunityProjectProposal.ts';
-import { addOpportunityValidationFinding } from './src/lib/opportunityValidation.ts';
+import { addOpportunityValidationFinding, summarizeOpportunityEvidence } from './src/lib/opportunityValidation.ts';
 import { decideOpportunityProjectProposal } from './src/lib/opportunityProjectDecision.ts';
 import { buildOpportunityGoal, linkOpportunityGoal } from './src/lib/opportunityGoalPlan.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor, decodeEncryptedMemorySnapshotCursor, encodeEncryptedMemorySnapshotCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
+import { attributeVerifiedBusinessRevenueForUser, listVerifiedBusinessRevenueAttributionsForUser } from './src/db/ledgerRevenueAttribution.ts';
+import { attributeVerifiedBusinessFinancialEventForUser, listVerifiedProviderRevenueEventsForUser } from './src/db/businessEventRevenueAttribution.ts';
+import { summarizeGoalRevenuePortfolio } from './src/lib/goalRevenuePortfolio.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
 import {
@@ -172,7 +209,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0034_jerry_owner_tenant_mapping.sql'
+        WHERE migration_name = '0039_agent_capability_verification.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
@@ -211,6 +248,8 @@ async function startServer() {
   // epoch synchronizer fences stale local state across instances.
 
   const securityStore = new SecurityStore();
+  // Emergency-stop state changes are owner-only in every environment, including development.
+  const requireEmergencyStopOwner = createRequireConfiguredOwner({ ownerUid: process.env.JERRY_OWNER_UID });
 
   // PostgreSQL is the authoritative cross-instance owner latch. SQLite
   // mirrors that state and preserves local audit evidence; the environment
@@ -362,30 +401,33 @@ async function startServer() {
         const objectId = randomUUID();
         const objectKey = `${storageOwnerPrefix(req.user!.uid)}${objectId}`;
         const fileName = sanitizeStorageFileName(req.header('x-jerry-file-name'));
-        const signed = createNeonStoragePresignedUrl({
-          method: 'PUT',
-          bucket: storageBucket,
-          objectKey,
-          contentType,
-          expiresInSeconds: 120,
+        await withSharedExecutionLease(async () => {
+          const signed = createNeonStoragePresignedUrl({
+            method: 'PUT',
+            bucket: storageBucket,
+            objectKey,
+            contentType,
+            expiresInSeconds: 120,
+          });
+          const uploaded = await fetch(signed.url, {
+            method: 'PUT',
+            headers: signed.headers,
+            body: new Uint8Array(req.body),
+            signal: AbortSignal.timeout(20_000),
+            redirect: 'error',
+          });
+          if (!uploaded.ok) {
+            res.status(502).json({ error: 'Private file storage rejected the upload.' });
+            return;
+          }
+          uploadedObjectKey = objectKey;
+          const metadata = await recordStorageObjectForUser(
+            req.user!.uid,
+            req.user!.email ?? 'owner@jerry.local',
+            { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
+          );
+          res.status(201).json({ ...metadata, stored: true });
         });
-        const uploaded = await fetch(signed.url, {
-          method: 'PUT',
-          headers: signed.headers,
-          body: new Uint8Array(req.body),
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!uploaded.ok) {
-          res.status(502).json({ error: 'Private file storage rejected the upload.' });
-          return;
-        }
-        uploadedObjectKey = objectKey;
-        const metadata = await recordStorageObjectForUser(
-          req.user!.uid,
-          req.user!.email ?? 'owner@jerry.local',
-          { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
-        );
-        res.status(201).json({ ...metadata, stored: true });
       } catch {
         if (uploadedObjectKey) {
           try {
@@ -408,7 +450,7 @@ async function startServer() {
   // never a request field. Emergency-stop/execution policy applies to both.
   app.post('/api/memory/recovery-envelope', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
       res.status(401).json({ error: 'Recent owner reauthentication is required for memory recovery setup.' });
       return;
@@ -439,7 +481,7 @@ async function startServer() {
 
   app.get('/api/memory/recovery-envelope/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
       res.status(401).json({ error: 'Recent owner reauthentication is required to retrieve memory recovery data.' });
       return;
@@ -466,7 +508,7 @@ async function startServer() {
 
   type RawBodyAuthRequest = AuthRequest & { rawBody?: Buffer };
 
-  app.post('/api/memory/encrypted/challenge', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
+  app.post('/api/memory/encrypted/challenge', requireAuth, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
     try {
       const body = req.body as { deviceId?: unknown; method?: unknown; path?: unknown; bodySha256?: unknown };
       if (typeof body.deviceId !== 'string' || typeof body.method !== 'string' ||
@@ -475,10 +517,18 @@ async function startServer() {
         res.status(400).json({ error: 'A valid device and exact encrypted-memory request target are required.' });
         return;
       }
-      const challenge = await withSharedExecutionLease(() => createDeviceHttpRequestChallengeForUser(
+      const isRecovery = body.method === 'POST' && body.path === '/api/security/emergency-stop';
+      if (isRecovery && !hasRecentOwnerAuthentication(req.user?.auth_time)) {
+        res.status(401).json({ error: 'Recent owner sign-in is required before requesting a recovery challenge.' });
+        return;
+      }
+      const createChallenge = () => createDeviceHttpRequestChallengeForUser(
         req.user!.uid, req.user!.email ?? 'owner@jerry.local',
         body.deviceId as string, body.method as string, body.path as string, body.bodySha256 as string,
-      ));
+      );
+      // Recovery challenge issuance is the one narrow device-authenticated
+      // operation permitted while STOP is engaged. It does not resume execution.
+      const challenge = isRecovery ? await createChallenge() : await withSharedExecutionLease(createChallenge);
       res.setHeader('Cache-Control', 'no-store');
       res.status(201).json({ challenge });
     } catch {
@@ -495,7 +545,7 @@ async function startServer() {
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const signature = req.header('x-jerry-device-signature') ?? '';
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     const rawBody = req.rawBody;
     const hasTransferEncoding = Boolean(req.headers['transfer-encoding']);
@@ -543,7 +593,7 @@ async function startServer() {
   // device whose signing key created the one-use request challenge.
   app.post('/api/memory/key-envelopes', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     if (!proofChallenge || proofChallenge.method !== 'POST' ||
@@ -609,7 +659,7 @@ async function startServer() {
 
   app.get('/api/memory/key-envelopes/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     const keyVersion = Number(req.params.keyVersion);
@@ -850,8 +900,12 @@ async function startServer() {
       res.status(400).json({ error: 'A valid device registration target and empty command body are required.' });
       return;
     }
+    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+      res.status(401).json({ error: 'Recent owner sign-in is required before revoking a trusted device.' });
+      return;
+    }
     const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
     const challengeId = req.header('x-jerry-challenge-id') ?? '';
     const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
     if (!proofChallenge || proofChallenge.method !== 'POST' ||
@@ -1048,7 +1102,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const challenge = await getDeviceApprovalChallengeForUser(ownerUid, ownerEmail, body.challengeId);
       if (!challenge || !challenge.approverSigningPublicKey) {
         res.status(409).json({ error: 'Approval challenge is missing, expired, consumed, or no longer valid.' });
@@ -1111,7 +1165,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const challenge = await getFirstDeviceBootstrapChallenge(ownerUid, ownerEmail, body.challengeId);
       if (!challenge?.approverSigningPublicKey) {
         res.status(409).json({ error: 'First-device challenge is missing, expired, consumed, or bootstrap is no longer available.' });
@@ -1168,13 +1222,15 @@ async function startServer() {
         res.status(404).json({ error: 'File not found.' });
         return;
       }
-      const signed = createNeonStoragePresignedUrl({
-        method: 'GET',
-        bucket: storageBucket,
-        objectKey: metadata.objectKey,
-        expiresInSeconds: 120,
+      await withSharedExecutionLease(async () => {
+        const signed = createNeonStoragePresignedUrl({
+          method: 'GET',
+          bucket: storageBucket,
+          objectKey: metadata.objectKey,
+          expiresInSeconds: 120,
+        });
+        res.json({ url: signed.url, expiresAt: signed.expiresAt });
       });
-      res.json({ url: signed.url, expiresAt: signed.expiresAt });
     } catch {
       res.status(503).json({ error: 'Private file access is unavailable.' });
     }
@@ -1188,7 +1244,7 @@ async function startServer() {
         return;
       }
       const ownerUid = req.user!.uid;
-      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
       const metadata = await getStorageObjectByIdForUser(ownerUid, ownerEmail, objectId);
       if (!metadata) {
         res.status(404).json({ error: 'File not found.' });
@@ -1339,7 +1395,7 @@ async function startServer() {
     res.json({ approval });
   });
 
-  app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
+  app.get('/api/security/emergency-stop', requireAuth, requireEmergencyStopOwner, async (_req: AuthRequest, res) => {
     try {
       const sharedControl = await readSharedExecutionControl();
       const localControl = synchronizeLocalEmergencyControl(sharedControl, securityStore);
@@ -1355,7 +1411,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/security/emergency-stop', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/security/emergency-stop', requireAuth, requireEmergencyStopOwner, async (req: AuthRequest, res) => {
     const body = req.body as { action?: string; reason?: string; confirmation?: string };
     const reason = String(body.reason ?? '').trim();
     if (body.action !== 'stop' && body.action !== 'resume') {
@@ -1367,6 +1423,10 @@ async function startServer() {
       return;
     }
     if (body.action === 'resume') {
+      if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+        res.status(401).json({ error: 'Recent owner reauthentication is required before Jerry execution can be resumed.' });
+        return;
+      }
       if (process.env.JERRY_EMERGENCY_STOP === '1') {
         res.status(423).json({ error: 'The out-of-band JERRY_EMERGENCY_STOP switch is active and cannot be cleared through the application.' });
         return;
@@ -1375,37 +1435,117 @@ async function startServer() {
         res.status(400).json({ error: 'Explicit RESUME_JERRY_EXECUTION confirmation is required.' });
         return;
       }
+      const signedReq = req as RawBodyAuthRequest;
+      const challengeId = req.header('x-jerry-challenge-id') ?? '';
+      const signature = req.header('x-jerry-device-signature') ?? '';
+      const challenge = await getDeviceHttpRequestChallengeForUser(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
+      );
+      const rawBody = signedReq.rawBody;
+      const validProof = challenge && challenge.method === 'POST' &&
+        challenge.path === '/api/security/emergency-stop' && Boolean(rawBody) &&
+        await verifyDeviceHttpRequestProof(
+          challenge, { challengeId, signature }, challenge.signingPublicKey, rawBody ?? Buffer.alloc(0),
+        );
+      if (!validProof) {
+        res.status(403).json({ error: 'A valid one-time signature from an active owner device is required for recovery.' });
+        return;
+      }
+      try {
+        // Do not acquire a normal execution lease here: leases deliberately reject
+        // while STOP is active. The control-row FOR UPDATE inside
+        // updateSharedExecutionControl waits for already-admitted leases to drain
+        // and serializes this recovery against concurrent STOP changes.
+        const consumed = await withConsumedDeviceHttpRequestChallenge(
+          req.user!.uid, req.user!.email ?? 'owner@jerry.local', challengeId,
+          challenge!.signingPublicKey, async (tx) => {
+            const [owner] = await tx.select({ id: users.id }).from(users)
+              .where(eq(users.uid, req.user!.uid)).limit(1);
+            return Boolean(owner);
+          },
+        );
+        if (!consumed) throw new Error('Recovery challenge was already consumed, expired, or revoked.');
+        const sharedControl = await updateSharedExecutionControl({
+          stopped: false, actorUid: req.user!.uid, reason,
+        });
+        if (sharedControl.stopped) throw new Error('Shared execution control did not confirm recovery.');
+        const control = securityStore.setEmergencyStop(false, req.user!.uid, reason, sharedControl.epoch);
+        if (isEmergencyStopActive()) throw new Error('Local execution control did not confirm recovery.');
+        executionRegistry.setStopped(
+          false,
+          'Owner resumed execution with fresh authentication and active-device signature',
+        );
+        // A server-signed assertion is an additional native-verification
+        // artifact only. Missing or invalid signing configuration never weakens
+        // the cloud stop gate and never clears the Android-local STOP latch.
+        let localRecoveryAssertion: string | null = null;
+        const recoveryPrivateKey = process.env.JERRY_EMERGENCY_STOP_RECOVERY_PRIVATE_KEY_PEM;
+        const recoveryKeyId = process.env.JERRY_EMERGENCY_STOP_RECOVERY_KEY_ID;
+        const recoveryIssuer = process.env.JERRY_EMERGENCY_STOP_RECOVERY_ISSUER;
+        const recoveryAudience = process.env.JERRY_EMERGENCY_STOP_RECOVERY_AUDIENCE;
+        const recoveryPublicKey = process.env.JERRY_EMERGENCY_STOP_RECOVERY_PUBLIC_KEY_PEM;
+        if (recoveryPrivateKey && recoveryPublicKey && recoveryKeyId && recoveryIssuer && recoveryAudience && challenge) {
+          try {
+            localRecoveryAssertion = issueEmergencyStopRecoveryAssertion({
+              ownerUid: req.user!.uid,
+              deviceId: challenge.deviceId,
+              requestId: challenge.challengeId.replace(/-/g, '').toLowerCase(),
+              nonce: challenge.nonce,
+              stopEpoch: sharedControl.epoch,
+            }, {
+              privateKeyPem: recoveryPrivateKey,
+              publicKeyPem: recoveryPublicKey,
+              keyId: recoveryKeyId,
+              issuer: recoveryIssuer,
+              audience: recoveryAudience,
+            }).assertion;
+          } catch {
+            // Cloud recovery is already committed; native local recovery stays
+            // unavailable unless a valid assertion can be issued and verified.
+            localRecoveryAssertion = null;
+          }
+        }
+        const result = {
+          ...control, sharedControl,
+          hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
+          executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+          localRecoveryAssertion,
+        };
+        res.setHeader('Cache-Control', 'no-store, private');
+        res.setHeader('Pragma', 'no-cache');
+        res.json(result);
+      } catch {
+        // A failed/ambiguous recovery must never leave this process locally
+        // resumed. The shared stop is reasserted best-effort as well.
+        try {
+          securityStore.setEmergencyStop(true, req.user!.uid, 'Signed recovery failed; fail closed');
+        } catch { /* The in-memory execution registry remains stopped. */ }
+        try {
+          await updateSharedExecutionControl({
+            stopped: true, actorUid: req.user!.uid, reason: 'Signed recovery failed; fail closed',
+          });
+        } catch { /* Local latch and registry remain the fallback. */ }
+        executionRegistry.setStopped(true, 'Emergency-stop recovery failed; execution remains blocked');
+        res.status(503).json({ error: 'Signed recovery could not be completed safely. Execution remains blocked.' });
+      }
+      return;
     }
     try {
-      let sharedControl;
-      let control;
-      if (body.action === 'stop') {
-        // Commit the shared stop first so every instance observes the stop
-        // before this instance performs local cancellation and audit updates.
-        sharedControl = await updateSharedExecutionControl({ stopped: true, actorUid: req.user!.uid, reason });
-        control = securityStore.setEmergencyStop(true, req.user!.uid, reason, sharedControl.epoch);
-      } else {
-        // Resume local state first; the shared latch is cleared last. If the
-        // shared write fails, other instances remain stopped (fail-safe).
-        control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
-        sharedControl = await updateSharedExecutionControl({ stopped: false, actorUid: req.user!.uid, reason });
-      }
-      executionRegistry.setStopped(
-        body.action === 'stop' || isEmergencyStopActive() || sharedControl.stopped,
-        body.action === 'stop' ? 'Owner emergency stop engaged' : 'Owner explicitly resumed shared execution',
-      );
+      const sharedControl = await updateSharedExecutionControl({
+        stopped: true, actorUid: req.user!.uid, reason,
+      });
+      const control = securityStore.setEmergencyStop(true, req.user!.uid, reason, sharedControl.epoch);
+      executionRegistry.setStopped(true, 'Owner emergency stop engaged');
       res.json({
-        ...control,
-        sharedControl,
+        ...control, sharedControl,
         hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
-        executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+        executionBlocked: true,
       });
     } catch {
       executionRegistry.setStopped(true, 'Emergency-stop update failed; fail closed');
       res.status(503).json({ error: 'Emergency-stop state could not be safely updated. Execution remains blocked on this instance.' });
     }
   });
-
   app.get('/api/security/contacts', requireAuth, async (req: AuthRequest, res) => {
     res.json({ contacts: await listSharedContacts(req.user!.uid) });
   });
@@ -1651,6 +1791,744 @@ async function startServer() {
     }
   });
 
+  // Private verifier-ingest boundary. Only the trusted test runner may submit
+  // signed evidence; ingestion never changes agent status or grants execution.
+  app.post('/internal/capability-verifications', async (req, res) => {
+    const ingestToken = process.env.JERRY_CAPABILITY_VERIFIER_INGEST_TOKEN ?? '';
+    const verifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET ?? '';
+    if (ingestToken.length < 32 || verifierSecret.length < 32) {
+      res.status(503).json({ error: 'Trusted capability verifier is not configured.' });
+      return;
+    }
+    if (!hasTrustedVerifierBearerToken(req.get('authorization'), ingestToken)) {
+      res.status(401).json({ error: 'Trusted verifier authentication required.' });
+      return;
+    }
+    try {
+      const body = req.body as { evidence?: unknown; attestationSignature?: unknown };
+      if (!body || !body.evidence || typeof body.evidence !== 'object' ||
+          typeof body.attestationSignature !== 'string') {
+        res.status(400).json({ error: 'Signed capability evidence is required.' });
+        return;
+      }
+      const evidence = body.evidence as CapabilityVerificationEvidence;
+      const capability = typeof evidence.capabilityId === 'string'
+        ? getWorkforceCapability(evidence.capabilityId) : undefined;
+      // A capability must first have a real implementation and an explicit
+      // pending-verification lifecycle state. Planned catalogue entries cannot
+      // be promoted by uploading a signed envelope.
+      if (!capability || capability.status !== 'implemented_pending_verification') {
+        res.status(409).json({ error: 'Capability has no implemented verifier suite eligible for verification.' });
+        return;
+      }
+      const agents = new PostgresAgentRepository();
+      const agent = await agents.get(evidence.agentId, evidence.tenantId);
+      if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
+          !capability.requiredTags.every(tag => agent.capabilityTags.includes(tag))) {
+        res.status(409).json({ error: 'Evidence target must be a matching paused advisory agent.' });
+        return;
+      }
+      const saved = await new PostgresAgentCapabilityVerificationRepository().record(
+        evidence, randomUUID() as UUID, body.attestationSignature,
+      );
+      res.status(201).json({
+        verificationId: saved.id,
+        agentId: saved.agentId,
+        capabilityId: saved.capabilityId,
+        outcome: saved.outcome,
+        status: saved.status,
+        expiresAt: saved.expiresAt,
+        executionAllowed: false,
+      });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Capability evidence rejected.' });
+    }
+  });
+
+  // Execute only the fixed, server-imported research verification suite. The caller
+  // can identify the paused advisory agent, but cannot provide code, suite metadata,
+  // a claimed result, or an output digest. The runner signs its observed result.
+  app.post('/internal/capability-verifications/run-research', async (req, res) => {
+    const ingestToken = process.env.JERRY_CAPABILITY_VERIFIER_INGEST_TOKEN ?? '';
+    const verifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET ?? '';
+    if (ingestToken.length < 32 || verifierSecret.length < 32) {
+      res.status(503).json({ error: 'Trusted capability verifier is not configured.' });
+      return;
+    }
+    if (!hasTrustedVerifierBearerToken(req.get('authorization'), ingestToken)) {
+      res.status(401).json({ error: 'Trusted verifier authentication required.' });
+      return;
+    }
+    try {
+      const body = req.body as { tenantId?: unknown; agentId?: unknown };
+      if (!isTrustedVerificationUuid(body?.tenantId) || !isTrustedVerificationUuid(body?.agentId)) {
+        res.status(400).json({ error: 'A valid tenantId and agentId are required.' });
+        return;
+      }
+      const sharedControl = await readSharedExecutionControl();
+      if (sharedControl.stopped || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry emergency stop blocks capability verification.' });
+        return;
+      }
+      // Hold the same database-backed shared-control lease used by execution paths
+      // for the entire verifier run and evidence write. This closes the race where
+      // an owner stop could otherwise commit after the initial state read.
+      const verificationLease = await acquireSharedExecutionLease();
+      let verificationResult: { status: number; body: Record<string, unknown> };
+      try {
+        verificationResult = await (async () => {
+          if (isEmergencyStopActive()) {
+            return { status: 423, body: { error: 'Jerry emergency stop blocks capability verification.' } };
+          }
+          const capability = getWorkforceCapability('research_intelligence.01');
+          if (!capability || capability.status !== 'implemented_pending_verification') {
+            return { status: 409, body: { error: 'Research capability is not eligible for verification.' } };
+          }
+          const agent = await new PostgresAgentRepository().get(body.agentId as UUID, body.tenantId as UUID);
+          if (!agent || agent.status !== 'paused' || agent.executionMode !== 'advisory' ||
+              !capability.requiredTags.every(tag => agent.capabilityTags.includes(tag))) {
+            return { status: 409, body: { error: 'Target must be a matching paused advisory agent in the specified tenant.' } };
+          }
+          const run = await runTrustedCapabilitySuite({
+            suite: createResearchIntelligenceVerificationSuite(),
+            tenantId: body.tenantId as UUID,
+            agentId: body.agentId as UUID,
+            verifierSecret,
+            timeoutMs: 30_000,
+          });
+          const saved = await new PostgresAgentCapabilityVerificationRepository().record(
+            run.evidence, randomUUID() as UUID, run.attestationSignature,
+          );
+          return {
+            status: 201,
+            body: {
+              verificationId: saved.id,
+              agentId: saved.agentId,
+              capabilityId: saved.capabilityId,
+              outcome: saved.outcome,
+              status: saved.status,
+              expiresAt: saved.expiresAt,
+              executionAllowed: false,
+            },
+          };
+        })();
+      } finally {
+        await verificationLease.release();
+      }
+      res.status(verificationResult.status).json(verificationResult.body);
+    } catch (error) {
+      // Database/provider failures are server faults, not malformed client input.
+      // Keep internal exception details out of this private endpoint response.
+      console.error('Trusted research capability verification failed:', error);
+      if (!res.headersSent && !res.writableEnded) {
+        res.status(500).json({ error: 'Trusted capability verification could not be completed. No execution was authorized.' });
+      }
+    }
+  });
+
+  // Owner-authenticated workforce onboarding. Registration creates only a paused,
+  // advisory agent; client capability tags are claims and never proof of competence.
+  app.post('/api/agents/register', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        agentKey?: unknown; name?: unknown; engineId?: unknown;
+        capabilityTags?: unknown; maxConcurrentTasks?: unknown;
+      };
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (typeof body.agentKey !== 'string' || typeof body.name !== 'string' ||
+          typeof body.engineId !== 'string' || !uuidPattern.test(body.engineId) ||
+          !Array.isArray(body.capabilityTags) ||
+          body.capabilityTags.some((tag: unknown) => typeof tag !== 'string') ||
+          (body.maxConcurrentTasks !== undefined &&
+            (!Number.isInteger(body.maxConcurrentTasks) || (body.maxConcurrentTasks as number) < 1 ||
+             (body.maxConcurrentTasks as number) > 100))) {
+        res.status(400).json({ error: 'Invalid Jerry agent registration payload.' });
+        return;
+      }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
+      const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
+      const ownerActor = { kind: 'owner' as const, id: tenantId, displayName: ownerEmail };
+      const agent = createOwnerRegisteredAgent({
+        agentKey: body.agentKey,
+        name: body.name,
+        engineId: body.engineId as UUID,
+        capabilityTags: body.capabilityTags as string[],
+        ...(body.maxConcurrentTasks === undefined ? {} : { maxConcurrentTasks: body.maxConcurrentTasks as number }),
+      }, tenantId, ownerActor);
+      const registered = await new PostgresAgentRepository().register(agent);
+      res.status(201).json({
+        agent: {
+          id: registered.id, agentKey: registered.agentKey, name: registered.name,
+          status: registered.status, executionMode: registered.executionMode,
+          capabilityTags: registered.capabilityTags, createdAt: registered.createdAt,
+        },
+        capabilityTagsAreClaims: true,
+        executionAllowed: false,
+        message: 'Agent registered paused. Independent capability verification and owner authorization are still required.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Jerry agent registration failed.';
+      const conflict = /duplicate key|unique constraint/i.test(message);
+      res.status(conflict ? 409 : 400).json({ error: conflict ? 'An agent with this key is already registered.' : message });
+    }
+  });
+
+  // Owner-controlled activation is limited to advisory availability. A fresh,
+  // tenant-scoped verification is required; this never enables task dispatch.
+  app.post('/api/agents/:agentId/activate-advisory', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const agentId = req.params.agentId;
+    if (!uuidPattern.test(agentId)) {
+      res.status(400).json({ error: 'A valid Jerry agent ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
+      const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
+      const agents = new PostgresAgentRepository();
+      const agent = await agents.get(agentId as UUID, tenantId);
+      if (!agent) {
+        res.status(404).json({ error: 'Jerry agent was not found in this owner tenant.' });
+        return;
+      }
+      if (agent.status !== 'paused' || agent.executionMode !== 'advisory') {
+        res.status(409).json({ error: 'Only a paused advisory agent can be activated through this route.' });
+        return;
+      }
+      const currentEvidence = await new PostgresAgentCapabilityVerificationRepository().listCurrentForTenant(tenantId);
+      const verifiedCapabilities = currentEvidence.filter(item => {
+        if (item.agentId !== agent.id) return false;
+        const capability = getWorkforceCapability(item.capabilityId);
+        return Boolean(capability &&
+          ['implemented_pending_verification', 'implemented_verified'].includes(capability.status) &&
+          capability.requiredTags.every(tag => agent.capabilityTags.includes(tag)));
+      });
+      if (verifiedCapabilities.length === 0) {
+        res.status(409).json({
+          error: 'A current trusted capability verification is required before advisory activation.',
+          status: 'verification_required',
+          executionAllowed: false,
+        });
+        return;
+      }
+      const ownerActor = { kind: 'owner' as const, id: tenantId, displayName: ownerEmail };
+      const activated = await withSharedExecutionLease(() =>
+        agents.activateAdvisory(agent.id, tenantId, ownerActor));
+      if (!activated) {
+        res.status(409).json({ error: 'Agent state changed before activation; refresh its status and try again.' });
+        return;
+      }
+      res.json({
+        agent: { id: activated.id, name: activated.name, status: activated.status, executionMode: activated.executionMode },
+        verifiedCapabilityCount: verifiedCapabilities.length,
+        executionAllowed: false,
+        dispatchAllowed: false,
+        message: 'Agent is available for advisory planning only. Separate owner authorization and orchestration gates remain mandatory.',
+      });
+    } catch {
+      res.status(503).json({ error: 'Advisory activation could not be completed safely.' });
+    }
+  });
+
+  // Owner-scoped persisted SEO audit history; read-only access remains available during emergency stop.
+  app.get('/api/brain/seo/audits', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit = normalizeSeoHistoryLimit(req.query.limit);
+    if (limit === null) {
+      res.status(400).json({ error: 'History limit must be an integer from 1 to 50.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : '';
+      const audits = await listSeoAuditsForUser(ownerUid, ownerEmail, limit);
+      res.json({ audits, limit, ownerScoped: true });
+    } catch {
+      res.status(503).json({ error: 'SEO audit history is unavailable.' });
+    }
+  });
+
+  // Generates keyword clusters and content briefs from owner-supplied phrases only.
+  app.post('/api/brain/seo/keywords/research', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoKeywordResearch(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    try {
+      const result = researchSeoKeywords(validation.input);
+      res.json({ result, evidenceOnly: true, liveSearchPerformed: false, competitorVerificationPerformed: false, publishingAllowed: false });
+    } catch {
+      res.status(500).json({ error: 'Keyword research planning could not be completed.' });
+    }
+  });
+
+  // Generates a bounded editorial plan from supplied briefs; never schedules or publishes.
+  app.post('/api/brain/seo/content-calendar', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoContentCalendar(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    try {
+      const calendar = generateSeoContentCalendar(validation.input);
+      res.json({ calendar, planningOnly: true, scheduledExternally: false, published: false, approvalRequired: true });
+    } catch {
+      res.status(500).json({ error: 'SEO content calendar could not be generated safely.' });
+    }
+  });
+
+  // Read-only, configured-owner-scoped SEO draft history.
+  app.get('/api/brain/seo/content/drafts', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit = normalizeSeoDraftHistoryLimit(req.query.limit);
+    if (limit === null) {
+      res.status(400).json({ error: 'SEO draft history limit must be an integer from 1 to 50.' });
+      return;
+    }
+    try {
+      const drafts = await listSeoContentDraftsForUser(req.user!.uid, typeof req.user!.email === 'string' ? req.user!.email : '', limit);
+      res.json({ drafts, ownerScoped: true, readOnly: true });
+    } catch {
+      res.status(500).json({ error: 'SEO content draft history could not be loaded.' });
+    }
+  });
+
+  // Owner-scoped revision history; immutable revision snapshots are returned newest first.
+  app.get('/api/brain/seo/content/drafts/:draftId/revisions', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit = normalizeSeoDraftHistoryLimit(req.query.limit);
+    if (limit === null) { res.status(400).json({ error: 'Revision history limit must be an integer from 1 to 50.' }); return; }
+    try {
+      const revisions = await listSeoContentDraftRevisionsForUser(req.user!.uid, typeof req.user!.email === 'string' ? req.user!.email : '', req.params.draftId, limit);
+      res.json({ revisions, ownerScoped: true, readOnly: true });
+    } catch { res.status(500).json({ error: 'SEO draft revisions could not be loaded.' }); }
+  });
+
+  // Article-only edits create append-only snapshots; policy and evidence fields cannot be edited.
+  app.put('/api/brain/seo/content/drafts/:draftId', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    try {
+      const email = typeof req.user!.email === 'string' ? req.user!.email : '';
+      const current = await getSeoContentDraftForUser(req.user!.uid, email, req.params.draftId);
+      if (!current) { res.status(404).json({ error: 'SEO draft not found.' }); return; }
+      const validation = validateSeoDraftRevision(current.draft, req.body);
+      if (!validation.ok) { res.status(400).json({ error: validation.error }); return; }
+      const revision = await appendSeoContentDraftRevisionForUser(req.user!.uid, email, current.id, randomUUID(), validation.draft);
+      res.json({ revision, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
+    } catch { res.status(500).json({ error: 'SEO draft revision could not be saved safely.' }); }
+  });
+
+
+  // Editorial decisions require recent owner authentication. Authorization is recorded only;
+  // this endpoint has no publisher, scheduler, network dispatch or external side effect.
+
+
+  // Owner-scoped rotation status. This endpoint reveals progress metadata only;
+  // it never returns envelopes, token references, provider credentials or key material.
+  app.get('/api/brain/seo/publishing/vault-rotations/:rotationId', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const [rotation] = await db.select({
+        rotationId: seoPublishingVaultRotations.rotationId,
+        fromKeyVersion: seoPublishingVaultRotations.fromKeyVersion,
+        toKeyVersion: seoPublishingVaultRotations.toKeyVersion,
+        status: seoPublishingVaultRotations.status,
+        expectedRecordCount: seoPublishingVaultRotations.expectedRecordCount,
+        processedCount: seoPublishingVaultRotations.processedCount,
+        verifiedCount: seoPublishingVaultRotations.verifiedCount,
+        lastErrorCode: seoPublishingVaultRotations.lastErrorCode,
+        createdAt: seoPublishingVaultRotations.createdAt,
+        updatedAt: seoPublishingVaultRotations.updatedAt,
+        completedAt: seoPublishingVaultRotations.completedAt,
+      }).from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1);
+      if (!rotation) { res.status(404).json({ error: 'Vault rotation not found for this owner.' }); return; }
+      const expected = rotation.expectedRecordCount;
+      const progressPercent = expected === 0
+        ? (rotation.status === 'completed' ? 100 : 0)
+        : Math.min(100, Math.floor((rotation.verifiedCount / expected) * 100));
+      res.json({
+        rotation: {
+          ...rotation,
+          progressPercent,
+          reconciliationRequired: rotation.status !== 'completed',
+          tokenMaterialExposed: false,
+          providerContacted: false,
+          externalWritesPerformed: false,
+        },
+      });
+    } catch {
+      res.status(500).json({ error: 'Vault rotation status could not be retrieved safely.' });
+    }
+  });
+
+  // Owner-only retry assessment. This is advisory and read-only with respect
+  // to token records: it never resumes a rotation or changes the persisted target key.
+  app.get('/api/brain/seo/publishing/vault-rotations/:rotationId/retry-eligibility', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const [rotation] = await db.select({
+        rotationId: seoPublishingVaultRotations.rotationId,
+        toKeyVersion: seoPublishingVaultRotations.toKeyVersion,
+        status: seoPublishingVaultRotations.status,
+        updatedAt: seoPublishingVaultRotations.updatedAt,
+        userId: seoPublishingVaultRotations.userId,
+      }).from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1);
+      if (!rotation) { res.status(404).json({ error: 'Vault rotation not found for this owner.' }); return; }
+      let availableKeyVersions: number[] = [];
+      try {
+        const keyring = parseSeoPublishingVaultKeyring(
+          process.env.JERRY_SEO_PUBLISHING_VAULT_KEYS,
+          process.env.JERRY_SEO_PUBLISHING_VAULT_ACTIVE_VERSION,
+        );
+        availableKeyVersions = [...keyring.keys.keys()];
+      } catch {
+        // Fail closed: missing or malformed key configuration makes retry ineligible.
+      }
+      const assessment = assessSeoPublishingVaultRotationRetry({
+        status: rotation.status as 'running' | 'completed' | 'failed',
+        updatedAtMs: rotation.updatedAt.getTime(),
+        nowMs: Date.now(),
+        targetKeyVersion: rotation.toKeyVersion,
+        availableKeyVersions,
+      });
+      await db.insert(seoPublishingVaultRotationEvents).values({
+        id: randomUUID(),
+        rotationId,
+        userId: rotation.userId,
+        ownerUid,
+        eventType: 'retry_eligibility_checked',
+        details: {
+          eligible: assessment.eligible,
+          reasonCode: assessment.reasonCode,
+          targetKeyVersion: rotation.toKeyVersion,
+        },
+        createdAt: new Date(),
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        retry: assessment,
+        executionTriggered: false,
+        targetKeyChanged: false,
+        tokenMaterialExposed: false,
+        providerContacted: false,
+      });
+    } catch {
+      res.status(500).json({ error: 'Vault rotation retry eligibility could not be assessed safely.' });
+    }
+  });
+
+  // Explicit owner-authorized recovery. A single bounded batch is performed;
+  // authorization, resume audit events, and the batch commit atomically.
+  app.post('/api/brain/seo/publishing/vault-rotations/:rotationId/retry', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+      res.status(401).json({ error: 'Recent owner reauthentication is required before vault rotation recovery.' });
+      return;
+    }
+    if (!isSeoPublishingVaultRotationRecoveryConfirmation(req.body)) {
+      res.status(400).json({ error: 'The exact AUTHORIZE_VAULT_ROTATION_RESUME confirmation is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const [rotation] = await db.select({
+        toKeyVersion: seoPublishingVaultRotations.toKeyVersion,
+        status: seoPublishingVaultRotations.status,
+        updatedAt: seoPublishingVaultRotations.updatedAt,
+      }).from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1);
+      if (!rotation) { res.status(404).json({ error: 'Vault rotation not found for this owner.' }); return; }
+
+      let availableKeyVersions: number[] = [];
+      try {
+        const keyring = parseSeoPublishingVaultKeyring(
+          process.env.JERRY_SEO_PUBLISHING_VAULT_KEYS,
+          process.env.JERRY_SEO_PUBLISHING_VAULT_ACTIVE_VERSION,
+        );
+        availableKeyVersions = [...keyring.keys.keys()];
+      } catch {
+        // Missing or malformed key configuration must never authorize recovery.
+      }
+      const assessment = assessSeoPublishingVaultRotationRetry({
+        status: rotation.status as 'running' | 'completed' | 'failed',
+        updatedAtMs: rotation.updatedAt.getTime(),
+        nowMs: Date.now(),
+        targetKeyVersion: rotation.toKeyVersion,
+        availableKeyVersions,
+      });
+      if (!assessment.eligible || assessment.targetKeyVersion === null) {
+        res.status(409).json({
+          error: 'Vault rotation recovery is not eligible.',
+          reasonCode: assessment.reasonCode,
+          executionTriggered: false,
+        });
+        return;
+      }
+
+      // processRotationBatch rechecks the idle window and persisted target under
+      // owner/rotation row locks, then records authorization and resume events
+      // in the same transaction as exactly one bounded batch.
+      const vault = PostgresSeoPublishingTokenVault.fromEnvironment();
+      const result = await vault.processRotationBatch(ownerUid, rotationId, 25, {
+        requiredIdleMs: 120_000,
+        targetKeyVersion: assessment.targetKeyVersion,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        rotationId,
+        result,
+        batchLimit: 25,
+        originalTargetKeyVersion: assessment.targetKeyVersion,
+        authorizationRecorded: true,
+        resumeRecorded: true,
+        tokenMaterialExposed: false,
+        providerContacted: false,
+        externalWritesPerformed: false,
+      });
+    } catch {
+      res.status(409).json({ error: 'Vault rotation recovery was not completed; re-check eligibility and audit history.' });
+    }
+  });
+
+  // Append-only owner audit history; event details are allowlisted metadata only.
+  app.get('/api/brain/seo/publishing/vault-rotations/:rotationId/events', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const events = await db.select({
+        id: seoPublishingVaultRotationEvents.id,
+        eventType: seoPublishingVaultRotationEvents.eventType,
+        details: seoPublishingVaultRotationEvents.details,
+        createdAt: seoPublishingVaultRotationEvents.createdAt,
+      }).from(seoPublishingVaultRotationEvents).where(and(
+        eq(seoPublishingVaultRotationEvents.rotationId, rotationId),
+        eq(seoPublishingVaultRotationEvents.ownerUid, ownerUid),
+      )).orderBy(seoPublishingVaultRotationEvents.createdAt).limit(100);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ events, appendOnly: true, tokenMaterialExposed: false });
+    } catch {
+      res.status(500).json({ error: 'Vault rotation audit history could not be loaded.' });
+    }
+  });
+
+  // Read-only publishing adapter inventory; no provider credentials or network calls.
+  app.get('/api/brain/seo/publishing/adapters', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (_req: AuthRequest, res) => {
+    res.json({adapters:SEO_PUBLISHING_ADAPTERS,readOnly:true,providerConnectionsAttempted:false,externalWritesEnabled:false});
+  });
+
+  // Owner-scoped preflight only. It never contacts a provider or dispatches content.
+  app.get('/api/brain/seo/content/drafts/:draftId/publishing-preflight', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const platform=req.query.platform;
+    if(typeof platform!=='string'||!['wordpress','shopify','webflow'].includes(platform)){
+      res.status(400).json({error:'A supported platform is required: wordpress, shopify or webflow.'});return;
+    }
+    try{
+      const saved=await getSeoContentDraftForUser(req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',req.params.draftId);
+      if(!saved){res.status(404).json({error:'SEO draft not found for this owner.'});return;}
+      const preflight=assessSeoPublishingPreflight(saved.id,saved.draft,platform as SeoPublishingPlatform);
+      res.json({preflight,articlePreview:{title:saved.draft.article.title,h1:saved.draft.article.h1,slug:saved.draft.article.slug,metaTitle:saved.draft.article.metaTitle,metaDescription:saved.draft.article.metaDescription,markdown:saved.draft.article.markdown},externalProviderContacted:false,externalWritePerformed:false});
+    }catch{res.status(500).json({error:'Publishing preflight could not be completed.'});}
+  });
+
+  app.post('/api/brain/seo/content/drafts/:draftId/evidence/:evidenceIndex/attest', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const body=req.body as {confirmation?:unknown}|undefined;
+    if(!body||Object.keys(body).length!==1||body.confirmation!=='I_REVIEWED_THIS_SOURCE_AND_IT_SUPPORTS_THE_CLAIM'){
+      res.status(400).json({error:'The exact owner source-review attestation is required.'});return;
+    }
+    if(!hasRecentOwnerAuthentication(req.user?.auth_time)){
+      res.status(401).json({error:'Recent owner reauthentication is required to attest claim evidence.'});return;
+    }
+    const index=Number(req.params.evidenceIndex);
+    try{
+      const result=await attestSeoClaimEvidenceForUser(req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',req.user!.uid,req.params.draftId,index,randomUUID());
+      res.json({draft:result.draft,evidenceAttested:true,attestedByOwner:true,sourceIndependentlyFetched:false,published:false});
+    }catch(error){
+      const message=error instanceof Error?error.message:'Evidence attestation failed.';
+      res.status(message.includes('not found')?404:409).json({error:message});
+    }
+  });
+
+  app.post('/api/brain/seo/content/drafts/:draftId/editorial', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const body=req.body as { action?:unknown; confirmation?:unknown } | undefined;
+    const actions=['review_requested','approved_for_publishing','publication_authorized'];
+    if(!body||Object.keys(body).some(key=>!['action','confirmation'].includes(key))||
+      typeof body.action!=='string'||!actions.includes(body.action)||
+      typeof body.confirmation!=='string'||body.confirmation.length>80){
+      res.status(400).json({error:'A supported editorial action and exact confirmation phrase are required.'});return;
+    }
+    if(!hasRecentOwnerAuthentication(req.user?.auth_time)){
+      res.status(401).json({error:'Recent owner reauthentication is required for editorial approval and publication authorization.'});return;
+    }
+    try{
+      const result=await recordSeoEditorialActionForUser(
+        req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',
+        req.user!.uid,req.params.draftId,randomUUID(),
+        body.action as 'review_requested'|'approved_for_publishing'|'publication_authorized',
+        body.confirmation,
+      );
+      res.json({draft:result.draft,event:result.event,approved:result.draft.status==='approved_for_publishing'||result.draft.status==='publication_authorized',
+        publicationAuthorized:result.draft.status==='publication_authorized',published:false,scheduledExternally:false,externalDispatchPerformed:false});
+    }catch(error){
+      const message=error instanceof Error?error.message:'Editorial action failed.';
+      const status=message.includes('not found')?404:409;
+      res.status(status).json({error:message});
+    }
+  });
+
+  app.get('/api/brain/seo/content/drafts/:draftId/editorial-events', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const limit=normalizeSeoHistoryLimit(req.query.limit);
+    if(limit===null){res.status(400).json({error:'Editorial event limit must be an integer from 1 to 50.'});return;}
+    try{
+      const events=await listSeoEditorialEventsForUser(req.user!.uid,typeof req.user!.email==='string'?req.user!.email:'',req.params.draftId,limit);
+      res.json({events,ownerScoped:true,readOnly:true});
+    }catch{res.status(500).json({error:'Editorial audit history could not be loaded.'});}
+  });
+
+  // Produces article and social drafts from owner-supplied evidence only; never approves or publishes.
+  app.post('/api/brain/seo/content/draft', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoContentProduction(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    try {
+      const draft = produceSeoContentDraft(validation.input);
+      const savedDraft = await saveSeoContentDraftForUser(req.user!.uid, typeof req.user!.email === 'string' ? req.user!.email : '', randomUUID(), draft);
+      res.json({ draft, savedDraft, draftOnly: true, approved: false, published: false, scheduledExternally: false, ownerReviewRequired: true });
+    } catch {
+      res.status(500).json({ error: 'SEO content draft could not be generated safely.' });
+    }
+  });
+
+  // Owner-authenticated, evidence-only SEO audit. The server never fetches caller URLs.
+  app.post('/api/brain/seo/audit', requireAuth, requireEmergencyStopOwner, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
+    const validation = validateSeoPageEvidence(req.body);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    let execution: Awaited<ReturnType<typeof registerSharedExecution>> | undefined;
+    try {
+      execution = await registerSharedExecution();
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry execution is stopped; the SEO audit was not accepted.' });
+        return;
+      }
+      const audit = auditSeoPage(validation.evidence);
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : '';
+      const savedAudit = await saveSeoAuditForUser(ownerUid, ownerEmail, randomUUID(), audit);
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        audit,
+        savedAudit,
+        evidenceOnly: true,
+        liveCrawlPerformed: false,
+        dispatchAllowed: false,
+      }));
+    } catch {
+      if (!res.headersSent) res.status(503).json({ error: 'SEO audit could not be completed safely.' });
+    } finally {
+      execution?.release();
+    }
+  });
+
+  // Authenticated, read-only entry point for Jerry's first workforce specialist.
+  // Search results are source leads, not verified facts; no external actions occur.
+  app.post('/api/brain/research', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
+    const body = req.body as { query?: unknown };
+    const researchQuery = typeof body?.query === 'string' ? body.query.trim() : '';
+    if (!researchQuery || researchQuery.length > 500) {
+      res.status(400).json({ error: 'Research query must contain 1–500 characters.' });
+      return;
+    }
+    const execution = await registerSharedExecution();
+    const cancelOnDisconnect = () => {
+      if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Research client disconnected');
+    };
+    res.once('close', cancelOnDisconnect);
+    try {
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ error: 'Jerry execution is stopped.' });
+        return;
+      }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
+      const previousEntries = await withSharedExecutionLease(() =>
+        searchMemoryForUser(ownerUid, ownerEmail, { query: researchQuery, category: 'lesson', limit: 20 }));
+      const priorResearch = buildPriorResearchContext(previousEntries);
+      // Tavily is an external hosted provider: require owner-enabled spend,
+      // reserve the provider operation, and hold shared STOP admission through retrieval.
+      assertHostedProviderSpendEnabled('Tavily research intelligence');
+      const report = await withSharedExecutionLease(async () => {
+        if (execution.signal.aborted) throw new Error('Jerry research was cancelled before source retrieval.');
+        await reserveConfiguredProviderOperation(ownerUid);
+        return runResearchIntelligence({
+          query: researchQuery,
+          signal: execution.signal,
+        });
+      });
+      const analysis = analyzeResearchSources(report.sources);
+      const currentUrls = new Set(report.sources.map((source) => source.url));
+      const priorUrls = new Set(priorResearch.flatMap((archive) => archive.sources.map((source) => source.url)));
+      const sourceComparison = {
+        newlySeenSourceUrls: report.sources.map((source) => source.url).filter((url) => !priorUrls.has(url)),
+        previouslySeenSourceUrls: report.sources.map((source) => source.url).filter((url) => priorUrls.has(url)),
+        olderSourceUrlsNotReturned: [...priorUrls].filter((url) => !currentUrls.has(url)),
+      };
+      const memoryEntry = createResearchMemoryEntry(report, randomUUID());
+      const archived = await withSharedExecutionLease(() =>
+        saveMemoryEntryForUser(ownerUid, ownerEmail, memoryEntry));
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        specialist: 'researcher',
+        capabilityId: 'research_intelligence.01',
+        capabilityStatus: 'implemented_pending_verification',
+        executionMode: 'read_only',
+        report,
+        analysis,
+        priorResearch,
+        sourceComparison,
+        memory: { archived: true, id: archived.id, category: archived.category, createdAt: archived.createdAt },
+        dispatchAllowed: false,
+      }));
+    } catch (error) {
+      if (execution.signal.aborted) {
+        if (!res.headersSent) res.status(423).json({ error: 'Jerry research request cancelled.' });
+        return;
+      }
+      const message = error instanceof Error ? error.message : 'Jerry research failed.';
+      const providerUnavailable = /not configured|HTTP 5\d\d|timed out/i.test(message);
+      if (!res.headersSent) res.status(providerUnavailable ? 503 : 400).json({ error: message });
+    } finally {
+      res.removeListener('close', cancelOnDisconnect);
+      execution.release();
+    }
+  });
+
   // Provider-neutral Jerry Brain endpoint. Provider credentials are read only
   // from server environment variables and never returned to the Android client.
   app.post('/api/brain/generate', requireAuth, requireExecutionEnabled, brainRateLimit, async (req: AuthRequest, res) => {
@@ -1682,15 +2560,33 @@ async function startServer() {
         res.status(423).json({ error: 'Jerry execution is stopped.' });
         return;
       }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = typeof req.user!.email === 'string' ? req.user!.email : 'owner@jerry.local';
+      const tenantId = await getTaskTenantForOwner(ownerUid, ownerEmail);
+      const preparedBrain = await prepareTenantBrainRequest(
+        { message: body.prompt },
+        tenantId,
+        new PostgresAgentRepository(),
+        new PostgresAgentCapabilityVerificationRepository(),
+      );
+      const brainPrompt = preparedBrain.systemInstruction + '\n\n' + preparedBrain.prompt;
       const result = await generateWithModelFallback({
         task: body.task as 'chat' | 'planning' | 'research' | 'coding' | 'vision' | 'speech' | 'transcription',
-        prompt: body.prompt,
+        prompt: brainPrompt,
         preferredProvider: body.preferredProvider as 'google' | 'openai' | 'anthropic' | 'local' | undefined,
         configuration: providerConfigurationFromEnvironment(process.env),
-        ownerUid: req.user!.uid,
+        ownerUid,
         signal: execution.signal,
       });
-      await deliverWithSharedExecutionLease(execution, res, () => res.json({ ...result }));
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        ...result,
+        brain: {
+          specialist: preparedBrain.specialist,
+          workforceStatus: preparedBrain.workforcePlan.status,
+          eligibleAgentCount: preparedBrain.workforcePlan.eligibleAgentCount,
+          dispatchAllowed: preparedBrain.workforcePlan.dispatchAllowed,
+        },
+      }));
     } catch (error) {
       if (execution.signal.aborted) {
         if (!res.headersSent) res.status(423).json({ error: 'Jerry Brain request cancelled.' });
@@ -2340,6 +3236,143 @@ async function startServer() {
     }
   });
 
+  app.get('/api/jerry/goal-revenue-portfolio', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const [workspace, ownerLedger, attributedSettlements, providerAttributions] = await Promise.all([
+        getWorkspaceForUser(req.user!.uid, email),
+        getOwnerBusinessFinancialLedgerSummary(req.user!.uid),
+        listVerifiedBusinessRevenueAttributionsForUser({ uid: req.user!.uid, email }),
+        listVerifiedProviderRevenueEventsForUser({ uid: req.user!.uid, email }),
+      ]);
+      if (!workspace) {
+        res.status(404).json({ error: 'Owner workspace has not been initialized.' });
+        return;
+      }
+      const portfolio = summarizeGoalRevenuePortfolio({
+        goals: workspace.goals ?? [],
+        tasks: workspace.tasks ?? [],
+        ventures: workspace.ventures ?? [],
+        proposals: workspace.opportunityProjectProposals ?? [],
+        ownerLedger,
+        attributedSettlements,
+        providerAttributions: providerAttributions.filter(item => item.goalId || item.ventureId).map(item => ({
+          financialEventId: item.financialEventId,
+          provider: item.provider,
+          goalId: item.goalId,
+          ventureId: item.ventureId,
+          usdRevenue: item.usdRevenue,
+          grossUsdRevenue: item.grossUsdRevenue,
+          reversedUsdRevenue: item.reversedUsdRevenue,
+        })),
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        portfolio,
+        financialExecutionAuthorized: false,
+        note: 'Verified goal and venture revenue combines owner-attributed Bitcoin settlements with verified Paystack, Flutterwave, Stripe and PayPal receipts carrying durable USD valuation evidence. Pending and unvalued receipts are excluded; verified refund and chargeback amounts are deducted from gross receipts to calculate net revenue. No financial action is authorized.',
+      });
+    } catch (error) {
+      console.error('Goal-to-revenue portfolio read failed:', error);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ error: 'The goal-to-revenue portfolio is unavailable or cannot be reconciled.' });
+    }
+  });
+
+  app.get('/api/wallet/revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const attributions = await listVerifiedBusinessRevenueAttributionsForUser({
+        uid: req.user!.uid, email,
+      });
+      res.json({ attributions, count: attributions.length });
+    } catch (error) {
+      console.error('Verified revenue attribution listing failed:', error);
+      res.status(500).json({ error: 'Verified revenue attribution listing failed.' });
+    }
+  });
+
+  app.post('/api/wallet/revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        transactionId?: unknown; goalId?: unknown; ventureId?: unknown;
+      };
+      if (typeof body.transactionId !== 'string' ||
+          (body.goalId !== undefined && body.goalId !== null && typeof body.goalId !== 'string') ||
+          (body.ventureId !== undefined && body.ventureId !== null && typeof body.ventureId !== 'string')) {
+        res.status(400).json({ error: 'Transaction, goal and venture identifiers are invalid.' });
+        return;
+      }
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const result = await attributeVerifiedBusinessRevenueForUser({
+        uid: req.user!.uid,
+        email,
+        transactionId: body.transactionId,
+        goalId: body.goalId as string | null | undefined,
+        ventureId: body.ventureId as string | null | undefined,
+      });
+      res.json({ attribution: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/required|invalid|does not belong|different goal|not found|unavailable|only confirmed|does not exist|journal record|persisted ledger evidence|does not match|link the selected venture|references a goal/i.test(message)) {
+        res.status(422).json({ error: message });
+        return;
+      }
+      console.error('Verified revenue attribution failed:', error);
+      res.status(500).json({ error: 'Verified revenue attribution failed.' });
+    }
+  });
+
+  app.get('/api/wallet/provider-revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const events = await listVerifiedProviderRevenueEventsForUser({
+        uid: req.user!.uid,
+        email: req.user!.email ?? 'owner@jerry.workspace',
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({ events, count: events.length });
+    } catch (error) {
+      console.error('Verified provider revenue listing failed:', error);
+      res.status(500).json({ error: 'Verified provider revenue listing failed.' });
+    }
+  });
+
+  app.post('/api/wallet/provider-revenue-attribution', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        financialEventId?: unknown; requestKey?: unknown; goalId?: unknown; ventureId?: unknown;
+      };
+      if (typeof body.financialEventId !== 'string' ||
+          typeof body.requestKey !== 'string' ||
+          (body.goalId !== undefined && body.goalId !== null && typeof body.goalId !== 'string') ||
+          (body.ventureId !== undefined && body.ventureId !== null && typeof body.ventureId !== 'string')) {
+        res.status(400).json({ error: 'Financial event, request, goal and venture identifiers are invalid.' });
+        return;
+      }
+      const result = await attributeVerifiedBusinessFinancialEventForUser({
+        uid: req.user!.uid,
+        email: req.user!.email ?? 'owner@jerry.workspace',
+        financialEventId: body.financialEventId,
+        requestKey: body.requestKey,
+        goalId: body.goalId as string | null | undefined,
+        ventureId: body.ventureId as string | null | undefined,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({ attribution: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/invalid|required|only independently verified|does not belong|different goal|not found|unavailable|FX|valuation|currency|request key|workspace|linked venture/i.test(message)) {
+        res.status(422).json({ error: message });
+        return;
+      }
+      console.error('Provider revenue attribution failed:', error);
+      res.status(500).json({ error: 'Provider revenue attribution failed.' });
+    }
+  });
+
   app.get('/api/wallet/financial-truth', requireAuth, async (req: AuthRequest, res) => {
     try {
       res.json(await reconcileFinancialTruth(req.user!.uid));
@@ -2515,12 +3548,21 @@ async function startServer() {
         req.user!.email ?? 'owner@jerry.workspace',
         { query: message.trim(), limit: 8 },
       );
-      const brainRequest = prepareBrainRequest({
-        message: message.trim(),
-        history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
-        contextSummary,
-        memories: relevantMemories,
-      });
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const brainRequest = await prepareTenantBrainRequest(
+        {
+          message: message.trim(),
+          history: history.map((item) => ({ role: item.role as 'user' | 'jerry', content: item.content as string })),
+          contextSummary,
+          memories: relevantMemories,
+        },
+        tenantId,
+        new PostgresAgentRepository(),
+        new PostgresAgentCapabilityVerificationRepository(),
+      );
       const result = await generateWithModelFallback({
         task: brainRequest.task,
         systemInstruction: brainRequest.systemInstruction,
@@ -2538,6 +3580,7 @@ async function startServer() {
         modelUsed: `${result.provider}:${result.model}`,
         brainTask: brainRequest.task,
         specialist: brainRequest.specialist,
+        workforcePlan: brainRequest.workforcePlan,
       }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
@@ -3027,8 +4070,8 @@ async function startServer() {
   });
 
   app.post('/api/jerry/opportunity-project-proposals/:id/validation-findings', requireAuth, async (req: AuthRequest, res) => {
-    const body = req.body as { observation?: unknown; sourceTitle?: unknown; sourceUri?: unknown } | undefined;
-    const allowedKeys = new Set(['observation', 'sourceTitle', 'sourceUri']);
+    const body = req.body as { observation?: unknown; sourceTitle?: unknown; sourceUri?: unknown; category?: unknown } | undefined;
+    const allowedKeys = new Set(['observation', 'sourceTitle', 'sourceUri', 'category']);
     if (!body || typeof body !== 'object' ||
         Object.keys(body).some((key) => !allowedKeys.has(key)) ||
         typeof body.observation !== 'string' ||
@@ -3054,6 +4097,7 @@ async function startServer() {
             observation: body.observation as string,
             sourceTitle: body.sourceTitle as string,
             sourceUri: body.sourceUri as string,
+            ...(typeof body.category === 'string' ? { category: body.category as 'customer_demand' | 'competitor' | 'pricing' | 'regulatory' | 'operations' | 'other' } : {}),
           },
           findingId,
           recordedAt,
@@ -3065,6 +4109,7 @@ async function startServer() {
       res.status(201).json({
         proposal: updatedProposal,
         evidenceStatus: 'owner_supplied_reference_not_independently_verified',
+        evidenceSummary: summarizeOpportunityEvidence(updatedProposal?.validationFindings ?? []),
         financialExecutionAuthorized: false,
       });
     } catch (error) {
@@ -3078,6 +4123,166 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'The validation finding could not be safely saved.' });
+    }
+  });
+
+  // Attach a deterministic owner-input feasibility assessment to an owner-reviewed proposal.
+  // The proposal must originate from a reviewed alert; this route never authorizes execution.
+  app.post('/api/jerry/opportunity-projects/:id/feasibility', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const email = req.user!.email;
+    if (typeof email !== 'string' || !email.trim()) {
+      res.status(503).json({ error: 'A verified owner email is required.' });
+      return;
+    }
+    try {
+      const result = evaluateBusinessFeasibility(req.body as Parameters<typeof evaluateBusinessFeasibility>[0]);
+      const assessedAt = new Date().toISOString();
+      let updatedProposal: OpportunityProjectProposal | undefined;
+      await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+        const proposals = attachOpportunityFeasibilityAssessment(
+          state.opportunityProjectProposals ?? [], req.params.id, result, assessedAt,
+        );
+        updatedProposal = proposals.find((proposal) => proposal.id === req.params.id);
+        return { ...state, opportunityProjectProposals: proposals };
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        proposal: updatedProposal,
+        assessment: result.assessment,
+        evidenceStatus: result.evidenceStatus,
+        financialExecutionAuthorized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/not found/i.test(message)) {
+        res.status(404).json({ error: 'Opportunity project proposal was not found.' });
+        return;
+      }
+      if (/invalid|only while|assumptions/i.test(message)) {
+        res.status(400).json({ error: message, financialExecutionAuthorized: false });
+        return;
+      }
+      res.status(503).json({ error: 'The feasibility assessment could not be safely saved.' });
+    }
+  });
+
+  // Stateless owner-supplied business case calculator. No market claims or financial actions.
+  app.post('/api/jerry/business-feasibility', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    try {
+      const result = evaluateBusinessFeasibility(req.body as Parameters<typeof evaluateBusinessFeasibility>[0]);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ status: 'modelled', feasibility: result, financialExecutionAuthorized: false });
+    } catch (error) {
+      res.status(400).json({
+        status: 'invalid_assumptions',
+        error: error instanceof Error ? error.message : 'Business feasibility assumptions are invalid.',
+        financialExecutionAuthorized: false,
+      });
+    }
+  });
+
+  // Independent global market validation: one bounded live search, USD reporting, no financial action.
+  app.post('/api/jerry/market-validation', requireAuth, requireExecutionEnabled, opportunityRateLimit, async (req: AuthRequest, res) => {
+    let input;
+    let feasibilityInputs;
+    let selectedPriceObservationIndex: number | undefined;
+    const proposalId = typeof req.body?.opportunityProposalId === 'string' ? req.body.opportunityProposalId.trim() : undefined;
+    const ownerReviewedRiskScore = req.body?.ownerReviewedRiskScore;
+    if (req.body?.opportunityProposalId !== undefined &&
+        (!proposalId || proposalId.length > 160)) {
+      res.status(400).json({ status: 'invalid_input', error: 'Opportunity proposal ID is invalid.', financialExecutionAuthorized: false });
+      return;
+    }
+    if (ownerReviewedRiskScore !== undefined &&
+        (typeof ownerReviewedRiskScore !== 'number' || !Number.isFinite(ownerReviewedRiskScore) ||
+         ownerReviewedRiskScore < 0 || ownerReviewedRiskScore > 100)) {
+      res.status(400).json({ status: 'invalid_input', error: 'Owner-reviewed risk score must be between zero and one hundred.', financialExecutionAuthorized: false });
+      return;
+    }
+    try {
+      input = validateMarketValidationInput(req.body);
+      if (req.body?.feasibilityInputs !== undefined) {
+        feasibilityInputs = req.body.feasibilityInputs;
+        // Validate owner assumptions before any paid research operation is reserved.
+        evaluateBusinessFeasibility(feasibilityInputs);
+        if (req.body.selectedPriceObservationIndex !== undefined) {
+          if (!Number.isInteger(req.body.selectedPriceObservationIndex) || req.body.selectedPriceObservationIndex < 0 ||
+              req.body.selectedPriceObservationIndex >= 20) {
+            throw new Error('Selected market price observation index must be an integer from 0 to 19.');
+          }
+          selectedPriceObservationIndex = req.body.selectedPriceObservationIndex;
+        }
+      } else if (req.body?.selectedPriceObservationIndex !== undefined) {
+        throw new Error('A market price can only be selected when feasibility inputs are supplied.');
+      }
+    } catch (error) {
+      res.status(400).json({ status: 'invalid_input', error: error instanceof Error ? error.message : 'Market validation input is invalid.', financialExecutionAuthorized: false });
+      return;
+    }
+    try {
+      // Hosted research can incur provider charges; remain disabled until the owner enables paid services.
+      assertHostedProviderSpendEnabled('Tavily market validation');
+    } catch (error) {
+      res.status(503).json({ status: 'provider_spend_disabled', error: error instanceof Error ? error.message : 'Hosted research is disabled.', financialExecutionAuthorized: false });
+      return;
+    }
+    const execution = await registerSharedExecution();
+    const cancelOnDisconnect = () => { if (!res.writableEnded && !execution.signal.aborted) execution.cancel('Jerry market validation client disconnected'); };
+    res.once('close', cancelOnDisconnect);
+    try {
+      if (execution.signal.aborted || isEmergencyStopActive()) {
+        res.status(423).json({ status: 'cancelled', error: 'Jerry execution is stopped.', financialExecutionAuthorized: false });
+        return;
+      }
+      const report = await withSharedExecutionLease(async () => {
+        if (execution.signal.aborted) throw new Error('Jerry market validation was cancelled before source retrieval.');
+        await reserveConfiguredProviderOperation(req.user!.uid);
+        return runMarketValidationSpecialist(input, {
+          apiKey: process.env.TAVILY_API_KEY,
+          signal: execution.signal,
+        });
+      });
+      const feasibilityBridge = feasibilityInputs
+        ? buildMarketFeasibilityBridge(report, feasibilityInputs, selectedPriceObservationIndex)
+        : undefined;
+      let rankingAssessment: ReturnType<typeof attachOpportunityRankingAssessment>['result'] | undefined;
+      if (proposalId) {
+        const email = req.user!.email;
+        if (typeof email !== 'string' || !email.trim()) throw new Error('A verified owner email is required to save the ranking.');
+        const assessedAt = new Date().toISOString();
+        await updateWorkspaceForUserAtomic(req.user!.uid, email, (state) => {
+          const attached = attachOpportunityRankingAssessment(
+            state.opportunityProjectProposals ?? [], proposalId, report, assessedAt,
+            ownerReviewedRiskScore as number | undefined,
+          );
+          rankingAssessment = attached.result;
+          return { ...state, opportunityProjectProposals: attached.proposals };
+        });
+      }
+      if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+        if (!res.headersSent) res.status(423).json({ status: 'cancelled', error: 'Jerry market research was cancelled before delivery.', financialExecutionAuthorized: false });
+        return;
+      }
+      await deliverWithSharedExecutionLease(execution, res, () => res.json({
+        ...report,
+        ...(feasibilityBridge ? { feasibilityBridge } : {}),
+        ...(rankingAssessment ? { rankingAssessment } : {}),
+        financialExecutionAuthorized: false,
+        disclaimer: 'Research-only report. No purchases, commitments, outreach, investment or financial execution were performed.',
+      }));
+    } catch (error) {
+      if (execution.signal.aborted) {
+        if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', error: 'Jerry market validation request cancelled.', financialExecutionAuthorized: false });
+        return;
+      }
+      res.status(502).json({
+        status: 'failed',
+        error: error instanceof Error ? error.message.slice(0, 240) : 'Live market validation failed.',
+        financialExecutionAuthorized: false,
+      });
+    } finally {
+      res.removeListener('close', cancelOnDisconnect);
+      execution.release();
     }
   });
 
@@ -3147,6 +4352,7 @@ async function startServer() {
         researchProvider: 'tavily',
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         sources: result.sources,
+        evidenceAnalysis: result.evidenceAnalysis,
       }));
     } catch (error) {
       if (execution.signal.aborted) { if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research request cancelled.' }); return; }
@@ -3655,15 +4861,28 @@ async function startServer() {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
       ? req.body as Record<string, unknown>
       : {};
-    const allowedFields = new Set(['title', 'description', 'kind', 'priority']);
+    const allowedFields = new Set(['title', 'description', 'kind', 'priority', 'dependencyTaskIds', 'dueAt']);
     if (Object.keys(body).some((key) => !allowedFields.has(key))) {
-      res.status(400).json({ error: 'Only title, description, kind and priority are accepted.' });
+      res.status(400).json({ error: 'Only title, description, kind, priority, dependencyTaskIds and dueAt are accepted.' });
       return;
     }
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const description = typeof body.description === 'string' ? body.description.trim() : '';
     const kind = body.kind;
     const priority = body.priority === undefined ? 3 : body.priority;
+    const dependencyTaskIds = body.dependencyTaskIds === undefined ? [] : body.dependencyTaskIds;
+    const dueAt = body.dueAt === undefined || body.dueAt === null ? null : body.dueAt;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!Array.isArray(dependencyTaskIds) || dependencyTaskIds.length > 50 ||
+        dependencyTaskIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
+        new Set(dependencyTaskIds).size !== dependencyTaskIds.length) {
+      res.status(400).json({ error: 'dependencyTaskIds must contain up to 50 unique task UUIDs.' });
+      return;
+    }
+    if (dueAt !== null && (typeof dueAt !== 'string' || !Number.isFinite(Date.parse(dueAt)) || new Date(dueAt).toISOString() !== dueAt)) {
+      res.status(400).json({ error: 'dueAt must be null or a valid ISO 8601 timestamp.' });
+      return;
+    }
     const idempotencyHeader = req.headers['idempotency-key'];
     const idempotencyKey = typeof idempotencyHeader === 'string' ? idempotencyHeader.trim() : '';
     if (!title || title.length > 160 || description.length > 4000 ||
@@ -3679,6 +4898,12 @@ async function startServer() {
     try {
       const tenantId = await getTaskTenantForOwner(
         req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const workforcePlan = await prepareTenantBrainRequest(
+        { message: `${title}\n${description}`.trim() },
+        tenantId,
+        new PostgresAgentRepository(),
+        new PostgresAgentCapabilityVerificationRepository(),
       );
       const now = new Date().toISOString() as ISODateTime;
       const ownerActor = { kind: 'owner' as const, id: tenantId };
@@ -3696,7 +4921,12 @@ async function startServer() {
         correlationId: randomUUID() as UUID,
         causationId: null,
         archivedAt: null,
-        metadata: {},
+        metadata: {
+          brainSpecialist: workforcePlan.specialist,
+          workforceRoutingStatusAtCreation: 'planning_only',
+          workforceDispatchAllowed: false,
+          ...(dueAt ? { dueAt } : {}),
+        },
         goalId: null,
         milestoneId: null,
         parentTaskId: null,
@@ -3707,7 +4937,7 @@ async function startServer() {
         priority: Number(priority) as 1 | 2 | 3 | 4 | 5,
         assignedEngineId: null,
         assignedAgentId: null,
-        dependencyTaskIds: [],
+        dependencyTaskIds: dependencyTaskIds as UUID[],
         idempotencyKey,
         attemptCount: 0,
         maxAttempts: 3,
@@ -3727,9 +4957,15 @@ async function startServer() {
         },
         failure: null,
       };
-      const persisted = await taskRepository.create(task);
+      let persisted = await taskRepository.create(task);
+      if (persisted.id === task.id && dependencyTaskIds.length > 0) {
+        persisted = await taskRepository.setDependencies(
+          persisted.id, tenantId, dependencyTaskIds as UUID[], persisted.version, tenantId,
+        );
+      }
       res.status(200).json({
         task: persisted,
+        workforcePlan: workforcePlan.workforcePlan,
         replayed: persisted.id !== task.id,
         executionStatus: 'not_started',
       });
@@ -3741,6 +4977,47 @@ async function startServer() {
       }
       console.error('Jerry task creation failed:', error);
       res.status(500).json({ error: 'Unable to persist Jerry task.' });
+    }
+  });
+
+
+  // Owner-managed prerequisite editing is tenant-scoped and cycle-safe.
+  app.put('/api/jerry/tasks/:taskId/dependencies', requireAuth, async (req: AuthRequest, res) => {
+    const taskId = req.params.taskId;
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? req.body as Record<string, unknown>
+      : {};
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!uuidPattern.test(taskId) ||
+        Object.keys(body).some((key) => !['dependencyTaskIds', 'expectedVersion'].includes(key)) ||
+        !Array.isArray(body.dependencyTaskIds) ||
+        body.dependencyTaskIds.length > 50 ||
+        body.dependencyTaskIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
+        !Number.isSafeInteger(body.expectedVersion) || Number(body.expectedVersion) < 1) {
+      res.status(400).json({ error: 'Provide a task UUID, up to 50 prerequisite UUIDs, and a positive expectedVersion.' });
+      return;
+    }
+    try {
+      const tenantId = await getTaskTenantForOwner(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+      );
+      const task = await taskRepository.setDependencies(
+        taskId as UUID,
+        tenantId,
+        body.dependencyTaskIds as UUID[],
+        Number(body.expectedVersion),
+        tenantId,
+      );
+      res.json({ task, executionStatus: 'not_started' });
+    } catch (error) {
+      if (error instanceof OrchestratorError) {
+        const status = error.code === 'TASK_NOT_FOUND' ? 404
+          : error.code === 'CONCURRENT_MODIFICATION' ? 409 : 400;
+        res.status(status).json({ error: error.message, code: error.code, retryable: error.retryable });
+        return;
+      }
+      console.error('Jerry task dependency update failed:', error);
+      res.status(500).json({ error: 'Unable to update Jerry task dependencies.' });
     }
   });
 

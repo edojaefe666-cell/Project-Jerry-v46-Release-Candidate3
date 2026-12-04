@@ -66,67 +66,120 @@ wait_for_package_manager() {
   return 1
 }
 
-gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
+# Cloud recovery is deliberately separate from Android-local recovery.
+# Do not consume a one-time local assertion from the cloud-only response handler.
+main_activity="android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt"
+if grep -q 'verifyAndConsume(' "$main_activity" ||
+   grep -q 'AndroidKeystoreEmergencyStopReplayGuard' "$main_activity"; then
+  echo "Cloud-only recovery must not consume or initialize the local assertion replay guard."
+  exit 1
+fi
+grep -q 'Cloud-only recovery must not consume the one-time local assertion' "$main_activity"
+grep -q 'val assertionVerified = false' "$main_activity"
+
+gradle --no-daemon -p android-native :app:testDebugUnitTest :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
-  local apk="$1" attempt
-  for attempt in $(seq 1 5); do
-    # Bound adb install itself: API 29 Package Installer can wedge even
-    # after Package Manager briefly reports ready. Never let one install
-    # consume the entire workflow's 20-minute smoke-test budget.
-    if timeout --foreground 90s adb install -r "$apk"; then
-      return 0
+  local apk="$1" attempt remote_apk install_log push_status install_status
+  install_log="$(mktemp)"
+  remote_apk="/data/local/tmp/$(basename "$apk")"
+  for attempt in $(seq 1 2); do
+    echo "Pushing $(basename "$apk") to the emulator (attempt $attempt/2)..."
+    push_status=0
+    timeout --foreground 150s adb push "$apk" "$remote_apk" 2>&1 | tee "$install_log" || push_status=$?
+    if [[ "$push_status" -eq 0 ]]; then
+      echo "Installing on-device APK with Package Manager..."
+      install_status=0
+      timeout --foreground 120s adb shell pm install -r "$remote_apk" 2>&1 | tee "$install_log" || install_status=$?
+      if [[ "$install_status" -eq 0 ]] && grep -q '^Success' "$install_log"; then
+        rm -f "$install_log"
+        return 0
+      fi
+    else
+      install_status="$push_status"
     fi
-    echo "APK install attempt $attempt failed or timed out; collecting state and waiting for Package Manager."
-    adb_safe devices -l || true
-    adb_safe shell getprop sys.boot_completed || true
-    wait_for_package_manager
-    sleep 2
+    echo "APK transfer/install attempt $attempt failed (exit $install_status); collecting focused diagnostics."
+    cat "$install_log"
+    adb_safe shell df -h /data 2>&1 || true
+    adb_safe shell ls -lh "$remote_apk" 2>&1 || true
+    adb_safe shell dumpsys package 2>&1 | tail -n 100 || true
+    adb logcat -d -t 1000 2>&1 | grep -i -E 'PackageManager|PackageInstaller|installd|dex2oat|FATAL EXCEPTION|system_server|INSTALL_' | tail -n 120 || true
+    if [[ "$attempt" -lt 2 ]]; then
+      wait_for_package_manager
+      sleep 2
+    fi
   done
-  echo "APK installation failed after five attempts: $apk"
+  rm -f "$install_log"
+  echo "APK transfer/install failed after two bounded attempts: $apk"
   return 1
 }
-
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-# The Android shell can return exit code 0 even when instrumentation reports
-# JUnit failures. Inspect the runner output explicitly so a red test cannot
-# be hidden behind a successful adb process exit code.
-# Instrumentation includes Android Keystore/ECDH/AES-GCM integration tests.
-# Allow more than the generic 45-second ADB probe timeout, and stream output
-# so a slow or wedged test reports its last visible progress in CI.
-instrumentation_log="$(mktemp)"
-if ! timeout --foreground 600s adb shell am instrument -w \
-  com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
-  echo "Android instrumentation command failed or exceeded its 240-second limit."
-  cat "$instrumentation_log"
+# Run the real WebView render test first while Android 10 is freshest, then
+# run the Keystore integration tests in isolated instrumentation processes.
+# AndroidJUnitRunner can stall after one test class on constrained API 29 images;
+# separate invocations make failures attributable and prevent one suite from
+# starving the UI-render assertion.
+run_instrumentation_class() {
+  local test_class="$1" instrumentation_log instrumentation_output
+  instrumentation_log="$(mktemp)"
+  echo "Running Android instrumentation class: $test_class"
+  if ! timeout --signal=TERM --kill-after=15s 420s adb shell am instrument -w \
+    -e class "$test_class" \
+    com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
+    echo "Android instrumentation failed or exceeded its 420-second limit: $test_class"
+    cat "$instrumentation_log"
+    echo "Android 10 emulator state at instrumentation failure:"
+    adb_safe devices -l || true
+    adb_safe shell getprop sys.boot_completed || true
+    adb_safe shell getprop init.svc.system_server || true
+    adb_safe shell getprop init.svc.bootanim || true
+    adb_safe shell dumpsys activity activities 2>&1 | tail -n 120 || true
+    echo "Focused Android runtime diagnostics:"
+    adb logcat -d -t 2400 2>&1 | grep -i -E 'JerryWebView|chromium|WebView|ActivityTaskManager|ActivityManager|system_server|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|cr_.*renderer|PackageManager' | tail -n 240 || true
+    rm -f "$instrumentation_log"
+    return 1
+  fi
+  instrumentation_output="$(cat "$instrumentation_log")"
   rm -f "$instrumentation_log"
-  exit 1
-fi
-instrumentation_output="$(cat "$instrumentation_log")"
-rm -f "$instrumentation_log"
-if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
-  echo "Android instrumentation reported one or more failed tests."
-  echo "Focused WebView and application diagnostics:"
-  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
-  exit 1
-fi
-if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
-  echo "Android instrumentation did not report a complete passing test summary."
-  exit 1
-fi
-
-launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
-  printf '%s\n' "$launch_output"
-  exit 1
+  if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
+    echo "Android instrumentation reported failures in $test_class."
+    adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
+    return 1
+  fi
+  if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
+    echo "Android instrumentation did not report a complete passing summary for $test_class."
+    return 1
+  fi
 }
+
+run_instrumentation_class com.projectjerry.android.ui.MainActivitySmokeTest
+run_instrumentation_class com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest
+run_instrumentation_class com.projectjerry.android.security.DeviceSigningKeyStoreTest
+run_instrumentation_class com.projectjerry.android.security.AndroidKeystoreEmergencyStopReplayGuardTest
+# EmergencyStopControllerTest is a JVM unit test and already ran in :app:testDebugUnitTest.
+# It is intentionally not invoked through AndroidJUnitRunner.
+
+# Do not use am start -W here: on API 29 it can report Status: timeout
+# while the Activity is still starting, even though the instrumentation runner
+# has already launched it. Start asynchronously and verify the process directly.
+launch_output="$(adb_safe shell am start -n com.projectjerry.android/.ui.MainActivity 2>&1)"
 printf '%s\n' "$launch_output"
-if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
-  echo "Jerry MainActivity did not report a successful launch."
+process_id=""
+for attempt in $(seq 1 30); do
+  process_id="$(adb_safe shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  if [[ -n "$process_id" ]]; then
+    break
+  fi
+  sleep 2
+done
+if [[ -z "$process_id" ]]; then
+  echo "Jerry MainActivity process did not start. Focused runtime diagnostics:"
+  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|ActivityTaskManager|ActivityManager|am_crash|ANR in' | tail -n 220 || true
+  adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
   exit 1
 fi
 sleep 5
-process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
-test -n "$process_id"
 echo "Jerry MainActivity process is running: $process_id"
+adb logcat -d -t 1200 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|ActivityTaskManager|ActivityManager' | tail -n 100 || true

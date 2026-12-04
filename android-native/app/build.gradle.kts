@@ -7,6 +7,16 @@ val releaseStoreFile = System.getenv("JERRY_ANDROID_KEYSTORE_FILE")
 val releaseStorePassword = System.getenv("JERRY_ANDROID_STORE_PASSWORD")
 val releaseKeyAlias = System.getenv("JERRY_ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
+// Public recovery verification material only; the server private key never enters Android builds.
+val recoveryPublicKeyDerBase64 = System.getenv("JERRY_ANDROID_RECOVERY_PUBLIC_KEY_DER_BASE64")?.trim().orEmpty()
+val recoveryKeyId = System.getenv("JERRY_ANDROID_RECOVERY_KEY_ID")?.trim().orEmpty()
+val recoveryIssuer = System.getenv("JERRY_ANDROID_RECOVERY_ISSUER")?.trim().orEmpty()
+val recoveryPinConfigured = listOf(recoveryPublicKeyDerBase64, recoveryKeyId, recoveryIssuer).all { it.isNotEmpty() }
+val recoveryPinAbsent = listOf(recoveryPublicKeyDerBase64, recoveryKeyId, recoveryIssuer).all { it.isEmpty() }
+require(recoveryPinConfigured || recoveryPinAbsent) { "Android recovery public-key pin must be supplied as a complete set." }
+require(recoveryPublicKeyDerBase64.isEmpty() || recoveryPublicKeyDerBase64.matches(Regex("[A-Za-z0-9+/]+={0,2}"))) { "Android recovery public key must be base64 DER." }
+require(recoveryKeyId.isEmpty() || recoveryKeyId.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Android recovery key ID is invalid." }
+require(recoveryIssuer.isEmpty() || recoveryIssuer.matches(Regex("https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~/-]*)?"))) { "Android recovery issuer must be a clean HTTPS origin/path." }
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() && !it.contains("placeholder", ignoreCase = true) }
 
@@ -14,7 +24,12 @@ android {
     namespace = "com.projectjerry.android"
     compileSdk = 35
 
+    buildFeatures { buildConfig = true }
+
     defaultConfig {
+        buildConfigField("String", "JERRY_RECOVERY_PUBLIC_KEY_DER_BASE64", "\"$recoveryPublicKeyDerBase64\"")
+        buildConfigField("String", "JERRY_RECOVERY_KEY_ID", "\"$recoveryKeyId\"")
+        buildConfigField("String", "JERRY_RECOVERY_ISSUER", "\"$recoveryIssuer\"")
         applicationId = "com.projectjerry.android"
         minSdk = 29
         targetSdk = 35

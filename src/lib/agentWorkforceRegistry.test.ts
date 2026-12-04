@@ -31,8 +31,9 @@ test("capability identifiers are unique and every capability maps to a known dom
   }
 });
 
-test("all catalogue-only capabilities remain planned and cannot be routed as live work", () => {
-  assert.ok(WORKFORCE_CAPABILITIES.every(capability => capability.status === "planned"));
+test("only the first implemented research capability is pending verification; all others remain planned", () => {
+  assert.equal(WORKFORCE_CAPABILITIES.filter(capability => capability.status === "implemented_pending_verification").length, 1);
+  assert.ok(WORKFORCE_CAPABILITIES.filter(capability => capability.id !== "research_intelligence.01").every(capability => capability.status === "planned"));
   const capability = getWorkforceCapability("business_intelligence.01");
   assert.ok(capability);
   const candidate = {
@@ -60,4 +61,21 @@ test("unknown capabilities never produce agent assignments", () => {
     executionMode: "advisory"
   } as unknown as Agent;
   assert.deepEqual(agentsForWorkforceCapability("unknown.99", [candidate]), []);
+});
+
+
+test("only a current verification record for the exact agent and capability enables eligibility", () => {
+  const capability = getWorkforceCapability("research_intelligence.01");
+  assert.ok(capability);
+  const candidate = {
+    id: "00000000-0000-4000-8000-000000000010",
+    status: "available",
+    capabilityTags: ["research_intelligence"],
+    executionMode: "advisory",
+  } as unknown as Agent;
+  const verified = new Set([`${candidate.id}:research_intelligence.01`]);
+  assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate]), []);
+  assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate], "advisory", verified), [candidate]);
+  assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate], "advisory",
+    new Set(["another-agent:research_intelligence.01"])), []);
 });

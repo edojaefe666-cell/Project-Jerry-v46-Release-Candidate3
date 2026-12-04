@@ -10,7 +10,8 @@ export type WorkspaceTab =
   | 'voice_vision'
   | 'self_growth'
   | 'memory'
-  | 'approvals';
+  | 'approvals'
+  | 'seo_growth';
 
 export type CycleStageId =
   | 'discover'
@@ -523,11 +524,22 @@ export interface OpportunityProjectProposal {
   evidenceStatus: string;
   sourceReferences: Array<{ title: string; uri: string; publishedDate: string | null }>;
   /** Owner-entered research notes; a URL is a reference, not proof of independent verification. */
+  /** Owner-entered financial assumptions evaluated for this reviewed opportunity; advisory only. */
+  feasibilityAssessment?: {
+    assessedAt: string;
+    result: import('./businessFeasibilityEngine.ts').BusinessFeasibility;
+  };
+  /** Advisory ranking generated from server-retrieved market evidence and stored owner assumptions. */
+  rankingAssessment?: {
+    assessedAt: string;
+    result: import('./globalOpportunityRanking.ts').GlobalOpportunityRankingResult;
+  };
   validationFindings?: Array<{
     id: string;
     observation: string;
     sourceTitle: string;
     sourceUri: string;
+    category?: 'customer_demand' | 'competitor' | 'pricing' | 'regulatory' | 'operations' | 'other';
     evidenceStatus: 'owner_supplied_reference_not_independently_verified';
     recordedAt: string;
   }>;
