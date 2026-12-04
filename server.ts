@@ -92,6 +92,7 @@ import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
 import { assessSeoPublishingVaultRotationRetry } from './src/lib/seoPublishingVaultRotationAudit.ts';
+import { PostgresSeoPublishingTokenVault } from './src/db/postgresSeoPublishingTokenVault.ts';
 import { parseSeoPublishingVaultKeyring } from './src/lib/seoPublishingTokenVaultKeyring.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
 import { getProviderUsageAudit } from './src/db/providerUsageStore.ts';
@@ -2228,6 +2229,88 @@ async function startServer() {
       });
     } catch {
       res.status(500).json({ error: 'Vault rotation retry eligibility could not be assessed safely.' });
+    }
+  });
+
+  // Explicit owner-authorized recovery. A single bounded batch is performed;
+  // authorization, resume audit events, and the batch commit atomically.
+  app.post('/api/brain/seo/publishing/vault-rotations/:rotationId/retry', requireAuth, requireEmergencyStopOwner, brainRateLimit, async (req: AuthRequest, res) => {
+    const rotationId = req.params.rotationId;
+    if (typeof rotationId !== 'string' || !/^[a-f0-9-]{36}$/.test(rotationId)) {
+      res.status(400).json({ error: 'A valid vault rotation ID is required.' });
+      return;
+    }
+    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+      res.status(401).json({ error: 'Recent owner reauthentication is required before vault rotation recovery.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        Object.keys(body).length !== 1 ||
+        body.confirmation !== 'AUTHORIZE_VAULT_ROTATION_RESUME') {
+      res.status(400).json({ error: 'The exact AUTHORIZE_VAULT_ROTATION_RESUME confirmation is required.' });
+      return;
+    }
+    try {
+      const ownerUid = req.user!.uid;
+      const [rotation] = await db.select({
+        toKeyVersion: seoPublishingVaultRotations.toKeyVersion,
+        status: seoPublishingVaultRotations.status,
+        updatedAt: seoPublishingVaultRotations.updatedAt,
+      }).from(seoPublishingVaultRotations).where(and(
+        eq(seoPublishingVaultRotations.rotationId, rotationId),
+        eq(seoPublishingVaultRotations.ownerUid, ownerUid),
+      )).limit(1);
+      if (!rotation) { res.status(404).json({ error: 'Vault rotation not found for this owner.' }); return; }
+
+      let availableKeyVersions: number[] = [];
+      try {
+        const keyring = parseSeoPublishingVaultKeyring(
+          process.env.JERRY_SEO_PUBLISHING_VAULT_KEYS,
+          process.env.JERRY_SEO_PUBLISHING_VAULT_ACTIVE_VERSION,
+        );
+        availableKeyVersions = [...keyring.keys.keys()];
+      } catch {
+        // Missing or malformed key configuration must never authorize recovery.
+      }
+      const assessment = assessSeoPublishingVaultRotationRetry({
+        status: rotation.status as 'running' | 'completed' | 'failed',
+        updatedAtMs: rotation.updatedAt.getTime(),
+        nowMs: Date.now(),
+        targetKeyVersion: rotation.toKeyVersion,
+        availableKeyVersions,
+      });
+      if (!assessment.eligible || assessment.targetKeyVersion === null) {
+        res.status(409).json({
+          error: 'Vault rotation recovery is not eligible.',
+          reasonCode: assessment.reasonCode,
+          executionTriggered: false,
+        });
+        return;
+      }
+
+      // processRotationBatch rechecks the idle window and persisted target under
+      // owner/rotation row locks, then records authorization and resume events
+      // in the same transaction as exactly one bounded batch.
+      const vault = PostgresSeoPublishingTokenVault.fromEnvironment();
+      const result = await vault.processRotationBatch(ownerUid, rotationId, 25, {
+        requiredIdleMs: 120_000,
+        targetKeyVersion: assessment.targetKeyVersion,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        rotationId,
+        result,
+        batchLimit: 25,
+        originalTargetKeyVersion: assessment.targetKeyVersion,
+        authorizationRecorded: true,
+        resumeRecorded: true,
+        tokenMaterialExposed: false,
+        providerContacted: false,
+        externalWritesPerformed: false,
+      });
+    } catch {
+      res.status(409).json({ error: 'Vault rotation recovery was not completed; re-check eligibility and audit history.' });
     }
   });
 
