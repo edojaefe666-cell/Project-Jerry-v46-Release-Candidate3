@@ -99,3 +99,19 @@ test('accepts only the exact owner recovery confirmation and no extra fields', (
   assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation(null), false);
   assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation([]), false);
 });
+
+
+test('allows recovery at the exact idle boundary and rejects future-dated checkpoints', () => {
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, updatedAtMs: 80_000, nowMs: 200_000,
+  }).eligible, true);
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, updatedAtMs: 200_001, nowMs: 200_000,
+  }).reasonCode, 'not_interrupted');
+});
+
+test('rejects recovery when keyring metadata contains an invalid version', () => {
+  assert.equal(assessSeoPublishingVaultRotationRetry({
+    ...retryBase, availableKeyVersions: [2, 0, 4],
+  }).reasonCode, 'invalid_retry_metadata');
+});
