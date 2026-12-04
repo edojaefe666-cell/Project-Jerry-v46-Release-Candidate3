@@ -149,6 +149,12 @@ export async function verifyFlutterwaveRefund(input: {
       input.webhook.transactionId <= 0 || !input.secretKey || input.secretKey.length > 512) {
     throw new Error('Flutterwave refund verification requires valid IDs and a server secret.');
   }
+  // This adapter calls the V3 numeric-ID endpoints with a V3 secret key.
+  // V4 uses a distinct OAuth API and string charge/refund identifiers; never
+  // route a V4 event through V3 endpoints or imply that it was verified.
+  if (input.webhook.version !== 'v3') {
+    throw new Error('Flutterwave V4 refund verification requires the V4 OAuth API adapter.');
+  }
   const fetchImpl = input.fetchImpl ?? fetch;
   const headers = { authorization: `Bearer ${input.secretKey}`, accept: 'application/json' };
   const refundResponse = await fetchImpl(
@@ -160,14 +166,25 @@ export async function verifyFlutterwaveRefund(input: {
     throw new Error(`Flutterwave refund verification returned HTTP ${refundResponse.status}.`);
   }
   const refundBody: any = await refundResponse.json();
-  const refund = refundBody?.data;
+  // Flutterwave's documented V3 GET /refunds/{id} response is a refund
+  // object at the root. Accept the documented root shape and the standard
+  // {status:"success",data:{...}} envelope, but do not accept an error
+  // envelope or an empty/malformed response.
+  const refund = refundBody?.data && typeof refundBody.data === 'object'
+    ? refundBody.data
+    : refundBody && typeof refundBody === 'object' && !Array.isArray(refundBody)
+      ? refundBody
+      : null;
+  const refundEnvelopeValid = refundBody?.data
+    ? refundBody.status === 'success'
+    : refund !== null;
   const finalStatuses = new Set([
     'completed-bank-transfer', 'completed-momo', 'completed-mpgs',
     'completed-offline', 'completed-preauth', 'succeeded',
   ]);
   const verifiedRefundAmount = toMinorUnits(refund?.amount_refunded);
   const webhookAmount = toMinorUnits(input.webhook.amount);
-  if (refundBody?.status !== 'success' || !refund || refund.id !== input.webhook.refundId ||
+  if (!refundEnvelopeValid || !refund || refund.id !== input.webhook.refundId ||
       refund.transaction_id !== input.webhook.transactionId ||
       !finalStatuses.has(refund.status) || verifiedRefundAmount === null ||
       verifiedRefundAmount !== webhookAmount ||
@@ -184,7 +201,10 @@ export async function verifyFlutterwaveRefund(input: {
     throw new Error(`Flutterwave original transaction verification returned HTTP ${transactionResponse.status}.`);
   }
   const transactionBody: any = await transactionResponse.json();
-  const transaction = transactionBody?.data;
+  // Transaction verification follows Flutterwave's documented standard
+  // success/data envelope; unlike the V3 refund GET endpoint, do not accept
+  // a root-level transaction object here.
+  const transaction = transactionBody?.status === 'success' ? transactionBody.data : null;
   const currency = transaction?.currency;
   const originalAmountMinor = toMinorUnits(transaction?.amount);
   if (transactionBody?.status !== 'success' || !transaction ||
