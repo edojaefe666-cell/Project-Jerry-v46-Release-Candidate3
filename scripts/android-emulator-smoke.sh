@@ -158,7 +158,8 @@ run_instrumentation_class com.projectjerry.android.ui.MainActivitySmokeTest
 run_instrumentation_class com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest
 run_instrumentation_class com.projectjerry.android.security.DeviceSigningKeyStoreTest
 run_instrumentation_class com.projectjerry.android.security.AndroidKeystoreEmergencyStopReplayGuardTest
-run_instrumentation_class com.projectjerry.android.security.EmergencyStopControllerTest
+# EmergencyStopControllerTest is a JVM unit test and already ran in :app:testDebugUnitTest.
+# It is intentionally not invoked through AndroidJUnitRunner.
 
 # Do not use am start -W here: on API 29 it can report Status: timeout
 # while the Activity is still starting, even though the instrumentation runner
