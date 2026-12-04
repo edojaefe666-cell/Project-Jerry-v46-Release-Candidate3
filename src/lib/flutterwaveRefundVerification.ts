@@ -49,7 +49,10 @@ export function verifyFlutterwaveWebhookSignature(
 }
 
 function positiveSafeId(value: unknown): number | null {
-  return Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : null;
+  const parsed = typeof value === 'string' && /^[1-9][0-9]{0,14}$/.test(value)
+    ? Number(value)
+    : value;
+  return Number.isSafeInteger(parsed) && Number(parsed) > 0 ? Number(parsed) : null;
 }
 
 function decimalText(value: unknown): string | null {
@@ -110,7 +113,7 @@ export function parseFlutterwaveCompletedRefund(
   const refundId = positiveSafeId(data.id);
   const transactionId = positiveSafeId(isV4 ? data.charge_id : data.TransactionId);
   const amount = decimalText(isV4 ? data.amount_refunded : data.AmountRefunded);
-  if (refundId === null || transactionId === null || amount === null) return null;
+  if (refundId === null || transactionId === null || amount === null || toMinorUnits(amount) === null) return null;
 
   const rawReference = isV4 ? data.flw_ref : data.FlwRef;
   const refundReference = rawReference == null
