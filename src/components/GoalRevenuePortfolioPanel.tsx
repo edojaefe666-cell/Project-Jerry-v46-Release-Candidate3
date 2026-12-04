@@ -111,7 +111,7 @@ export function GoalRevenuePortfolioPanel(props: {
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
-      apiFetch('/api/wallet/paystack-refund-review', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/payments/paystack/refunds/review', { method: 'GET', cache: 'no-store' }),
     ]);
     const [portfolioPayload, attributionPayload, providerPayload, refundPayload] = await Promise.all([
       portfolioResponse.json().catch(() => ({})),
@@ -129,8 +129,8 @@ export function GoalRevenuePortfolioPanel(props: {
     setAttributions(attributionPayload.attributions as Attribution[]);
     if (!providerResponse.ok || !Array.isArray(providerPayload.events)) throw new Error(providerPayload.error || 'Provider receipts are unavailable.');
     setProviderEvents(providerPayload.events as ProviderReceipt[]);
-    if (!refundResponse.ok || !Array.isArray(refundPayload.refunds)) throw new Error(refundPayload.error || 'Paystack refund review is unavailable.');
-    setRefundReviews(refundPayload.refunds as PaystackRefundReviewItem[]);
+    if (!refundResponse.ok || !Array.isArray(refundPayload.items)) throw new Error(refundPayload.error || 'Paystack refund review is unavailable.');
+    setRefundReviews(refundPayload.items as PaystackRefundReviewItem[]);
   }, []);
 
   useEffect(() => {
@@ -176,12 +176,12 @@ export function GoalRevenuePortfolioPanel(props: {
     setRefundReviewSavingId(refundEventId);
     setNotice(null);
     try {
-      const response = await apiFetch('/api/wallet/paystack-refund-review/link', {
+      const response = await apiFetch(`/api/payments/paystack/refunds/${encodeURIComponent(refundEventId)}/link`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refundEventId }),
+        body: JSON.stringify({ confirm: 'LINK_VERIFIED_REFUND' }),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.reversal) throw new Error(payload.error || 'Refund reconciliation was rejected.');
+      if (!response.ok || payload.linked !== true || !payload.result) throw new Error(payload.error || 'Refund reconciliation was rejected.');
       setNotice('Verified Paystack refund linked to its original receipt. Net revenue has been reconciled.');
       await refresh();
     } catch (reason) {
