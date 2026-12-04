@@ -81,3 +81,21 @@ test('rejects invalid retry metadata', () => {
     ...retryBase, targetKeyVersion: -1,
   }).reasonCode, 'invalid_retry_metadata');
 });
+
+
+import { isSeoPublishingVaultRotationRecoveryConfirmation } from './seoPublishingVaultRotationAudit.ts';
+
+test('accepts only the exact owner recovery confirmation and no extra fields', () => {
+  assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation({
+    confirmation: 'AUTHORIZE_VAULT_ROTATION_RESUME',
+  }), true);
+  assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation({
+    confirmation: 'AUTHORIZE_VAULT_ROTATION_RESUME',
+    targetKeyVersion: 9,
+  }), false);
+  assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation({
+    confirmation: 'authorize_vault_rotation_resume',
+  }), false);
+  assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation(null), false);
+  assert.equal(isSeoPublishingVaultRotationRecoveryConfirmation([]), false);
+});
