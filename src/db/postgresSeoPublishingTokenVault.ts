@@ -236,6 +236,7 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
       )).limit(1).for('update');
       if (!rotation) throw new Error('Vault rotation was not found for this owner.');
       if (rotation.status !== 'running') {
+        if (recovery) throw new Error('Vault rotation is no longer running; recovery authorization was not applied.');
         return { status: rotation.status as 'completed' | 'failed', processed: 0, verified: 0, cursorReference: rotation.cursorReference };
       }
       if (recovery) {
