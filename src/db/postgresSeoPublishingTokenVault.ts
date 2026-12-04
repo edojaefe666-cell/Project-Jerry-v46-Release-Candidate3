@@ -208,7 +208,12 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
    * Processes a bounded page atomically. Re-running after interruption resumes
    * strictly after the durable cursor; a batch either commits fully or not at all.
    */
-  async processRotationBatch(ownerUid: string, rotationId: string, batchSize = 25): Promise<{
+  async processRotationBatch(
+    ownerUid: string,
+    rotationId: string,
+    batchSize = 25,
+    recovery?: { requiredIdleMs: number; targetKeyVersion: number },
+  ): Promise<{
     status: 'running' | 'completed' | 'failed';
     processed: number;
     verified: number;
@@ -232,6 +237,38 @@ export class PostgresSeoPublishingTokenVault implements SeoPublishingTokenVault 
       if (!rotation) throw new Error('Vault rotation was not found for this owner.');
       if (rotation.status !== 'running') {
         return { status: rotation.status as 'completed' | 'failed', processed: 0, verified: 0, cursorReference: rotation.cursorReference };
+      }
+      if (recovery) {
+        if (!Number.isSafeInteger(recovery.requiredIdleMs) || recovery.requiredIdleMs < 120_000 ||
+            !Number.isSafeInteger(recovery.targetKeyVersion) || recovery.targetKeyVersion < 1 ||
+            rotation.toKeyVersion !== recovery.targetKeyVersion ||
+            Date.now() < rotation.updatedAt.getTime() ||
+            Date.now() - rotation.updatedAt.getTime() < recovery.requiredIdleMs ||
+            !this.keyring.keys.has(rotation.toKeyVersion)) {
+          throw new Error('Vault rotation recovery is no longer eligible; re-check owner authorization and original target key availability.');
+        }
+        const authorizedAt = new Date();
+        await tx.insert(seoPublishingVaultRotationEvents).values([
+          {
+            id: randomUUID(), rotationId, userId: user.id, ownerUid,
+            eventType: 'retry_authorized',
+            details: {
+              targetKeyVersion: rotation.toKeyVersion,
+              requiredIdleMs: recovery.requiredIdleMs,
+              boundedBatchSize: batchSize,
+            },
+            createdAt: authorizedAt,
+          },
+          {
+            id: randomUUID(), rotationId, userId: user.id, ownerUid,
+            eventType: 'rotation_resumed',
+            details: {
+              targetKeyVersion: rotation.toKeyVersion,
+              boundedBatchSize: batchSize,
+            },
+            createdAt: authorizedAt,
+          },
+        ]);
       }
       const records = await tx.select().from(seoPublishingTokenVaultRecords).where(and(
         eq(seoPublishingTokenVaultRecords.userId, user.id),
