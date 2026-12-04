@@ -82,3 +82,15 @@ export function assessSeoPublishingVaultRotationRetry(
   }
   return { eligible: true, reasonCode: 'eligible', targetKeyVersion: input.targetKeyVersion };
 }
+
+
+/**
+ * Recovery requests accept exactly one explicit confirmation field. Keeping
+ * this check pure makes the allowlist independently regression-testable.
+ */
+export function isSeoPublishingVaultRotationRecoveryConfirmation(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const body = value as Record<string, unknown>;
+  return Object.keys(body).length === 1 &&
+    body.confirmation === 'AUTHORIZE_VAULT_ROTATION_RESUME';
+}
