@@ -101,6 +101,35 @@ test('re-fetches refund and original transaction and returns exact USD minor uni
   });
 });
 
+
+test('accepts Flutterwave V3 refund API root response documented by the provider', async () => {
+  const webhook = parseFlutterwaveCompletedRefund(body)!;
+  const verified = await verifyFlutterwaveRefund({
+    webhook, secretKey: 'FLWSECK_TEST_secret',
+    fetchImpl: async url => String(url).includes('/refunds/')
+      ? new Response(JSON.stringify({
+          id: 89074, amount_refunded: 50, status: 'completed-mpgs',
+          flw_ref: 'FLW-REFUND-123', transaction_id: 8784082,
+        }), { status: 200 })
+      : new Response(JSON.stringify({ status: 'success', data: {
+          id: 8784082, tx_ref: 'JERRY-TX-1', amount: 100, currency: 'USD', status: 'successful',
+        }}), { status: 200 }),
+  });
+  assert.equal(verified.amountMinor, '5000');
+  assert.equal(verified.transactionReference, 'JERRY-TX-1');
+});
+
+test('does not send V4 refund events through the V3 numeric-ID API adapter', async () => {
+  const webhook = parseFlutterwaveCompletedRefund(Buffer.from(JSON.stringify({
+    type: 'refund.completed',
+    data: { id: '89074', amount_refunded: '50.00', status: 'succeeded', charge_id: '8784082' },
+  })))!;
+  await assert.rejects(
+    () => verifyFlutterwaveRefund({ webhook, secretKey: 'FLWSECK_TEST_secret' }),
+    /V4 OAuth API adapter/,
+  );
+});
+
 test('keeps NGN refunds identified as NGN for pending-only downstream treatment', async () => {
   const webhook = parseFlutterwaveCompletedRefund(body)!;
   const verified = await verifyFlutterwaveRefund({
