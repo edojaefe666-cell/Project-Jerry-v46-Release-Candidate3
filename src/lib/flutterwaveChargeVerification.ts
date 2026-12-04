@@ -1,5 +1,3 @@
-import type { FlutterwaveWebhookSignatureMode } from './flutterwaveRefundVerification.ts';
-
 export interface FlutterwaveChargeWebhook {
   version: 'v3';
   event: 'charge.completed';
