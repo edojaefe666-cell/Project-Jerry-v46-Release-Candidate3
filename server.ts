@@ -91,7 +91,7 @@ import {
 import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
 import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
 import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
-import { assessSeoPublishingVaultRotationRetry } from './src/lib/seoPublishingVaultRotationAudit.ts';
+import { assessSeoPublishingVaultRotationRetry, isSeoPublishingVaultRotationRecoveryConfirmation } from './src/lib/seoPublishingVaultRotationAudit.ts';
 import { PostgresSeoPublishingTokenVault } from './src/db/postgresSeoPublishingTokenVault.ts';
 import { parseSeoPublishingVaultKeyring } from './src/lib/seoPublishingTokenVaultKeyring.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
@@ -2244,10 +2244,7 @@ async function startServer() {
       res.status(401).json({ error: 'Recent owner reauthentication is required before vault rotation recovery.' });
       return;
     }
-    const body = req.body as Record<string, unknown> | undefined;
-    if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).length !== 1 ||
-        body.confirmation !== 'AUTHORIZE_VAULT_ROTATION_RESUME') {
+    if (!isSeoPublishingVaultRotationRecoveryConfirmation(req.body)) {
       res.status(400).json({ error: 'The exact AUTHORIZE_VAULT_ROTATION_RESUME confirmation is required.' });
       return;
     }
