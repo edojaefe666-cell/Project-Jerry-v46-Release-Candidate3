@@ -139,7 +139,7 @@ export function GoalRevenuePortfolioPanel(props: {
       apiFetch('/api/jerry/goal-revenue-portfolio', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
-      apiFetch('/api/wallet/paystack-refund-review', { method: 'GET', cache: 'no-store' }),
+      apiFetch('/api/payments/paystack/refunds/review', { method: 'GET', cache: 'no-store' }),
     ]).then(async ([portfolioResponse, attributionResponse, providerResponse, refundResponse]) => {
       const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
         portfolioResponse.json().catch(() => ({})),
@@ -156,14 +156,14 @@ export function GoalRevenuePortfolioPanel(props: {
       if (!providerResponse.ok || !Array.isArray(providerPayload.events)) {
         throw new Error(providerPayload.error || 'Provider receipts are unavailable.');
       }
-      if (!refundResponse.ok || !Array.isArray(refundPayload.refunds)) {
+      if (!refundResponse.ok || !Array.isArray(refundPayload.items)) {
         throw new Error(refundPayload.error || 'Paystack refund review is unavailable.');
       }
       if (current) {
         setData(portfolioPayload.portfolio as GoalRevenuePortfolioResponse['portfolio']);
         setAttributions(attributionPayload.attributions as Attribution[]);
         setProviderEvents(providerPayload.events as ProviderReceipt[]);
-        setRefundReviews(refundPayload.refunds as PaystackRefundReviewItem[]);
+        setRefundReviews(refundPayload.items as PaystackRefundReviewItem[]);
       }
     }).catch(reason => {
       if (current) setError(reason instanceof Error ? reason.message : 'Portfolio unavailable.');
