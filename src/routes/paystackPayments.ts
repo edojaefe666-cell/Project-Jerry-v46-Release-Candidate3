@@ -189,8 +189,16 @@ paystackPaymentsRouter.post('/webhook', async (req, res) => {
         currency: refund.currency,
         secretKey,
       });
-      await recordVerifiedPaystackRefund({ refund: verified, signatureKeyId: keyId });
-      await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
+      const recorded = await recordVerifiedPaystackRefund({ refund: verified, signatureKeyId: keyId });
+      if (recorded.linkRequiresOwnerReview) {
+        await finishPaystackWebhookReceipt({
+          inboxId: inbox.inboxId,
+          status: 'rejected',
+          rejectionCode: 'refund_link_requires_owner_review',
+        });
+      } else {
+        await finishPaystackWebhookReceipt({ inboxId: inbox.inboxId, status: 'processed' });
+      }
       res.sendStatus(200);
     } catch {
       // Leave the inbox event retryable. No ledger fact is written unless the
