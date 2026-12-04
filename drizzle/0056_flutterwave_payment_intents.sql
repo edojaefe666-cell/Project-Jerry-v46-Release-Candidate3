@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS jerry_flutterwave_payment_intents (
     (status = 'settled' AND settled_at IS NOT NULL) OR
     (status <> 'settled' AND settled_at IS NULL)
   ),
-  CONSTRAINT jerry_flutterwave_intent_owner_id_unique UNIQUE (user_id,id)
+  CONSTRAINT jerry_flutterwave_intent_owner_id_unique UNIQUE (user_id,id),
+  CONSTRAINT jerry_flutterwave_intent_owner_tx_ref_unique UNIQUE (user_id,tx_ref)
 );
 
 CREATE INDEX IF NOT EXISTS jerry_flutterwave_intents_owner_created
