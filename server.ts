@@ -114,7 +114,6 @@ import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/le
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
 import { attributeVerifiedBusinessRevenueForUser, listVerifiedBusinessRevenueAttributionsForUser } from './src/db/ledgerRevenueAttribution.ts';
 import { attributeVerifiedBusinessFinancialEventForUser, listVerifiedProviderRevenueEventsForUser } from './src/db/businessEventRevenueAttribution.ts';
-import { listPaystackRefundsForOwnerReview, linkPaystackRefundAfterOwnerReview } from './src/db/paystackRefundReview.ts';
 import { summarizeGoalRevenuePortfolio } from './src/lib/goalRevenuePortfolio.ts';
 import { listSelfDevelopmentProposals } from './src/lib/selfDevelopmentProposal.ts';
 import { and, count, desc, eq, lt, lte, or, sql } from 'drizzle-orm';
@@ -3291,48 +3290,6 @@ async function startServer() {
       }
       console.error('Provider revenue attribution failed:', error);
       res.status(500).json({ error: 'Provider revenue attribution failed.' });
-    }
-  });
-
-  app.get('/api/wallet/paystack-refund-review', requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const refunds = await listPaystackRefundsForOwnerReview({
-        uid: req.user!.uid,
-        email: req.user!.email ?? 'owner@jerry.workspace',
-      });
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
-      res.status(200).json({ refunds, count: refunds.length });
-    } catch (error) {
-      console.error('Paystack refund review listing failed:', error);
-      res.status(500).json({ error: 'Paystack refund review is temporarily unavailable.' });
-    }
-  });
-
-  app.post('/api/wallet/paystack-refund-review/link', requireAuth, async (req: AuthRequest, res) => {
-    const body = req.body as { refundEventId?: unknown };
-    if (!body || typeof body.refundEventId !== 'string' || !body.refundEventId.trim() ||
-        Object.keys(body).some(key => key !== 'refundEventId')) {
-      res.status(400).json({ error: 'A single persisted refund event ID is required.' });
-      return;
-    }
-    try {
-      const reversal = await linkPaystackRefundAfterOwnerReview({
-        uid: req.user!.uid,
-        email: req.user!.email ?? 'owner@jerry.workspace',
-        refundEventId: body.refundEventId,
-      });
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
-      res.status(200).json({ reversal });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '';
-      if (/required|invalid|not found|unique owner-scoped|manual review|cannot exceed|already linked|independently verified|valuation|cannot reverse/i.test(message)) {
-        res.status(422).json({ error: message });
-        return;
-      }
-      console.error('Paystack refund owner review link failed:', error);
-      res.status(500).json({ error: 'Paystack refund could not be reconciled safely.' });
     }
   });
 
