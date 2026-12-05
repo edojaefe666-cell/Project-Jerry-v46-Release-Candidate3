@@ -39,6 +39,7 @@ A free-first, owner-controlled football prediction organiser. It collects predic
 - [x] Parameterized persistence store with owner-scoped reads/writes, immutable one-time settlement, HTTP(S) evidence requirements and bounded history pagination.
 - [x] Framework-neutral authenticated API boundary for prediction writes, settlement writes and owner-scoped history reads; owner UID/verifier are derived from the injected verified principal, never request data.
 - [x] Emergency-stop gate blocks all history writes and fails closed if stop-state lookup is unavailable.
+- [x] API validates pagination before storage access, ignores client-supplied owner IDs on reads, and requires explicit owner confirmation before recording a settlement.
 - [ ] Bind the API boundary to the real application's verified auth/session middleware and HTTP router (not present in the visible source tree).
 - [ ] Apply migration in a disposable test database and run the complete test suite.
 - [ ] Jerry UI screen and local persistence.
