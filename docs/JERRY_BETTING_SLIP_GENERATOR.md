@@ -35,7 +35,10 @@ A free-first, owner-controlled football prediction organiser. It collects predic
 - [x] Date-window filtering, duplicate-record rejection, evidence URL collection and auditable sample counts.
 - [x] Conservative Wilson lower confidence bound (90%, 95% or 99%) alongside observed hit rate.
 - [x] Historical threshold gate requires the minimum sample, Wilson lower bound at/above threshold, and valid evidence URLs.
-- [ ] Owner-scoped durable persistence and result verification.
+- [x] Owner-scoped PostgreSQL migration for prediction and settlement history.
+- [x] Parameterized persistence store with owner-scoped reads/writes, immutable one-time settlement, HTTP(S) evidence requirements and bounded history pagination.
+- [ ] Authenticated API route integration (owner UID must come from verified session, never request/model input).
+- [ ] Apply migration in a disposable test database and run the complete test suite.
 - [ ] Jerry UI screen and local persistence.
 - [ ] Free/manual fixture and odds provider adapter with attribution, update timestamps, caching and rate-limit handling.
 - [ ] Export format tailored to the bookmaker's current selection labels (still manual; no direct booking).
