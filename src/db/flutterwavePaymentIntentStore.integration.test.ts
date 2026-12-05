@@ -49,11 +49,11 @@ test('Flutterwave verified receipts enter the owner ledger exactly once and pres
     assert.ok(usdSettlement.ledgerEventId);
 
     const usdLedger = await pool.query(
-      \`SELECT event_type,status,amount_minor::text,currency,usd_amount_minor::text,
+      `SELECT event_type,status,amount_minor::text,currency,usd_amount_minor::text,
               source,provider_reference,evidence_reference,evidence_sha256,idempotency_key
          FROM jerry_business_financial_events
         WHERE user_id=(SELECT id FROM users WHERE uid=$1)
-          AND idempotency_key=$2\`,
+          AND idempotency_key=$2`,
       [ownerA.uid, 'flutterwave:settlement:' + String(usdCharge.transactionId)],
     );
     assert.equal(usdLedger.rowCount, 1);
@@ -93,10 +93,10 @@ test('Flutterwave verified receipts enter the owner ledger exactly once and pres
     });
     assert.equal(ngnSettlement.duplicate, false);
     const ngnLedger = await pool.query(
-      \`SELECT status,amount_minor::text,currency,usd_amount_minor::text,source
+      `SELECT status,amount_minor::text,currency,usd_amount_minor::text,source
          FROM jerry_business_financial_events
         WHERE user_id=(SELECT id FROM users WHERE uid=$1)
-          AND idempotency_key=$2\`,
+          AND idempotency_key=$2`,
       [ownerA.uid, 'flutterwave:settlement:' + String(ngnCharge.transactionId)],
     );
     assert.equal(ngnLedger.rowCount, 1);
