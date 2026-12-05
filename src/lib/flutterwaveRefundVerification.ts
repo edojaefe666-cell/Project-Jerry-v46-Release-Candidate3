@@ -60,7 +60,7 @@ function decimalText(value: unknown): string | null {
     if (!Number.isFinite(value) || value <= 0) return null;
     value = String(value);
   }
-  if (typeof value !== 'string' || !/^[0-9]{1,18}(?:\\.[0-9]{1,6})?$/.test(value)) return null;
+  if (typeof value !== 'string' || !/^[0-9]{1,18}(?:\.[0-9]{1,6})?$/.test(value)) return null;
   if (!/[1-9]/.test(value)) return null;
   return value;
 }
