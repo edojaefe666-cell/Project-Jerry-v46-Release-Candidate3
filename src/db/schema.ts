@@ -1,4 +1,5 @@
 import { relations } from 'drizzle-orm';
+import type { BitcoinReconciliationEvidence, BitcoinReconciliationState } from '../lib/types.ts';
 import {
   boolean,
   doublePrecision,
@@ -7,6 +8,7 @@ import {
   pgTable,
   serial,
   uniqueIndex,
+  index,
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
@@ -52,11 +54,26 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   confirmationDepth: integer('confirmation_depth'),
   verifiedBlockHeight: integer('verified_block_height'),
   verifiedBlockHash: text('verified_block_hash'),
+  verifiedAmountSats: integer('verified_amount_sats'),
+  verifiedReceivingAddress: text('verified_receiving_address'),
+  reconciliationEvidence: jsonb('reconciliation_evidence').$type<BitcoinReconciliationEvidence | null>(),
+  reconciliationEvidenceFingerprint: text('reconciliation_evidence_fingerprint'),
+  reconciliationObservedEvidenceFingerprint: text('reconciliation_observed_evidence_fingerprint'),
+  reconciliationState: text('reconciliation_state').$type<BitcoinReconciliationState>(),
+  reconciliationPendingSince: text('reconciliation_pending_since'),
   createdAt: timestamp('created_at').defaultNow(),
 }, (table) => ({
   userTxRefUnique: uniqueIndex('ledger_transactions_user_tx_ref_unique').on(table.userId, table.txRef),
 }));
 
+
+export const reconciliationLeases = pgTable('reconciliation_leases', {
+  leaseKey: text('lease_key').primaryKey(),
+  owner: text('owner').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => ({
+  expiresAtIdx: index('reconciliation_leases_expires_at_idx').on(table.expiresAt),
+}));
 
 export const idempotencyKeys = pgTable('idempotency_keys', {
   id: serial('id').primaryKey(),
