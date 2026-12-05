@@ -84,7 +84,8 @@ test('reconciliation eligibility is limited to on-chain Bitcoin Mainnet business
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ network: 'Bitcoin Testnet' })), false);
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ settlementMode: 'verified_ledger' })), false);
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ type: 'incoming' })), false);
-  assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ status: 'pending_approval' })), false);
+  assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ status: 'pending_approval', isVerifiedOnChain: false })), false);
+  assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ status: 'pending_approval', isVerifiedOnChain: true })), true);
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ status: 'reorged', reconciliationState: 'reorged' })), true);
 });
 
