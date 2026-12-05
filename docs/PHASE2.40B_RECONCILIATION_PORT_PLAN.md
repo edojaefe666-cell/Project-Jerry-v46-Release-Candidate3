@@ -62,12 +62,13 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 - [x] Add idempotent migration `0018_bitcoin_reconciliation_lifecycle.sql`.
 - [x] Persist all reconciliation fields in the three existing workspace/ledger synchronization paths.
 - [x] Add pure canonical fingerprint, eligibility, stale-evidence and reversal-candidate policies with unit tests.
+- [x] Add a pure conservative lifecycle decision layer and 12 targeted test cases; execution of the new suite is still pending.
 - [x] Add wallet journal identity regression tests for pending observation, exact-generation reversal and new-cycle reconfirmation.
 - [x] Capture exact satoshis, the single historical receiving address and canonical/observed fingerprints at initial settlement verification; reject split-address payments until their proof model is explicit.
 - [ ] Add PostgreSQL integration coverage proving workspace JSON and ledger columns remain identical through lifecycle transitions and rollback together on persistence failure.
-- [ ] Capture exact sats/address/fingerprint during initial settlement verification.
-- [ ] Port the chain evidence collector and lifecycle state machine into a dedicated service, adapted to current shared authorization/stop and outbox.
-- [ ] Add stale-evidence race, provider outage, missing-address, temporary-unconfirmed, exact-output-mismatch, re-mining and repeated-worker tests.
+- [x] Add a pure conservative lifecycle decision layer for provider outage, missing/unconfirmed transaction, exact-output mismatch, finalized/re-mined proof, and post-reversal reconfirmation. It makes decisions only; it does not write financial state or journal entries.
+- [ ] Port the live chain evidence collector and apply lifecycle decisions through a dedicated service adapted to current shared authorization/stop and outbox.
+- [ ] Add PostgreSQL-backed stale-evidence race, provider outage, missing-address, temporary-unconfirmed, exact-output-mismatch, re-mining and repeated-worker integration tests.
 - [ ] Add owner-scoped PostgreSQL lease acquisition, heartbeat, loss handling and release; no global all-users sweep.
 - [ ] Add a scheduled worker only after the service and integration tests are green.
 - [ ] Run frozen install, TypeScript check, complete tests, PostgreSQL integration suite and Android CI.
@@ -75,7 +76,7 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 
 ## Verification and safety status
 
-- The six pure policy tests passed locally under Node.js 22.16.0 with TypeScript type stripping (6 passed, 0 failed).
+- The original six pure policy tests passed locally under Node.js 22.16.0 before the latest lifecycle changes. The new lifecycle suite adds 12 tests and is included in the release test command, but those 12 tests have **not yet been executed** because GitHub Actions fails before runner allocation. Do not mark them passed until a real test run completes.
 - GitHub Actions attempts on this branch failed before runner allocation and returned no steps/logs. They do not validate or invalidate the code.
 - No PostgreSQL migration has been applied to a production database.
 - No production service, wallet transfer, provider account, secret, or live financial state was accessed or changed.
