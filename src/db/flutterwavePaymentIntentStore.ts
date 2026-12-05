@@ -206,11 +206,16 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
     };
     if (intent.status === 'settled') {
       const existing = await client.query(
-        \`SELECT id,provider_transaction_id FROM jerry_flutterwave_payment_settlements
+        \`SELECT id,provider_transaction_id,tx_ref,amount_minor,currency,evidence_sha256
+           FROM jerry_flutterwave_payment_settlements
           WHERE intent_id=$1\`,
         [intent.id],
       );
-      if (existing.rows[0] && String(existing.rows[0].provider_transaction_id) === String(charge.transactionId)) {
+      if (existing.rows[0] && String(existing.rows[0].provider_transaction_id) === String(charge.transactionId) &&
+          String(existing.rows[0].tx_ref) === txRef &&
+          String(existing.rows[0].amount_minor) === charge.amountMinor &&
+          existing.rows[0].currency === charge.currency &&
+          String(existing.rows[0].evidence_sha256) === evidenceSha256) {
         return { settlementId: String(existing.rows[0].id), intentId: intent.id, duplicate: true };
       }
       throw new Error('Intent is already settled or inconsistent with another provider transaction.');
