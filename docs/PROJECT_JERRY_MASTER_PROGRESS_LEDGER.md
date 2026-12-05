@@ -84,15 +84,18 @@ Changes committed on the continuation branch:
 - Corrected decimal amount regex escaping in flutterwaveChargeVerification.ts and flutterwaveRefundVerification.ts.
 - Added provider transaction ID to verified charge facts and test fixtures.
 
-Latest implementation commit: 15545727346933f797c85f85f7b469b2bffad6f8. This includes immutable settlement replay-fact comparison and SQL template-literal correction. Current ledger content is carried on this branch.
+Latest implementation/test commit: 2ee10d2f144deaaaed831d813b13305b86113ddd. This includes immutable settlement replay-fact comparison, SQL template-literal corrections, USD/NGN financial-ledger recording, a disposable-PostgreSQL integration test and its CI workflow gate.
 
 Status:
 - [x] Source files and route mount committed on an isolated branch; PR #40 remains unchanged.
+- [~] Verified settlement now writes an append-only owner financial event in the same transaction: USD becomes verified USD receipt; NGN remains pending with no USD valuation. Replay requires matching settlement and ledger evidence.
+- [~] Added a PostgreSQL integration test covering owner isolation, USD ledger posting, NGN pending treatment and replay consistency; CI workflow now invokes it against the disposable PostgreSQL service.
 - [~] Static review of owner UID source, raw-body capture, V3 verif-hash, independent V3 transaction re-fetch, exact reference/amount/currency matching, expiry and transaction-scoped persistence completed.
-- [!] CI jobs for the new branch failed before running any step (runner_id=0, steps=[]). No test/build result is claimed.
+- [!] Latest CI run for commit 2ee10d2f144deaaaed831d813b13305b86113ddd failed before running any step (runner_id=0, steps=[]). Rerun attempt also failed before steps. No test/build result is claimed; runner provisioning or repository Actions availability needs investigation.
 - [ ] Add/verify database integration tests for owner isolation, duplicate transaction IDs, event-key payload-digest collision, concurrent settlement and rollback.
 - [ ] Verify migration 0056 against disposable PostgreSQL and schema checksum.
-- [ ] Verify ledger/revenue reporting integration. Settlement evidence table alone does not prove verified revenue is reflected in the business ledger.
+- [~] Implemented owner-scoped financial-ledger event insertion with currency-specific status and idempotency; independent database integration verification is still blocked by unavailable GitHub runner.
+- [ ] Verify the authoritative wealth-ledger summary includes Flutterwave USD receipts and excludes pending NGN receipts after migrations are applied.
 - [ ] Add owner-bound refund persistence/review, cumulative refund limits and reversal-aware ledger integration.
 - [ ] Keep V4 on a separate OAuth/signature/API adapter.
 - [!] Do not apply migrations to production, activate live webhooks, create real charges, move money or deploy paid infrastructure without explicit scoped approval.
@@ -209,8 +212,8 @@ GSC status:
 - Dropbox folder listing: completed, 90 immediate entries, no additional page.
 - Dropbox content extraction: Phase 2.40B archive, December 5 continuation ZIP, Jerry Operational Intelligence v0.1.0 ZIP, Global Sales Command v0.1 ZIP.
 - GitHub repository visibility and PR states: live API reads completed.
-- Flutterwave branch source commits: completed through 15545727346933f797c85f85f7b469b2bffad6f8.
-- CI on the Flutterwave branch: failed before steps due to no runner assignment; no source-level pass/fail conclusion.
+- Flutterwave branch source commits: completed through 2ee10d2f144deaaaed831d813b13305b86113ddd.
+- CI on the Flutterwave branch: latest run 47571281081 failed before steps with runner_id=0; rerun attempt also failed before steps. No source-level pass/fail conclusion.
 - PR #40 latest known CI/Android runs: failed before steps due to no runner assignment.
 - PR #45 earlier verification: successful on commit 1937b623e8e22c08ac1c4b20e4cb04fab4d3e7e4; current head is newer and not freshly verified.
 - No database migration was applied, no live provider was contacted for a charge, no money moved, no production deployment occurred, and no PR was merged in this continuation.
