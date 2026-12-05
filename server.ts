@@ -1732,10 +1732,15 @@ async function startServer() {
             if (!latest || latest.txHash?.toLowerCase() !== cleanHash) {
               throw new Error('Transaction changed during reconciliation; retry with a fresh request.');
             }
-            if (latest.verifiedAmountSats !== existing.verifiedAmountSats ||
+            if (latest.status !== existing.status ||
+                latest.journalCycle !== existing.journalCycle ||
+                latest.verifiedBlockHash !== existing.verifiedBlockHash ||
+                latest.verifiedBlockHeight !== existing.verifiedBlockHeight ||
+                latest.verifiedAmountSats !== existing.verifiedAmountSats ||
                 latest.verifiedReceivingAddress !== existing.verifiedReceivingAddress ||
-                latest.reconciliationEvidenceFingerprint !== existing.reconciliationEvidenceFingerprint) {
-              throw new Error('Canonical settlement evidence changed during reconciliation; stale observation was rejected.');
+                latest.reconciliationEvidenceFingerprint !== existing.reconciliationEvidenceFingerprint ||
+                latest.reconciliationObservedEvidenceFingerprint !== existing.reconciliationObservedEvidenceFingerprint) {
+              throw new Error('Settlement or journal generation changed during reconciliation; stale observation was rejected.');
             }
             const latestApproval = latest.approvalId
               ? (state.approvals ?? []).find((item) => item.id === latest.approvalId)
