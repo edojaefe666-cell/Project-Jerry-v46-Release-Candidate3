@@ -256,3 +256,20 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] The seven lease tests have not yet been executed. They require the GitHub runner to become available.
 - [ ] Add real PostgreSQL concurrency/expiry integration tests; fake-query tests do not prove database locking behavior.
 - [ ] Build the owner-only scheduled worker only after the lifecycle service, shared stop integration, and PostgreSQL integration gates pass.
+
+
+## 17. Reconciliation endpoint safety integration — 2026-12-06 (WAT)
+
+- [x] Replaced the old `reconcile-tx` behavior that could mark a transaction `reorged` merely because it disappeared or its block changed.
+- [x] The owner-requested endpoint now fetches transaction outputs, transaction status and chain tip, and validates the exact historical satoshi total at the original receiving address.
+- [x] Added a separate exact-satoshi validator so reconciliation never converts stored satoshis back through a BTC floating-point amount.
+- [x] Provider outages/inconsistent API responses return without durable state changes; a transaction missing from both Blockstream transaction endpoints moves only the chain evidence lifecycle to pending.
+- [x] Temporary unconfirmation and exact-output mismatch preserve the original financial status, original verified block proof and journal generation. Exact-output mismatch is flagged for reversal review; this endpoint does not automatically reverse money.
+- [x] Stale chain observations are rejected if transaction status, journal cycle, original block, exact amount/address or canonical/observed fingerprint changed during the external lookup.
+- [x] Reconfirmation of a previously reorged transaction requires the original posted journal generation (all matching originals) to have a linked posted reversal and owner approval still approved before a new cycle can be created.
+- [x] Confirmed transactions without a matching approved settlement record fail closed; journal dispatch is gated on owner approval.
+- [x] Corrected exact satoshi storage to PostgreSQL `bigint` / Drizzle 64-bit bigint. A 32-bit SQL integer would overflow for valid Bitcoin satoshi amounts.
+- [ ] Latest endpoint, route and bigint changes have not passed TypeScript/build/release verification. GitHub Actions still fails before producing step logs; run #47582248992 has no job-step evidence.
+- [ ] Run all 14 lifecycle, seven lease and three new exact-satoshi tests, plus the complete release suite when a runner is available.
+- [ ] Add real PostgreSQL integration tests for lease contention/expiry, journal reversal linkage, workspace/ledger consistency and rollback.
+- [ ] Build the autonomous scheduled reconciliation worker only after the above gates pass. No scheduler has been enabled.
