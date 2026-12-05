@@ -72,7 +72,7 @@ test('settlement verifier and owner are both server-derived', async () => {
     body: {
       action: 'settle-prediction', id: 's2', predictionId: 'p1',
       result: 'win', settledAt: '2026-12-05T10:00:00Z',
-      evidenceUrls: ['https://official.example/result'],
+      evidenceUrls: ['https://official.example/result'], ownerConfirmed: true,
     },
   }, dependencies);
   assert.equal(accepted.status, 201);
@@ -147,6 +147,20 @@ test('rejects invalid history pagination without reading storage', async () => {
   const { dependencies, calls } = setup();
   const response = await handleBettingHistoryRequest({
     method: 'GET', query: { limit: '501' },
+  }, dependencies);
+  assert.equal(response.status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test('requires explicit owner confirmation before settlement', async () => {
+  const { dependencies, calls } = setup();
+  const response = await handleBettingHistoryRequest({
+    method: 'POST',
+    body: {
+      action: 'settle-prediction', id: 's3', predictionId: 'p1',
+      result: 'win', settledAt: '2026-12-05T10:00:00Z',
+      evidenceUrls: ['https://official.example/result'], ownerConfirmed: false,
+    },
   }, dependencies);
   assert.equal(response.status, 400);
   assert.equal(calls.length, 0);
