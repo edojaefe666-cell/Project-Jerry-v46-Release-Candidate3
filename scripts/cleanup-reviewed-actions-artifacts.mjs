@@ -96,7 +96,7 @@ async function main() {
   const rl = readline.createInterface({ input: stdin, output: stdout });
   const answer = await rl.question(`Type DELETE ${deletions.length} to remove only these obsolete debug APK artifacts: `);
   rl.close();
-  if (answer !== `DELETE ${deletions.length}`) {
+  if (answer.trim() !== `DELETE ${deletions.length}`) {
     throw new Error("Confirmation did not match; no deletion performed.");
   }
 
