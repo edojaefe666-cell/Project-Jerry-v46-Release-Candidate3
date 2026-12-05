@@ -190,3 +190,22 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Real Firebase/provider integration against owner-configured secrets and live service boundaries remains separately unverified.
 
 **Interpretation:** the newer feature branch has a much healthier full-source release gate than the older ZIP inspection report. Preserve and reconcile that newer branch history rather than rebuilding from the older archive.
+
+
+## 13. Source-lineage reconciliation and Phase 2.40B port — 2026-12-05
+
+- [x] Inspected Dropbox Step 7 Verification v10 and Phase 2.40B archives directly from `PROJECT_JERRY_MASTER_ARCHIVES`.
+- [x] Confirmed Step 7 v10 contains 74 extracted project/source/document entries; Phase 2.40B contains 81.
+- [x] Read the canonical `RECONCILIATION_REGISTER.md` from PR #2. It explicitly designates `v46-verification-progress` as the canonical working line and states that `main` and that line have no common Git ancestor. No force merge or archive overwrite is allowed.
+- [x] Confirmed GitHub `main` is a 27-entry archive-holder line with the corrected release ZIP, while `v46-verification-progress` is a 157-entry full source tree and PR #2's owner-security branch is a 276-entry full source tree. Keep source lineages distinct until file/hash provenance is reconciled.
+- [x] Inspected PR #2 (`reconcile/jerry-owner-only-auth`): owner UID allowlist/fail-closed production auth, task completion HTTP 501 without a real adapter, exact scoped approval, emergency stop, double-entry journal/outbox and task execution controls are present in that branch. PR #2 is draft, stacked on `v46-verification-progress`, and not deployed.
+- [x] Compared Dropbox Phase 2.40B with PR #2's current source. The newer branch has journal/outbox and some manual reorg checks, but lacks Phase 2.40B's exact verified satoshis, historical receiving address, canonical/observed fingerprints, independent reconciliation lifecycle, pending-since evidence and PostgreSQL reconciliation lease.
+- [x] Created stacked PR #55, `Phase 2.40B: add Bitcoin reconciliation lifecycle persistence`, based on PR #2. It adds the typed fields, schema/migration `0018`, all three ledger persistence mappings, pure evidence policy and six tests, plus a port plan. PR #55 is draft and intentionally not mergeable until its parent integration chain is resolved.
+- [x] Ran the six new pure policy tests locally under Node.js 22.16.0: 6 passed, 0 failed.
+- [ ] GitHub CI for PR #55 is not yet verified: run #47580938992 failed before runner allocation, returned no steps and has no logs. Do not interpret this as a source/test failure or as a known quota cause.
+- [ ] Complete PostgreSQL integration tests for workspace/ledger lifecycle persistence and rollback.
+- [ ] Port the Phase 2.40B chain evidence collector and conservative lifecycle state machine into a dedicated service adapted to current journal/outbox and emergency-stop controls.
+- [ ] Add owner-only scheduled worker with PostgreSQL lease; do not enumerate every database UID.
+- [ ] Reconcile PR #2 and PR #55 into the official release line only through the source-provenance process; do not force-merge the unrelated histories.
+
+**Conflict resolution:** Phase 2.40B contains an earlier 24-hour grace-period note, but its later Phase 2.39 safety note states that disappearance/timeout alone must not cause automatic reversal. The later, more conservative rule is adopted. Provider uncertainty and missing historical proof remain evidence-only/manual-review states.
