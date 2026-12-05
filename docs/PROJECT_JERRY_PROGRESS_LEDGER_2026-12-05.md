@@ -231,3 +231,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] Updated PR #55 description and port plan with the key compatibility rule: preserve `verifiedBlockHash`/journal generation through pending/reorg states; use observed evidence separately; do not duplicate journal credits on re-mining.
 - [ ] GitHub Actions run #47581355307 and parallel attempts failed before job steps/runner allocation; no logs were available. CI and PostgreSQL migration/integration remain unverified.
 - [ ] Next code step: implement the reconciliation evidence collector as a dedicated service with injected chain client and deterministic transition tests; only then wire the owner-scoped lease/worker and shared stop.
+
+
+## 15. Conservative Bitcoin lifecycle decision layer — 2026-12-05
+
+- [x] Added `src/lib/bitcoinReconciliationLifecycle.ts`, a pure decision layer; it does not write to PostgreSQL, change balances, or post/reverse journal entries.
+- [x] Added explicit decisions for provider outage (preserve existing state), temporary disappearance/unconfirmation (mark chain lifecycle pending only), exact-output mismatch (flag for separate reversal preflight), fully evidenced finalized/re-mined output, and reconfirmation after a previously completed reversal (increment next journal cycle).
+- [x] Added 12 focused lifecycle test cases and included the suite in the `package.json` release test command.
+- [x] Updated the Phase 2.40B port plan and PR #55 description to distinguish implemented pure decisions from the not-yet-built live collector/worker.
+- [ ] The 12 new lifecycle tests have not yet run. GitHub Actions run #47581519751 failed before producing job-step logs; no source-test result can be inferred.
+- [ ] Implement the live chain evidence collector and apply decisions through owner-scoped atomic workspace/ledger persistence, shared emergency stop and wallet journal outbox.
+- [ ] Add PostgreSQL integration tests for lifecycle state/ledger consistency, stale evidence, concurrency and rollback.
+- [ ] Implement and test owner-scoped PostgreSQL lease heartbeat/release and the scheduled worker.
+- [ ] Keep PR #55 draft and unmerged until complete release verification and source-lineage integration are resolved.
