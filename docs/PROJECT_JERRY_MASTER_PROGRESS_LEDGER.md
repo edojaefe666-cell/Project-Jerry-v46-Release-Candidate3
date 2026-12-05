@@ -84,7 +84,7 @@ Changes committed on the continuation branch:
 - Corrected decimal amount regex escaping in flutterwaveChargeVerification.ts and flutterwaveRefundVerification.ts.
 - Added provider transaction ID to verified charge facts and test fixtures.
 
-Latest implementation commit: d694f2e40e83821527430cdb85aaa0951ece1c2c. Ledger commit and current branch head: b8826a4b21156948f85bb8a88500e992ef2e6ec9.
+Latest implementation commit: 15545727346933f797c85f85f7b469b2bffad6f8. This includes immutable settlement replay-fact comparison and SQL template-literal correction. Current ledger content is carried on this branch.
 
 Status:
 - [x] Source files and route mount committed on an isolated branch; PR #40 remains unchanged.
@@ -209,7 +209,7 @@ GSC status:
 - Dropbox folder listing: completed, 90 immediate entries, no additional page.
 - Dropbox content extraction: Phase 2.40B archive, December 5 continuation ZIP, Jerry Operational Intelligence v0.1.0 ZIP, Global Sales Command v0.1 ZIP.
 - GitHub repository visibility and PR states: live API reads completed.
-- Flutterwave branch source commits: completed through d694f2e40e83821527430cdb85aaa0951ece1c2c.
+- Flutterwave branch source commits: completed through 15545727346933f797c85f85f7b469b2bffad6f8.
 - CI on the Flutterwave branch: failed before steps due to no runner assignment; no source-level pass/fail conclusion.
 - PR #40 latest known CI/Android runs: failed before steps due to no runner assignment.
 - PR #45 earlier verification: successful on commit 1937b623e8e22c08ac1c4b20e4cb04fab4d3e7e4; current head is newer and not freshly verified.
