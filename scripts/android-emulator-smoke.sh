@@ -52,6 +52,9 @@ wait_for_package_manager() {
     package_list="$(adb_safe shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
     if printf '%s\n' "$package_list" | grep -q '^package:' &&
        adb_safe shell pm path android >/dev/null 2>&1 &&
+       adb_safe shell service check settings 2>&1 | grep -q 'found' &&
+       adb_safe shell service check activity 2>&1 | grep -q 'found' &&
+       adb_safe shell service check mount 2>&1 | grep -q 'found' &&
        adb_safe shell dumpsys mount >/dev/null 2>&1; then
       stable=$((stable + 1))
       if [[ "$stable" -ge 3 ]]; then
@@ -98,17 +101,18 @@ install_with_retry() {
 
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-# Run each test class separately. A single instrumentation process made the
-# WebView startup test compete with native Keystore tests and obscured which
-# test stalled. Keep strict per-class timeouts and preserve diagnostics.
-run_instrumentation_class() {
-  local class_name="$1" timeout_seconds="$2" label="$3"
+# Run each instrumentation test method in its own process. API 29 emulator
+# system_server can become overloaded during the combined crypto suite; method-
+# level isolation identifies a single slow/failing test without losing results
+# from the remaining native security checks.
+run_instrumentation_test() {
+  local selector="$1" timeout_seconds="$2" label="$3"
   local output_file
   output_file="$(mktemp)"
-  echo "Running Android instrumentation class: $class_name (timeout ${timeout_seconds}s)"
-  if ! timeout --foreground "${timeout_seconds}s" adb shell am instrument -w -e class "$class_name" \
+  echo "Running Android instrumentation test: $selector (timeout ${timeout_seconds}s)"
+  if ! timeout --foreground "${timeout_seconds}s" adb shell am instrument -w -e class "$selector" \
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
-    echo "Instrumentation class failed or timed out: $class_name"
+    echo "Instrumentation test failed or timed out: $selector"
     echo "Focused device diagnostics:"
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
     adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
@@ -118,25 +122,46 @@ run_instrumentation_class() {
     return 1
   fi
   if grep -q 'FAILURES!!!' "$output_file" ||
-     ! grep -Eq '^OK \([0-9]+ tests?\)$' "$output_file"; then
-    echo "Instrumentation class did not report a complete passing JUnit summary: $class_name"
+     ! grep -Eq '^OK ([0-9]+ tests?)$' "$output_file"; then
+    echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$output_file"
     adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
     rm -f "$output_file"
     return 1
   fi
-  echo "Instrumentation class passed: $label"
+  echo "Instrumentation test passed: $label"
   rm -f "$output_file"
 }
 
-run_instrumentation_class \
-  com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest 120 \
-  "device memory exchange keystore"
-run_instrumentation_class \
-  com.projectjerry.android.security.DeviceSigningKeyStoreTest 120 \
-  "device signing keystore"
-run_instrumentation_class \
-  com.projectjerry.android.ui.MainActivitySmokeTest 180 \
+# Device memory exchange / encrypted-memory security: each method is a
+# separately reported test. Never skip a method to make the emulator green.
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#persistsPublicIdentityAcrossStoreInstancesAndDerivesMatchingEcdhSecret' 180 \
+  "memory exchange identity and ECDH"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#isolatesDifferentDeviceAliasesAndDetectsTamperedStoredCiphertext' 180 \
+  "memory exchange alias isolation and tamper detection"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#unwrapsContextBoundEnvelopeAndPersistsOnlyProtectedDataKey' 180 \
+  "context-bound memory-key envelope"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#senderWrapsMemoryKeyForRecipientAndRecipientDecryptsSenderRecord' 180 \
+  "sender-to-recipient encrypted memory"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#ownerHeldRecoverySecretRestoresMemoryKeyOnReplacementDevice' 180 \
+  "owner-held memory recovery"
+
+# Device signing key / owner approval proof tests.
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceSigningKeyStoreTest#createsNonExportableKeyAndSignsChallengeVerifiableByRegisteredPublicKey' 180 \
+  "non-exportable device signing key"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceSigningKeyStoreTest#signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge' 180 \
+  "owner-bound approval challenge"
+
+# Bundled app WebView must render the actual Jerry sign-in shell.
+run_instrumentation_test \
+  'com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29' 240 \
   "bundled Jerry WebView UI"
 
 # Do not use am start -W here: on API 29 Google APIs images the wait-for-launch
