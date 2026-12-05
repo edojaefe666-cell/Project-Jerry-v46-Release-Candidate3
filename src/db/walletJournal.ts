@@ -77,3 +77,36 @@ export async function ensureWalletTransactionJournaled(uid: string, transaction:
   });
   return { action: entry.replayed ? 'already-posted' : 'posted', journalEntryId: entry.id };
 }
+
+
+/**
+ * A new journal credit generation after a reorg is allowed only after the
+ * exact original posted generation has a posted reversal linked by reversal_of.
+ */
+export async function hasPostedReversalForWalletTransaction(
+  uid: string,
+  transaction: WalletTransaction,
+): Promise<boolean> {
+  const identity = getWalletJournalIdentity(transaction);
+  const keys = [`wallet-tx:${transaction.id}:confirmed:${identity}`];
+  if ((transaction.journalCycle ?? 0) === 0) {
+    keys.push(`wallet-tx:${transaction.id}:confirmed`);
+  }
+  const pool = createPool();
+  const result = await pool.query(
+    `SELECT original.id::text
+       FROM journal_entries original
+      WHERE original.user_id = (SELECT id FROM users WHERE uid = $1)
+        AND original.idempotency_key = ANY($2::text[])
+        AND original.status = 'posted'
+        AND EXISTS (
+          SELECT 1 FROM journal_entries reversal
+           WHERE reversal.user_id = original.user_id
+             AND reversal.reversal_of = original.id
+             AND reversal.status = 'posted'
+        )
+      LIMIT 1`,
+    [uid, keys],
+  );
+  return Boolean(result.rowCount);
+}
