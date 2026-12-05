@@ -21,7 +21,7 @@ function decimalToMinorUnits(value: unknown): string | null {
   const text = typeof value === 'number'
     ? (Number.isFinite(value) && value > 0 ? String(value) : '')
     : typeof value === 'string' ? value : '';
-  if (!/^[0-9]{1,18}(?:\\.[0-9]{1,2})?$/.test(text) || !/[1-9]/.test(text)) return null;
+  if (!/^[0-9]{1,18}(?:\.[0-9]{1,2})?$/.test(text) || !/[1-9]/.test(text)) return null;
   const [whole, fraction = ''] = text.split('.');
   try {
     const amount = BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2));
