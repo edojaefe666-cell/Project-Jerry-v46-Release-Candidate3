@@ -94,19 +94,21 @@ export async function hasPostedReversalForWalletTransaction(
   }
   const pool = createPool();
   const result = await pool.query(
-    `SELECT original.id::text
+    `SELECT
+       count(*)::text AS original_count,
+       count(*) FILTER (WHERE EXISTS (
+         SELECT 1 FROM journal_entries reversal
+          WHERE reversal.user_id = original.user_id
+            AND reversal.reversal_of = original.id
+            AND reversal.status = 'posted'
+       ))::text AS reversed_count
        FROM journal_entries original
       WHERE original.user_id = (SELECT id FROM users WHERE uid = $1)
         AND original.idempotency_key = ANY($2::text[])
-        AND original.status = 'posted'
-        AND EXISTS (
-          SELECT 1 FROM journal_entries reversal
-           WHERE reversal.user_id = original.user_id
-             AND reversal.reversal_of = original.id
-             AND reversal.status = 'posted'
-        )
-      LIMIT 1`,
+        AND original.status = 'posted'`,
     [uid, keys],
   );
-  return Boolean(result.rowCount);
+  const originalCount = Number(result.rows[0]?.original_count ?? 0);
+  const reversedCount = Number(result.rows[0]?.reversed_count ?? 0);
+  return originalCount > 0 && originalCount === reversedCount;
 }
