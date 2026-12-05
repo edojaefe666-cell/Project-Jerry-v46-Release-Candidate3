@@ -42,6 +42,19 @@ Its current reconciliation endpoint can mark a transaction `reorged` when finali
 9. **Lease and stop:** use a PostgreSQL lease with heartbeat so only one instance runs the scheduled sweep. All state-changing financial reconciliation must respect the shared execution-control/emergency-stop boundary; never create a side door around the stop.
 10. **No external execution:** reconciliation only observes the public Bitcoin chain and updates internal evidence/ledger state. It does not sign, broadcast or send Bitcoin.
 
+## Journal-generation compatibility (required adaptation)
+
+The current `walletJournalPolicy.ts` builds the journal event identity from `journalCycle` and `verifiedBlockHash`. The older Phase 2.40B code clears block/finality fields on `reorg_pending` and `reorged`, and updates the block hash on re-mining. Copying that behavior would break the current journal generation identity or create a duplicate credit.
+
+Therefore the port must:
+- Preserve the original verified block hash/height, exact sats, receiving address and canonical fingerprint as the original settlement proof while the chain state is pending or reorged. Set `isVerifiedOnChain=false` when current finality is uncertain, but do not erase the original journal identity.
+- Store the latest chain observation in `reconciliationEvidence` and `reconciliationObservedEvidenceFingerprint`; do not overwrite the original canonical proof merely because a transaction was re-mined into a different block.
+- If the same settlement reappears and is final again before any reversal, restore `isVerifiedOnChain=true` while retaining the existing journal generation identity, so the outbox idempotency key does not create a duplicate credit.
+- Only after the original journal generation has been reversed may an independently re-confirmed settlement increment `journalCycle` and establish a new verified block identity for the new credit generation.
+- Keep the reversal event linked to the exact original posted journal entry. Add regression tests for pending → re-mined without duplicate credit, reorged → re-confirmed with exactly one new cycle, and duplicate/out-of-order observations.
+
+Initial settlement recording now obtains exact `receivedSatoshis` from the transaction outputs and persists the single historical receiving address. Payments split across multiple configured receiving addresses are rejected until the evidence model explicitly supports multi-address output sets.
+
 ## Implementation sequence
 
 - [x] Add typed reconciliation lifecycle/evidence fields to `WalletTransaction`.
@@ -49,6 +62,7 @@ Its current reconciliation endpoint can mark a transaction `reorged` when finali
 - [x] Add idempotent migration `0018_bitcoin_reconciliation_lifecycle.sql`.
 - [x] Persist all reconciliation fields in the three existing workspace/ledger synchronization paths.
 - [x] Add pure canonical fingerprint, eligibility, stale-evidence and reversal-candidate policies with unit tests.
+- [x] Capture exact satoshis, the single historical receiving address and canonical/observed fingerprints at initial settlement verification; reject split-address payments until their proof model is explicit.
 - [ ] Add PostgreSQL integration coverage proving workspace JSON and ledger columns remain identical through lifecycle transitions and rollback together on persistence failure.
 - [ ] Capture exact sats/address/fingerprint during initial settlement verification.
 - [ ] Port the chain evidence collector and lifecycle state machine into a dedicated service, adapted to current shared authorization/stop and outbox.
