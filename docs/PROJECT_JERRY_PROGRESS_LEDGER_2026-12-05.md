@@ -244,3 +244,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Add PostgreSQL integration tests for lifecycle state/ledger consistency, stale evidence, concurrency and rollback.
 - [ ] Implement and test owner-scoped PostgreSQL lease heartbeat/release and the scheduled worker.
 - [ ] Keep PR #55 draft and unmerged until complete release verification and source-lineage integration are resolved.
+
+
+## 16. Owner-scoped PostgreSQL reconciliation lease — 2026-12-05
+
+- [x] Added `src/db/reconciliationLease.ts` with PostgreSQL-time lease acquisition, renewal/heartbeat and owner-scoped release.
+- [x] Lease key is derived only from the configured `JERRY_OWNER_UID`; missing configuration returns no lease, so a scheduled sweep cannot silently fall back to enumerating all users.
+- [x] Lease acquisition uses an atomic `INSERT ... ON CONFLICT ... WHERE expired OR same owner` to prevent concurrent instances from both acquiring the same live owner lease.
+- [x] Renewal requires the same instance owner and an unexpired lease; a lost/expired lease cannot be renewed by the stale worker.
+- [x] Added seven lease test cases and included them in the release test command.
+- [ ] The seven lease tests have not yet been executed. They require the GitHub runner to become available.
+- [ ] Add real PostgreSQL concurrency/expiry integration tests; fake-query tests do not prove database locking behavior.
+- [ ] Build the owner-only scheduled worker only after the lifecycle service, shared stop integration, and PostgreSQL integration gates pass.
