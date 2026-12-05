@@ -75,14 +75,15 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 - [ ] Add route-level and PostgreSQL-backed stale-evidence race, provider outage, missing-address, temporary-unconfirmed, exact-output-mismatch, re-mining and repeated-worker integration tests.
 - [x] Add owner-scoped PostgreSQL lease acquisition, renewal/heartbeat and release helpers. They derive scope only from `JERRY_OWNER_UID`; missing owner configuration disables the lease, and no tenant enumeration is used.
 - [x] Add seven lease unit test cases and include them in the release test command; execution is pending until a runner is available.
-- [ ] Add PostgreSQL integration coverage for concurrent acquisition, expiry takeover, renewal after expiry and release after ownership changes.
+- [x] Add an opt-in PostgreSQL integration test for concurrent lease acquisition, expiry takeover, renewal after expiry and owner-safe release; execution is pending a disposable database-enabled CI run.
+- [x] Extend the existing PostgreSQL journal integration test to verify that each confirmation generation is only considered reversed when its own posted reversal is linked by `reversal_of`; execution remains pending.
 - [ ] Add a scheduled worker only after the service and integration tests are green.
 - [ ] Run frozen install, TypeScript check, complete tests, PostgreSQL integration suite and Android CI.
 - [ ] Reconcile this branch into the official release line only through the documented source-lineage process.
 
 ## Verification and safety status
 
-- The original six pure policy tests and six settlement-proof tests passed locally under Node.js 22.16.0 before the lifecycle/lease additions. The lifecycle suite now contains 14 tests and the lease suite contains seven tests; both are included in the release test command but have **not yet been executed** because GitHub Actions fails before runner allocation. The settlement suite now also has three exact-satoshi tests which have not been run. The route refactor and 64-bit migration have not yet passed a full TypeScript/build/integration run. Do not mark them passed until a real test run completes.
+- The original six pure policy tests and six settlement-proof tests passed locally under Node.js 22.16.0 before the lifecycle/lease additions. The lifecycle suite now contains 14 tests and the lease suite contains seven unit tests; an opt-in PostgreSQL lease concurrency test and additional journal-reversal integration assertions have been added. The settlement suite now also has three exact-satoshi tests. These additions are in the release test command but have **not yet been executed** because GitHub Actions fails before runner allocation. The route refactor and 64-bit migration have not yet passed a full TypeScript/build/integration run. Do not mark them passed until a real test run completes.
 - GitHub Actions attempts on this branch failed before runner allocation and returned no steps/logs. They do not validate or invalidate the code.
 - No PostgreSQL migration has been applied to a production database.
 - No production service, wallet transfer, provider account, secret, or live financial state was accessed or changed.
