@@ -176,3 +176,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Restore artifact publishing only after storage quota is available or an owner-approved retention/cleanup strategy is applied.
 
 **Release readiness rule:** passing Vite build and unit tests does not override a failing TypeScript check, skipped tests, missing real Firebase integration evidence, or failed Android instrumentation.
+
+
+## 12. Superseding full-source CI evidence — 2026-12-05
+
+- [x] Inspected successful Jerry CI run #47050440642 on commit `3e96a664ff0211c0c95c99c9903b069ccd3a301f` in branch `fix/android-api29-instrumentation-isolation`.
+- [x] That newer full-source branch completed the release verification command `bun run verify:release`, including dependency-lock consistency, `tsc --noEmit`, Vite production build, and the full declared unit-test command.
+- [x] The same CI run passed dedicated PostgreSQL integration gates for double-entry journal posting, phone-call acceptance permits, durable task repository, task execution ledger, provider execution worker recovery and tenant isolation.
+- [x] Production backend Docker image build passed.
+- [x] This supersedes the earlier archive-inspection typecheck errors for the newer extracted feature-branch source snapshot. The old ZIP report remains valid for that historical archive snapshot; do not generalize its type errors to the newer branch.
+- [ ] This full-source CI run is still on a stacked feature branch, not `main`; integration into the official release line remains pending.
+- [ ] The Android native workflow still fails at emulator instrumentation; a green web/backend CI does not make the Android emulator test green.
+- [ ] Real Firebase/provider integration against owner-configured secrets and live service boundaries remains separately unverified.
+
+**Interpretation:** the newer feature branch has a much healthier full-source release gate than the older ZIP inspection report. Preserve and reconcile that newer branch history rather than rebuilding from the older archive.
