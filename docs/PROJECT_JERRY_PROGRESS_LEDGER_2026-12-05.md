@@ -160,3 +160,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Integrate PR #49 only after its base feature branch and dependencies have been reconciled with main.
 
 **Important correction to earlier diagnosis:** the historical Android run was not simply an emulator that never started. It successfully booted the emulator and installed both APKs; the observed failure was during Keystore instrumentation under API 29 system-service instability.
+
+
+## 11. Release archive verification and confirmed GitHub quota — 2026-12-05
+
+- [x] Retrieved the existing `jerry-release-archive-inspection` artifact from GitHub Actions and inspected its contents locally.
+- [x] Historical source archive SHA-256 recorded by that inspection: `b829f0ccf720c18d86692d3527494c2d8e3eb76b6d7876a00fb1a62250f99ca5`; it matches the source-audit baseline recorded earlier. The inspection report itself is from 2026-12-02, so this is historical evidence for that archive snapshot, not a fresh test of every current branch.
+- [x] Archive inspection report recorded 170 app tests: 168 passed, 0 failed, 2 skipped; PostgreSQL migration/tenant/ordering/rollback integration test: 1 passed.
+- [x] The same archive inspection's `tsc --noEmit` / `bun run lint` log contains multiple TypeScript errors across server.ts, db/users.ts, browserAgent.ts, btcUnits.ts, engineeringControlPlane.ts, jerryEngine.ts, securityStore.ts and auth.test.ts. Therefore the archive is **not typecheck-clean** even though Vite build and the recorded unit tests passed.
+- [x] Confirmed the exact GitHub Actions quota failure from run #47050440661 logs: `Failed to CreateArtifact: Artifact storage quota has been hit. Unable to upload any new artifacts. Usage is recalculated every 6-12 hours.`
+- [x] Identified the quota specifically as **GitHub Actions artifact storage**, not Actions minutes or API request quota. Do not claim other quotas are exhausted without separate evidence.
+- [x] Downloaded and inspected an older Android candidate artifact from run #46885094114. It contains a 61.4 MB debug APK and 58.4 MB unsigned release APK (about 49 MB zipped). This is a prior 2026-12-02 candidate, not a current verified release; do not label it as the latest app.
+- [ ] Obtain owner authorization before deleting old GitHub Actions artifacts to free storage. No artifact was deleted.
+- [ ] Fix the archive's TypeScript type errors and re-run the complete release gate against the exact intended source snapshot.
+- [ ] Restore artifact publishing only after storage quota is available or an owner-approved retention/cleanup strategy is applied.
+
+**Release readiness rule:** passing Vite build and unit tests does not override a failing TypeScript check, skipped tests, missing real Firebase integration evidence, or failed Android instrumentation.
