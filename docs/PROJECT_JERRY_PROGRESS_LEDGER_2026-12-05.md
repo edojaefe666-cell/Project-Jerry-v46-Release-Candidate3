@@ -304,3 +304,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Check GitHub Settings → Billing & licensing → Usage for Actions storage/minutes to confirm the exact quota and whether runner execution is blocked by billing.
 - [ ] Once the owner approves cleanup, preserve the newest required release candidates and delete only reviewed obsolete artifacts. Do not bulk-delete artifacts without owner review.
 - [ ] Re-run the Android and CI workflows after confirming quota/runner availability; no new workflow run has yet verified the trigger change.
+
+
+## 21. Owner-authorized GitHub Actions artifact cleanup — 2026-12-06 (WAT)
+
+- [x] Owner explicitly authorized deletion of reviewed obsolete GitHub Actions artifacts.
+- [x] Re-enumerated the repository's artifacts and isolated a narrow cleanup scope: old `jerry-debug-apk-*` artifacts from `reconcile/jerry-owner-only-auth`, created before 2026-11-28 UTC.
+- [x] Identified 898 matching unexpired debug APK artifacts. Preserve the two newest matching debug APKs and any matching artifact for the branch's current HEAD; current inventory yields 896 deletion candidates.
+- [x] Estimated reclaimable storage for this exact scope: 4,978,067,010 bytes (4.64 GiB).
+- [x] Explicitly excluded all `jerry-android-candidates-*` bundles, release-archive inspection artifacts, all other branches, workflow runs, source code and repository branches.
+- [x] Added guarded script `scripts/cleanup-reviewed-actions-artifacts.mjs` on PR #54. Commit: `fe24defaaeb734d2ab566ea703a7e4dec4b800c2`. It defaults to dry-run; applying requires `--apply`, the exact reviewed candidate count, and typing the matching DELETE confirmation. It rechecks the branch HEAD and inventory and verifies remaining artifacts after deletion.
+- [ ] Actual deletion has NOT yet been executed. The connected GitHub integration supports artifact listing/download but does not expose the GitHub Actions artifact DELETE operation. No artifact has been deleted by this assistant.
+- [ ] Run the guarded script from the authenticated Termux repository checkout to execute the owner-authorized cleanup; inspect the dry-run output first and confirm it reports 896 candidates before applying.
+- [ ] After cleanup, recheck GitHub Actions storage usage and rerun CI/Android verification. Do not claim storage quota recovery until GitHub confirms the new usage figure.
