@@ -291,3 +291,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] Updated `server.ts` on PR #55 branch `reconcile/phase2-40b-lifecycle-persistence`; commit `26f9c7d18beed8606c38721575a715dce67820ff` now requires migration 0018 before returning ready.
 - [ ] The change has not passed TypeScript, build, CI or PostgreSQL verification. Do not treat this as a production-ready deployment.
 - [ ] Re-run readiness and migration integration tests when a working CI runner/database is available.
+
+
+## 20. GitHub Actions artifact accumulation and duplicate Android trigger — 2026-12-06 (WAT)
+
+- [x] Enumerated all 1,138 currently listed repository workflow artifacts across all 12 API pages: 10,796,367,052 bytes (10.05 GiB); all 1,138 were marked unexpired at inspection time.
+- [x] Categorized the retained artifacts: 185 Android candidate bundles (4.90 GiB), 898 debug APK artifacts (4.65 GiB), and 55 release-archive inspection artifacts (0.51 GiB).
+- [x] Found 922 artifacts associated with branch `reconcile/jerry-owner-only-auth` (4.92 GiB). The Android workflow had both a push trigger on that branch and a pull-request trigger, creating a duplicate-trigger path when the branch is also a PR head. This is a likely contributor to excess builds, not proof that it explains all historical artifacts or the current runner allocation failures.
+- [x] Updated `.github/workflows/android-native.yml` on PR #55 so push verification runs on `main`, while pull-request verification remains enabled. Commit: `f1b1bd0d08555d9694ad49b190267eb1ab8616ae`.
+- [x] Existing Android candidate upload retention is 14 days; no existing artifacts were deleted, and no workflow cleanup job was enabled.
+- [ ] Repository-level Actions storage quota and billing usage endpoint could not be read through the available GitHub connection. The 10.05 GiB artifact inventory is strong evidence of storage pressure, but it does not by itself prove which account quota reached 100%.
+- [ ] Check GitHub Settings → Billing & licensing → Usage for Actions storage/minutes to confirm the exact quota and whether runner execution is blocked by billing.
+- [ ] Once the owner approves cleanup, preserve the newest required release candidates and delete only reviewed obsolete artifacts. Do not bulk-delete artifacts without owner review.
+- [ ] Re-run the Android and CI workflows after confirming quota/runner availability; no new workflow run has yet verified the trigger change.
