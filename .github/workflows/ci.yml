@@ -45,6 +45,16 @@ jobs:
           SQL_ADMIN_USER: jerry_test
           SQL_ADMIN_PASSWORD: jerry_test
         run: bun run db:test:push
+      - name: Dedicated PostgreSQL Flutterwave owner intent and financial ledger gate
+        env:
+          NODE_ENV: test
+          JERRY_FLUTTERWAVE_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/flutterwavePaymentIntentStore.integration.test.ts
+
       - name: Dedicated PostgreSQL double-entry journal gate
         env:
           NODE_ENV: test
