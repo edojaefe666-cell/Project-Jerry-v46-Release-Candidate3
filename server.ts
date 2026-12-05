@@ -1814,7 +1814,8 @@ async function startServer() {
           },
         );
         const journal = commandResult.response.transaction.status === 'confirmed' &&
-          commandResult.response.transaction.isVerifiedOnChain
+          commandResult.response.transaction.isVerifiedOnChain &&
+          !commandResult.response.approvalRequired
           ? await ensureWalletTransactionJournaled(uid, commandResult.response.transaction)
           : { action: 'not-eligible' as const };
         return { ...commandResult, journal };
