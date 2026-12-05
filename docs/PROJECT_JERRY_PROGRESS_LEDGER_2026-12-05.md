@@ -142,3 +142,21 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] Results: 4 tests, 4 passed, 0 failed, 0 cancelled, 0 skipped.
 - [x] Confirmed cases: interest normalization/default capital; maximum five non-empty interests; rejection of missing interests/invalid capital before research; zero capital accepted without silent replacement.
 - [ ] Full web app, database, Firebase, native Android build and emulator instrumentation remain unverified. The test output explicitly does not establish these capabilities.
+
+
+## 10. Android native build and emulator investigation — 2026-12-05
+
+- [x] Located existing Android stabilization work in PR #49, branch `fix/android-api29-instrumentation-isolation`; did not create a duplicate Android project.
+- [x] Confirmed PR #49 is stacked on `feature/digital-dominance-oauth-state`, not directly on `main`. It must be integrated in the correct dependency order; do not merge it directly into main while its base remains unmerged.
+- [x] Inspected the Android workflow and previous run #47050440661 logs.
+- [x] Verified the previous Android job completed web UI build, Gradle debug/release APK build, Android unit tests and lint successfully; it also uploaded an Android candidate artifact.
+- [x] Verified the API 29 emulator did boot and both debug and androidTest APKs installed. The failure occurred during runtime instrumentation, not before emulator startup and not during Gradle compilation.
+- [x] Identified the observed failure: `DeviceMemoryExchangeKeyStoreTest` timed out after two test completions. Logs show Settings service unavailable during boot stabilization, ActivityManager/system_server contention and a Google Play Services ANR.
+- [x] Updated PR #49 smoke script to require stable Settings, Activity, Package Manager and mount/storage services; split all five memory-exchange/recovery methods, both device-signing methods and MainActivity WebView smoke into individual instrumentation invocations with explicit timeouts. No test was removed or skipped.
+- [x] Increased API 29 emulator allocation from 2 CPU cores / 2 GB RAM to 4 CPU cores / 3 GB RAM.
+- [ ] Updated Android workflow verification pending: run #47579986965 attempt 2 was re-queued after an initial pre-runner allocation failure; await actual job execution and logs.
+- [ ] Confirm the updated method-level instrumentation harness passes and MainActivity WebView UI is rendered.
+- [ ] Install the resulting signed/unsigned diagnostic APK on the physical Android 10 device and verify first launch, navigation, network handling and app persistence.
+- [ ] Integrate PR #49 only after its base feature branch and dependencies have been reconciled with main.
+
+**Important correction to earlier diagnosis:** the historical Android run was not simply an emulator that never started. It successfully booted the emulator and installed both APKs; the observed failure was during Keystore instrumentation under API 29 system-service instability.
