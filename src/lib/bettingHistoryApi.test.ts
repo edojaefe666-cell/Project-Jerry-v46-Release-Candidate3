@@ -104,3 +104,50 @@ test('rejects unsupported methods and invalid confidence basis', async () => {
   }, dependencies);
   assert.equal(response.status, 400);
 });
+
+test('ignores owner UID supplied in read query and uses authenticated owner only', async () => {
+  const { dependencies, calls } = setup();
+  const response = await handleBettingHistoryRequest({
+    method: 'GET',
+    query: { ownerUid: 'attacker-controlled-owner', limit: '10' },
+  }, dependencies);
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls[0].args, ['verified-owner', 10]);
+});
+
+test('fails closed if emergency-stop state cannot be read', async () => {
+  const { dependencies, calls } = setup({
+    isEmergencyStopped: async () => { throw new Error('stop service unavailable'); },
+  });
+  const response = await handleBettingHistoryRequest({
+    method: 'POST',
+    body: {
+      action: 'record-prediction', id: 'p-fail-closed',
+      eventName: 'Home vs Away', market: '1X2', selection: 'Home',
+      confidenceBasis: 'unverified',
+    },
+  }, dependencies);
+  assert.equal(response.status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test('authentication errors fail closed for all operations', async () => {
+  const { dependencies, calls } = setup({
+    authenticate: async () => { throw new Error('session verifier unavailable'); },
+  });
+  const response = await handleBettingHistoryRequest({
+    method: 'POST',
+    body: { action: 'record-prediction' },
+  }, dependencies);
+  assert.equal(response.status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test('rejects invalid history pagination without reading storage', async () => {
+  const { dependencies, calls } = setup();
+  const response = await handleBettingHistoryRequest({
+    method: 'GET', query: { limit: '501' },
+  }, dependencies);
+  assert.equal(response.status, 400);
+  assert.equal(calls.length, 0);
+});
