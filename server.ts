@@ -9,7 +9,8 @@ import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
-import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
+import { validateIncomingBitcoinPayment, validateBitcoinSettlementOutputs } from './src/lib/bitcoinSettlement.ts';
+import { decideBitcoinReconciliation } from './src/lib/bitcoinReconciliationLifecycle.ts';
 import { fingerprintBitcoinSettlementEvidence } from './src/lib/bitcoinReconciliationPolicy.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
@@ -26,7 +27,7 @@ import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
-import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
+import { ensureWalletTransactionJournaled, hasPostedReversalForWalletTransaction } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
