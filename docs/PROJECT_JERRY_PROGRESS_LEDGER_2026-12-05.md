@@ -209,3 +209,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Reconcile PR #2 and PR #55 into the official release line only through the source-provenance process; do not force-merge the unrelated histories.
 
 **Conflict resolution:** Phase 2.40B contains an earlier 24-hour grace-period note, but its later Phase 2.39 safety note states that disappearance/timeout alone must not cause automatic reversal. The later, more conservative rule is adopted. Provider uncertainty and missing historical proof remain evidence-only/manual-review states.
+
+
+## 14. Initial settlement evidence integration — 2026-12-05
+
+- [x] Updated incoming Bitcoin payment validation to return the exact receiving address alongside exact integer satoshis.
+- [x] Payments whose outputs are split across multiple configured receiving addresses are rejected until a multi-address canonical proof model is designed; no ambiguous single-address evidence is stored.
+- [x] Initial on-chain settlement recording now stores exact verified satoshis, the historical receiving address, canonical SHA-256 evidence fingerprint, observed fingerprint and structured `verified_finalized` evidence.
+- [x] Expanded local pure test verification to 12 tests: six reconciliation policy tests plus six incoming settlement proof tests; 12 passed, 0 failed on Node.js 22.16.0.
+- [x] Updated the Phase 2.40B port plan to preserve current double-entry journal identity. The old archive clears/replaces block fields in pending/reorg states; that behavior must not be copied because the current journal idempotency identity depends on `journalCycle` and `verifiedBlockHash`.
+- [ ] GitHub full CI and PostgreSQL integration remain pending because the latest runs fail before runner allocation and provide no step logs.
+- [ ] Implement the scheduled reconciliation service and journal-safe lifecycle transitions, then add PostgreSQL integration and concurrency tests.
