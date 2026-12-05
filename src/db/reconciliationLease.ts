@@ -48,8 +48,9 @@ export async function acquireConfiguredBitcoinReconciliationLease(
   instanceId: string,
   ttlSeconds = 120,
   queryable: LeaseQueryable = pool,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<ReconciliationLease | undefined> {
-  const ownerUid = getConfiguredBitcoinReconciliationOwnerUid();
+  const ownerUid = getConfiguredBitcoinReconciliationOwnerUid(env);
   if (!ownerUid) return undefined;
   validateLeaseInput(ownerUid, instanceId, ttlSeconds);
 
