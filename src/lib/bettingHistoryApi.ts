@@ -84,8 +84,12 @@ export async function handleBettingHistoryRequest(
   }
 
   if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed.' } };
-  if (await dependencies.isEmergencyStopped()) {
-    return { status: 423, body: { error: 'Jerry emergency stop is active; betting-history writes are suspended.' } };
+  try {
+    if (await dependencies.isEmergencyStopped()) {
+      return { status: 423, body: { error: 'Jerry emergency stop is active; betting-history writes are suspended.' } };
+    }
+  } catch {
+    return { status: 503, body: { error: 'Emergency-stop state is unavailable; writes are blocked fail-closed.' } };
   }
 
   try {
