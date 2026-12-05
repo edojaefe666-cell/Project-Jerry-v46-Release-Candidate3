@@ -1,0 +1,40 @@
+# Jerry Betting-Slip Generator
+
+## Purpose
+A free-first, owner-controlled football prediction organiser. It collects predictions and market prices, lets the owner select multiple fixtures, calculates accumulator arithmetic, produces a copyable manual checklist, and records settled outcomes for transparent performance tracking.
+
+## Phase 1 delivered in this branch
+- Pure TypeScript accumulator calculator (decimal odds multiplication and raw implied probability).
+- Validation for missing/invalid odds, stale/settled/void selections, and slips over 20 selections.
+- Copyable plain-text checklist clearly labelled as **not** a SportyBet booking code.
+- Neutral gross-return calculator that only runs when the owner enters a stake.
+- Historical-confidence gate: a model-generated percentage cannot pass the historical 70% filter. Historical calibration requires a sample size of at least 30 and supporting evidence URLs.
+- Explicit warnings that accumulator probability assumes independence and is not a guaranteed outcome.
+
+## Product flow
+1. Select date, competitions and markets.
+2. Import or enter fixtures and predictions; retain source, timestamp, odds provider and evidence links.
+3. Show each estimate with provenance: historical calibration, model estimate, or unverified.
+4. Apply an optional minimum historical-confidence filter. If evidence/sample size is missing, show **unverified** rather than inventing a percentage.
+5. Owner selects or removes legs. Show current price timestamp and stale-price warnings.
+6. Calculate combined decimal odds and clearly labelled raw implied probability.
+7. Copy a manual checklist for the owner to recreate in SportyBet. The owner must confirm live markets/prices and generate any real booking code inside SportyBet.
+8. Record final scores and win/loss/push/void outcomes; report settled hit rate with sample size and source links.
+
+## Safety and integrity rules
+- No SportyBet account login, wallet connection, deposits, withdrawals, bet placement, stake submission, or booking-code fabrication.
+- No automatic staking or recommendation of a stake.
+- No claim that a prediction is 70% likely unless it is supported by a defined historical calibration dataset, sample size, time window, and auditable sources.
+- Keep model-estimated probability separate from historical hit rate.
+- Never present raw implied accumulator probability as a calibrated chance of winning; selections may be correlated.
+- Store no bookmaker credentials or payment data.
+- Default to free/manual data entry until an owner-approved, legitimate data provider is selected. Do not activate paid feeds or services.
+
+## Phase 2 (not yet implemented)
+- Jerry UI screen and local persistence.
+- Fixture/odds provider adapter with attribution, update timestamps, caching and rate-limit handling.
+- Result verification and calibration reports.
+- Export format tailored to the bookmaker's current selection labels (still manual; no direct booking).
+
+## Verification status
+The pure calculation module and Node test cases are committed. Tests have **not** been executed in this repository session because the visible main tree contains only a small source subset and a release-candidate ZIP; no root package manifest or test command is present in the visible tree. Do not mark the feature fully tested until the complete app workspace is available and CI runs the tests.
