@@ -10,6 +10,7 @@ import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
+import { fingerprintBitcoinSettlementEvidence } from './src/lib/bitcoinReconciliationPolicy.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -1207,13 +1208,49 @@ async function startServer() {
         res.status(409).json({ error: `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.` });
         return;
       }
+      const verifiedBlockHeight = Number(verification.blockHeight);
+      const verifiedBlockHash = verification.blockHash ?? '';
+      const verifiedReceivingAddress = payment.receivingAddress;
+      if (!verifiedReceivingAddress || !Number.isSafeInteger(verifiedBlockHeight) || verifiedBlockHeight <= 0 || !verifiedBlockHash) {
+        res.status(409).json({ error: 'Bitcoin settlement lacks complete canonical block or receiving-address evidence; it was not recorded.' });
+        return;
+      }
+      const checkedAt = new Date().toISOString();
+      const canonicalEvidenceFingerprint = fingerprintBitcoinSettlementEvidence({
+        txHash: cleanHash,
+        receivingAddress: verifiedReceivingAddress,
+        amountSats: payment.receivedSatoshis,
+        blockHash: verifiedBlockHash,
+        blockHeight: verifiedBlockHeight,
+      });
+      if (!canonicalEvidenceFingerprint) {
+        res.status(409).json({ error: 'Bitcoin settlement evidence could not be fingerprinted safely; it was not recorded.' });
+        return;
+      }
       const tx: WalletTransaction = {
-        id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
+        id: txId, timestamp: checkedAt, type: 'business_revenue',
         asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
         counterparty: input.counterparty, status: 'pending_approval', note: input.note,
         txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
         confirmationDepth: verification.confirmationDepth || undefined,
-        verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
+        verifiedBlockHeight, verifiedBlockHash,
+        verifiedAmountSats: payment.receivedSatoshis,
+        verifiedReceivingAddress,
+        reconciliationEvidenceFingerprint: canonicalEvidenceFingerprint,
+        reconciliationObservedEvidenceFingerprint: canonicalEvidenceFingerprint,
+        reconciliationState: 'finalized',
+        reconciliationEvidence: {
+          checkedAt,
+          outcome: 'verified_finalized',
+          txHash: cleanHash,
+          source: 'blockstream.status+tx+tip',
+          blockHash: verifiedBlockHash,
+          blockHeight: verifiedBlockHeight,
+          confirmationDepth,
+          receivingAddress: verifiedReceivingAddress,
+          expectedSats: payment.receivedSatoshis,
+          observedSats: payment.receivedSatoshis,
+        },
         settlementMode: 'on_chain', approvalId: approval.id,
       };
       const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
