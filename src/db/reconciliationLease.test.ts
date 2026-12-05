@@ -47,7 +47,7 @@ test('a second instance cannot acquire an unexpired lease', async () => {
 
 test('renews only while this instance still owns a live lease', async () => {
   const fake = new FakeQueryable();
-  const lease = await acquireConfiguredBitcoinReconciliationLease('instance-A', 120, fake);
+  const lease = await acquireConfiguredBitcoinReconciliationLease('instance-A', 120, fake, { JERRY_OWNER_UID: 'owner-1' });
   assert.ok(lease);
   assert.equal(await lease.renew(), true);
   fake.renewRows = 0;
