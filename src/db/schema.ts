@@ -2,6 +2,7 @@ import { relations } from 'drizzle-orm';
 import type { BitcoinReconciliationEvidence, BitcoinReconciliationState } from '../lib/types.ts';
 import {
   boolean,
+  bigint,
   doublePrecision,
   integer,
   jsonb,
@@ -54,7 +55,7 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   confirmationDepth: integer('confirmation_depth'),
   verifiedBlockHeight: integer('verified_block_height'),
   verifiedBlockHash: text('verified_block_hash'),
-  verifiedAmountSats: integer('verified_amount_sats'),
+  verifiedAmountSats: bigint('verified_amount_sats', { mode: 'number' }),
   verifiedReceivingAddress: text('verified_receiving_address'),
   reconciliationEvidence: jsonb('reconciliation_evidence').$type<BitcoinReconciliationEvidence | null>(),
   reconciliationEvidenceFingerprint: text('reconciliation_evidence_fingerprint'),
