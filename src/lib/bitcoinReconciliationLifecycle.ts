@@ -1,6 +1,7 @@
 import type { WalletTransaction, BitcoinReconciliationEvidence } from './types.ts';
 import {
   fingerprintBitcoinSettlementEvidence,
+  fingerprintForWalletTransaction,
   isEligibleBitcoinSettlementForReconciliation,
 } from './bitcoinReconciliationPolicy.ts';
 
@@ -47,6 +48,10 @@ export function decideBitcoinReconciliation(
   const receivingAddress = tx.verifiedReceivingAddress;
   if (!Number.isSafeInteger(expectedSats) || (expectedSats ?? 0) <= 0 || !receivingAddress) {
     return { action: 'preserve_existing_state', reason: 'Historical exact-satoshi or receiving-address proof is unavailable.' };
+  }
+  const canonicalFingerprint = fingerprintForWalletTransaction(tx);
+  if (!canonicalFingerprint || tx.reconciliationEvidenceFingerprint !== canonicalFingerprint) {
+    return { action: 'preserve_existing_state', reason: 'Stored canonical settlement fingerprint is missing or does not match the immutable historical proof.' };
   }
 
   const evidence: BitcoinReconciliationEvidence = {
