@@ -76,10 +76,10 @@ export async function createFlutterwavePaymentIntent(input: {
     const owner = await client.query('SELECT id FROM users WHERE uid=$1 FOR SHARE', [ownerUid]);
     if (!owner.rows[0]) throw new Error('Authenticated owner does not exist.');
     const inserted = await client.query(
-      \`INSERT INTO jerry_flutterwave_payment_intents
+      `INSERT INTO jerry_flutterwave_payment_intents
         (id,user_id,provider,tx_ref,amount_minor,currency,purpose,status,expires_at)
        VALUES ($1,$2,'flutterwave',$3,$4,$5,$6,'created',$7)
-       RETURNING id,tx_ref,amount_minor,currency,purpose,status,created_at,expires_at,settled_at\`,
+       RETURNING id,tx_ref,amount_minor,currency,purpose,status,created_at,expires_at,settled_at`,
       [id, owner.rows[0].id, txRef, String(input.amountMinor), input.currency, purpose, expiresAt],
     );
     return mapIntent(inserted.rows[0]);
@@ -92,10 +92,10 @@ export async function getFlutterwavePaymentIntentForOwner(
   const uid = requiredText(ownerUid, 'owner UID', 256);
   const id = requiredText(intentId, 'intent ID', 80);
   const result = await pool.query(
-    \`SELECT i.id,i.tx_ref,i.amount_minor,i.currency,i.purpose,i.status,i.created_at,i.expires_at,i.settled_at
+    `SELECT i.id,i.tx_ref,i.amount_minor,i.currency,i.purpose,i.status,i.created_at,i.expires_at,i.settled_at
        FROM jerry_flutterwave_payment_intents i
        JOIN users u ON u.id=i.user_id
-      WHERE u.uid=$1 AND i.id=$2 LIMIT 1\`,
+      WHERE u.uid=$1 AND i.id=$2 LIMIT 1`,
     [uid, id],
   );
   return result.rows[0] ? mapIntent(result.rows[0]) : null;
@@ -106,9 +106,9 @@ export async function getFlutterwavePaymentIntentByReference(
 ): Promise<FlutterwavePaymentIntent | null> {
   const reference = requiredText(txRef, 'transaction reference', 128);
   const result = await pool.query(
-    \`SELECT id,tx_ref,amount_minor,currency,purpose,status,created_at,expires_at,settled_at
+    `SELECT id,tx_ref,amount_minor,currency,purpose,status,created_at,expires_at,settled_at
        FROM jerry_flutterwave_payment_intents
-      WHERE provider='flutterwave' AND tx_ref=$1 LIMIT 1\`,
+      WHERE provider='flutterwave' AND tx_ref=$1 LIMIT 1`,
     [reference],
   );
   return result.rows[0] ? mapIntent(result.rows[0]) : null;
@@ -125,18 +125,18 @@ export async function recordFlutterwaveWebhookReceipt(input: {
   const id = randomUUID();
   const digest = sha256(input.rawBody);
   const inserted = await pool.query(
-    \`INSERT INTO jerry_flutterwave_webhook_inbox
+    `INSERT INTO jerry_flutterwave_webhook_inbox
       (id,provider,provider_event_key,payload_sha256,processing_status)
      VALUES ($1,'flutterwave',$2,$3,'received')
      ON CONFLICT (provider,provider_event_key) DO NOTHING
-     RETURNING id\`,
+     RETURNING id`,
     [id, eventKey, digest],
   );
   if (inserted.rows[0]) return { inboxId: String(inserted.rows[0].id), duplicate: false };
   const existing = await pool.query(
-    \`SELECT id,payload_sha256,processing_status
+    `SELECT id,payload_sha256,processing_status
        FROM jerry_flutterwave_webhook_inbox
-      WHERE provider='flutterwave' AND provider_event_key=$1\`,
+      WHERE provider='flutterwave' AND provider_event_key=$1`,
     [eventKey],
   );
   if (!existing.rows[0] || existing.rows[0].payload_sha256 !== digest) {
@@ -158,9 +158,9 @@ export async function finishFlutterwaveWebhookReceipt(input: {
     ? requiredText(input.rejectionCode, 'rejection code', 80)
     : null;
   await pool.query(
-    \`UPDATE jerry_flutterwave_webhook_inbox
+    `UPDATE jerry_flutterwave_webhook_inbox
         SET processing_status=$2,processed_at=now(),rejection_code=$3
-      WHERE id=$1 AND processing_status='received'\`,
+      WHERE id=$1 AND processing_status='received'`,
     [id, input.status, rejectionCode],
   );
 }
@@ -189,11 +189,11 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
 
   return inTransaction(async (client) => {
     const selected = await client.query(
-      \`SELECT i.id,i.user_id,i.tx_ref,i.amount_minor,i.currency,i.purpose,i.status,
+      `SELECT i.id,i.user_id,i.tx_ref,i.amount_minor,i.currency,i.purpose,i.status,
               i.created_at,i.expires_at,i.settled_at
          FROM jerry_flutterwave_payment_intents i
         WHERE i.provider='flutterwave' AND i.tx_ref=$1
-        FOR UPDATE\`,
+        FOR UPDATE`,
       [txRef],
     );
     const row = selected.rows[0];
@@ -206,9 +206,9 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
     };
     if (intent.status === 'settled') {
       const existing = await client.query(
-        \`SELECT id,provider_transaction_id,tx_ref,amount_minor,currency,evidence_sha256
+        `SELECT id,provider_transaction_id,tx_ref,amount_minor,currency,evidence_sha256
            FROM jerry_flutterwave_payment_settlements
-          WHERE intent_id=$1\`,
+          WHERE intent_id=$1`,
         [intent.id],
       );
       if (existing.rows[0] && String(existing.rows[0].provider_transaction_id) === String(charge.transactionId) &&
@@ -224,17 +224,17 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
       throw new Error('Verified Flutterwave charge does not match one live owner payment intent.');
     }
     await client.query(
-      \`INSERT INTO jerry_flutterwave_payment_settlements
+      `INSERT INTO jerry_flutterwave_payment_settlements
         (id,intent_id,user_id,provider,tx_ref,provider_transaction_id,amount_minor,currency,
          paid_at,verified_at,evidence_reference,evidence_sha256)
-       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6,$7,$8,now(),$9,$10)\`,
+       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6,$7,$8,now(),$9,$10)`,
       [settlementId, intent.id, row.user_id, txRef, Number(charge.transactionId),
         charge.amountMinor, charge.currency, new Date(charge.paidAt), evidenceReference, evidenceSha256],
     );
     const updated = await client.query(
-      \`UPDATE jerry_flutterwave_payment_intents
+      `UPDATE jerry_flutterwave_payment_intents
           SET status='settled',settled_at=now(),updated_at=now()
-        WHERE id=$1 AND status IN ('created','pending')\`,
+        WHERE id=$1 AND status IN ('created','pending')`,
       [intent.id],
     );
     if (updated.rowCount !== 1) throw new Error('Payment intent state changed during settlement.');
