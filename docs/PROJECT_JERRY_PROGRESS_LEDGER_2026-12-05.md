@@ -273,3 +273,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Run all 14 lifecycle, seven lease and three new exact-satoshi tests, plus the complete release suite when a runner is available.
 - [ ] Add real PostgreSQL integration tests for lease contention/expiry, journal reversal linkage, workspace/ledger consistency and rollback.
 - [ ] Build the autonomous scheduled reconciliation worker only after the above gates pass. No scheduler has been enabled.
+
+
+## 18. PostgreSQL lease and journal-reversal integration coverage — 2026-12-06 (WAT)
+
+- [x] Added an opt-in disposable-PostgreSQL integration test for competing lease acquisition, expiry takeover, old-owner renewal failure and owner-safe release.
+- [x] Extended the existing PostgreSQL journal integration test to verify that each confirmation generation is considered reversed only when its own posted reversal row references the original via `reversal_of`.
+- [x] Added both integration suites to the standard release test command; they remain opt-in where the existing test database flag is required.
+- [ ] Neither new PostgreSQL integration test has run yet. GitHub Actions jobs currently expose no steps or logs because runner execution has not started.
+- [ ] The lifecycle/lease/route TypeScript checks and all release tests remain pending.
