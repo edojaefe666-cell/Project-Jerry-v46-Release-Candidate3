@@ -12,7 +12,7 @@ const base = {
 };
 
 test('accepts only the exact BTC amount paid to a configured workspace address', () => {
-  assert.deepEqual(validateIncomingBitcoinPayment(base), { valid: true, receivedSatoshis: 100000 });
+  assert.deepEqual(validateIncomingBitcoinPayment(base), { valid: true, receivedSatoshis: 100000, receivingAddress: address });
 });
 
 test('rejects a confirmed transaction paying an unrelated address', () => {
@@ -29,4 +29,30 @@ test('rejects amount inflation and transaction-hash substitution', () => {
 test('rejects missing receiving addresses and malformed output values', () => {
   assert.equal(validateIncomingBitcoinPayment({ ...base, receivingAddresses: [] }).valid, false);
   assert.equal(validateIncomingBitcoinPayment({ ...base, transaction: { ...base.transaction, vout: [{ scriptpubkey_address: address, value: 1.5 }] } }).valid, false);
+});
+
+test('returns the single historical receiving address when multiple addresses are configured', () => {
+  const result = validateIncomingBitcoinPayment({
+    ...base,
+    receivingAddresses: [address, 'bc1qsecondconfiguredaddress'],
+  });
+  assert.equal(result.valid, true);
+  assert.equal(result.receivingAddress, address);
+});
+
+test('rejects a payment split across multiple configured receiving addresses', () => {
+  const secondAddress = 'bc1qsecondconfiguredaddress';
+  const result = validateIncomingBitcoinPayment({
+    ...base,
+    receivingAddresses: [address, secondAddress],
+    transaction: {
+      ...base.transaction,
+      vout: [
+        { scriptpubkey_address: address, value: 50000 },
+        { scriptpubkey_address: secondAddress, value: 50000 },
+      ],
+    },
+  });
+  assert.equal(result.valid, false);
+  assert.match(result.reason ?? '', /single historical receiving address/);
 });
