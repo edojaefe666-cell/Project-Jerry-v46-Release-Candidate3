@@ -30,11 +30,15 @@ A free-first, owner-controlled football prediction organiser. It collects predic
 - Store no bookmaker credentials or payment data.
 - Default to free/manual data entry until an owner-approved, legitimate data provider is selected. Do not activate paid feeds or services.
 
-## Phase 2 (not yet implemented)
-- Jerry UI screen and local persistence.
-- Fixture/odds provider adapter with attribution, update timestamps, caching and rate-limit handling.
-- Result verification and calibration reports.
-- Export format tailored to the bookmaker's current selection labels (still manual; no direct booking).
+## Phase 2 progress
+- [x] Historical results calibration utility with win/loss/push/void separation.
+- [x] Date-window filtering, duplicate-record rejection, evidence URL collection and auditable sample counts.
+- [x] Conservative Wilson lower confidence bound (90%, 95% or 99%) alongside observed hit rate.
+- [x] Historical threshold gate requires the minimum sample, Wilson lower bound at/above threshold, and valid evidence URLs.
+- [ ] Owner-scoped durable persistence and result verification.
+- [ ] Jerry UI screen and local persistence.
+- [ ] Free/manual fixture and odds provider adapter with attribution, update timestamps, caching and rate-limit handling.
+- [ ] Export format tailored to the bookmaker's current selection labels (still manual; no direct booking).
 
 ## Verification status
 The pure calculation module and Node test cases are committed. Tests have **not** been executed in this repository session because the visible main tree contains only a small source subset and a release-candidate ZIP; no root package manifest or test command is present in the visible tree. Do not mark the feature fully tested until the complete app workspace is available and CI runs the tests.
