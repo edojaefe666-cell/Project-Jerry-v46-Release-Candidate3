@@ -282,3 +282,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] Added both integration suites to the standard release test command; they remain opt-in where the existing test database flag is required.
 - [ ] Neither new PostgreSQL integration test has run yet. GitHub Actions jobs currently expose no steps or logs because runner execution has not started.
 - [ ] The lifecycle/lease/route TypeScript checks and all release tests remain pending.
+
+
+## 19. Production readiness migration gate — 2026-12-06 (WAT)
+
+- [x] Re-audited the live PR #55 branch and confirmed its PostgreSQL lifecycle migration is `0018_bitcoin_reconciliation_lifecycle.sql`.
+- [x] Found and fixed a readiness-gate gap: `/readyz` previously checked only migration 0017, which could report production readiness while the new 0018 reconciliation columns and lease table were absent.
+- [x] Updated `server.ts` on PR #55 branch `reconcile/phase2-40b-lifecycle-persistence`; commit `26f9c7d18beed8606c38721575a715dce67820ff` now requires migration 0018 before returning ready.
+- [ ] The change has not passed TypeScript, build, CI or PostgreSQL verification. Do not treat this as a production-ready deployment.
+- [ ] Re-run readiness and migration integration tests when a working CI runner/database is available.
