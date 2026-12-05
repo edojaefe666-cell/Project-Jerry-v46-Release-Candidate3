@@ -1,0 +1,124 @@
+# Project Jerry — Living Implementation and Verification Ledger
+
+**Updated:** 2026-12-05  
+**Repository:** `edojaefe666-cell/Project-Jerry-v46-Release-Candidate3`  
+**Baseline branch:** `main`  
+**Baseline commit:** `b6712e202e845f28998b160885d90432793c9c24`  
+**Working branch:** `work/android-termux-preflight-2026-12-05`  
+**Authority:** `docs/PROJECT_JERRY_UNIFIED_MASTER_ROADMAP.md`  
+**Rule:** Preserve existing work. Resume at the first unverified dependency. A document, file, mock, UI, or test name is not proof of a working end-to-end capability.
+
+## 1. Verified continuation point
+
+- [x] Existing private GitHub repository identified and retained.
+- [x] Android 10 / API 29 physical device confirmed.
+- [x] Termux ARM64 environment confirmed.
+- [x] Node.js, npm, Python, Git and GitHub CLI availability confirmed on the phone.
+- [x] GitHub CLI authentication to the existing private repository confirmed on the phone. Never place the token or one-time device code in this ledger.
+- [x] Existing repository cloned to Termux.
+- [x] Local `main` working tree reported clean and aligned with `origin/main`.
+- [x] Baseline commit recorded: `b6712e202e845f28998b160885d90432793c9c24`.
+- [x] Release archive present in the repository: `Project-Jerry-v46-corrected-release-candidate.zip` (2,142,221 bytes as observed on the device).
+- [x] Existing emulator smoke-test script inspected.
+- [x] Existing roadmap and source-code audit documents inspected.
+- [ ] Run the new read-only Termux preflight on the phone after this branch is checked out.
+- [ ] Record the preflight output and confirm archive inventory/hash on the phone.
+- [ ] Execute the complete application verification suite from the exact archive.
+- [ ] Obtain a successful Android emulator/instrumentation workflow run.
+- [ ] Verify a successful real Firebase authentication/revocation integration run.
+
+## 2. Android compatibility workstream
+
+### Device facts already confirmed
+- Physical device: Android 10, SDK/API 29.
+- Architecture: ARM64 / `aarch64`.
+- Termux is installed.
+- Node.js v24.23.0, npm 12.2.3, Python 3.14.10, Git 2.56.1 and GitHub CLI 2.106.1 were reported installed.
+- Device storage last reported: 29 GB free of 111 GB total.
+
+### Test boundaries
+- The existing `scripts/android-emulator-smoke.sh` requires a booted API 29 emulator, ADB, Gradle, APK installation and Android instrumentation. It is a CI/emulator test, not a command that can be meaningfully run in a normal Termux shell on the physical phone.
+- The new `scripts/android-termux-preflight.sh` is read-only. It checks the phone's available runtimes and inspects the archive for package/native build entry points. It does not install packages, modify files, start ADB, or claim that Jerry has launched.
+- Physical-device validation must separately prove the web/native app opens, authenticates, persists data, handles network loss and recovers safely. Emulator CI passing alone does not prove this.
+- Do not install Gradle/Android SDK/large dependencies on the phone until the archive inventory shows they are needed and the available storage/runtime strategy is agreed.
+
+## 3. Source and release evidence
+
+- The root repository stores the application release candidate as a ZIP. The visible extracted `src/` directory contains selected TypeScript modules and tests, not the complete application tree.
+- The initial roadmap audit explicitly says the repository's app source is packaged in the ZIP and that the Firebase workflow extracts it before dependency installation.
+- The source-code audit records archive SHA-256 `b829f0ccf720c18d86692d3527494c2d8e3eb76b6d7876a00fb1a62250f99ca5`, 152 archive entries, and selected test evidence of 169 passed / 0 failed, later 172 passed / 0 failed after a locally prepared Stage 1 patch. These are historical audit statements, not a fresh run against this checkout.
+- The Stage 1 patch described in the source audit is explicitly **not merged into the GitHub application source**. Do not treat owner-UID enforcement, blocked simulated task completion, clean fresh workspace state, or honest self-upgrade verification as integrated until their code is located in the current source, tests pass, and a reviewed PR is merged.
+- The existing Firebase release workflow uses GitHub OIDC and Google Secret Manager. Its real Firebase integration test remains unverified; an old failure is not evidence that the current workflow is fixed.
+- The current Android smoke script expects `android-native` build inputs. The root checkout does not expose that directory in its shallow file listing; the new preflight will inspect the ZIP before any extraction/build attempt.
+
+## 4. Critical remediation backlog
+
+### P0 — required before autonomous operation
+- [ ] Enforce the single-owner UID allowlist/claim on every authenticated API path; fail closed when owner configuration is missing.
+- [ ] Ensure no non-owner Firebase identity can create a workspace or invoke any Jerry capability.
+- [ ] Remove simulated task completion. A task may become completed only after a real allowlisted adapter returns verifiable output/evidence.
+- [ ] Ensure forecasts, fixtures, demo ventures, sample customers and sample transactions are visibly labelled and excluded from actual revenue/profit/cash totals.
+- [ ] Keep money movement, live trading, purchases, external commitments, access changes, destructive operations and production releases behind transaction-specific owner approval.
+- [ ] Preserve fail-closed authorization, immutable audit history, idempotency and recovery invariants.
+
+### P1 — core integration and integrity
+- [ ] Connect the production app/server path to one shared execution spine (identity → policy → planner → adapter → evidence → audit → recovery).
+- [ ] Do not report isolated orchestrator/control-plane tests as proof that production routes use those modules.
+- [ ] Implement venture-level books, budgets, accounts, permissions and reconciliation before claiming separated business accounting.
+- [ ] Bind browser/engineering local policy stores to owner identity and shared authorization before exposing them.
+- [ ] Self-upgrade must run real assertions in an isolated sandbox. Unsupported languages remain pending/blocked; syntax parsing is not a test pass.
+- [ ] Require security review, owner authorization, signed artifacts, staged rollout and rollback before any production self-upgrade.
+
+### P2 — roadmap capabilities
+- [ ] Durable owner-approved memory with provenance, correction, retention, export and deletion.
+- [ ] Real tool adapters for research, files, email/calendar/CRM and browser/device workflows with least privilege.
+- [ ] Android-native bridge, voice/vision and notifications, tested on the actual Android 10 device.
+- [ ] Business opportunity, sales and operations workflows with evidence-based revenue attribution.
+- [ ] Financial reporting and reconciliation; paper trading/backtesting before any separately authorized live trading path.
+- [ ] Evaluation-driven learning and controlled improvement; Jerry cannot modify its own authorization boundaries.
+
+## 5. Roadmap maturity register
+
+Use only these states: **Missing → Designed → Scaffolded → Implemented → Tested → Deployed → Independently Verified**.
+
+| Capability | Evidence currently recorded | Conservative status |
+|---|---|---|
+| Conversation / Jerry Brain | Authenticated chat route and UI described by source audit; live model behavior not verified | Implemented foundation |
+| Goal planning | Eight-level planning UI and deterministic/Gemini path described by source audit | Implemented foundation |
+| Goal/task governance | Isolated control-plane modules and tests described; production integration absent in audit | Scaffolded / isolated tests |
+| Real-world task execution | Audit found narrative-only completion without adapter dispatch | Missing / blocked |
+| Owner-only identity | Audit found any valid Firebase identity could bootstrap a workspace | Missing / P0 |
+| Memory | Owner-entered and encrypted-memory foundations described; complete retrieval/knowledge loop not verified | Partial foundation |
+| Finance / BTC ledger | BTC settlement and double-entry foundations with selected tests described | Tested foundation, not full finance |
+| Multi-venture accounting | Venture-level ledger separation absent in audit | Missing |
+| Voice / vision | Browser microphone, TTS and image endpoints described; device/model path not verified | Implemented foundation |
+| Native Android assistant | Incoming-call policy only; native phone bridge absent in audit | Missing |
+| Browser agent | Policy/store foundation; runtime executor absent in audit | Scaffolded |
+| Engineering / self-build | Engineering control-plane and workspace foundations; full integrated runtime absent | Partial foundation |
+| Self-upgrade | Audit found no genuine isolated test execution/deploy path | Missing / unsafe for production |
+| Firebase release gate | OIDC/Secret Manager workflow exists; real integration pass not evidenced | Designed/implemented workflow, unverified |
+| Android emulator smoke | Script exists; successful emulator run not evidenced | Designed, unverified |
+| Termux preflight | Read-only script added on working branch; device run pending | Implemented, not yet phone-tested |
+
+## 6. Change and release discipline
+
+1. Keep `main` and the original ZIP untouched while source is being audited.
+2. Work on named feature branches; use pull requests for reviewable changes.
+3. Do not overwrite the archive or silently replace its source.
+4. Record exact commit, archive hash, command, environment and test summary for each verification.
+5. Do not expose secrets in commits, logs, artifacts, chat or screenshots.
+6. Do not run migrations or connect to production databases as part of a phone compatibility test.
+7. A passing static check is not an application build; a passing unit suite is not an end-to-end deployment.
+8. Mark a checkbox complete only when the evidence exists and is linked here.
+
+## 7. Next execution sequence
+
+1. Run `bash scripts/android-termux-preflight.sh` on the physical phone from this branch.
+2. Inspect the ZIP inventory and compare its SHA-256 with the source-audit baseline. If different, treat it as a new source snapshot and audit it independently.
+3. Extract the archive into a separate temporary directory (never over the repository) and map its actual package scripts, Android project, dependencies and tests.
+4. Re-run the selected tests and then the full release suite from the exact archive using its declared package manager/runtime.
+5. Reconcile the Stage 1 security patch against the current archive; implement only the missing deltas with regression tests.
+6. Fix the Android emulator workflow based on actual job logs; do not claim a pass until instrumentation and MainActivity launch both succeed.
+7. Open a PR for each bounded change; keep production release and owner-sensitive actions approval-gated.
+
+**Current continuation point:** Android/Termux preflight and exact archive verification. Do not restart the roadmap or duplicate previously completed setup.
