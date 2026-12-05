@@ -220,3 +220,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] Updated the Phase 2.40B port plan to preserve current double-entry journal identity. The old archive clears/replaces block fields in pending/reorg states; that behavior must not be copied because the current journal idempotency identity depends on `journalCycle` and `verifiedBlockHash`.
 - [ ] GitHub full CI and PostgreSQL integration remain pending because the latest runs fail before runner allocation and provide no step logs.
 - [ ] Implement the scheduled reconciliation service and journal-safe lifecycle transitions, then add PostgreSQL integration and concurrency tests.
+
+
+## 15. Journal-safe Phase 2.40B proof integration — 2026-12-05
+
+- [x] Added the initial settlement evidence capture to the current canonical branch: exact output satoshis, historical single receiving address, canonical fingerprint, observed fingerprint and structured finalized evidence.
+- [x] Added explicit rejection for payments split across multiple configured receiving addresses until a multi-address proof model exists.
+- [x] Added three journal-identity regression tests: pending observations preserve original identity; reorg reversal targets the exact original generation; reconfirmation after reversal creates a new journal cycle.
+- [x] Combined local pure-test result: 15 passed, 0 failed on Node.js 22.16.0.
+- [x] Updated PR #55 description and port plan with the key compatibility rule: preserve `verifiedBlockHash`/journal generation through pending/reorg states; use observed evidence separately; do not duplicate journal credits on re-mining.
+- [ ] GitHub Actions run #47581355307 and parallel attempts failed before job steps/runner allocation; no logs were available. CI and PostgreSQL migration/integration remain unverified.
+- [ ] Next code step: implement the reconciliation evidence collector as a dedicated service with injected chain client and deterministic transition tests; only then wire the owner-scoped lease/worker and shared stop.
