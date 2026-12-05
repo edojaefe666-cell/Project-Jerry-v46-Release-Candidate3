@@ -37,11 +37,13 @@ A free-first, owner-controlled football prediction organiser. It collects predic
 - [x] Historical threshold gate requires the minimum sample, Wilson lower bound at/above threshold, and valid evidence URLs.
 - [x] Owner-scoped PostgreSQL migration for prediction and settlement history.
 - [x] Parameterized persistence store with owner-scoped reads/writes, immutable one-time settlement, HTTP(S) evidence requirements and bounded history pagination.
-- [ ] Authenticated API route integration (owner UID must come from verified session, never request/model input).
+- [x] Framework-neutral authenticated API boundary for prediction writes, settlement writes and owner-scoped history reads; owner UID/verifier are derived from the injected verified principal, never request data.
+- [x] Emergency-stop gate blocks all history writes and fails closed if stop-state lookup is unavailable.
+- [ ] Bind the API boundary to the real application's verified auth/session middleware and HTTP router (not present in the visible source tree).
 - [ ] Apply migration in a disposable test database and run the complete test suite.
 - [ ] Jerry UI screen and local persistence.
 - [ ] Free/manual fixture and odds provider adapter with attribution, update timestamps, caching and rate-limit handling.
 - [ ] Export format tailored to the bookmaker's current selection labels (still manual; no direct booking).
 
 ## Verification status
-The pure calculation module and Node test cases are committed. Tests have **not** been executed in this repository session because the visible main tree contains only a small source subset and a release-candidate ZIP; no root package manifest or test command is present in the visible tree. Do not mark the feature fully tested until the complete app workspace is available and CI runs the tests.
+The pure calculation, calibration, persistence, and framework-neutral API boundary modules plus their Node test cases are committed. Tests have **not** been executed in this repository session: the visible root has no package manifest, test command, HTTP router, or authentication middleware. The API boundary is not yet a live endpoint. Bind it to the actual verified-session middleware when the complete application workspace is restored, then run the full suite and migration against a disposable database. Do not mark the feature fully tested until CI runs the tests.
