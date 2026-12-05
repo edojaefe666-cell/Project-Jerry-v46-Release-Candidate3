@@ -1705,6 +1705,13 @@ async function startServer() {
       const approval = existing.approvalId
         ? (current?.approvals ?? []).find((item) => item.id === existing.approvalId)
         : undefined;
+      if (existing.status === 'confirmed' && approval?.decision !== 'approved') {
+        res.status(409).json({
+          error: 'Confirmed wallet credit has no matching approved settlement record; automatic reconciliation is blocked for owner review.',
+          durableStateChanged: false,
+        });
+        return;
+      }
       const decision = decideBitcoinReconciliation(existing, observation, {
         originalJournalGenerationReversed: originalJournalGenerationReversed && approval?.decision === 'approved',
       });
