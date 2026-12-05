@@ -77,7 +77,7 @@ test('same exact output re-mined before reversal preserves existing journal gene
 });
 
 test('reconfirmation after a completed reversal creates exactly one next journal cycle', () => {
-  const result = decideBitcoinReconciliation(transaction({ status: 'reorged', reconciliationState: 'reorged', journalCycle: 3 }), observation({ outcome: 'remined' }));
+  const result = decideBitcoinReconciliation(transaction({ status: 'reorged', reconciliationState: 'reorged', journalCycle: 3 }), observation({ outcome: 'remined' }), { originalJournalGenerationReversed: true });
   assert.equal(result.action, 'reconfirm_after_reversal');
   if (result.action === 'reconfirm_after_reversal') assert.equal(result.nextJournalCycle, 4);
 });
@@ -93,4 +93,13 @@ test('non-Bitcoin and non-business settlements are outside the reconciliation wo
   const other = transaction({ network: 'Bitcoin Testnet' });
   const result = decideBitcoinReconciliation(other, observation());
   assert.equal(result.action, 'ignore_ineligible');
+});
+
+test('blocks a new credit cycle until the original journal generation is proven reversed', () => {
+  const result = decideBitcoinReconciliation(
+    transaction({ status: 'reorged', reconciliationState: 'reorged', journalCycle: 3 }),
+    observation({ outcome: 'remined' }),
+    { originalJournalGenerationReversed: false },
+  );
+  assert.equal(result.action, 'preserve_existing_state');
 });
