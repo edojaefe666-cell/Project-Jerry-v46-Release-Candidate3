@@ -32,6 +32,7 @@ export type BitcoinLifecycleDecision =
 export function decideBitcoinReconciliation(
   tx: WalletTransaction,
   observation: BitcoinChainObservation,
+  context: { originalJournalGenerationReversed?: boolean } = {},
 ): BitcoinLifecycleDecision {
   if (!isEligibleBitcoinSettlementForReconciliation(tx)) {
     return { action: 'ignore_ineligible', reason: 'Transaction is outside the eligible Bitcoin Mainnet business-settlement scope.' };
@@ -106,6 +107,9 @@ export function decideBitcoinReconciliation(
   }
 
   if (tx.status === 'reorged') {
+    if (context.originalJournalGenerationReversed !== true) {
+      return { action: 'preserve_existing_state', reason: 'The original journal generation has not been independently confirmed as reversed; a new credit cycle is blocked.' };
+    }
     return {
       action: 'reconfirm_after_reversal',
       nextState: 'finalized',
