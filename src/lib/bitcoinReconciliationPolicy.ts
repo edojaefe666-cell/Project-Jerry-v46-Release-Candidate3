@@ -62,7 +62,7 @@ export function isEligibleBitcoinSettlementForReconciliation(tx: WalletTransacti
     tx.type === 'business_revenue' &&
     tx.settlementMode === 'on_chain' &&
     Boolean(tx.txHash?.trim()) &&
-    (tx.status === 'confirmed' || tx.reconciliationState === 'reorg_pending');
+    (tx.status === 'confirmed' || tx.status === 'reorged' || tx.reconciliationState === 'reorg_pending');
 }
 
 /** Only independently proven invalid outputs may enter reversal preflight. */
