@@ -26,7 +26,7 @@ This is the evidence-led continuity record. Update it after every meaningful mil
 | December 5 continuation snapshot | [x] | PROJECT_JERRY_CONTINUATION_2026-12-05.zip extracted; identifies v46, PR #40, migration 0056 and Flutterwave next task. |
 | Operational Intelligence v0.1.0 archive | [x] | Source tree, README, package manifest and core modules extracted and inspected. |
 | Global Sales Command v0.1 archive | [x] | Blueprint, README, HTML/JS/CSS/PWA files extracted and inspected. |
-| 39.7 MB master handover ZIP | [!] | PROJECT_JERRY_MASTER_HANDOVER_2026-11-15.zip exists but exceeds Dropbox text extraction's 5 MiB limit. Needs binary-capable archive inspection. |
+| 39.7 MB master handover ZIP | [!] | PROJECT_JERRY_MASTER_HANDOVER_2026-11-15.zip exists (41,664,645 bytes). Dropbox text extraction is capped at 5 MiB; a temporary download link was issued, but the current execution environment could not fetch it because outbound DNS/network access failed. Binary archive inspection remains blocked. |
 | CP53/CP54 dedicated preservation bundle | [!] | Exact named bundle not found in Dropbox search. CP53/CP54 report, hashes and original test logs not recovered in readable material. |
 | Betting Phase 2.4 handover bundle | [!] | Exact named bundle not found in Dropbox search. Recover from alternate filename/path or re-upload. |
 | ZIP CRC and SHA-256 verification | [!] | Text extraction is not a binary ZIP integrity test. Downloaded bytes were not available in the current inspection runtime. |
@@ -84,14 +84,14 @@ Changes committed on the continuation branch:
 - Corrected decimal amount regex escaping in flutterwaveChargeVerification.ts and flutterwaveRefundVerification.ts.
 - Added provider transaction ID to verified charge facts and test fixtures.
 
-Latest implementation/test commit: 2ee10d2f144deaaaed831d813b13305b86113ddd. This includes immutable settlement replay-fact comparison, SQL template-literal corrections, USD/NGN financial-ledger recording, a disposable-PostgreSQL integration test and its CI workflow gate.
+Latest implementation/test commit: 2ee10d2f144deaaaed831d813b13305b86113ddd. This includes immutable settlement replay-fact comparison, SQL template-literal corrections, USD/NGN financial-ledger recording, a disposable-PostgreSQL integration test and its CI workflow gate. Latest branch head after the ledger update: dcf140a0447fb1e009c40cb256d0318c0e11a24f.
 
 Status:
 - [x] Source files and route mount committed on an isolated branch; PR #40 remains unchanged.
 - [~] Verified settlement now writes an append-only owner financial event in the same transaction: USD becomes verified USD receipt; NGN remains pending with no USD valuation. Replay requires matching settlement and ledger evidence.
-- [~] Added a PostgreSQL integration test covering owner isolation, USD ledger posting, NGN pending treatment and replay consistency; CI workflow now invokes it against the disposable PostgreSQL service.
+- [~] Added a PostgreSQL integration test covering owner isolation, USD ledger posting, NGN pending treatment and replay consistency; CI workflow now invokes it against the disposable PostgreSQL service. Test source and workflow are committed, but the test has not executed.
 - [~] Static review of owner UID source, raw-body capture, V3 verif-hash, independent V3 transaction re-fetch, exact reference/amount/currency matching, expiry and transaction-scoped persistence completed.
-- [!] Latest CI run for commit 2ee10d2f144deaaaed831d813b13305b86113ddd failed before running any step (runner_id=0, steps=[]). Rerun attempt also failed before steps. No test/build result is claimed; runner provisioning or repository Actions availability needs investigation.
+- [!] Latest observed CI run 47571311575 for ledger commit dcf140a0447fb1e009c40cb256d0318c0e11a24f failed before running any step (runner_id=0, steps=[]). The prior source commit run 47571281081 also failed before steps; rerun attempt did not provision a runner. No test/build result is claimed; runner provisioning or repository Actions availability needs investigation.
 - [ ] Add/verify database integration tests for owner isolation, duplicate transaction IDs, event-key payload-digest collision, concurrent settlement and rollback.
 - [ ] Verify migration 0056 against disposable PostgreSQL and schema checksum.
 - [~] Implemented owner-scoped financial-ledger event insertion with currency-specific status and idempotency; independent database integration verification is still blocked by unavailable GitHub runner.
@@ -213,7 +213,7 @@ GSC status:
 - Dropbox content extraction: Phase 2.40B archive, December 5 continuation ZIP, Jerry Operational Intelligence v0.1.0 ZIP, Global Sales Command v0.1 ZIP.
 - GitHub repository visibility and PR states: live API reads completed.
 - Flutterwave branch source commits: completed through 2ee10d2f144deaaaed831d813b13305b86113ddd.
-- CI on the Flutterwave branch: latest run 47571281081 failed before steps with runner_id=0; rerun attempt also failed before steps. No source-level pass/fail conclusion.
+- CI on the Flutterwave branch: latest run 47571311575 failed before steps with runner_id=0; rerun attempt on 47571222887 also failed before steps. No source-level pass/fail conclusion.
 - PR #40 latest known CI/Android runs: failed before steps due to no runner assignment.
 - PR #45 earlier verification: successful on commit 1937b623e8e22c08ac1c4b20e4cb04fab4d3e7e4; current head is newer and not freshly verified.
 - No database migration was applied, no live provider was contacted for a charge, no money moved, no production deployment occurred, and no PR was merged in this continuation.
