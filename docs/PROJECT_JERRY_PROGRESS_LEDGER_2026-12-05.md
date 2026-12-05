@@ -122,3 +122,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 7. Open a PR for each bounded change; keep production release and owner-sensitive actions approval-gated.
 
 **Current continuation point:** Android/Termux preflight and exact archive verification. Do not restart the roadmap or duplicate previously completed setup.
+
+
+## 8. Verification update — 2026-12-05
+
+- [x] Both new Bash scripts passed `bash -n` in a separate Linux verification container.
+- [x] The dependency-free `opportunityScanRequest.test.ts` ran under Node.js 22.16.0 with TypeScript stripping: **4 passed, 0 failed**.
+- [x] Static read-only guard found no package-install, recursive-delete, Git-reset/clean, or ADB-start command in either helper script.
+- [ ] The same source smoke test still needs to run on the physical Android 10 / Termux installation. Linux container success is not device success.
+- [ ] The new GitHub Actions workflow has not produced a usable test result. The first run and one retry both failed before a runner was allocated (`runner_id=0`); no steps or logs were returned. This is an Actions runner/startup failure, not evidence that the script or unit test failed. The available evidence does **not** identify a specific account quota, so no quota is declared as the cause.
+- [ ] Do not merge PR #54 until GitHub Actions runner availability is restored and the check passes, or the failure is independently diagnosed.
+
