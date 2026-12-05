@@ -3,13 +3,18 @@
 -- and must be treated as verification-unavailable rather than reconstructed from floats.
 
 ALTER TABLE ledger_transactions
-  ADD COLUMN IF NOT EXISTS verified_amount_sats integer,
+  ADD COLUMN IF NOT EXISTS verified_amount_sats bigint,
   ADD COLUMN IF NOT EXISTS verified_receiving_address text,
   ADD COLUMN IF NOT EXISTS reconciliation_evidence jsonb,
   ADD COLUMN IF NOT EXISTS reconciliation_evidence_fingerprint text,
   ADD COLUMN IF NOT EXISTS reconciliation_observed_evidence_fingerprint text,
   ADD COLUMN IF NOT EXISTS reconciliation_state text,
   ADD COLUMN IF NOT EXISTS reconciliation_pending_since text;
+
+-- Bitcoin satoshi values can exceed a 32-bit integer; keep the exact value in int8.
+ALTER TABLE ledger_transactions
+  ALTER COLUMN verified_amount_sats TYPE bigint
+  USING verified_amount_sats::bigint;
 
 DO $$
 BEGIN
