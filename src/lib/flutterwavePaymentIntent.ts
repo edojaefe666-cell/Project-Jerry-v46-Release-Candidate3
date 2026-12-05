@@ -17,6 +17,7 @@ export interface FlutterwaveIntentFacts {
 }
 
 export interface FlutterwaveVerifiedChargeFacts {
+  transactionId: number;
   transactionReference: string;
   amountMinor: string;
   currency: FlutterwaveCurrency;
