@@ -30,7 +30,8 @@ test('PostgreSQL reconciliation lease is single-owner, expiring and owner-safe',
     assert.equal([first, competing].filter(Boolean).length, 1,
       'Concurrent instances must have exactly one winner.');
 
-    const winner = first ?? competing!;
+    const winner = first ?? competing;
+    assert.ok(winner, 'One instance must acquire the lease.');
     const loserId = first ? 'instance-B' : 'instance-A';
     assert.equal(await winner.renew(), true, 'The current owner must renew its live lease.');
 
