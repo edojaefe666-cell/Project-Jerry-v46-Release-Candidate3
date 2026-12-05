@@ -58,7 +58,7 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 ## Implementation sequence
 
 - [x] Add typed reconciliation lifecycle/evidence fields to `WalletTransaction`.
-- [x] Add corresponding PostgreSQL ledger columns and reconciliation lease table to Drizzle schema.
+- [x] Add corresponding PostgreSQL ledger columns and reconciliation lease table to Drizzle schema; exact satoshis use PostgreSQL `bigint` / Drizzle `bigint({ mode: 'number' })` so valid Bitcoin values cannot overflow 32-bit integers.
 - [x] Add idempotent migration `0018_bitcoin_reconciliation_lifecycle.sql`.
 - [x] Persist all reconciliation fields in the three existing workspace/ledger synchronization paths.
 - [x] Add pure canonical fingerprint, eligibility, stale-evidence and reversal-candidate policies with unit tests.
@@ -67,6 +67,8 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 - [x] Capture exact satoshis, the single historical receiving address and canonical/observed fingerprints at initial settlement verification; reject split-address payments until their proof model is explicit.
 - [ ] Add PostgreSQL integration coverage proving workspace JSON and ledger columns remain identical through lifecycle transitions and rollback together on persistence failure.
 - [x] Refactor the owner-requested `/api/wallet/commands/reconcile-tx` path to fetch transaction outputs, status and chain tip; verify exact historical satoshis/address; and apply the conservative lifecycle decisions through the existing idempotent workspace command and shared execution lease.
+- [x] Use exact stored satoshis in the reconciliation output validator; do not convert the historical value back through a BTC floating-point amount.
+- [x] Preserve the original financial status, original verified block and journal generation when the chain is temporarily missing/unconfirmed or an exact-output mismatch is flagged for manual reversal preflight. A disappearance/timeout is not an automatic reversal.
 - [x] Reject stale observations if status, journal cycle, original block, exact amount/address, or canonical/observed fingerprint changed while external evidence was being collected.
 - [x] Require the original posted journal generation to have a linked posted reversal before a reorged transaction can create a new journal cycle.
 - [ ] Add an autonomous scheduled worker using the owner-scoped lease only after the endpoint and PostgreSQL integration tests pass.
@@ -80,7 +82,7 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 
 ## Verification and safety status
 
-- The original six pure policy tests and six settlement-proof tests passed locally under Node.js 22.16.0 before the lifecycle/lease additions. The lifecycle suite now contains 14 tests and the lease suite contains seven tests; both are included in the release test command but have **not yet been executed** because GitHub Actions fails before runner allocation. The settlement suite now also has three exact-satoshi tests which have not been run. Do not mark them passed until a real test run completes.
+- The original six pure policy tests and six settlement-proof tests passed locally under Node.js 22.16.0 before the lifecycle/lease additions. The lifecycle suite now contains 14 tests and the lease suite contains seven tests; both are included in the release test command but have **not yet been executed** because GitHub Actions fails before runner allocation. The settlement suite now also has three exact-satoshi tests which have not been run. The route refactor and 64-bit migration have not yet passed a full TypeScript/build/integration run. Do not mark them passed until a real test run completes.
 - GitHub Actions attempts on this branch failed before runner allocation and returned no steps/logs. They do not validate or invalidate the code.
 - No PostgreSQL migration has been applied to a production database.
 - No production service, wallet transfer, provider account, secret, or live financial state was accessed or changed.
