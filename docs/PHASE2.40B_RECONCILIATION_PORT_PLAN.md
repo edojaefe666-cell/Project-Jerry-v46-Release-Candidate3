@@ -62,6 +62,7 @@ Initial settlement recording now obtains exact `receivedSatoshis` from the trans
 - [x] Add idempotent migration `0018_bitcoin_reconciliation_lifecycle.sql`.
 - [x] Persist all reconciliation fields in the three existing workspace/ledger synchronization paths.
 - [x] Add pure canonical fingerprint, eligibility, stale-evidence and reversal-candidate policies with unit tests.
+- [x] Add wallet journal identity regression tests for pending observation, exact-generation reversal and new-cycle reconfirmation.
 - [x] Capture exact satoshis, the single historical receiving address and canonical/observed fingerprints at initial settlement verification; reject split-address payments until their proof model is explicit.
 - [ ] Add PostgreSQL integration coverage proving workspace JSON and ledger columns remain identical through lifecycle transitions and rollback together on persistence failure.
 - [ ] Capture exact sats/address/fingerprint during initial settlement verification.
