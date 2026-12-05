@@ -75,6 +75,9 @@ export async function handleBettingHistoryRequest(
   if (method === 'GET') {
     const rawLimit = request.query?.limit;
     const limit = rawLimit === undefined ? 100 : Number(rawLimit);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+      return { status: 400, body: { error: 'History limit must be an integer between 1 and 500.' } };
+    }
     try {
       const history = await dependencies.store.listHistory(principal.ownerUid, limit);
       return { status: 200, body: { history } };
