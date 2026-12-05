@@ -27,23 +27,23 @@ test('accepts only exact supported owner intent fields', () => {
 
 test('matches exact amount, currency, reference and an unexpired paid-at window', () => {
   assert.equal(matchesFlutterwaveIntent(intent, {
-    transactionReference: intent.txRef, amountMinor: '12550', currency: 'USD',
+    transactionId: 1001, transactionReference: intent.txRef, amountMinor: '12550', currency: 'USD',
     status: 'successful', paidAt: '2026-12-05T10:05:00.000Z',
   }, Date.parse('2026-12-05T10:06:00.000Z')), true);
   assert.equal(matchesFlutterwaveIntent(intent, {
-    transactionReference: intent.txRef, amountMinor: '12549', currency: 'USD',
+    transactionId: 1001, transactionReference: intent.txRef, amountMinor: '12549', currency: 'USD',
     status: 'successful', paidAt: '2026-12-05T10:05:00.000Z',
   }, Date.parse('2026-12-05T10:06:00.000Z')), false);
   assert.equal(matchesFlutterwaveIntent(intent, {
-    transactionReference: intent.txRef, amountMinor: '12550', currency: 'NGN',
+    transactionId: 1001, transactionReference: intent.txRef, amountMinor: '12550', currency: 'NGN',
     status: 'successful', paidAt: '2026-12-05T10:05:00.000Z',
   }, Date.parse('2026-12-05T10:06:00.000Z')), false);
   assert.equal(matchesFlutterwaveIntent(intent, {
-    transactionReference: intent.txRef, amountMinor: '12550', currency: 'USD',
+    transactionId: 1001, transactionReference: intent.txRef, amountMinor: '12550', currency: 'USD',
     status: 'successful', paidAt: '2026-12-05T10:16:00.000Z',
   }, Date.parse('2026-12-05T10:06:00.000Z')), false);
   assert.equal(matchesFlutterwaveIntent(intent, {
-    transactionReference: intent.txRef, amountMinor: '12550', currency: 'USD',
+    transactionId: 1001, transactionReference: intent.txRef, amountMinor: '12550', currency: 'USD',
     status: 'successful', paidAt: '2026-12-05T10:05:00.000Z',
   }, Date.parse('2026-12-05T10:16:00.000Z')), false);
 });
