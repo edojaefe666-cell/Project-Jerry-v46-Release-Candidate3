@@ -58,7 +58,7 @@ async function main() {
     throw new Error("--confirm-count is valid only together with --apply.");
   }
 
-  gh(["auth", "status"]);
+  execFileSync("gh", ["auth", "status"], { stdio: "inherit" });
   const branch = JSON.parse(gh([`repos/${REPO}/branches/${encodeURIComponent(BRANCH)}`]));
   const currentHeadSha = branch.commit.sha;
   const artifacts = listArtifacts();
