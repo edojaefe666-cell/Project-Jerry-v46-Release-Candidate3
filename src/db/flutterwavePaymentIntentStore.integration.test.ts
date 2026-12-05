@@ -17,6 +17,8 @@ test('Flutterwave verified receipts enter the owner ledger exactly once and pres
     createFlutterwavePaymentIntent,
     getFlutterwavePaymentIntentForOwner,
     recordVerifiedFlutterwaveSettlement,
+    recordFlutterwaveWebhookReceipt,
+    finishFlutterwaveWebhookReceipt,
   } = await import('./flutterwavePaymentIntentStore.ts');
   const pool = createPool();
   const suffix = randomUUID();
@@ -106,6 +108,23 @@ test('Flutterwave verified receipts enter the owner ledger exactly once and pres
     assert.equal(ngnLedger.rows[0].currency, 'NGN');
     assert.equal(ngnLedger.rows[0].usd_amount_minor, null);
     assert.equal(ngnLedger.rows[0].source, 'flutterwave');
+
+    // Inbox retries remain processable until a terminal state; a reused event
+    // key with altered raw bytes is rejected as a digest collision.
+    const eventKey = 'charge.completed:test-' + suffix;
+    const rawBody = Buffer.from(JSON.stringify({ event: 'charge.completed', test: suffix }));
+    const inboxFirst = await recordFlutterwaveWebhookReceipt({ eventKey, rawBody });
+    assert.equal(inboxFirst.duplicate, false);
+    const inboxRetry = await recordFlutterwaveWebhookReceipt({ eventKey, rawBody });
+    assert.equal(inboxRetry.inboxId, inboxFirst.inboxId);
+    assert.equal(inboxRetry.duplicate, false);
+    await assert.rejects(() => recordFlutterwaveWebhookReceipt({
+      eventKey, rawBody: Buffer.from(rawBody.toString() + '-tampered'),
+    }), /collision with different payload/);
+    await finishFlutterwaveWebhookReceipt({ inboxId: inboxFirst.inboxId, status: 'processed' });
+    const terminalReplay = await recordFlutterwaveWebhookReceipt({ eventKey, rawBody });
+    assert.equal(terminalReplay.inboxId, inboxFirst.inboxId);
+    assert.equal(terminalReplay.duplicate, true);
 
     const ownerBIntent = await createFlutterwavePaymentIntent({
       ownerUid: ownerB.uid, amountMinor: 12550, currency: 'USD',
