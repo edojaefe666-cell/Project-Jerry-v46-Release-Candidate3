@@ -85,6 +85,7 @@ test('reconciliation eligibility is limited to on-chain Bitcoin Mainnet business
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ settlementMode: 'verified_ledger' })), false);
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ type: 'incoming' })), false);
   assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ status: 'pending_approval' })), false);
+  assert.equal(isEligibleBitcoinSettlementForReconciliation(tx({ status: 'reorged', reconciliationState: 'reorged' })), true);
 });
 
 test('reversal preflight includes confirmed and reorg-pending invalid outputs but excludes reorged rows', () => {
