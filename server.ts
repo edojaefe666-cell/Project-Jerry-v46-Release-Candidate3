@@ -1759,6 +1759,9 @@ async function startServer() {
               }
               if (decision.action === 'record_finalized_observation') {
                 return {
+                  status: latest.status === 'pending_approval' && latestApproval?.decision === 'approved'
+                    ? 'confirmed' as const
+                    : latest.status,
                   reconciliationState: 'finalized' as const,
                   reconciliationPendingSince: undefined,
                   reconciliationEvidence: decision.evidence,
