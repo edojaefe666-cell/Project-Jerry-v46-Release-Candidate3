@@ -13,6 +13,7 @@ import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { createRequireConfiguredOwner } from './src/middleware/authCore.ts';
 import { paystackPaymentsRouter } from './src/routes/paystackPayments.ts';
+import { flutterwavePaymentsRouter } from './src/routes/flutterwavePayments.ts';
 import { wealthLedgerRouter } from './src/routes/wealthLedger.ts';
 import { jerryPhoneRouter } from './src/routes/jerryPhone.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
@@ -239,6 +240,7 @@ async function startServer() {
   app.use(express.json({ limit: '12mb', verify: (req, _res, buffer) => { (req as AuthRequest & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
 
   app.use('/api/payments/paystack', paystackPaymentsRouter);
+  app.use('/api/payments/flutterwave', flutterwavePaymentsRouter);
   app.use('/api/wealth', wealthLedgerRouter);
   app.use('/api/jerry/phone', jerryPhoneRouter);
 
