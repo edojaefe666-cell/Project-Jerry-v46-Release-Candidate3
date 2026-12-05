@@ -107,6 +107,13 @@ export async function recordLedgerTransactionsForUser(
           confirmationDepth: tx.confirmationDepth ?? null,
           verifiedBlockHeight: tx.verifiedBlockHeight ?? null,
           verifiedBlockHash: tx.verifiedBlockHash ?? null,
+          verifiedAmountSats: tx.verifiedAmountSats ?? null,
+          verifiedReceivingAddress: tx.verifiedReceivingAddress ?? null,
+          reconciliationEvidence: tx.reconciliationEvidence ?? null,
+          reconciliationEvidenceFingerprint: tx.reconciliationEvidenceFingerprint ?? null,
+          reconciliationObservedEvidenceFingerprint: tx.reconciliationObservedEvidenceFingerprint ?? null,
+          reconciliationState: tx.reconciliationState ?? null,
+          reconciliationPendingSince: tx.reconciliationPendingSince ?? null,
         }))
       ).onConflictDoUpdate({
         target: [ledgerTransactions.userId, ledgerTransactions.txRef],
@@ -128,6 +135,13 @@ export async function recordLedgerTransactionsForUser(
           confirmationDepth: sql`excluded.confirmation_depth`,
           verifiedBlockHeight: sql`excluded.verified_block_height`,
           verifiedBlockHash: sql`excluded.verified_block_hash`,
+          verifiedAmountSats: sql`excluded.verified_amount_sats`,
+          verifiedReceivingAddress: sql`excluded.verified_receiving_address`,
+          reconciliationEvidence: sql`excluded.reconciliation_evidence`,
+          reconciliationEvidenceFingerprint: sql`excluded.reconciliation_evidence_fingerprint`,
+          reconciliationObservedEvidenceFingerprint: sql`excluded.reconciliation_observed_evidence_fingerprint`,
+          reconciliationState: sql`excluded.reconciliation_state`,
+          reconciliationPendingSince: sql`excluded.reconciliation_pending_since`,
         },
       });
       for (const txRow of txs) {
@@ -194,6 +208,13 @@ export async function updateWorkspaceForUserAtomic(
           confirmationDepth: txRow.confirmationDepth ?? null,
           verifiedBlockHeight: txRow.verifiedBlockHeight ?? null,
           verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+          verifiedAmountSats: txRow.verifiedAmountSats ?? null,
+          verifiedReceivingAddress: txRow.verifiedReceivingAddress ?? null,
+          reconciliationEvidence: txRow.reconciliationEvidence ?? null,
+          reconciliationEvidenceFingerprint: txRow.reconciliationEvidenceFingerprint ?? null,
+          reconciliationObservedEvidenceFingerprint: txRow.reconciliationObservedEvidenceFingerprint ?? null,
+          reconciliationState: txRow.reconciliationState ?? null,
+          reconciliationPendingSince: txRow.reconciliationPendingSince ?? null,
         }).onConflictDoUpdate({
           target: [ledgerTransactions.userId, ledgerTransactions.txRef],
           set: {
@@ -214,6 +235,13 @@ export async function updateWorkspaceForUserAtomic(
             confirmationDepth: txRow.confirmationDepth ?? null,
             verifiedBlockHeight: txRow.verifiedBlockHeight ?? null,
             verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+          verifiedAmountSats: txRow.verifiedAmountSats ?? null,
+          verifiedReceivingAddress: txRow.verifiedReceivingAddress ?? null,
+          reconciliationEvidence: txRow.reconciliationEvidence ?? null,
+          reconciliationEvidenceFingerprint: txRow.reconciliationEvidenceFingerprint ?? null,
+          reconciliationObservedEvidenceFingerprint: txRow.reconciliationObservedEvidenceFingerprint ?? null,
+          reconciliationState: txRow.reconciliationState ?? null,
+          reconciliationPendingSince: txRow.reconciliationPendingSince ?? null,
           },
         });
       }
@@ -317,6 +345,13 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
         confirmationDepth: txRow.confirmationDepth ?? null,
         verifiedBlockHeight: txRow.verifiedBlockHeight ?? null,
         verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+          verifiedAmountSats: txRow.verifiedAmountSats ?? null,
+          verifiedReceivingAddress: txRow.verifiedReceivingAddress ?? null,
+          reconciliationEvidence: txRow.reconciliationEvidence ?? null,
+          reconciliationEvidenceFingerprint: txRow.reconciliationEvidenceFingerprint ?? null,
+          reconciliationObservedEvidenceFingerprint: txRow.reconciliationObservedEvidenceFingerprint ?? null,
+          reconciliationState: txRow.reconciliationState ?? null,
+          reconciliationPendingSince: txRow.reconciliationPendingSince ?? null,
       }).onConflictDoUpdate({
         target: [ledgerTransactions.userId, ledgerTransactions.txRef],
         set: {
@@ -326,6 +361,13 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
           status: txRow.status, note: txRow.note, txHash: txRow.txHash ?? null,
           isVerifiedOnChain: Boolean(txRow.isVerifiedOnChain), confirmationDepth: txRow.confirmationDepth ?? null,
           verifiedBlockHeight: txRow.verifiedBlockHeight ?? null, verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+          verifiedAmountSats: txRow.verifiedAmountSats ?? null,
+          verifiedReceivingAddress: txRow.verifiedReceivingAddress ?? null,
+          reconciliationEvidence: txRow.reconciliationEvidence ?? null,
+          reconciliationEvidenceFingerprint: txRow.reconciliationEvidenceFingerprint ?? null,
+          reconciliationObservedEvidenceFingerprint: txRow.reconciliationObservedEvidenceFingerprint ?? null,
+          reconciliationState: txRow.reconciliationState ?? null,
+          reconciliationPendingSince: txRow.reconciliationPendingSince ?? null,
         },
       });
     }
