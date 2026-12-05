@@ -84,7 +84,7 @@ Changes committed on the continuation branch:
 - Corrected decimal amount regex escaping in flutterwaveChargeVerification.ts and flutterwaveRefundVerification.ts.
 - Added provider transaction ID to verified charge facts and test fixtures.
 
-Latest implementation/test commit: e33ac09b0f14256809e1c5af23e499d7265b0e6b. This includes immutable settlement replay-fact comparison, SQL template-literal corrections, USD/NGN financial-ledger recording, a disposable-PostgreSQL integration test and its CI workflow gate, plus the pure intent-validation test in the main test script.
+Latest implementation/test commit: a64476985f4019b405a8c71d54e3611f40fe2b8e. This includes immutable settlement replay-fact comparison, SQL template-literal corrections, USD/NGN financial-ledger recording, a disposable-PostgreSQL integration test for USD/NGN ledger boundaries, owner isolation and webhook inbox digest/replay safety, its CI workflow gate, plus the pure intent-validation test in the main test script.
 
 Status:
 - [x] Source files and route mount committed on an isolated branch; PR #40 remains unchanged.
