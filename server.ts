@@ -227,7 +227,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0017_provider_token_reservations.sql'
+        WHERE migration_name = '0018_bitcoin_reconciliation_lifecycle.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
