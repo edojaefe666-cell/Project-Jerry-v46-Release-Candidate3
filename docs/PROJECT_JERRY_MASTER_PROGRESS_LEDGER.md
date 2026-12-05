@@ -84,7 +84,7 @@ Changes committed on the continuation branch:
 - Corrected decimal amount regex escaping in flutterwaveChargeVerification.ts and flutterwaveRefundVerification.ts.
 - Added provider transaction ID to verified charge facts and test fixtures.
 
-Latest branch commit: d694f2e40e83821527430cdb85aaa0951ece1c2c.
+Latest implementation commit: d694f2e40e83821527430cdb85aaa0951ece1c2c. Ledger commit and current branch head: b8826a4b21156948f85bb8a88500e992ef2e6ec9.
 
 Status:
 - [x] Source files and route mount committed on an isolated branch; PR #40 remains unchanged.
