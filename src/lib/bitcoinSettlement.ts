@@ -9,9 +9,9 @@ export interface BitcoinTransactionEvidence {
   vout?: BitcoinOutput[];
 }
 
-export function validateIncomingBitcoinPayment(input: {
+export function validateBitcoinSettlementOutputs(input: {
   txHash: string;
-  amountBtc: number;
+  expectedSatoshis: number;
   receivingAddresses: string[];
   transaction: BitcoinTransactionEvidence;
 }): { valid: boolean; receivedSatoshis: number; receivingAddress?: string; reason?: string } {
@@ -19,15 +19,11 @@ export function validateIncomingBitcoinPayment(input: {
   if (!/^[0-9a-f]{64}$/.test(hash) || input.transaction.txid?.toLowerCase() !== hash) {
     return { valid: false, receivedSatoshis: 0, reason: 'Bitcoin transaction identity does not match the submitted hash.' };
   }
-  if (!Number.isFinite(input.amountBtc) || input.amountBtc <= 0 || input.amountBtc > 21_000_000) {
-    return { valid: false, receivedSatoshis: 0, reason: 'Invalid Bitcoin settlement amount.' };
-  }
-  const expectedSatoshis = Math.round(input.amountBtc * 100_000_000);
-  if (!Number.isSafeInteger(expectedSatoshis) || Math.abs(input.amountBtc * 100_000_000 - expectedSatoshis) > 1e-6) {
-    return { valid: false, receivedSatoshis: 0, reason: 'Settlement amount must be an exact satoshi value.' };
+  if (!Number.isSafeInteger(input.expectedSatoshis) || input.expectedSatoshis <= 0 || input.expectedSatoshis > 2_100_000_000_000_000) {
+    return { valid: false, receivedSatoshis: 0, reason: 'Expected Bitcoin satoshi amount is invalid.' };
   }
   const addresses = new Set(input.receivingAddresses.map((address) => address.trim()).filter(Boolean));
-  if (addresses.size === 0) return { valid: false, receivedSatoshis: 0, reason: 'No Bitcoin receiving address is configured in this workspace.' };
+  if (addresses.size === 0) return { valid: false, receivedSatoshis: 0, reason: 'No historical Bitcoin receiving address is available.' };
   let receivedSatoshis = 0;
   const matchedAddresses = new Set<string>();
   for (const output of input.transaction.vout ?? []) {
@@ -45,8 +41,30 @@ export function validateIncomingBitcoinPayment(input: {
   if (matchedAddresses.size > 1) {
     return { valid: false, receivedSatoshis, reason: 'Bitcoin settlement spans multiple receiving addresses; a single historical receiving address is required for canonical reconciliation evidence.' };
   }
-  if (receivedSatoshis !== expectedSatoshis) {
-    return { valid: false, receivedSatoshis, receivingAddress: [...matchedAddresses][0], reason: `Transaction pays ${receivedSatoshis} satoshis to configured workspace addresses; ${expectedSatoshis} satoshis were submitted.` };
+  const receivingAddress = [...matchedAddresses][0];
+  if (receivedSatoshis !== input.expectedSatoshis) {
+    return { valid: false, receivedSatoshis, receivingAddress, reason: `Transaction pays ${receivedSatoshis} satoshis to the historical receiving address; ${input.expectedSatoshis} satoshis were originally verified.` };
   }
-  return { valid: true, receivedSatoshis, receivingAddress: [...matchedAddresses][0] };
+  return { valid: true, receivedSatoshis, receivingAddress };
+}
+
+export function validateIncomingBitcoinPayment(input: {
+  txHash: string;
+  amountBtc: number;
+  receivingAddresses: string[];
+  transaction: BitcoinTransactionEvidence;
+}): { valid: boolean; receivedSatoshis: number; receivingAddress?: string; reason?: string } {
+  if (!Number.isFinite(input.amountBtc) || input.amountBtc <= 0 || input.amountBtc > 21_000_000) {
+    return { valid: false, receivedSatoshis: 0, reason: 'Invalid Bitcoin settlement amount.' };
+  }
+  const expectedSatoshis = Math.round(input.amountBtc * 100_000_000);
+  if (!Number.isSafeInteger(expectedSatoshis) || Math.abs(input.amountBtc * 100_000_000 - expectedSatoshis) > 1e-6) {
+    return { valid: false, receivedSatoshis: 0, reason: 'Settlement amount must be an exact satoshi value.' };
+  }
+  return validateBitcoinSettlementOutputs({
+    txHash: input.txHash,
+    expectedSatoshis,
+    receivingAddresses: input.receivingAddresses,
+    transaction: input.transaction,
+  });
 }
