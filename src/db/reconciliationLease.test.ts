@@ -20,7 +20,7 @@ class FakeQueryable {
 
 test('missing owner configuration disables scheduled reconciliation', async () => {
   assert.equal(getConfiguredBitcoinReconciliationOwnerUid({}), undefined);
-  const result = await acquireConfiguredBitcoinReconciliationLease('instance-1', 120, new FakeQueryable());
+  const result = await acquireConfiguredBitcoinReconciliationLease('instance-1', 120, new FakeQueryable(), {});
   assert.equal(result, undefined);
 });
 
@@ -30,7 +30,7 @@ test('configured owner is trimmed and never enumerated from database users', () 
 
 test('acquires a lease scoped to the configured owner with database-time expiry', async () => {
   const fake = new FakeQueryable();
-  const lease = await acquireConfiguredBitcoinReconciliationLease('instance-A', 120, fake);
+  const lease = await acquireConfiguredBitcoinReconciliationLease('instance-A', 120, fake, { JERRY_OWNER_UID: ' owner-1 ' });
   assert.ok(lease);
   assert.equal(lease.leaseKey, 'bitcoin-reconciliation:owner-1');
   assert.match(fake.calls[0].sql, /ON CONFLICT \(lease_key\) DO UPDATE/);
@@ -41,7 +41,7 @@ test('acquires a lease scoped to the configured owner with database-time expiry'
 test('a second instance cannot acquire an unexpired lease', async () => {
   const fake = new FakeQueryable();
   fake.acquireRows = 0;
-  const lease = await acquireConfiguredBitcoinReconciliationLease('instance-B', 120, fake);
+  const lease = await acquireConfiguredBitcoinReconciliationLease('instance-B', 120, fake, { JERRY_OWNER_UID: 'owner-1' });
   assert.equal(lease, undefined);
 });
 
@@ -66,7 +66,7 @@ test('release is owner-scoped and idempotent', async () => {
 
 test('rejects unsafe lease durations', async () => {
   await assert.rejects(
-    acquireConfiguredBitcoinReconciliationLease('instance-A', 5, new FakeQueryable()),
+    acquireConfiguredBitcoinReconciliationLease('instance-A', 5, new FakeQueryable(), { JERRY_OWNER_UID: 'owner-1' }),
     /TTL must be between 30 and 3600/,
   );
 });
