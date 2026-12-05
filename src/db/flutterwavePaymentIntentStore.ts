@@ -168,7 +168,7 @@ export async function finishFlutterwaveWebhookReceipt(input: {
 export async function recordVerifiedFlutterwaveSettlement(input: {
   txRef: string;
   charge: FlutterwaveVerifiedChargeFacts;
-}): Promise<{ settlementId: string; intentId: string; duplicate: boolean }> {
+}): Promise<{ settlementId: string; intentId: string; ledgerEventId: string; duplicate: boolean }> {
   const txRef = requiredText(input.txRef, 'transaction reference', 128);
   const charge = input.charge;
   if (!/^[1-9][0-9]{0,24}$/.test(charge.amountMinor) ||
@@ -180,6 +180,8 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
     throw new Error('Invalid independently verified Flutterwave charge.');
   }
   const settlementId = randomUUID();
+  const ledgerEventId = randomUUID();
+  const idempotencyKey = 'flutterwave:settlement:' + String(charge.transactionId);
   const evidenceReference = 'flutterwave:transaction:' + String(charge.transactionId);
   const evidenceSha256 = sha256(JSON.stringify({
     transactionId: charge.transactionId, transactionReference: charge.transactionReference,
@@ -216,7 +218,32 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
           String(existing.rows[0].amount_minor) === charge.amountMinor &&
           existing.rows[0].currency === charge.currency &&
           String(existing.rows[0].evidence_sha256) === evidenceSha256) {
-        return { settlementId: String(existing.rows[0].id), intentId: intent.id, duplicate: true };
+        const ledger = await client.query(
+          `SELECT id,event_type,status,amount_minor,currency,usd_amount_minor,source,
+                  provider_reference,evidence_reference,evidence_sha256
+             FROM jerry_business_financial_events
+            WHERE user_id=$1 AND idempotency_key=$2`,
+          [row.user_id, idempotencyKey],
+        );
+        const expectedStatus = charge.currency === 'USD' ? 'verified' : 'pending';
+        if (!ledger.rows[0] || ledger.rows[0].event_type !== 'receipt' ||
+            ledger.rows[0].status !== expectedStatus ||
+            String(ledger.rows[0].amount_minor) !== charge.amountMinor ||
+            ledger.rows[0].currency !== charge.currency ||
+            (charge.currency === 'USD' && String(ledger.rows[0].usd_amount_minor) !== charge.amountMinor) ||
+            (charge.currency === 'NGN' && ledger.rows[0].usd_amount_minor !== null) ||
+            ledger.rows[0].source !== 'flutterwave' ||
+            ledger.rows[0].provider_reference !== txRef ||
+            ledger.rows[0].evidence_reference !== evidenceReference ||
+            ledger.rows[0].evidence_sha256 !== evidenceSha256) {
+          throw new Error('Settled payment has missing or inconsistent financial ledger evidence; manual review required.');
+        }
+        return {
+          settlementId: String(existing.rows[0].id),
+          intentId: intent.id,
+          ledgerEventId: String(ledger.rows[0].id),
+          duplicate: true,
+        };
       }
       throw new Error('Intent is already settled or inconsistent with another provider transaction.');
     }
@@ -231,6 +258,35 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
       [settlementId, intent.id, row.user_id, txRef, Number(charge.transactionId),
         charge.amountMinor, charge.currency, new Date(charge.paidAt), evidenceReference, evidenceSha256],
     );
+    // USD receipts are immediately USD-valued from the provider's exact
+    // verified currency/amount. NGN receipts remain pending until separate
+    // immutable FX evidence is supplied; never convert currencies implicitly.
+    await client.query(
+      `INSERT INTO jerry_business_financial_events
+        (id,user_id,event_type,status,amount_minor,currency,usd_amount_minor,occurred_at,
+         verified_at,source,provider_reference,evidence_reference,evidence_sha256,
+         idempotency_key,metadata)
+       VALUES ($1,$2,'receipt',$3,$4,$5,$6,$7,$8,'flutterwave',$9,$10,$11,$12,$13::jsonb)`,
+      [
+        ledgerEventId,
+        row.user_id,
+        charge.currency === 'USD' ? 'verified' : 'pending',
+        charge.amountMinor,
+        charge.currency,
+        charge.currency === 'USD' ? charge.amountMinor : null,
+        new Date(charge.paidAt),
+        charge.currency === 'USD' ? new Date() : null,
+        txRef,
+        evidenceReference,
+        evidenceSha256,
+        idempotencyKey,
+        JSON.stringify({
+          paymentIntentId: intent.id,
+          providerTransactionId: charge.transactionId,
+          provider: 'flutterwave',
+        }),
+      ],
+    );
     const updated = await client.query(
       `UPDATE jerry_flutterwave_payment_intents
           SET status='settled',settled_at=now(),updated_at=now()
@@ -238,6 +294,6 @@ export async function recordVerifiedFlutterwaveSettlement(input: {
       [intent.id],
     );
     if (updated.rowCount !== 1) throw new Error('Payment intent state changed during settlement.');
-    return { settlementId, intentId: intent.id, duplicate: false };
+    return { settlementId, intentId: intent.id, ledgerEventId, duplicate: false };
   });
 }
