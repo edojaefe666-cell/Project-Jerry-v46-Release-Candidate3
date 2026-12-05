@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decideBitcoinReconciliation } from './bitcoinReconciliationLifecycle.ts';
+import { fingerprintBitcoinSettlementEvidence } from './bitcoinReconciliationPolicy.ts';
 import type { WalletTransaction } from './types.ts';
 
 const txHash = 'a'.repeat(64);
@@ -13,6 +14,10 @@ function transaction(overrides: Partial<WalletTransaction> = {}): WalletTransact
     note: 'test', txHash, settlementMode: 'on_chain', isVerifiedOnChain: true,
     verifiedAmountSats: 125000, verifiedReceivingAddress: address,
     verifiedBlockHash: 'b'.repeat(64), verifiedBlockHeight: 900000,
+    reconciliationEvidenceFingerprint: fingerprintBitcoinSettlementEvidence({
+      txHash, receivingAddress: address, amountSats: 125000,
+      blockHash: 'b'.repeat(64), blockHeight: 900000,
+    }),
     reconciliationState: 'finalized', journalCycle: 0, ...overrides,
   };
 }
@@ -100,6 +105,14 @@ test('blocks a new credit cycle until the original journal generation is proven 
     transaction({ status: 'reorged', reconciliationState: 'reorged', journalCycle: 3 }),
     observation({ outcome: 'remined' }),
     { originalJournalGenerationReversed: false },
+  );
+  assert.equal(result.action, 'preserve_existing_state');
+});
+
+test('rejects a corrupted canonical evidence fingerprint before changing lifecycle state', () => {
+  const result = decideBitcoinReconciliation(
+    transaction({ reconciliationEvidenceFingerprint: '0'.repeat(64) }),
+    observation(),
   );
   assert.equal(result.action, 'preserve_existing_state');
 });
