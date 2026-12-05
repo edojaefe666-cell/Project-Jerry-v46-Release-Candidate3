@@ -21,7 +21,7 @@
 - [x] Release archive present in the repository: `Project-Jerry-v46-corrected-release-candidate.zip` (2,142,221 bytes as observed on the device).
 - [x] Existing emulator smoke-test script inspected.
 - [x] Existing roadmap and source-code audit documents inspected.
-- [ ] Run the new read-only Termux preflight on the phone after this branch is checked out.
+- [x] Run the new read-only Termux preflight on the physical Android 10 / Termux phone; it completed and reported no changes made.
 - [ ] Record the preflight output and confirm archive inventory/hash on the phone.
 - [ ] Execute the complete application verification suite from the exact archive.
 - [ ] Obtain a successful Android emulator/instrumentation workflow run.
@@ -121,7 +121,7 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 6. Fix the Android emulator workflow based on actual job logs; do not claim a pass until instrumentation and MainActivity launch both succeed.
 7. Open a PR for each bounded change; keep production release and owner-sensitive actions approval-gated.
 
-**Current continuation point:** Android/Termux preflight and exact archive verification. Do not restart the roadmap or duplicate previously completed setup.
+**Current continuation point:** Android/Termux preflight and source smoke test are verified on the physical phone. Next: exact release archive inventory/hash verification and full application test discovery. Do not restart the roadmap or duplicate previously completed setup.
 
 
 ## 8. Verification update — 2026-12-05
@@ -129,7 +129,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] Both new Bash scripts passed `bash -n` in a separate Linux verification container.
 - [x] The dependency-free `opportunityScanRequest.test.ts` ran under Node.js 22.16.0 with TypeScript stripping: **4 passed, 0 failed**.
 - [x] Static read-only guard found no package-install, recursive-delete, Git-reset/clean, or ADB-start command in either helper script.
-- [ ] The same source smoke test still needs to run on the physical Android 10 / Termux installation. Linux container success is not device success.
+- [x] The dependency-free Jerry TypeScript source smoke test passed on the physical Android 10 / Termux phone: 4 passed, 0 failed, 0 skipped (reported by the user on 2026-12-05).
 - [ ] The new GitHub Actions workflow has not produced a usable test result. Runs #3 and #4, plus one retry, all failed before a runner was allocated (`runner_id=0`); no steps or logs were returned. This is an Actions runner/startup failure, not evidence that the script or unit test failed. The available evidence does **not** identify a specific account quota, so no quota is declared as the cause.
 - [ ] Do not merge PR #54 until GitHub Actions runner availability is restored and the check passes, or the failure is independently diagnosed.
 
+
+
+## 9. Physical Android 10 / Termux result — user-reported 2026-12-05
+
+- [x] Read-only preflight completed on the physical phone; it explicitly reported that no files or settings were changed.
+- [x] Jerry dependency-free TypeScript request-validation test executed on the physical phone.
+- [x] Results: 4 tests, 4 passed, 0 failed, 0 cancelled, 0 skipped.
+- [x] Confirmed cases: interest normalization/default capital; maximum five non-empty interests; rejection of missing interests/invalid capital before research; zero capital accepted without silent replacement.
+- [ ] Full web app, database, Firebase, native Android build and emulator instrumentation remain unverified. The test output explicitly does not establish these capabilities.
