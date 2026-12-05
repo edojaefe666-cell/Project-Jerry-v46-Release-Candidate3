@@ -123,6 +123,9 @@ export async function handleBettingHistoryRequest(
     }
 
     if (body.action === 'settle-prediction') {
+      if (body.ownerConfirmed !== true) {
+        throw new Error('The authenticated owner must explicitly confirm the recorded result.');
+      }
       const result = body.result;
       if (!['win', 'loss', 'push', 'void'].includes(String(result))) throw new Error('result is unsupported.');
       const evidenceUrls = optionalUrls(body, 'evidenceUrls') ?? [];
