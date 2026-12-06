@@ -173,6 +173,17 @@ class DeviceSigningKeyStoreTest {
     }
 
     @Test
+    fun signedBodyCheckDoesNotCreateMissingEnrollmentKey() {
+        val alias = "jerry-test-unenrolled-body-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            store.signDeviceRequestBodyCheck("firebase-owner-uid", "registered_device_identifier_123")
+        }
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias(alias))
+    }
+
+    @Test
     fun signsCanonicalDeleteProofForSpecificDeviceRevocation() {
         val alias = "jerry-test-revoke-" + System.nanoTime()
         val store = DeviceSigningKeyStore(alias)
