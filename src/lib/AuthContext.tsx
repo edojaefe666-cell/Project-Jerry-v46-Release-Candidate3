@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [pendingNativeStopReason, setPendingNativeStopReason] = useState<string | null>(null);
+  const [pendingNativeStopRequestId, setPendingNativeStopRequestId] = useState<string | null>(null);
 
   useEffect(() => {
     const handleNativeAuthResult = (event: Event) => {
@@ -80,46 +81,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const postNativeSyncAck = useCallback((type: string, ok: boolean, error?: string) => {
+  const postNativeSyncAck = useCallback((type: string, requestId: string, ok: boolean, error?: string) => {
     try {
       window.JerryNativeAuth?.postMessage(JSON.stringify({
-        type, requestId: 'sync-' + Date.now(), ok,
+        type, requestId, ok,
         ...(error ? { error: error.slice(0, 240) } : {}),
       }));
     } catch { /* Missing acknowledgement never clears the native stop latch. */ }
   }, []);
 
-  const synchronizeNativeStop = useCallback(async (reason: string) => {
-    if (!auth.currentUser) { setPendingNativeStopReason(reason); return; }
+  const synchronizeNativeStop = useCallback(async (reason: string, requestId: string) => {
+    if (!auth.currentUser) { setPendingNativeStopReason(reason); setPendingNativeStopRequestId(requestId); return; }
     try {
       await apiJson('/api/security/emergency-stop', { method: 'POST', body: JSON.stringify({ action: 'stop', reason }) });
       setPendingNativeStopReason(null);
-      postNativeSyncAck('ackEmergencyStopStopSync', true);
+      setPendingNativeStopRequestId(null);
+      postNativeSyncAck('ackEmergencyStopStopSync', requestId, true);
     } catch {
       // Keep the native durable pending marker; authentication/network events retry.
       setPendingNativeStopReason(reason);
+      setPendingNativeStopRequestId(requestId);
     }
   }, [postNativeSyncAck]);
 
-  const requestNativeResume = useCallback(async () => {
-    if (!auth.currentUser) { postNativeSyncAck('ackEmergencyStopResume', false, 'Owner authentication is required.'); return; }
+  const requestNativeResume = useCallback(async (requestId: string) => {
+    if (!auth.currentUser) { postNativeSyncAck('ackEmergencyStopResume', requestId, false, 'Owner authentication is required.'); return; }
     try {
       await apiJson('/api/security/emergency-stop', {
         method: 'POST',
         body: JSON.stringify({ action: 'resume', reason: 'Owner confirmed resume in the native Android emergency-stop dialog', confirmation: 'RESUME_JERRY_EXECUTION' }),
       });
-      postNativeSyncAck('ackEmergencyStopResume', true);
+      postNativeSyncAck('ackEmergencyStopResume', requestId, true);
     } catch (error) {
-      postNativeSyncAck('ackEmergencyStopResume', false, error instanceof Error ? error.message : 'Server resume was not confirmed.');
+      postNativeSyncAck('ackEmergencyStopResume', requestId, false, error instanceof Error ? error.message : 'Server resume was not confirmed.');
     }
   }, [postNativeSyncAck]);
 
   useEffect(() => {
     const onStopSyncRequest = (event: Event) => {
-      const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason?.trim();
-      if (reason) { setPendingNativeStopReason(reason); void synchronizeNativeStop(reason); }
+      const detail = (event as CustomEvent<{ reason?: string; requestId?: string }>).detail;
+      const reason = detail?.reason?.trim();
+      const requestId = detail?.requestId?.trim();
+      if (reason && requestId) {
+        setPendingNativeStopReason(reason);
+        setPendingNativeStopRequestId(requestId);
+        void synchronizeNativeStop(reason, requestId);
+      }
     };
-    const onResumeRequest = () => { void requestNativeResume(); };
+    const onResumeRequest = (event: Event) => {
+      const requestId = (event as CustomEvent<{ requestId?: string }>).detail?.requestId?.trim();
+      if (requestId) void requestNativeResume(requestId);
+    };
     window.addEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
     window.addEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
     return () => {
@@ -141,10 +153,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIdToken(null);
       }
       setLoading(false);
-      if (nextUser && pendingNativeStopReason) void synchronizeNativeStop(pendingNativeStopReason);
+      if (nextUser && pendingNativeStopReason && pendingNativeStopRequestId) {
+        void synchronizeNativeStop(pendingNativeStopReason, pendingNativeStopRequestId);
+      }
     });
     return () => unsubscribe();
-  }, [pendingNativeStopReason, synchronizeNativeStop]);
+  }, [pendingNativeStopReason, pendingNativeStopRequestId, synchronizeNativeStop]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
