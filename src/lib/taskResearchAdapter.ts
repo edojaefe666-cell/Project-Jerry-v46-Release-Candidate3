@@ -2,6 +2,7 @@ import { searchLiveResearch, type LiveResearchResult } from './liveResearch.ts';
 import { hashTaskArtifact, signTaskExecutionEvidence, type TaskExecutionEvidence } from './taskExecutionEvidence.ts';
 import type { AutonomousTask } from './types.ts';
 import { auditResearchSources } from './researchSourceAudit.ts';
+import { fetchPrimarySource, pinnedHttpsSourceTransport, type PrimarySourceDocument } from './primarySourceFetch.ts';
 
 export const RESEARCH_ADAPTER_ID = 'jerry.research';
 export const RESEARCH_ADAPTER_VERSION = 'v1';
@@ -15,6 +16,7 @@ export interface ResearchTaskExecutionInput {
   evidenceSecret: string;
   signal?: AbortSignal;
   search?: typeof searchLiveResearch;
+  fetchSource?: typeof fetchPrimarySource;
 }
 
 export interface ResearchTaskExecutionResult {
@@ -39,10 +41,12 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   });
   if (input.signal?.aborted) throw new Error('Research task was cancelled before artifact creation.');
   if (research.sources.length === 0) throw new Error('Research provider returned no usable sources; task remains incomplete.');
+  const primarySourceChecks = await fetchPrimarySources(research.sources, input.signal, input.fetchSource);
+  if (input.signal?.aborted) throw new Error('Research task was cancelled during primary-source retrieval.');
   const completedAt = new Date().toISOString();
   const audit = auditResearchSources(query, research.sources, completedAt);
-  const output = renderResearchArtifact(input.task.title, research, audit);
-  const artifactPayload = JSON.stringify({ schemaVersion: 1, sources: research.sources, audit, provenance: audit.provenance });
+  const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks);
+  const artifactPayload = JSON.stringify({ schemaVersion: 2, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks });
   if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -59,7 +63,41 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   return { deliverableOutput: output, artifactPayload, projectedRevenueUsd: 0, evidence, sourceCount: research.sources.length };
 }
 
-function renderResearchArtifact(title: string, research: LiveResearchResult, audit: ReturnType<typeof auditResearchSources>): string {
+interface PrimarySourceCheck {
+  requestedUrl: string;
+  status: 'retrieved' | 'failed';
+  finalUrl?: string;
+  fetchedAt?: string;
+  contentType?: string;
+  bodySha256?: string;
+  excerpt?: string;
+  redirects?: number;
+  error?: string;
+}
+
+async function fetchPrimarySources(
+  sources: LiveResearchResult['sources'], signal?: AbortSignal,
+  fetchSource: typeof fetchPrimarySource = fetchPrimarySource,
+): Promise<PrimarySourceCheck[]> {
+  return Promise.all(sources.slice(0, 2).map(async (source): Promise<PrimarySourceCheck> => {
+    try {
+      const document: PrimarySourceDocument = await fetchSource({
+        url: source.url, transport: pinnedHttpsSourceTransport, signal, timeoutMs: 6_000, maxBytes: 12_000, maxRedirects: 2,
+      });
+      return { requestedUrl: source.url, status: 'retrieved', finalUrl: document.finalUrl,
+        fetchedAt: document.fetchedAt, contentType: document.contentType,
+        bodySha256: hashTaskArtifact(document.body), excerpt: document.body.slice(0, 8_000), redirects: document.redirects };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return { requestedUrl: source.url, status: 'failed',
+        error: (error instanceof Error ? error.message : 'Primary source retrieval failed.').slice(0, 240) };
+    }
+  }));
+}
+function renderResearchArtifact(
+  title: string, research: LiveResearchResult, audit: ReturnType<typeof auditResearchSources>,
+  primarySourceChecks: PrimarySourceCheck[],
+): string {
   const lines = [
     `# Research brief: ${title.trim()}`, '', `Query: ${research.query}`,
     `Collected: ${new Date().toISOString()}`, '',
@@ -75,6 +113,11 @@ function renderResearchArtifact(title: string, research: LiveResearchResult, aud
     audit.provenance.summary,
     ...audit.provenance.sources.map((source, index) => `- Source ${index + 1}: ${source.status}; SHA-256 ${source.contentSha256}; date ${source.publishedDateIso ?? 'unknown'}`),
     `- Conflicting source groups: ${audit.provenance.conflicts.length}`,
+    '', '## Original source retrieval', '',
+    'Original pages are retrieved only through pinned HTTPS transport with DNS validation, redirect revalidation, timeouts and streaming byte limits. Retrieval does not itself verify that a source supports a claim.',
+    ...primarySourceChecks.flatMap((item, index) => item.status === 'retrieved'
+      ? ['- Source ' + (index + 1) + ': retrieved; final URL ' + item.finalUrl + '; content type ' + item.contentType + '; redirects ' + item.redirects + '; SHA-256 ' + item.bodySha256, item.excerpt ?? '']
+      : ['- Source ' + (index + 1) + ': retrieval failed; ' + (item.error ?? 'No details available.')]),
     '', '## Sources', '',
   ];
   for (const [index, source] of research.sources.entries()) {
