@@ -1,4 +1,5 @@
 import { lookup as nodeLookup } from 'node:dns/promises';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 
 export interface ResolvedAddress { address: string; family: number }
@@ -82,6 +83,76 @@ function validateSourceUrl(value: string): URL {
   url.hash = '';
   return url;
 }
+
+
+/**
+ * Concrete Node HTTPS transport. The socket lookup is pinned to an address already
+ * validated by fetchPrimarySource; TLS certificate verification and SNI use the
+ * original hostname. https.request does not follow redirects automatically.
+ */
+export const pinnedHttpsSourceTransport: PinnedSourceTransport = (request) => new Promise((resolve, reject) => {
+  if (!request.addresses.length || request.addresses.some((item) => !isPublicResolvedAddress(item.address))) {
+    reject(new Error('Pinned transport received an unsafe DNS address.'));
+    return;
+  }
+  const selected = request.addresses[0];
+  const url = new URL(request.url);
+  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== request.hostname.toLowerCase() || url.port) {
+    reject(new Error('Pinned transport URL and TLS hostname do not match the validated request.'));
+    return;
+  }
+  let settled = false;
+  const finishError = (error: Error) => {
+    if (settled) return;
+    settled = true;
+    reject(error);
+  };
+  const req = httpsRequest(url, {
+    method: 'GET',
+    agent: false,
+    servername: request.hostname,
+    rejectUnauthorized: true,
+    headers: { host: request.hostname, accept: 'text/html, application/xhtml+xml, text/plain;q=0.9' },
+    signal: request.signal,
+    timeout: request.timeoutMs,
+    lookup: (_hostname, options, callback) => {
+      if (options && typeof options === 'object' && 'all' in options && options.all) {
+        callback(null, [{ address: selected.address, family: selected.family }]);
+      } else {
+        callback(null, selected.address, selected.family);
+      }
+    },
+  }, (response) => {
+    const chunks: Buffer[] = [];
+    let received = 0;
+    response.on('data', (chunk: Buffer | string) => {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      received += buffer.length;
+      if (received > request.maxBytes) {
+        response.destroy(new Error('Primary source exceeded the streaming response size limit.'));
+        return;
+      }
+      chunks.push(buffer);
+    });
+    response.on('error', (error) => finishError(error));
+    response.on('end', () => {
+      if (settled) return;
+      settled = true;
+      const headers = response.headers;
+      resolve({
+        status: response.statusCode ?? 0,
+        headers: { get: (name: string) => {
+          const value = headers[name.toLowerCase()];
+          return Array.isArray(value) ? value.join(', ') : value ?? null;
+        } },
+        body: Buffer.concat(chunks, received).toString('utf8'),
+      });
+    });
+  });
+  req.on('error', (error) => finishError(error));
+  req.on('timeout', () => req.destroy(new Error('Primary source transport timed out.')));
+  req.end();
+});
 
 async function resolvePublic(hostname: string, resolver: (hostname: string) => Promise<ResolvedAddress[]>): Promise<ResolvedAddress[]> {
   const addresses = await resolver(hostname);
