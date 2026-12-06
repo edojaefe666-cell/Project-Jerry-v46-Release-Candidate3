@@ -640,13 +640,17 @@ async function startServer() {
       if (execution.signal.aborted) {
         return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before it started.' };
       }
-      const result = await withSharedExecutionLease(async () => {
-        if (execution.signal.aborted) {
-          return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before the runner started.' };
-        }
-        return runIsolatedSelfUpgradeTests(input, { signal: execution.signal });
-      });
       if (execution.signal.aborted) {
+        return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before the runner started.' };
+      }
+      // Fence only the remote runner request dispatch. Do not hold the global
+      // stop-row lock while waiting for the isolated sandbox response.
+      const dispatched = await dispatchWithSharedExecutionLease(() =>
+        runIsolatedSelfUpgradeTests(input, { signal: execution.signal }),
+      );
+      const result = await dispatched.completion;
+      const current = await readSharedExecutionControl();
+      if (execution.signal.aborted || current.stopped || current.epoch !== dispatched.epoch) {
         return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification; no verified test result was accepted.' };
       }
       return result;
@@ -2651,12 +2655,7 @@ async function startServer() {
     }
 
     try {
-      // Keep the shared stop row locked for the full remote runner call. A
-      // preflight check alone would allow a stop to commit between admission
-      // and the external sandbox request.
-      const isolated = await withSharedExecutionLease(() =>
-        runIsolatedTestsWithStop({ language, source: code, testCode }),
-      );
+      const isolated = await runIsolatedTestsWithStop({ language, source: code, testCode });
       res.json({
         securityAuditPassed: true,
         securityAuditNotes: audit.notes,
