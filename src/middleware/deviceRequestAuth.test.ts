@@ -186,9 +186,51 @@ test('replayed nonce is rejected with conflict and never reaches route handler',
 test('revoked or inactive device is rejected', async () => {
   const signed = await signedHeader();
   const x = setup({ header: signed.header, contentType: 'application/json' });
-  await middlewareFor(signed.publicKey, async () => 'inactive_device')(x.req, x.res, x.next)(x.req, x.res, x.next);
+  await middlewareFor(signed.publicKey, async () => 'inactive_device')(x.req, x.res, x.next);
   assert.equal(x.res.code, 403);
   assert.equal(x.nextCalls, 0);
+});
+
+test('revocation between public-key lookup and nonce consumption is rejected', async () => {
+  const signed = await signedHeader();
+  const x = setup({ header: signed.header, contentType: 'application/json' });
+  let keyLookups = 0;
+  let nonceConsumes = 0;
+  const middleware = createDeviceRequestProofMiddleware({
+    getActiveKey: async () => { keyLookups += 1; return signed.publicKey; },
+    verify: async (proof, key) => {
+      const { signature, ...fields } = proof;
+      const imported = await webcrypto.subtle.importKey('jwk', key, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+      return webcrypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, imported, Buffer.from(signature, 'base64url'), canonicalDeviceRequest(fields));
+    },
+    consumeNonce: async () => { nonceConsumes += 1; return 'inactive_device'; },
+    hashBody: (bytes) => sha256Hex(bytes, webcrypto as unknown as Crypto), now: () => now,
+  });
+  await middleware(x.req, x.res, x.next);
+  assert.equal(keyLookups, 1);
+  assert.equal(nonceConsumes, 1);
+  assert.equal(x.res.code, 403);
+  assert.equal(x.nextCalls, 0);
+});
+
+test('concurrent requests sharing one nonce allow only one request through', async () => {
+  const signed = await signedHeader();
+  const makeRequest = () => setup({ header: signed.header, contentType: 'application/json' });
+  const first = makeRequest();
+  const second = makeRequest();
+  const consumed = new Set<string>();
+  const consumeNonce = async (_uid: string, _email: string, _device: string, nonce: string) => {
+    if (consumed.has(nonce)) return 'replayed' as const;
+    consumed.add(nonce);
+    return 'consumed' as const;
+  };
+  const middleware = middlewareFor(signed.publicKey, consumeNonce);
+  await Promise.all([
+    middleware(first.req, first.res, first.next),
+    middleware(second.req, second.res, second.next),
+  ]);
+  assert.equal(first.nextCalls + second.nextCalls, 1);
+  assert.deepEqual([first.res.code, second.res.code].sort(), [200, 409]);
 });
 
 test('database failure fails closed with service unavailable', async () => {
