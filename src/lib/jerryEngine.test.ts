@@ -106,17 +106,17 @@ test('recoverInterruptedTasks resumes interrupted tasks safely without duplicati
   assert.equal(updatedTasks[1].status, 'interrupted');
 });
 
-test('calculateUnifiedPortfolio sums built-in, external wallets, and monthly net revenue', () => {
+test('new workspace portfolio starts with no fabricated wallet balance or revenue', () => {
   const summary = calculateUnifiedPortfolio(
     INITIAL_JERRY_STATE.walletAssets,
-    INITIAL_JERRY_STATE.incomeStreams
+    INITIAL_JERRY_STATE.incomeStreams,
+    INITIAL_JERRY_STATE.profitReserveUsd
   );
-  assert.ok(summary.totalBalanceUsd > 0);
-  assert.equal(
-    Math.round((summary.builtInBalanceUsd + summary.externalBalanceUsd) * 100) / 100,
-    summary.totalBalanceUsd
-  );
-  assert.ok(summary.monthlyGrossRevenueUsd > summary.monthlyNetProfitUsd);
+  assert.equal(summary.totalBalanceUsd, 0);
+  assert.equal(summary.builtInBalanceUsd, 0);
+  assert.equal(summary.externalBalanceUsd, 0);
+  assert.equal(summary.monthlyGrossRevenueUsd, 0);
+  assert.equal(summary.monthlyNetProfitUsd, 0);
 });
 
 test('spendable BTC excludes pending outgoing reservations but releases rejected and reorged transfers', () => {
@@ -437,6 +437,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Task Settlement: API Rollout',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same-day settlement',
       },
       {
@@ -450,6 +451,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Prior Week Settlement',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Outside 7-day window',
       },
     ],
@@ -494,6 +496,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Task Settlement: Enterprise Retainer Batch',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same month',
       },
       {
@@ -507,6 +510,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Task Settlement: Annual API Contract',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same month',
       },
       {
@@ -520,6 +524,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Prior Month Settlement',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Previous month excluded',
       },
     ],
@@ -543,7 +548,7 @@ test('calculateUnifiedPortfolio treats saved profit reserve as a separate capita
   const withReserve = calculateUnifiedPortfolio(
     INITIAL_JERRY_STATE.walletAssets,
     INITIAL_JERRY_STATE.incomeStreams,
-    INITIAL_JERRY_STATE.profitReserveUsd
+    1450
   );
 
   assert.equal(withReserve.savedProfitReserveUsd, 1450);
@@ -692,6 +697,7 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
         fee: 0.04,
         counterparty: 'New Way Execution · Upgraded Kit',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Beating previous day profit',
       },
     ],
@@ -796,6 +802,7 @@ test('buildMonthlyTransactionsCsv filters transactions to current month and esca
         fee: 0.04,
         counterparty: 'Prior Month Co',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Excluded from November report',
       },
     ],
@@ -825,6 +832,7 @@ test('confirmed BTC revenue without authoritative USD valuation is excluded from
       fee: 0,
       counterparty: 'unvalued',
       status: 'confirmed',
+      isVerifiedOnChain: true,
       note: 'missing settlement valuation',
     },
   ], 1000, '2026-11-16T18:00:00Z');
