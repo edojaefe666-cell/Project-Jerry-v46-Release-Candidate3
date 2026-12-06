@@ -40,7 +40,7 @@ interface TasksRecoveryProps {
     backgroundEligible: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
   onRecoverInterrupted: () => number;
-  onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => void;
+  onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => Promise<void>;
   onExecuteTaskForIncome: (taskId: string, expectedRevenueUsd: number, approvalId?: string) => Promise<string>;
   onFetchVerifiedTaskResult: (taskId: string) => Promise<VerifiedTaskResult>;
   onRunDailyProfitAutopilot: () => Promise<string>;
@@ -160,6 +160,15 @@ export function TasksRecovery({
         ? `Resumed ${recovered} interrupted task${recovered === 1 ? '' : 's'} cleanly from saved checkpoints without duplicate actions.`
         : 'No interrupted tasks needed recovery.'
     );
+  };
+
+  const handleTaskStatusChange = async (taskId: string, status: TaskExecutionStatus, checkpoint: string, successMessage: string) => {
+    try {
+      await onUpdateTaskStatus(taskId, status, checkpoint);
+      setFeedback(successMessage);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'The server did not confirm this task status change.');
+    }
   };
 
   const handleRunTask = async (task: AutonomousTask, customRevenue?: number) => {
@@ -583,13 +592,7 @@ export function TasksRecovery({
                       <>
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateTaskStatus(
-                              task.id,
-                              'running',
-                              'Authorized by owner; running under idempotency guard.'
-                            )
-                          }
+                          onClick={() => void handleTaskStatusChange(task.id, 'running', 'Owner approval confirmed by the server authorization endpoint.', 'Owner approval confirmed by the server. Task is queued for execution.')}
                           aria-label={`Approve ${task.title}`}
                           className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                         >
@@ -597,9 +600,7 @@ export function TasksRecovery({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateTaskStatus(task.id, 'rejected', 'Rejected by owner at authorization gate.')
-                          }
+                          onClick={() => void handleTaskStatusChange(task.id, 'rejected', 'Rejected by owner at authorization gate.', 'Task approval rejected by the server.')}
                           aria-label={`Reject ${task.title}`}
                           className="px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-300 hover:bg-rose-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                         >
@@ -630,9 +631,7 @@ export function TasksRecovery({
                     {task.status === 'interrupted' && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateTaskStatus(task.id, 'running', 'Resumed execution from checkpoint.')
-                        }
+                        onClick={() => void handleTaskStatusChange(task.id, 'running', 'Resume requested from saved checkpoint.', 'Resume request recorded locally; durable recovery still requires server confirmation.')}
                         aria-label={`Resume ${task.title}`}
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       >
@@ -644,13 +643,7 @@ export function TasksRecovery({
                     {task.status === 'running' && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateTaskStatus(
-                            task.id,
-                            'interrupted',
-                            'Paused cleanly at checkpoint due to simulated background restriction.'
-                          )
-                        }
+                        onClick={() => void handleTaskStatusChange(task.id, 'interrupted', 'Paused at a user-requested checkpoint.', 'Task marked interrupted in the local workspace.')}
                         aria-label={`Interrupt ${task.title}`}
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       >
