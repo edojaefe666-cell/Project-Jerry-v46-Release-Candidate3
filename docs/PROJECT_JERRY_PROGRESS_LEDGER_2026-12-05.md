@@ -1341,3 +1341,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Commits on PR #52: `1528c326a09ff3d76f26a68534ef67b76f5939bd` (in-flight and owner/request dedupe), `2980102298d759fcdf89c8d526961f0622b80929` (policy), `a67895858e4544ce81a2bf1f51c4ed375512d1b2` (integration), `9f0ab1868e8b3b2be1509e928ac851c2b6b4336f` (tests), `08f6e3106f4ccc7380f0e7b90be02230e7aa2fcb` (test registration).
 - Source inspection only; no Android runtime, Firebase refresh, network retry, tests, typecheck, build, API or PostgreSQL execution.
 - PR #52 remains draft/open/unmerged; no deployment or owner execution-state change.
+
+
+## 98. Persist native emergency-stop retry backoff (2026-12-06)
+
+- Audited app-process termination and offline recovery. The pending STOP request ID/reason already persist in app-private preferences; app recreation re-dispatches after the bundled WebView page finishes loading, and network availability also triggers a retry. Activity destruction cancels in-process Handler callbacks, so retry timing previously restarted from the initial delay after process recreation.
+- Added `EmergencyStopRetryPolicy` with bounded exponential backoff: 5, 10, 20, 40, 80, 160, then 300 seconds maximum. Counter advancement saturates safely.
+- MainActivity now restores the retry-attempt counter from the existing private stop-sync preferences, persists the next attempt before scheduling, and clears the counter on a new STOP, successful synchronization, or network-availability reset. Only a retry counter is persisted; Firebase bearer tokens are not stored.
+- Added three JVM unit tests for exponential delay/cap, negative attempt handling and integer-overflow-safe counter advancement.
+- Commits on PR #52: `30ca23703a81e914e920d8cd1e0454c035a6c9d8` (policy), `dba1769ccb3951f76e2061b321eb9d0ab07ef343` (tests), `6552079e45e6d18cab9b13678a1be1108c51b323` (MainActivity integration).
+- Recovery limitation retained deliberately: this is not a WorkManager/background network sender. The server sync needs a fresh Firebase ID token, and the design does not persist bearer credentials to disk. If Android kills the process while offline, the pending request remains durable and is retried when Jerry next starts and obtains an authenticated session; no guarantee of immediate background delivery while the app is force-stopped or not running.
+- Source inspection only; Gradle/JVM tests, Android build, process-kill/relaunch, offline/online device test and server sync are unexecuted.
+- PR #52 remains open/draft/unmerged. No deployment or server execution-state change.
+- Next: add deterministic tests for persisted retry-counter restore/reset behaviour or extract a small persistence policy; then seek a real Gradle/Android runtime verification.
