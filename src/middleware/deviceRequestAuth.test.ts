@@ -4,12 +4,12 @@ import { webcrypto } from 'node:crypto';
 import { isAllowedDeviceProofRequest, createDeviceRequestProofMiddleware } from './deviceRequestAuth.ts';
 import type { AuthRequest } from './authCore.ts';
 import type { Response, NextFunction } from 'express';
-import { canonicalDeviceRequest, sha256Hex, type DeviceRequestProof } from '../lib/deviceRequestProof.ts';
+import { canonicalDeviceRequest, sha256Hex, verifyDeviceRequestProof, type DeviceRequestProof } from '../lib/deviceRequestProof.ts';
 
 const ownerUid = 'owner-firebase-uid';
 const deviceId = 'registered_device_identifier_123';
 const body = Buffer.from('{"probe":"device-proof-body-v1"}', 'utf8');
-const now = 1_800_000_000_000;
+const now = Date.now();
 
 async function signedHeader(rawBody: Uint8Array = body) {
   const pair = await webcrypto.subtle.generateKey(
@@ -70,16 +70,7 @@ function middlewareFor(
 ) {
   return createDeviceRequestProofMiddleware({
     getActiveKey: async () => active ? publicKey : null,
-    verify: async (proof, key) => {
-      const { signature, ...fields } = proof;
-      const imported = await webcrypto.subtle.importKey(
-        'jwk', key, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
-      );
-      return webcrypto.subtle.verify(
-        { name: 'ECDSA', hash: 'SHA-256' }, imported,
-        Buffer.from(signature, 'base64url'), canonicalDeviceRequest(fields),
-      );
-    },
+    verify: (proof, key) => verifyDeviceRequestProof(proof, key, now, webcrypto as unknown as Crypto),
     consumeNonce: consume,
     hashBody: (bytes) => sha256Hex(bytes, webcrypto as unknown as Crypto),
     now: () => now,
@@ -198,11 +189,7 @@ test('revocation between public-key lookup and nonce consumption is rejected', a
   let nonceConsumes = 0;
   const middleware = createDeviceRequestProofMiddleware({
     getActiveKey: async () => { keyLookups += 1; return signed.publicKey; },
-    verify: async (proof, key) => {
-      const { signature, ...fields } = proof;
-      const imported = await webcrypto.subtle.importKey('jwk', key, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-      return webcrypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, imported, Buffer.from(signature, 'base64url'), canonicalDeviceRequest(fields));
-    },
+    verify: (proof, key) => verifyDeviceRequestProof(proof, key, now, webcrypto as unknown as Crypto),
     consumeNonce: async () => { nonceConsumes += 1; return 'inactive_device'; },
     hashBody: (bytes) => sha256Hex(bytes, webcrypto as unknown as Crypto), now: () => now,
   });
