@@ -1744,3 +1744,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Commit on `feature/android-independent-emergency-stop`: `09054e11f6dea8b31f8e2b4af378fa51d2bf07ec`.
 - Existing tests also cover a missing encrypted record while the latch remains engaged, a missing record with a surviving Keystore key, fresh initialization, and corrupted ciphertext.
 - Source/test authored only. Instrumentation test has not run; no Gradle/APK/emulator/physical-device verification, backend request, deployment or merge.
+
+
+## Milestone 128 — ignore late native sync callbacks after Activity destruction (2026-12-06)
+
+- Reviewed the native STOP/RESUME request lifecycle across Activity recreation and process recovery.
+- Confirmed pending STOP request IDs and intent are persisted in app-private preferences; a recreated Activity restores the request ID and replays it after the trusted bridge becomes ready. The native retry Handler is removed on destroy and the connectivity callback is unregistered; a new Activity registers its own callback.
+- Identified a late-response edge case: the native HTTPS worker could finish after its Activity was destroyed, then its queued UI callback could still attempt to mutate synchronization state or display stale feedback from the dead Activity.
+- Added a lifecycle guard at the start of the UI response callback. If the Activity is finishing/destroyed, it leaves durable STOP/RESUME recovery markers untouched. The next Activity instance replays pending STOP; an interrupted RESUME marker causes startup to re-engage local STOP before WebView creation.
+- Commit on `feature/android-independent-emergency-stop`: `c65a0996597e4e66de7c2c86966ca57f59e05526`.
+- Source inspection and edit only. No Kotlin/Gradle tests, APK build, emulator/physical-device test, backend request, deployment or merge.
