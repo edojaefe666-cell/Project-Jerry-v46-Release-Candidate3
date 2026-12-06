@@ -2999,8 +2999,11 @@ async function startServer() {
       } finally {
         clearInterval(stopMonitor);
       }
-      await withSharedExecutionLease(async () => {
-        if (!await dispatched.isCurrent()) {
+      await withSharedExecutionLease(async (lease) => {
+        // Keep the shared STOP row lock through durable completion and the
+        // response handoff. Otherwise STOP could commit after persistence but
+        // before this route publishes a success response to the client.
+        if (lease.epoch !== dispatched.epoch || adapterAbortController.signal.aborted) {
           throw new Error('Emergency stop or execution epoch change detected; result was discarded and task requires recovery.');
         }
         await completeTaskExecution(uid, email, started.executionId, {
@@ -3009,14 +3012,17 @@ async function startServer() {
           projectedRevenueUsd: 0,
           evidence: result.evidence,
         });
-      });
-      res.json({
-        status: 'completed',
-        executionId: started.executionId,
-        taskId: body.taskId,
-        sourceCount: result.sourceCount,
-        deliverableOutput: result.deliverableOutput,
-        revenue: { projectedUsd: 0, realizedUsd: null },
+        if (adapterAbortController.signal.aborted || res.destroyed || res.writableEnded) {
+          throw new Error('Emergency stop or client disconnect prevented task result delivery.');
+        }
+        res.json({
+          status: 'completed',
+          executionId: started.executionId,
+          taskId: body.taskId,
+          sourceCount: result.sourceCount,
+          deliverableOutput: result.deliverableOutput,
+          revenue: { projectedUsd: 0, realizedUsd: null },
+        });
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Task execution failed.';
