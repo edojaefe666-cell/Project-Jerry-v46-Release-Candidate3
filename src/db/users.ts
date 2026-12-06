@@ -433,7 +433,7 @@ export async function completeTaskExecution(
       .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.executionId} = ${executionId}`).limit(1);
     const execution = executionRows[0];
     if (!execution) throw new Error('Task execution record not found.');
-    if (!verifyTaskExecutionEvidence(result.evidence, executionId, result.deliverableOutput, process.env.JERRY_TASK_EVIDENCE_SECRET)) {
+    if (!verifyTaskExecutionEvidence(result.evidence, executionId, result.deliverableOutput, process.env.JERRY_TASK_EVIDENCE_SECRET, (process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).filter(Boolean))) {
       throw new Error('Task completion rejected: a valid server-signed adapter evidence receipt is required.');
     }
     if (execution.status !== 'running' && execution.status !== 'completed') {
