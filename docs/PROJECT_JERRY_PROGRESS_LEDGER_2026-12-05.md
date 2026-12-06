@@ -1487,3 +1487,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - No confirmed wallet persistence bypass was identified in the inspected source. The branch-wide caller inventory remains incomplete; do not state that every internal caller has been proven safe.
 - No source change was warranted. Next milestone: examine wallet outbox recovery/operational observability and verify whether poison events or repeated worker failures can remain pending indefinitely without owner-visible alerting.
 - Source inspection only; no tests, typecheck, build, PostgreSQL migration application/integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction broadcast, deployment or merge occurred. PR #52 remains draft/open/unmerged.
+
+
+## 109. Wallet journal outbox retry backoff (2026-12-06)
+
+- Found that every non-STOP processing failure was re-queued after a fixed 15 seconds. A persistent malformed/poison event or unavailable dependency could therefore be retried by every worker cycle indefinitely at a high frequency; no owner-visible outbox alert/failed-event review surface was found in the inspected worker/schema/UI paths.
+- Added `getWalletJournalRetryDelayMs(attempts)`: exponential retry starting at 15 seconds, doubling per attempt and capped at one hour. Invalid/non-positive attempt values safely normalize to the first delay; exponent is bounded to avoid overflow.
+- Outbox claim now returns the incremented attempt count and uses the policy delay when re-queuing a failed event. STOP-interrupted rows remain immediately pending and are not treated as processing failures.
+- Added deterministic policy tests for initial/doubling/capped delays and invalid/very large attempt counts.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `9bb5cf9fe86f7901708b75a5b06a6121e42ddae0` — retry policy
+  - `c0e7a4e55d19c8481b67ed49c23a3227f36e7aa3` — worker integration
+  - `a91766894067f639160361335f3fc6cb5c67edd5` — regression tests
+- Important remaining gap: retries remain indefinite and there is no verified owner-facing alert, dead-letter review/repair workflow, or alert acknowledgement. Do not describe a failed event as resolved merely because it backs off.
+- Source inspection only. Tests/typecheck/build/PostgreSQL integration not run; Actions runner has previously failed before steps. No financial operation, funds movement, transaction broadcast, deployment or merge.
