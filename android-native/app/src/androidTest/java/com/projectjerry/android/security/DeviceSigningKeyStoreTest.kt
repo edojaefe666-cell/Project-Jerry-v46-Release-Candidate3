@@ -171,6 +171,67 @@ class DeviceSigningKeyStoreTest {
         assertFalse(keyStore.containsAlias(alias))
     }
 
+    @Test
+    fun signsCanonicalDeleteProofForSpecificDeviceRevocation() {
+        val alias = "jerry-test-revoke-${'
+        require(raw.size == 64)
+        fun integer(part: ByteArray): ByteArray {
+            var start = 0
+            while (start < part.size - 1 && part[start] == 0.toByte()) start++
+            var value = part.copyOfRange(start, part.size)
+            if ((value[0].toInt() and 0x80) != 0) value = byteArrayOf(0) + value
+            return byteArrayOf(0x02, value.size.toByte()) + value
+        }
+        val r = integer(raw.copyOfRange(0, 32))
+        val s = integer(raw.copyOfRange(32, 64))
+        val body = r + s
+        return byteArrayOf(0x30, body.size.toByte()) + body
+    }
+}
+}{System.nanoTime()}"
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            store.createOrGetPublicKey()
+            val result = store.signDeviceRevocation(
+                "firebase-owner-uid",
+                "registered_device_identifier_123",
+                "123e4567-e89b-42d3-a456-426614174000",
+            )
+            val proof = result.getJSONObject("proof")
+            assertEquals("DELETE", proof.getString("method"))
+            assertEquals(
+                "/api/devices/123e4567-e89b-42d3-a456-426614174000/revoke",
+                proof.getString("path"),
+            )
+            assertEquals("firebase-owner-uid", proof.getString("ownerUid"))
+            assertEquals("registered_device_identifier_123", proof.getString("deviceId"))
+            assertEquals(64, proof.getString("bodySha256").length)
+            assertEquals(43, proof.getString("nonce").length)
+            val jwk = result.getJSONObject("publicKey")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            val canonical = listOf(
+                "jerry-device-request-v1", proof.getString("ownerUid"), proof.getString("deviceId"),
+                proof.getString("method"), proof.getString("path"), proof.getString("bodySha256"),
+                proof.getString("timestamp"), proof.getString("nonce"),
+            ).joinToString("\n")
+            val signature = Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+        } finally {
+            store.deleteKey()
+        }
+    }
+
     private fun rawToDer(raw: ByteArray): ByteArray {
         require(raw.size == 64)
         fun integer(part: ByteArray): ByteArray {
