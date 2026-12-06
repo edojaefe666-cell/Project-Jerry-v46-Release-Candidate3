@@ -39,7 +39,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
   const triggerSuffix = suffix.replace(/-/g, '');
   const triggerName = `jerry_nonce_fail_${triggerSuffix}`;
   const functionName = `jerry_nonce_fail_fn_${triggerSuffix}`;
-  let triggerInstalled = false;
+  let triggerInstalled = false;\n  let functionCreated = false;
 
   try {
     const user = await getOrCreateUser(uid, email);
