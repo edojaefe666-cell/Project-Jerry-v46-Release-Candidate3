@@ -656,9 +656,6 @@ async function startServer() {
     const execution = await registerSharedExecution();
     try {
       if (execution.signal.aborted) {
-        return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before it started.' };
-      }
-      if (execution.signal.aborted) {
         return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before the runner started.' };
       }
       // Fence only the remote runner request dispatch. Do not hold the global
