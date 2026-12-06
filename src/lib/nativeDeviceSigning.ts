@@ -10,6 +10,7 @@ type NativeBridgeReply = {
   error?: string;
   publicKey?: DeviceSigningPublicKey;
   proof?: DeviceApprovalProof;
+  proofHeader?: string;
 };
 
 type NativeBridge = {
@@ -103,4 +104,27 @@ export async function signNativeDeviceApprovalChallenge(
 /** Deletes the local private signing key; call only as part of an explicit owner recovery/revocation flow. */
 export async function deleteNativeDeviceSigningKey(): Promise<void> {
   await requestNative<NativeBridgeReply>('deleteDeviceSigningKey');
+}
+
+
+/**
+ * Requests a native Keystore signature for the single read-only session-check
+ * endpoint. The Android host fixes the HTTP method, path, and empty-body hash.
+ */
+export async function signNativeDeviceSessionCheck(
+  ownerUid: string,
+  deviceId: string,
+): Promise<string> {
+  if (!ownerUid.trim() || !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId)) {
+    throw new Error('Owner or registered device identity is invalid.');
+  }
+  const reply = await requestNative<NativeBridgeReply>('signDeviceSessionCheck', {
+    ownerUid,
+    deviceId,
+  });
+  if (typeof reply.proofHeader !== 'string' ||
+      !/^[A-Za-z0-9_-]{2,5500}$/.test(reply.proofHeader)) {
+    throw new Error('Android Keystore did not return a valid device proof header.');
+  }
+  return reply.proofHeader;
 }
