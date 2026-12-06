@@ -155,23 +155,12 @@ export const INITIAL_JERRY_STATE: JerryState = {
     voiceProfile: 'Male, 32 years old, American — clear, energetic, confident executive strategist',
     missionFocus: 'Top-Most Priority: Generate and save at least $1,000/day ($5,000+/week, $20,000+/month) in net profit each day inside our Saved Profit Reserve—strictly separate from our investment principal.',
   },
-  profitReserveUsd: 1450,
+  // Financial balances and realized-profit history start empty. Only verified,
+  // server-recorded settlements may populate financial reporting.
+  profitReserveUsd: 0,
   lastDailyProfitRunDate: undefined,
   lastDailyDiscoveryDate: undefined,
-  dailyProfitHistory: [
-    {
-      date: '2026-11-10',
-      profitUsd: 960,
-      methodsUsed: 2,
-      summary: 'Automated invoice audit templates & API batch settlements.',
-    },
-    {
-      date: '2026-11-11',
-      profitUsd: 1085,
-      methodsUsed: 3,
-      summary: 'Freight variance packager + onboarding checkout link (+13.0% vs Nov 10).',
-    },
-  ],
+  dailyProfitHistory: [],
   humanInsights: [
     {
       id: 'hi-1',
@@ -945,17 +934,9 @@ export const INITIAL_JERRY_STATE: JerryState = {
       status: 'pilot',
     },
   ],
-  walletAssets: [
-    {
-      id: 'asset-btc',
-      symbol: 'BTC',
-      network: 'Bitcoin Mainnet',
-      balance: 0.145,
-      usdPrice: 88400,
-      source: 'Jerry Built-in',
-      address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
-    },
-  ],
+  // Never seed a wallet balance, price or receiving address. A new workspace
+  // must configure its own verified address and import/verify actual holdings.
+  walletAssets: [],
   externalWallets: [],
   transactions: [],
   messages: [
