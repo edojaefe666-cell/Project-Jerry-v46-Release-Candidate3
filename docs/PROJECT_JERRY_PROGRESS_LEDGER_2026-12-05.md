@@ -1463,3 +1463,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Milestone 105 should therefore be read as a corrected audit trail, not as a confirmed defect. No source-code fix was necessary for the alleged atomicity gap.
 - Remaining audit question: inspect any call sites that use the legacy `saveWorkspaceForUser` or direct `recordLedgerTransactionsForUser` to determine whether wallet transaction mutations can bypass the transactional outbox paths. Do not infer a bypass without tracing actual call sites.
 - Source inspection only; no unit tests, typecheck, build, PostgreSQL integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction broadcast, deployment or merge occurred. PR #52 remains draft/open/unmerged.
+
+
+## 107. Wallet persistence bypass audit — HTTP routes reviewed (2026-12-06)
+
+- Traced the wallet-relevant HTTP persistence call sites in `server.ts`.
+- `POST /api/wallet/commands/reconcile-tx` uses `runIdempotentWorkspaceCommand`; workspace JSON, ledger transaction upserts, eligible journal outbox events and idempotency receipt share one PostgreSQL transaction.
+- `PUT /api/state` and `PUT /api/cloudsql/workspace` use `updateWorkspaceForUserAtomic`, which also persists workspace JSON, ledger rows and eligible outbox events within one transaction.
+- `mergeClientWorkspaceState` preserves authoritative walletAssets, externalWallets, transactions, approvals, profit reserve, and server-owned revenue/business history. Generic client state updates therefore cannot overwrite wallet transaction history or manufacture settlement status.
+- The observed `saveWorkspaceForUser` calls in `server.ts` are initialization-only: GET routes create an absent workspace with `INITIAL_JERRY_STATE`; workspace reset uses it only when the workspace does not yet exist, before the separately idempotent approved reset command. No existing wallet transaction collection is being updated through this helper in those call sites.
+- `recordLedgerTransactionsForUser` has its own transaction containing ledger upserts and matching outbox inserts, but no call site for this helper was found in the reviewed `server.ts`. A full-repository import/call-site scan was not completed, so do not claim it is unused globally.
+- Result: no wallet persistence bypass was identified in the reviewed HTTP routes. This is a source audit, not proof of every internal module or runtime path. Next inspect background jobs, migration/backfill utilities and any other imports/callers of the persistence helpers.
+- Source inspection only; no tests, typecheck, build, PostgreSQL integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction broadcast, deployment or merge occurred. PR #52 remains draft/open/unmerged.
