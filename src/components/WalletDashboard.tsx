@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   ShieldCheck,
   Send,
@@ -124,6 +124,29 @@ export function WalletDashboard({
   const [incomeTxHash, setIncomeTxHash] = useState('');
   const [incomeNote, setIncomeNote] = useState('');
   const [verifyingSettlement, setVerifyingSettlement] = useState(false);
+
+
+  const [journalHealth, setJournalHealth] = useState<{
+    pendingCount: number; processingCount: number; repeatedlyFailingCount: number;
+    oldestPendingAt: string | null; latestError: string | null; latestErrorAt: string | null;
+  } | null>(null);
+  const [journalHealthUnavailable, setJournalHealthUnavailable] = useState(false);
+  const [journalHealthLoading, setJournalHealthLoading] = useState(false);
+  const refreshJournalHealth = async () => {
+    setJournalHealthLoading(true);
+    try {
+      const response = await apiFetch('/api/wallet/journal-health');
+      if (!response.ok) throw new Error('status unavailable');
+      const data = await response.json();
+      setJournalHealth(data);
+      setJournalHealthUnavailable(false);
+    } catch {
+      setJournalHealthUnavailable(true);
+    } finally {
+      setJournalHealthLoading(false);
+    }
+  };
+  useEffect(() => { void refreshJournalHealth(); }, []);
 
   const selectedAsset = assets.find((a) => a.id === selectedAssetId) ?? assets[0];
   const bitcoinAsset = assets.find((a) => a.symbol === 'BTC') ?? assets[0];
@@ -353,6 +376,37 @@ export function WalletDashboard({
             </button>
           </div>
         )}
+
+
+        <section aria-label="Wallet journal processing status" className="rounded-lg border border-slate-200 p-4 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">Financial journal processing</h3>
+            <button type="button" onClick={() => void refreshJournalHealth()} disabled={journalHealthLoading}
+              className="text-xs text-blue-700 underline disabled:opacity-50">
+              {journalHealthLoading ? 'Refreshing…' : 'Refresh status'}
+            </button>
+          </div>
+          {journalHealthUnavailable ? (
+            <p role="alert" className="text-sm text-amber-800">Journal processing status could not be loaded. Do not assume pending entries have been posted.</p>
+          ) : journalHealth ? (
+            <>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-700">
+                <span>Pending: <strong>{journalHealth.pendingCount}</strong></span>
+                <span>Processing: <strong>{journalHealth.processingCount}</strong></span>
+                <span>5+ attempts: <strong>{journalHealth.repeatedlyFailingCount}</strong></span>
+              </div>
+              {journalHealth.repeatedlyFailingCount > 0 ? (
+                <p role="alert" className="text-sm text-rose-800">Some financial journal events have failed repeatedly. They remain queued for retry and require owner review.</p>
+              ) : journalHealth.pendingCount + journalHealth.processingCount > 0 ? (
+                <p role="status" className="text-xs text-amber-800">Journal entries are awaiting processing. Wallet transaction records are not proof that journal posting has completed.</p>
+              ) : (
+                <p role="status" className="text-xs text-emerald-800">No unprocessed wallet journal events are currently reported.</p>
+              )}
+              {journalHealth.oldestPendingAt && <p className="text-xs text-slate-500">Oldest pending event: {journalHealth.oldestPendingAt}</p>}
+              {journalHealth.latestError && <p className="text-xs text-rose-700 break-words">Latest processing error: {journalHealth.latestError}</p>}
+            </>
+          ) : <p className="text-xs text-slate-500">Loading journal status…</p>}
+        </section>
 
         <div className="rounded-lg border border-slate-200 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
