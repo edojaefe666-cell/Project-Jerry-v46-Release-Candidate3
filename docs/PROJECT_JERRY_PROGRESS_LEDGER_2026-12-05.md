@@ -598,3 +598,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] No PR merged, no deployment, no wallet operation, and no funds moved.
 
 **PR #52 storage-fencing commits:** `cc68b5a` (dispatch/compensation), `07a25e0` (423 cancellation response), `36839ac` (linearized metadata response), `4a03385` (preserve committed object and avoid duplicate response). Current PR head at this ledger update: `4a0338535839461c75a2f7b9f7917b50d2115fbb`.
+
+
+## 38. Runner availability check after storage upload fencing — 2026-12-06
+
+- [x] Actions triggered for PR #52 head `4a0338535839461c75a2f7b9f7917b50d2115fbb`: push Jerry CI `47600472876`, pull-request Android Native Verification `47600476576`, and pull-request Jerry CI `47600476598`.
+- [ ] All three failed before any job step was created. Job IDs `145927272339`, `145927283857`, and `145927283895` report `steps=null` and `logs_url=null`. No compilation, tests, Gradle, APK, emulator or Termux commands executed.
+- [ ] This continues the runner-provisioning failure pattern; exact account-level cause remains unknown and is not attributed to a quota without evidence.
+- [x] PR #52 remains open/draft/unmerged at head `4a0338535839461c75a2f7b9f7917b50d2115fbb`.
