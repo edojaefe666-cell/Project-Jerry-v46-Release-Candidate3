@@ -141,12 +141,19 @@ export async function acquireSharedExecutionLease(
 export async function dispatchWithSharedExecutionLease<T>(
   dispatch: () => Promise<T>,
   connect: () => Promise<PoolClient> = () => pool.connect(),
-): Promise<{ epoch: number; completion: Promise<T> }> {
+): Promise<{ epoch: number; completion: Promise<T>; isCurrent: () => Promise<boolean> }> {
   const lease = await acquireSharedExecutionLease(connect);
   try {
     const completion = dispatch();
     await lease.release();
-    return { epoch: lease.epoch, completion };
+    return {
+      epoch: lease.epoch,
+      completion,
+      isCurrent: async () => {
+        const current = await readSharedExecutionControl();
+        return !current.stopped && current.epoch === lease.epoch;
+      },
+    };
   } catch (error) {
     await lease.release();
     throw error;
