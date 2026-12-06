@@ -1953,3 +1953,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Extended the exact endpoint policy to allow only GET status reads and POST owner updates; all other methods, hosts and paths remain rejected. Added regression tests for GET allowlisting, non-POST/GET method rejection and stale/current RESUME readback.
 - Commits on feature/android-independent-emergency-stop: 7b2785cf0310ee6f56f9052e819eb54d520810e3; a36feb45e77f6f16ae5325acb9e8e55d3c84e4a8; 53712919069eb2b90412dfaf4ad34c01323743bb; 1e667c20c5b3a89ebeb52ff82e18385b465d60c4; 4b9120d235a306ae12735eeab7158f07ea9dcbd9.
 - Source and tests authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed. The additional GET narrows the stale-response race but cannot make a phone-local UI transition atomic with future server-side STOPs; the shared server execution gate remains authoritative.
+
+
+## Milestone 141 — clear captured RESUME generation on durable completion (2026-12-06)
+
+- Follow-up lifecycle review confirmed the successful RESUME path durably cleared resume_pending but retained the captured resume_expected_epoch preference. The stale value was not reused while the marker was false, but retaining it was unnecessary recovery state and could confuse later diagnostics.
+- The successful local-release completion now removes resume_expected_epoch in the same synchronous preference commit that clears resume_pending. If the commit fails or the process is interrupted, both recovery markers remain available and the existing fail-closed recovery path remains active.
+- Commit on feature/android-independent-emergency-stop: 9056cae63e25ab2949278bd698594459db72b5bc.
+- Backend review confirmed GET /api/security/emergency-stop is owner-authenticated, reads PostgreSQL shared execution control, synchronizes the local SQLite mirror by shared epoch, and returns sharedControl plus executionBlocked. The fresh GET readback therefore uses the intended canonical state and fails closed on store/synchronization errors.
+- Source-only review/change. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
