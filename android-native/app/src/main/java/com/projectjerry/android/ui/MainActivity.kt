@@ -309,6 +309,7 @@ class MainActivity : AppCompatActivity() {
                                         // On the next launch, the same marker also forces local STOP restoration.
                                         val resumeMarkerCleared = stopSyncPreferences.edit()
                                             .putBoolean("resume_pending", false)
+                                            .remove("resume_expected_epoch")
                                             .commit()
                                         if (resumeMarkerCleared &&
                                             emergencyStopController.snapshot().status == EmergencyStopStatus.RUNNING
