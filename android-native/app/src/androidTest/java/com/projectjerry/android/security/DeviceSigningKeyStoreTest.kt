@@ -218,6 +218,55 @@ class DeviceSigningKeyStoreTest {
         }
     }
 
+    @Test
+    fun signsExactFixedJsonBodyAndReturnsTheSameBytesForTransmission() {
+        val alias = "jerry-test-body-proof-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            store.createOrGetPublicKey()
+            val result = store.signDeviceRequestBodyCheck(
+                "firebase-owner-uid",
+                "registered_device_identifier_123",
+            )
+            val body = result.getString("body")
+            assertEquals("""{"probe":"device-proof-body-v1"}""", body)
+            val bodyBytes = body.toByteArray(Charsets.UTF_8)
+            val proof = Base64.decode(
+                result.getString("proofHeader"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            ).toString(Charsets.UTF_8).let(::org.json.JSONObject)
+            assertEquals("POST", proof.getString("method"))
+            assertEquals("/api/security/device-request-body-check", proof.getString("path"))
+            assertEquals(
+                java.security.MessageDigest.getInstance("SHA-256").digest(bodyBytes)
+                    .joinToString("") { "%02x".format(it) },
+                proof.getString("bodySha256"),
+            )
+            val jwk = result.getJSONObject("publicKey")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            val canonical = listOf(
+                "jerry-device-request-v1", proof.getString("ownerUid"), proof.getString("deviceId"),
+                proof.getString("method"), proof.getString("path"), proof.getString("bodySha256"),
+                proof.getString("timestamp"), proof.getString("nonce"),
+            ).joinToString("\\n")
+            val signature = Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+        } finally {
+            store.deleteKey()
+        }
+    }
+
     private fun rawToDer(raw: ByteArray): ByteArray {
         require(raw.size == 64)
         fun integer(part: ByteArray): ByteArray {
