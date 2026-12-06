@@ -31,9 +31,9 @@ function attribute(tag: string, name: string): string | null {
 
 function cleanText(value: string): string {
   return decodeEntities(value.replace(/<[^>]*>/g, ' '))
-    .replace(/[\\t\\r\\f\\v ]+/g, ' ')
-    .replace(/ *\\n */g, '\\n')
-    .replace(/\\n{3,}/g, '\\n\\n')
+    .replace(/[\t\r\f\v ]+/g, ' ')
+    .replace(/ *\n */g, '\\n')
+    .replace(/\n{3,}/g, '\\n\\n')
     .trim();
 }
 
@@ -51,7 +51,7 @@ export function extractPrimaryText(
   const titleMatch = html.match(/<title\b[^>]*>([\\s\\S]*?)<\\/title\\s*>/i);
   if (titleMatch) title = cleanText(titleMatch[1]).slice(0, 300) || null;
   let description: string | null = null;
-  for (const match of html.matchAll(/<meta\\b[^>]*>/gi)) {
+  for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
     const tag = match[0];
     const name = (attribute(tag, 'name') ?? attribute(tag, 'property') ?? '').toLowerCase();
     if (['description', 'og:description', 'twitter:description'].includes(name)) {
@@ -60,9 +60,9 @@ export function extractPrimaryText(
     }
   }
   let canonicalUrl: string | null = null;
-  for (const match of html.matchAll(/<link\\b[^>]*>/gi)) {
+  for (const match of html.matchAll(/<link\b[^>]*>/gi)) {
     const tag = match[0];
-    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\\s+/);
+    const rel = (attribute(tag, 'rel') ?? '').toLowerCase().split(/\s+/);
     const href = attribute(tag, 'href');
     if (rel.includes('canonical') && href) {
       try {
@@ -73,7 +73,7 @@ export function extractPrimaryText(
     }
   }
   const withoutHidden = html
-    .replace(/<!--[\\s\\S]*?-->/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, ' ')
     .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\\b[^>]*\\/?>/gi, ' ')
     .replace(/<(br|p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\\b[^>]*>/gi, '\\n')
@@ -81,7 +81,7 @@ export function extractPrimaryText(
   const text = cleanText(withoutHidden).slice(0, limit);
   return {
     title, description, canonicalUrl, text,
-    wordCount: text ? text.split(/\\s+/).length : 0,
+    wordCount: text ? text.split(/\s+/).length : 0,
     truncated: cleanText(withoutHidden).length > limit,
   };
 }
