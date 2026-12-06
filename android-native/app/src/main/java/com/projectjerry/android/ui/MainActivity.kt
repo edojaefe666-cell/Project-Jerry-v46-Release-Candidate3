@@ -510,6 +510,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun persistAndDispatchStopSync(reason: String) {
         val requestId = UUID.randomUUID().toString()
+        stopSyncRetryAttempt = 0
+        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
         activeStopSyncRequestId = requestId
         val saved = stopSyncPreferences.edit()
             .putBoolean("pending_stop", true)
@@ -535,7 +537,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun scheduleStopSyncRetry() {
-        if (isFinishing || isDestroyed || !stopSyncPreferences.getBoolean("pending_stop", false)) return
+        if (isFinishing || isDestroyed || !isStopSyncPending()) return
         val exponent = stopSyncRetryAttempt.coerceAtMost(6)
         val delaySeconds = minOf(300L, 5L * (1L shl exponent))
         stopSyncRetryAttempt += 1
