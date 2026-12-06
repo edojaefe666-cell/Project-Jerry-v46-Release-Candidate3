@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import { deviceRegistrations, deviceRequestNonces } from './schema.ts';
 import { getOrCreateUser } from './users.ts';
+import { assessDeviceRevocation } from '../lib/deviceRevocationPolicy.ts';
 
 export type DeviceExchangePublicKey = {
   kty: 'EC';
@@ -183,11 +184,11 @@ export async function revokeOtherDeviceRegistrationForUser(
       eq(deviceRegistrations.userId, user.id),
       eq(deviceRegistrations.status, 'active'),
     )).orderBy(asc(deviceRegistrations.id)).for('update');
-    if (activeRows.length <= 1) {
+    const decision = assessDeviceRevocation(activeRows, registrationId, requestingDeviceId);
+    if (decision === 'last_active_device') {
       throw new Error('The last active recovery device cannot be revoked.');
     }
-    const target = activeRows.find((row) => row.id === registrationId);
-    if (!target || target.deviceId === requestingDeviceId) return null;
+    if (decision !== 'eligible') return null;
     const rows = await tx.update(deviceRegistrations)
       .set({ status: 'revoked', revokedAt: new Date() })
       .where(and(
