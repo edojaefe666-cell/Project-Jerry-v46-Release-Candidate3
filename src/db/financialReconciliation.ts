@@ -148,8 +148,10 @@ export async function getVerifiedRealizedRevenueForUser(
          SELECT count(*)::integer
            FROM journal_entries je
           WHERE je.user_id = lt.user_id
-            AND left(je.idempotency_key, length('wallet-tx:' || lt.tx_ref || ':confirmed:')) =
-                'wallet-tx:' || lt.tx_ref || ':confirmed:'
+            AND je.idempotency_key =
+                'wallet-tx:' || lt.tx_ref || ':confirmed:cycle-' ||
+                COALESCE(NULLIF(tx->>'journalCycle', ''), '0') ||
+                ':block-' || lower(lt.verified_block_hash)
             AND je.status = 'posted'
             AND NOT EXISTS (
               SELECT 1 FROM journal_entries reversal
@@ -162,8 +164,10 @@ export async function getVerifiedRealizedRevenueForUser(
          SELECT count(*)::integer
            FROM journal_entries je
           WHERE je.user_id = lt.user_id
-            AND left(je.idempotency_key, length('wallet-tx:' || lt.tx_ref || ':confirmed:')) =
-                'wallet-tx:' || lt.tx_ref || ':confirmed:'
+            AND je.idempotency_key =
+                'wallet-tx:' || lt.tx_ref || ':confirmed:cycle-' ||
+                COALESCE(NULLIF(tx->>'journalCycle', ''), '0') ||
+                ':block-' || lower(lt.verified_block_hash)
             AND je.status = 'posted'
             AND NOT EXISTS (
               SELECT 1 FROM journal_entries reversal
