@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
-import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck } from '../lib/nativeDeviceSigning';
+import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
 import { useAuth } from '../lib/AuthContext';
 import { getOrCreateJerryDeviceId, getOrCreatePersistentExchangeKeyPair } from '../lib/deviceIdentity';
 
@@ -120,6 +120,33 @@ export function DeviceManagement() {
     }
   };
 
+  const revokeDevice = async (target: DeviceRecord) => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable ||
+        currentRecord?.status !== 'active' || target.deviceId === currentDeviceId) {
+      setError('Revocation requires a different active device to confirm the operation.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const proofHeader = await signNativeDeviceRevocation(user.uid, currentDeviceId, target.id);
+      const result = await apiJson<{ revoked: boolean; status: string; deviceId: string }>(
+        `/api/devices/${encodeURIComponent(target.id)}/revoke`,
+        { method: 'DELETE', headers: { 'X-Jerry-Device-Proof': proofHeader } },
+      );
+      if (result.revoked !== true || result.status !== 'revoked') {
+        throw new Error('Server did not confirm device revocation.');
+      }
+      setMessage(`${target.deviceName} was revoked. Its future device-bound requests will be rejected.`);
+      await loadDevices();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Device revocation failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const approveDevice = async (target: DeviceRecord) => {
     if (!currentDeviceId || !nativeAvailable) {
       setError('Approval requires an already-active Jerry Android device with its Keystore signing key.');
@@ -184,11 +211,12 @@ export function DeviceManagement() {
             {device.status === 'pending' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void approveDevice(device)} disabled={busy || !nativeAvailable || !currentRecord || currentRecord.status !== 'active'} className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> Approve from this active device</button>}
             {device.status === 'pending' && device.deviceId === currentDeviceId && <p className="mt-3 flex items-center gap-2 text-xs text-amber-200"><Clock3 className="h-3.5 w-3.5" /> Waiting for approval from another active device.</p>}
             {device.status === 'active' && <p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><CheckCircle2 className="h-3.5 w-3.5" /> Owner-approved device</p>}
+            {device.status === 'active' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void revokeDevice(device)} disabled={busy || !nativeAvailable || currentRecord?.status !== 'active'} className="mt-3 rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-40">Revoke from this active device</button>}
           </article>
         ))}
       </div>
       {pendingDevices.length > 0 && !devices.some((device) => device.status === 'active' && device.deviceId === currentDeviceId) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">An already-active device is required to approve pending devices. This phone cannot approve itself.</p>}
-      <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation, recovery, and signing-key rotation are separate protected operations and are not enabled by this enrollment screen.</div>
+      <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation requires a native confirmation on another active enrolled Android device. Jerry prevents revoking the final active recovery device.</div>
     </section>
   );
 }
