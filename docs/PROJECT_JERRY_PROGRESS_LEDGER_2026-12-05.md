@@ -1354,3 +1354,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only; Gradle/JVM tests, Android build, process-kill/relaunch, offline/online device test and server sync are unexecuted.
 - PR #52 remains open/draft/unmerged. No deployment or server execution-state change.
 - Next: add deterministic tests for persisted retry-counter restore/reset behaviour or extract a small persistence policy; then seek a real Gradle/Android runtime verification.
+
+
+
+## 99. Native emergency-stop retry persistence failure handling (2026-12-06)
+
+- Re-reviewed `MainActivity` after Milestone 98 and found that retry-attempt preference writes were synchronous but their Boolean commit results were ignored. The in-memory counter could advance/reset even when Android did not persist the change, so the next process could restore a stale counter.
+- Updated `MainActivity` on PR #52 commit `d44ac06e8f1f98b2507db14d55c961c028e5cc6c`:
+  - A new STOP now writes the pending marker, request ID, reason and retry counter reset in one preference commit, avoiding a split reset/write.
+  - A scheduled retry still proceeds in-process if persistence fails, but the owner receives a warning that retry timing will not survive an app restart.
+  - Network-availability reset changes the in-memory counter only after the preference reset commits; otherwise it warns and retains the prior counter.
+- This corrects the durability claim: the pending STOP marker/request remains the durable recovery anchor when its own commit succeeds; retry timing survives process recreation only when the retry-counter commit succeeds. It still is not WorkManager/background delivery.
+- Source inspection only. No Gradle/JVM tests, Android build, API 29 emulator, process-kill/relaunch or physical Android 10 test was run. The GitHub workflow lookup for the new commit returned no associated pull-request runs; no build/test result is inferred.
+- PR #52 remains open, draft, unmerged and mergeable. No deployment or server execution-state change.
+- Next: continue the emergency-stop audit with durable pending-marker recovery and server-side execution-lease/revocation requirements; then seek an actual Android CI run.
