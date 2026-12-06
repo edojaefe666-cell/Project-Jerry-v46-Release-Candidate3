@@ -46,6 +46,7 @@ import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
 import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
+import com.projectjerry.android.security.confirmsEmergencyStopServerState
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URL
@@ -613,11 +614,9 @@ class MainActivity : AppCompatActivity() {
             if (status !in 200..299) return false
             val payload = JSONObject(responseText)
             val shared = payload.optJSONObject("sharedControl") ?: return false
-            if (!shared.has("stopped") || !payload.has("executionBlocked")) return false
-            val sharedStopped = shared.opt("stopped") as? Boolean ?: return false
-            val executionBlocked = payload.opt("executionBlocked") as? Boolean ?: return false
-            if (action == "stop") sharedStopped && executionBlocked
-            else !sharedStopped && !executionBlocked
+            val sharedStopped = if (shared.has("stopped")) shared.opt("stopped") as? Boolean else null
+            val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
+            confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
         } catch (_: Exception) {
             false
         } finally {
