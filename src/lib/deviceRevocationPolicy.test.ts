@@ -22,3 +22,12 @@ test('rejects missing, pending, or already-revoked targets', () => {
 test('prevents a device from revoking itself through the other-device flow', () => {
   assert.equal(assessDeviceRevocation(active, 'registration-a', 'device_identifier_a_123'), 'self_revocation');
 });
+
+
+test('rejects a requester revoked after proof admission but before the transaction', () => {
+  const requesterAlreadyRevoked = [active[1]];
+  assert.equal(
+    assessDeviceRevocation(requesterAlreadyRevoked, 'registration-b', 'device_identifier_a_123'),
+    'requester_not_active',
+  );
+});
