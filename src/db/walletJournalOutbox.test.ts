@@ -34,7 +34,7 @@ test('reorg event identity remains bound to its original cycle and block', () =>
   assert.equal(canUseLegacyWalletJournalFallback(oldReorg), false);
 });
 
-test('eligible: confirmed Bitcoin mainnet transaction with independent on-chain verification', () => {
+test('journal eligibility rejects non-Bitcoin and non-mainnet reorganisation events', () => {\n  assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', asset: 'ETH', isVerifiedOnChain: false })), false);\n  assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', network: 'Bitcoin Testnet', isVerifiedOnChain: false })), false);\n  assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', isVerifiedOnChain: false })), true);\n});\n\ntest('eligible: confirmed Bitcoin mainnet transaction with independent on-chain verification', () => {
   assert.equal(isEligibleWalletJournalEvent(transaction()), true);
 });
 
