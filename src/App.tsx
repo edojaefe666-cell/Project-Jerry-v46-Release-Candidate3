@@ -799,23 +799,55 @@ export default function App() {
     return recoveredCount;
   };
 
-  const handleUpdateTaskStatus = (
+  const handleUpdateTaskStatus = async (
     taskId: string,
     status: TaskExecutionStatus,
     checkpoint?: string
-  ) => {
+  ): Promise<void> => {
+    const target = state.tasks.find((task) => task.id === taskId);
+    if (!target) return;
+    if (target.requiresApproval && (status === 'running' || status === 'rejected')) {
+      const pendingApproval = (state.approvals ?? []).find((approval) =>
+        approval.kind === 'autonomous_task' &&
+        approval.subjectId === taskId &&
+        approval.decision === 'pending'
+      );
+      if (!pendingApproval) {
+        throw new Error('No pending server-side owner approval exists for this task.');
+      }
+      const decision = status === 'running' ? 'approved' : 'rejected';
+      const response = await apiFetch(`/api/approvals/${encodeURIComponent(pendingApproval.id)}/decision`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': `jerry-task-approval-${pendingApproval.id}-${decision}`,
+        },
+        body: JSON.stringify({ decision }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.approval) {
+        throw new Error(typeof payload?.error === 'string' ? payload.error : 'The server did not confirm the task approval decision.');
+      }
+      const authoritativeTask = (payload.state?.tasks ?? []).find((task: AutonomousTask) => task.id === taskId);
+      commitState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((task) => task.id === taskId && authoritativeTask ? authoritativeTask : task),
+        approvals: prev.approvals?.map((approval) => approval.id === pendingApproval.id ? payload.approval : approval) ?? [],
+      }));
+      return;
+    }
     commitState((prev) => ({
       ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
+      tasks: prev.tasks.map((task) =>
+        task.id === taskId
           ? {
-              ...t,
+              ...task,
               status,
-              attempts: status === 'running' ? t.attempts + 1 : t.attempts,
-              lastCheckpoint: checkpoint ?? t.lastCheckpoint,
+              attempts: status === 'running' ? task.attempts + 1 : task.attempts,
+              lastCheckpoint: checkpoint ?? task.lastCheckpoint,
               updatedAt: new Date().toISOString(),
             }
-          : t
+          : task
       ),
     }));
   };
