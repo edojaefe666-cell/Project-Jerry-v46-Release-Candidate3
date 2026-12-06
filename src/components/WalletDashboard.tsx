@@ -157,6 +157,7 @@ export function WalletDashboard({
   const acknowledgeJournalReview = async (id: string) => {
     setJournalReviewBusy(id);
     try { const response = await apiFetch('/api/wallet/journal-reviews/' + encodeURIComponent(id) + '/acknowledge', { method: 'POST' }); if (!response.ok) throw new Error('acknowledgement failed'); await refreshJournalReviews(); }
+    catch { setJournalReviewUnavailable(true); }
     finally { setJournalReviewBusy(null); }
   };
 
