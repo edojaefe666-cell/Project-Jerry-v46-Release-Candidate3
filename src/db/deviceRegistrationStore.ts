@@ -171,7 +171,7 @@ export async function revokeOtherDeviceRegistrationForUser(
   registrationId: string,
   requestingDeviceId: string,
 ): Promise<DeviceRegistrationRecord | null> {
-  if (!uid || !/^[0-9a-f-]{36}$/i.test(registrationId) ||
+  if (!uid || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(registrationId) ||
       !/^[A-Za-z0-9_-]{16,128}$/.test(requestingDeviceId)) {
     throw new Error('Device revocation parameters are invalid.');
   }
