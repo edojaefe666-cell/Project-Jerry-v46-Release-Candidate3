@@ -2325,3 +2325,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 
 - Latest paired PR workflows for head `c32341a850aabb18aea843a61221466cf067a08c`: Jerry CI run `47700674209` and Jerry Android Native Verification run `47700674176`.
 - Both jobs failed before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name and zero steps. No workflow command executed. These are not source/test results. Root GitHub account, billing or runner-availability cause remains unconfirmed. Avoid repeated reruns until runner allocation is restored.
+
+## Milestone 173 — Firebase Auth Emulator integration test (2026-12-06)
+
+- Added `src/middleware/firebaseAuthEmulator.integration.test.ts`, an opt-in localhost HTTP integration test that creates disposable Firebase Auth Emulator users through the emulator REST API, obtains actual emulator-issued ID tokens, and verifies them with production `adminAuth.verifyIdToken(token, checkRevoked)` through `createRequireAuth`.
+- The test routes requests through the same owner-auth policy and approval decision handler: configured owner token must reach the handler; another valid Firebase user must receive 403; malformed token must receive 401. This is the first test source in this branch that uses actual Firebase Admin token verification instead of an injected verifier.
+- Safety gates: `JERRY_FIREBASE_AUTH_EMULATOR_TEST=1`, `NODE_ENV=test`, and `FIREBASE_AUTH_EMULATOR_HOST` must match localhost/loopback with an explicit port. Random disposable users are created and cleanup is attempted through the emulator API. No production Firebase project, service-account key, real user or token is used. Test is registered in `package.json` but skips unless explicitly enabled.
+- Code commits: `3107ae6c08bc7458796f19ceed8a2392885b307b` (test), `b1d9de4f5104cdb9d19303ee382132236671675e` (test registration). Documentation commit: `68c4c2fdd92195b05dacb9a798c138bb1a8ef7d1`.
+- **Verification limitation:** Firebase Auth Emulator was not running; test has NOT been executed. No claim of Firebase Admin live verification, token revocation verification, PostgreSQL integration, Node tests, TypeScript, lint, build, Android instrumentation, APK, emulator or physical Android 10 validation.
+- Latest PR #52 code head before ledger update: `b1d9de4f5104cdb9d19303ee382132236671675e`. PR remains open, draft and unmerged. Device-bound approval feature flag remains OFF.
+- Next gates: first run the focused auth unit suite and emulator integration against a disposable local Firebase Auth Emulator; then run the disposable PostgreSQL proof/approval suite; then Android API 29 signing/confirmation instrumentation. Do not enable the production flag until every gate passes.
