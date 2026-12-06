@@ -15,6 +15,8 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
 }, async () => {
   assert.notEqual(process.env.NODE_ENV, 'production',
     'Device nonce integration tests must never run in production.');
+  assert.equal(process.env.DATABASE_URL, undefined,
+    'Use the explicit disposable SQL_HOST/SQL_DB_NAME connection; DATABASE_URL takes precedence in createPool.');
   assert.ok(safeDatabase,
     'Requires SQL_HOST, SQL_USER and a disposable SQL_DB_NAME containing test/tenant.');
 
