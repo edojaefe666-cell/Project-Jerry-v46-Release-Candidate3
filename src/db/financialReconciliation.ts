@@ -183,7 +183,7 @@ export async function getVerifiedRealizedRevenueForUser(
                  AND line.journal_entry_id = je.id
                  AND line.asset = 'BTC'
                  AND account.account_code = 'income:btc:settlement'
-                 AND line.credit_units = round(lt.amount * 100000000)::bigint
+                 AND line.credit_units = round(lt.amount::numeric * 100000000)
             )
             AND EXISTS (
               SELECT 1 FROM journal_lines line
@@ -193,7 +193,7 @@ export async function getVerifiedRealizedRevenueForUser(
                  AND line.journal_entry_id = je.id
                  AND line.asset = 'BTC'
                  AND account.account_code = 'asset:btc:wallet'
-                 AND line.debit_units = round(lt.amount * 100000000)::bigint
+                 AND line.debit_units = round(lt.amount::numeric * 100000000)
             )
        ) AS valid_journal_count
        FROM ledger_transactions lt
