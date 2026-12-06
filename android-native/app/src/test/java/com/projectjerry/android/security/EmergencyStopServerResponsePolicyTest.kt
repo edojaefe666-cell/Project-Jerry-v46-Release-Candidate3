@@ -17,6 +17,18 @@ class EmergencyStopServerResponsePolicyTest {
         assertFalse(confirmsEmergencyStopServerState("resume", 200, false, true))
     }
 
+
+    @Test fun requiresExactResultingEpochForResume() {
+        assertTrue(confirmsEmergencyStopServerEpoch("resume", 8L, 7L))
+        assertFalse(confirmsEmergencyStopServerEpoch("resume", 9L, 7L))
+        assertFalse(confirmsEmergencyStopServerEpoch("resume", 7L, 7L))
+        assertFalse(confirmsEmergencyStopServerEpoch("resume", null, 7L))
+        assertFalse(confirmsEmergencyStopServerEpoch("resume", Long.MAX_VALUE, Long.MAX_VALUE - 1L))
+        assertFalse(confirmsEmergencyStopServerEpoch("stop", null))
+        assertTrue(confirmsEmergencyStopServerEpoch("stop", 1L))
+        assertFalse(confirmsEmergencyStopServerEpoch("unknown", 1L))
+    }
+
     @Test fun rejectsMissingMalformedOrNonSuccessResponses() {
         assertFalse(confirmsEmergencyStopServerState("stop", 200, null, true))
         assertFalse(confirmsEmergencyStopServerState("stop", 200, true, null))
