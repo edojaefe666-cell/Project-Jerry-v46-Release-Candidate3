@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadVerifiedRealizedRevenue } from './realizedRevenueClient.ts';
+import { createLatestRevenueRequestGuard, loadVerifiedRealizedRevenue } from './realizedRevenueClient.ts';
 
 const payload = {
   source: 'verified-ledger-and-journal',
@@ -55,4 +55,19 @@ test('recovers from a failed request when a later fresh request succeeds', async
   assert.equal(attempt, 2);
   assert.equal(recovered.allTimeUsd, 100);
   assert.equal(recovered.todayUsd, 10);
+});
+
+test('a newer request invalidates an older in-flight response', () => {
+  const guard = createLatestRevenueRequestGuard();
+  const firstRequestIsCurrent = guard.begin();
+  const secondRequestIsCurrent = guard.begin();
+  assert.equal(firstRequestIsCurrent(), false);
+  assert.equal(secondRequestIsCurrent(), true);
+});
+
+test('effect cleanup invalidates its in-flight response', () => {
+  const guard = createLatestRevenueRequestGuard();
+  const requestIsCurrent = guard.begin();
+  guard.invalidate();
+  assert.equal(requestIsCurrent(), false);
 });
