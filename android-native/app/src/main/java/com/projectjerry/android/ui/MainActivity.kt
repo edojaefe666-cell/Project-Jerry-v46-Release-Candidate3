@@ -303,13 +303,22 @@ class MainActivity : AppCompatActivity() {
                                 if (requestId != pendingResumeRequestId) return@runOnUiThread
                                 pendingResumeRequestId = null
                                 if (serverConfirmed) {
-                                    try {
+                                    val capturedLocalSequence = stopSyncPreferences.getLong("resume_expected_local_sequence", -1L)
+                                    val currentLocalSequence = emergencyStopController.snapshot().sequence
+                                    if (!EmergencyStopResumePolicy.matchesCapturedResumeStopSequence(
+                                            capturedLocalSequence, currentLocalSequence
+                                        )
+                                    ) {
+                                        Toast.makeText(this, "Jerry remains stopped. A newer local STOP superseded this RESUME; shared STOP is being reconfirmed.", Toast.LENGTH_LONG).show()
+                                        persistAndDispatchStopSync("A newer local STOP superseded an in-flight owner RESUME")
+                                    } else try {
                                         emergencyStopController.release(ownerConfirmed = true)
                                         // Do not leave the process running if durable recovery-marker cleanup fails.
                                         // On the next launch, the same marker also forces local STOP restoration.
                                         val resumeMarkerCleared = stopSyncPreferences.edit()
                                             .putBoolean("resume_pending", false)
                                             .remove("resume_expected_epoch")
+                                            .remove("resume_expected_local_sequence")
                                             .commit()
                                         if (resumeMarkerCleared &&
                                             emergencyStopController.snapshot().status == EmergencyStopStatus.RUNNING
@@ -830,6 +839,7 @@ class MainActivity : AppCompatActivity() {
         if (!stopSyncPreferences.edit()
                 .putBoolean("resume_pending", true)
                 .putLong("resume_expected_epoch", confirmedServerEpoch)
+                .putLong("resume_expected_local_sequence", localStopSequence)
                 .commit()
         ) {
             Toast.makeText(this, "Jerry remains stopped. Resume was not sent because its recovery marker could not be saved.", Toast.LENGTH_LONG).show()
