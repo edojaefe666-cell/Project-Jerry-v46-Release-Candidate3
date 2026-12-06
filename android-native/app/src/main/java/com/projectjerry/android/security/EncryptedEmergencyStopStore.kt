@@ -42,7 +42,18 @@ class EncryptedEmergencyStopStore(
             )
         }
 
-        val packedText = encryptedPreferences.getString(RECORD_KEY, null) ?: return null
+        val packedText = encryptedPreferences.getString(RECORD_KEY, null)
+        if (packedText == null) {
+            // A genuinely new install has neither a record nor this app's Keystore key.
+            // If the key still exists but the record vanished (for example, app data was
+            // cleared independently of Keystore), fail closed instead of silently
+            // interpreting lost stop state as a fresh RUNNING installation.
+            val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+            check(!keyStore.containsAlias(keyAlias)) {
+                "Emergency-stop record is missing while its Keystore key still exists."
+            }
+            return null
+        }
         val packed = Base64.decode(packedText, Base64.NO_WRAP)
         require(packed.size > GCM_IV_BYTES) { "Emergency-stop record is malformed." }
         val iv = packed.copyOfRange(0, GCM_IV_BYTES)
