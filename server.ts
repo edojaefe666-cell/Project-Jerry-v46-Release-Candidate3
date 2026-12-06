@@ -454,10 +454,11 @@ async function startServer() {
             req.user!.email ?? 'owner@jerry.local',
             { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
           );
+          // Once metadata is durable, the object must not be compensated away.
+          uploadedObjectKey = null;
           // Linearize metadata persistence and the success response against STOP.
           res.status(201).json({ ...metadata, stored: true });
         });
-        uploadedObjectKey = null;
       } catch (error) {
         if (uploadedObjectKey) {
           try {
@@ -468,11 +469,13 @@ async function startServer() {
           }
         }
         const stopped = error instanceof Error && /emergency stop changed during private upload/i.test(error.message);
-        res.status(stopped ? 423 : 503).json({
-          error: stopped
-            ? 'Jerry emergency stop changed during private upload; the object was not registered and cleanup was attempted.'
-            : 'Private file storage is unavailable; the upload was not confirmed.',
-        });
+        if (!res.headersSent && !res.destroyed) {
+          res.status(stopped ? 423 : 503).json({
+            error: stopped
+              ? 'Jerry emergency stop changed during private upload; the object was not registered and cleanup was attempted.'
+              : 'Private file storage is unavailable; the upload was not confirmed.',
+          });
+        }
       }
     },
   );
