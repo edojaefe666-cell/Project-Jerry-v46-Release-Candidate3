@@ -2831,7 +2831,7 @@ async function startServer() {
   // Restricted read-only research adapter. Financial, outreach, operations and
   // engineering task categories remain unsupported by this execution endpoint.
   app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
-    const body = req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown };
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown } : {};
     if (typeof body.taskId !== 'string' || body.taskId.length < 1 || body.taskId.length > 160 ||
         typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200 ||
         (body.approvalId !== undefined && (typeof body.approvalId !== 'string' || body.approvalId.length > 160))) {
