@@ -1,7 +1,7 @@
 import { resolveModelRoute, type ModelProvider, type ModelTask, type ProviderConfiguration } from './modelRouter';
 import { reserveProviderTokens, settleProviderTokens, type ProviderUsageReservation } from '../db/providerUsageStore.ts';
 import { reserveConfiguredProviderOperation } from '../db/providerOperationStore.ts';
-import { withSharedExecutionLease } from '../db/executionControl.ts';
+import { dispatchWithSharedExecutionLease, withSharedExecutionLease } from '../db/executionControl.ts';
 import { assertHostedProviderSpendEnabled } from './providerSpendPolicy.ts';
 import { estimateProviderCostMicroUsd, reserveProviderCost, settleProviderCost, type ProviderCostReservation, type ProviderModelPricing } from '../db/providerCostStore.ts';
 
@@ -25,6 +25,7 @@ export interface ModelGenerationOptions {
   reserveTokens?: typeof reserveProviderTokens;
   settleTokens?: typeof settleProviderTokens;
   withExecutionLease?: <T>(work: () => Promise<T>) => Promise<T>;
+  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T> }>;
   pricing?: Record<string, ProviderModelPricing>;
   reserveCost?: typeof reserveProviderCost;
   settleCost?: typeof settleProviderCost;
@@ -46,7 +47,8 @@ async function requestJson(
   init: RequestInit,
   timeoutMs: number,
   fetchImpl: typeof fetch,
-  parentSignal?: AbortSignal
+  parentSignal?: AbortSignal,
+  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T> }>
 ): Promise<Record<string, any>> {
   const controller = new AbortController();
   const abortFromParent = () => controller.abort(parentSignal?.reason);
@@ -55,7 +57,11 @@ async function requestJson(
   const timer = setTimeout(() => controller.abort(new Error('Provider request timed out.')), timeoutMs);
   try {
     if (controller.signal.aborted) throw new Error('Provider request cancelled.');
-    const response = await fetchImpl(url, { ...init, signal: controller.signal });
+    const request = () => fetchImpl(url, { ...init, signal: controller.signal });
+    const dispatched = dispatchWithExecutionLease
+      ? await dispatchWithExecutionLease(request)
+      : { completion: request() };
+    const response = await dispatched.completion;
     if (controller.signal.aborted) {
       try { await response.body?.cancel(); } catch { /* best-effort response cleanup */ }
       throw controller.signal.reason instanceof Error
@@ -100,7 +106,8 @@ async function generateFromProvider(
   configuration: ProviderConfiguration,
   timeoutMs: number,
   fetchImpl: typeof fetch,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T> }>
 ): Promise<{ text: string; usageTokens?: number; inputTokens?: number; outputTokens?: number }> {
   if (provider === 'google') {
     const key = configuration.google?.apiKey;
@@ -108,7 +115,7 @@ async function generateFromProvider(
     const body = await requestJson(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}), contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048 } }) },
-      timeoutMs, fetchImpl, signal
+      timeoutMs, fetchImpl, signal, dispatchWithExecutionLease
     );
     const inputTokens = Number(body.usageMetadata?.promptTokenCount);
     const outputTokens = Number(body.usageMetadata?.candidatesTokenCount);
@@ -121,7 +128,7 @@ async function generateFromProvider(
     const body = await requestJson('https://api.openai.com/v1/chat/completions', {
       method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model, max_tokens: 2048, messages: [...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []), { role: 'user', content: prompt }] }),
-    }, timeoutMs, fetchImpl, signal);
+    }, timeoutMs, fetchImpl, signal, dispatchWithExecutionLease);
     const inputTokens = Number(body.usage?.prompt_tokens);
     const outputTokens = Number(body.usage?.completion_tokens);
     const usage = Number(body.usage?.total_tokens ?? (inputTokens + outputTokens));
@@ -174,6 +181,7 @@ export async function generateWithModelFallback(options: ModelGenerationOptions)
       const executeAttempt = async (): Promise<ModelGenerationResult> => {
         let reservation: ProviderUsageReservation | undefined;
         let costReservation: ProviderCostReservation | undefined;
+        const reserveBudgets = async (): Promise<void> => {
         if (options.ownerUid) {
           const dailyLimitTokens = Number(process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT);
           if (!Number.isSafeInteger(dailyLimitTokens) || dailyLimitTokens < 1) {
@@ -212,7 +220,24 @@ export async function generateWithModelFallback(options: ModelGenerationOptions)
             });
           }
         }
-        const generated = await generateFromProvider(route.provider, route.model, prompt, options.systemInstruction, options.configuration, timeoutMs, fetchImpl, options.signal);
+        };
+        // Hold the database lock only for short budget reservations, never for
+        // the duration of an external provider request.
+        if (options.ownerUid) {
+          await (options.withExecutionLease ?? (work => withSharedExecutionLease(() => work())))(reserveBudgets);
+        } else {
+          await reserveBudgets();
+        }
+        const dispatchLease = options.dispatchWithExecutionLease ??
+          (options.withExecutionLease
+            ? async <T>(dispatch: () => Promise<T>) => ({ epoch: 0, completion: dispatch() })
+            : dispatchWithSharedExecutionLease);
+        if (options.signal?.aborted) throw new Error('Jerry Brain request cancelled before provider dispatch.');
+        const generated = await generateFromProvider(
+          route.provider, route.model, prompt, options.systemInstruction,
+          options.configuration, timeoutMs, fetchImpl, options.signal,
+          options.ownerUid ? dispatchLease : undefined,
+        );
         if (costReservation && generated.inputTokens !== undefined && generated.outputTokens !== undefined) {
           const pricing = options.pricing ?? parseProviderPricingFromEnvironment(process.env.JERRY_PROVIDER_MODEL_PRICING_JSON);
           const modelPricing = pricing[`${route.provider}/${route.model}`];
@@ -226,13 +251,10 @@ export async function generateWithModelFallback(options: ModelGenerationOptions)
         }
         return { text: generated.text, provider: route.provider, model: route.model };
       };
-      // Hold the durable shared stop lease from quota reservation through the
-      // provider response. Owner stop can abort local work, and cannot commit a
-      // cross-instance stop epoch in the middle of an admitted external call.
-      const generated = options.ownerUid
-        ? await (options.withExecutionLease ?? (work => withSharedExecutionLease(() => work())))(executeAttempt)
-        : await executeAttempt();
-      return generated;
+      // Admission locks cover budget reservations and request dispatch only.
+      // The provider response is awaited lock-free; cancellation and the
+      // server's final epoch-fenced delivery gate reject stale results.
+      return await executeAttempt();
     } catch (error) {
       if (options.signal?.aborted) throw new Error('Jerry Brain request cancelled by emergency stop or client disconnect.');
       failures.push(`${route.provider}: ${error instanceof Error ? error.message : 'request failed'}`);
