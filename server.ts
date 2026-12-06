@@ -26,7 +26,7 @@ import {
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
-import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
@@ -174,7 +174,7 @@ async function generateDirectGeminiWithBudget<T extends {
     throw new Error('Explicit Google model pricing and JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD are required before direct Gemini execution.');
   }
 
-  return withSharedExecutionLease(async () => {
+  const reservations = await withSharedExecutionLease(async () => {
     if (signal.aborted) throw new Error('Jerry direct Gemini request cancelled by emergency stop.');
     const tokenReservation = await reserveDirectGeminiTokens(ownerUid, prompt);
     await reserveConfiguredProviderOperation(ownerUid);
@@ -184,23 +184,31 @@ async function generateDirectGeminiWithBudget<T extends {
       const reserveMicroUsd = estimateProviderCostMicroUsd(inputUpperBound, 2048, modelPricing);
       costReservation = await reserveProviderCost({ ownerUid, reserveMicroUsd, dailyLimitMicroUsd });
     }
-
-    // The durable shared stop lease covers every budget reservation and the
-    // direct SDK request, preventing a cross-instance stop from racing admission.
-    const response = await generate();
-    await settleDirectGeminiTokens(tokenReservation, response);
-    const inputTokens = Number(response.usageMetadata?.promptTokenCount);
-    const outputTokens = Number(response.usageMetadata?.candidatesTokenCount);
-    if (costReservation && modelPricing &&
-        Number.isSafeInteger(inputTokens) && inputTokens >= 0 &&
-        Number.isSafeInteger(outputTokens) && outputTokens >= 0) {
-      const actualMicroUsd = estimateProviderCostMicroUsd(inputTokens, outputTokens, modelPricing);
-      try { await settleProviderCost(costReservation, actualMicroUsd); } catch {
-        // Keep the full conservative reservation if reconciliation is unavailable.
-      }
-    }
-    return response;
+    return { tokenReservation, costReservation };
   });
+
+  if (signal.aborted) throw new Error('Jerry direct Gemini request cancelled before provider dispatch.');
+  // Hold the row lock only until the SDK request has been initiated. The
+  // provider response is awaited without blocking the owner's STOP transition.
+  const dispatched = await dispatchWithSharedExecutionLease(generate);
+  const response = await dispatched.completion;
+  const currentControl = await readSharedExecutionControl();
+  if (signal.aborted || currentControl.stopped || currentControl.epoch !== dispatched.epoch) {
+    throw new Error('Jerry rejected a stale direct Gemini response after an emergency-stop transition.');
+  }
+
+  await settleDirectGeminiTokens(reservations.tokenReservation, response);
+  const inputTokens = Number(response.usageMetadata?.promptTokenCount);
+  const outputTokens = Number(response.usageMetadata?.candidatesTokenCount);
+  if (reservations.costReservation && modelPricing &&
+      Number.isSafeInteger(inputTokens) && inputTokens >= 0 &&
+      Number.isSafeInteger(outputTokens) && outputTokens >= 0) {
+    const actualMicroUsd = estimateProviderCostMicroUsd(inputTokens, outputTokens, modelPricing);
+    try { await settleProviderCost(reservations.costReservation, actualMicroUsd); } catch {
+      // Keep the full conservative reservation if reconciliation is unavailable.
+    }
+  }
+  return response;
 }
 
 async function startServer() {
