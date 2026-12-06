@@ -41,7 +41,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   if (research.sources.length === 0) throw new Error('Research provider returned no usable sources; task remains incomplete.');
   const output = renderResearchArtifact(input.task.title, research);
   const completedAt = new Date().toISOString();
-  const artifactSha256 = hashTaskArtifact(JSON.stringify(research.sources));
+  const artifactPayload = JSON.stringify(research.sources);\n  if (artifactPayload.length > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');\n  const artifactSha256 = hashTaskArtifact(artifactPayload);
   const evidence = signTaskExecutionEvidence({
     executionId: input.executionId,
     adapterId: RESEARCH_ADAPTER_ID,
@@ -52,7 +52,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
     startedAt: started.toISOString(),
     completedAt,
   }, input.evidenceSecret);
-  return { deliverableOutput: output, projectedRevenueUsd: 0, evidence, sourceCount: research.sources.length };
+  return { deliverableOutput: output, artifactPayload, projectedRevenueUsd: 0, evidence, sourceCount: research.sources.length };
 }
 
 function renderResearchArtifact(title: string, research: LiveResearchResult): string {
