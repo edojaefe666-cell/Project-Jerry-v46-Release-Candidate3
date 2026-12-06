@@ -20,7 +20,7 @@ test('assesses individual claims against matching passages without asserting tru
   }]);
   assert.equal(results[0].status, 'text_overlap_only');
   assert.match(results[0].evidence[0].passage ?? '', /12 percent/);
-  assert.match(results[0].caveat, /does not entail/);
+  assert.match(results[0].caveat, /do not establish entailment/);
 });
 
 test('flags numeric and polarity mismatches as potential conflicts for review', () => {
@@ -58,4 +58,28 @@ test('source independence remains unknown despite multiple hosts and flags share
   assert.equal(result.distinctHostCount, 3);
   assert.equal(result.sharedHostGroups.length, 1);
   assert.equal(result.duplicateContentGroups.length, 1);
+});
+
+test('preserves adjacent sentence context around an extracted claim', () => {
+  const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'The report covers the national energy sector. It recorded 12 percent growth in solar capacity during 2025. The increase followed new grid connections.' }]);
+  assert.match(claims[0].contextBefore ?? '', /national energy sector/);
+  assert.match(claims[0].contextAfter ?? '', /new grid connections/);
+  const result = assessClaimsAgainstSources(claims, [{ url: 'https://primary.example/report', host: 'primary.example',
+    text: 'The report covers the national energy sector. It recorded 12 percent growth in solar capacity during 2025. The increase followed new grid connections.' }]);
+  assert.match(result[0].evidence[0].contextPassage ?? '', /new grid connections/);
+});
+
+test('does not compare unrelated units or plain year numbers as measurements', () => {
+  const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'Solar generation reached 12 percent in 2025 during the annual reporting period.' }]);
+  const result = assessClaimsAgainstSources(claims, [{ url: 'https://primary.example/report', host: 'primary.example',
+    text: 'Solar generation reached 18 megawatts in 2025 during the annual reporting period.' }]);
+  assert.notEqual(result[0].status, 'potential_conflict');
+});
+
+test('flags a comparable reporting year mismatch but preserves attribution as a review note', () => {
+  const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'According to the regulator, solar output increased by 12 percent in 2025.' }]);
+  const result = assessClaimsAgainstSources(claims, [{ url: 'https://primary.example/report', host: 'primary.example',
+    text: 'The regulator alleged that solar output increased by 12 percent in 2024.' }]);
+  assert.equal(result[0].status, 'potential_conflict');
+  assert.ok(result[0].evidence[0].reviewNotes.some((note) => note.includes('Attribution wording differs')));
 });
