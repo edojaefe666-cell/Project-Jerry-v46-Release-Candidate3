@@ -71,7 +71,11 @@ function renderResearchArtifact(title: string, research: LiveResearchResult, aud
       `- Source ${index + 1}: ${item.host} — ${item.status}; query overlap ${item.queryTermOverlap}; age days ${item.ageDays ?? 'unknown'}`,
       ...item.warnings.map((warning) => `  - Warning: ${warning}`),
     ]),
-    '', '## Provenance assessment',\n    audit.provenance.summary,\n    ...audit.provenance.sources.map((source, index) => `- Source ${index + 1}: ${source.status}; SHA-256 ${source.contentSha256}; date ${source.publishedDateIso ?? 'unknown'}`),\n    `- Conflicting source groups: ${audit.provenance.conflicts.length}`,\n    '', '## Sources', '',
+    '', '## Provenance assessment',
+    audit.provenance.summary,
+    ...audit.provenance.sources.map((source, index) => `- Source ${index + 1}: ${source.status}; SHA-256 ${source.contentSha256}; date ${source.publishedDateIso ?? 'unknown'}`),
+    `- Conflicting source groups: ${audit.provenance.conflicts.length}`,
+    '', '## Sources', '',
   ];
   for (const [index, source] of research.sources.entries()) {
     lines.push(`### ${index + 1}. ${source.title}`, `- URL: ${source.url}`,
