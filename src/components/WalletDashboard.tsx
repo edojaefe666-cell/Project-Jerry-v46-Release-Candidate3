@@ -149,11 +149,11 @@ export function WalletDashboard({
       setJournalHealthLoading(false);
     }
   };
-  useEffect(() => { void refreshJournalHealth(); void refreshJournalReviews(); }, []);
   const refreshJournalReviews = async () => {
     try { const response = await apiFetch('/api/wallet/journal-reviews'); if (!response.ok) throw new Error('unavailable'); const data = await response.json(); setJournalReviewItems(Array.isArray(data.items) ? data.items : []); setJournalReviewUnavailable(false); }
     catch { setJournalReviewUnavailable(true); }
   };
+  useEffect(() => { void refreshJournalHealth(); void refreshJournalReviews(); }, []);
   const acknowledgeJournalReview = async (id: string) => {
     setJournalReviewBusy(id);
     try { const response = await apiFetch('/api/wallet/journal-reviews/' + encodeURIComponent(id) + '/acknowledge', { method: 'POST' }); if (!response.ok) throw new Error('acknowledgement failed'); await refreshJournalReviews(); }
