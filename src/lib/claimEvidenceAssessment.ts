@@ -5,10 +5,24 @@ export interface ClaimCandidate {
   originSourceHost: string;
   contextBefore?: string | null;
   contextAfter?: string | null;
+  originSourceTitle?: string | null;
+  originPublishedDate?: string | null;
+  attribution?: string | null;
+  reportingYears?: string[];
 }
-export interface ClaimEvidenceDocument { url: string; host: string; text: string; }
+export interface ClaimEvidenceDocument { url: string; host: string; text: string; title?: string | null; canonicalUrl?: string | null; publishedDate?: string | null; fetchedAt?: string | null; }
 export interface ClaimEvidenceMatch {
+  claimId: string;
+  claimText: string;
   sourceUrl: string;
+  sourceTitle: string | null;
+  canonicalUrl: string | null;
+  sourcePublishedDate: string | null;
+  sourceFetchedAt: string | null;
+  claimAttribution: string | null;
+  evidenceAttribution: string | null;
+  claimReportingYears: string[];
+  evidenceReportingYears: string[];
   sourceHost: string;
   status: 'text_overlap_only' | 'no_matching_passage' | 'insufficient_text' | 'potential_conflict';
   overlap: number;
@@ -19,7 +33,7 @@ export interface ClaimEvidenceMatch {
   reviewNotes: string[];
 }
 export interface StructuredClaimAssessment {
-  schemaVersion: 2;
+  schemaVersion: 3;
   claim: ClaimCandidate;
   status: 'text_overlap_only' | 'no_matching_passage' | 'insufficient_evidence' | 'potential_conflict';
   evidence: ClaimEvidenceMatch[];
@@ -92,7 +106,7 @@ function attributionReview(claim: string, passage: string): string[] {
   return [];
 }
 /** Extracts candidate factual sentences with adjacent snippet context; candidates remain unverified. */
-export function extractClaimCandidates(sources: readonly { url: string; content: string }[], maxClaims = 12): ClaimCandidate[] {
+export function extractClaimCandidates(sources: readonly { url: string; content: string; title?: string; publishedDate?: string }[], maxClaims = 12): ClaimCandidate[] {
   const candidates: ClaimCandidate[] = [], seen = new Set<string>();
   for (const source of sources) {
     const sentences = sentenceList(source.content);
@@ -101,7 +115,9 @@ export function extractClaimCandidates(sources: readonly { url: string; content:
       if (terms(text).size < 5 || seen.has(normalized)) continue;
       seen.add(normalized);
       candidates.push({ id: claimId(text, candidates.length), text, originSourceUrl: source.url, originSourceHost: hostOf(source.url),
-        contextBefore: sentences[index - 1] ?? null, contextAfter: sentences[index + 1] ?? null });
+        contextBefore: sentences[index - 1] ?? null, contextAfter: sentences[index + 1] ?? null,
+        originSourceTitle: source.title ?? null, originPublishedDate: source.publishedDate ?? null,
+        attribution: attributionCue(text), reportingYears: reportingYears(text) });
       if (candidates.length >= Math.min(20, Math.max(1, maxClaims))) return candidates;
     }
   }
@@ -110,11 +126,11 @@ export function extractClaimCandidates(sources: readonly { url: string; content:
 /** Context-window lexical triage only. It does not determine semantic entailment, truth, or falsity. */
 export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], documents: readonly ClaimEvidenceDocument[]): StructuredClaimAssessment[] {
   return claims.map((claim): StructuredClaimAssessment => {
-    const claimTerms = terms([claim.contextBefore, claim.text, claim.contextAfter].filter(Boolean).join(' '));
+    // Match the exact claim sentence; context is retained for human review, not allowed to inflate the score.\n    const claimTerms = terms(claim.text);
     const evidence: ClaimEvidenceMatch[] = documents.map((document) => {
       const passages = sentenceList(document.text);
       if (claimTerms.size < 5 || passages.length === 0) return {
-        sourceUrl: document.url, sourceHost: document.host, status: 'insufficient_text', overlap: 0, passage: null, contextPassage: null,
+        claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: null, claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: [], status: 'insufficient_text', overlap: 0, passage: null, contextPassage: null,
         matchedTerms: [], missingTerms: [...claimTerms].slice(0, 30), reviewNotes: [],
       };
       let best: { index: number; passage: string; overlap: number; matched: string[] } | null = null;
@@ -125,22 +141,22 @@ export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], do
         if (!best || overlap > best.overlap) best = { index, passage: passages[index], overlap, matched };
       }
       if (!best || best.overlap < 0.2) return {
-        sourceUrl: document.url, sourceHost: document.host, status: 'no_matching_passage', overlap: Number((best?.overlap ?? 0).toFixed(3)),
+        claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: best ? attributionCue(best.passage) : null, claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: best ? reportingYears(best.passage) : [], status: 'no_matching_passage', overlap: Number((best?.overlap ?? 0).toFixed(3)),
         passage: best?.passage.slice(0, 500) ?? null, contextPassage: best ? passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ').slice(0,1200) : null,
         matchedTerms: best?.matched.slice(0,30) ?? [], missingTerms: [...claimTerms].filter((term) => !best?.matched.includes(term)).slice(0,30), reviewNotes: [],
       };
       const contextPassage = passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ');
       const reviewNotes = [...comparableMismatch(claim.text, contextPassage), ...attributionReview(claim.text, contextPassage)];
       const status = reviewNotes.some((note) => /Different numeric value|Possible polarity/.test(note)) ? 'potential_conflict' : 'text_overlap_only';
-      return { sourceUrl: document.url, sourceHost: document.host, status, overlap: Number(best.overlap.toFixed(3)),
+      return { claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: attributionCue(contextPassage), claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: reportingYears(contextPassage), status, overlap: Number(best.overlap.toFixed(3)),
         passage: best.passage.slice(0,500), contextPassage: contextPassage.slice(0,1200), matchedTerms: best.matched.slice(0,30),
         missingTerms: [...claimTerms].filter((term) => !best!.matched.includes(term)).slice(0,30), reviewNotes };
     });
     const hasConflict = evidence.some((item) => item.status === 'potential_conflict');
     const hasOverlap = evidence.some((item) => item.status === 'text_overlap_only');
     const status = hasConflict ? 'potential_conflict' : hasOverlap ? 'text_overlap_only' : evidence.some((item) => item.status === 'no_matching_passage') ? 'no_matching_passage' : 'insufficient_evidence';
-    return { schemaVersion: 2, claim, status, evidence,
-      caveat: 'Context-window lexical triage only. Adjacent sentences may clarify references but do not establish entailment. Comparable numeric/date signals and polarity differences are review flags, not proof of contradiction. Attribution must be preserved; missing passages do not disprove claims. Source independence and authenticity are not established.' };
+    return { schemaVersion: 3, claim, status, evidence,
+      caveat: 'Context-window lexical triage only. Each evidence record is bound to an exact claim ID/text and source URL/metadata; metadata may be missing or provider-supplied. Adjacent sentences may clarify references but do not establish entailment. Numeric/date/polarity signals are review flags, not proof of contradiction. Attribution cues are heuristic. Missing passages do not disprove claims. Source independence and authenticity are not established.' };
   });
 }
 /** Domain similarity is a warning signal only; source independence remains unknown. */
