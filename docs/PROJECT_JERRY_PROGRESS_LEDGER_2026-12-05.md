@@ -1037,3 +1037,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source re-fetch/inspection only. No Vite build, TypeScript check, UI test, browser test, PostgreSQL integration test or live task execution has run. CI is still failing before any job steps are created.
 - Security boundary: financial-impact/revenue tasks remain pending until the server approval route records an owner decision. The currently registered adapter remains read-only research only. No external commitment, payment, settlement or revenue realization is created by this flow.
 - Next: validate approval-to-execution idempotency and task-state consistency in a working test runner; then exercise the complete authenticated workflow with the configured backend and research provider.
+
+
+## 77. Approval-state retry boundary correction (2026-12-06)
+
+- Follow-up review found the server-approval branch in the task UI could also catch an already-approved task being resumed from an interrupted state. That would incorrectly search for a still-pending approval and block recovery.
+- Narrowed the server approval-decision call to tasks whose current state is specifically `awaiting_approval`. Rejected/approved decisions still go through the authenticated server endpoint; already-approved interrupted tasks no longer attempt to re-decide a consumed approval.
+- Commit on PR #52 branch: `37d6e70c5f18595a5befa1aea625ca4cd0799967`.
+- Source inspection only; no typecheck, runtime test or CI step has run.
