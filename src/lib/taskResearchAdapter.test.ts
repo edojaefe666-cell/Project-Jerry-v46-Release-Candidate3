@@ -42,3 +42,16 @@ test('research adapter refuses empty source results and cancellation', async () 
     search: async () => ({ query: 'x', sources }),
   }), /cancelled/);
 });
+
+test('research adapter passes stop cancellation through to the provider and refuses completion', async () => {
+  const controller = new AbortController();
+  await assert.rejects(() => executeResearchTask({
+    executionId: 'exec-research-abort', task, startedAt: '2026-12-06T00:00:00.000Z',
+    tavilyApiKey: 'test-key', evidenceSecret: secret, signal: controller.signal,
+    search: async (options) => {
+      assert.equal(options.signal, controller.signal);
+      controller.abort(new Error('Emergency stop'));
+      throw new Error('Provider request aborted.');
+    },
+  }), /Provider request aborted/);
+});
