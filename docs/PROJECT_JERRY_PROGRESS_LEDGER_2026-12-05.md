@@ -617,3 +617,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] CI runner provisioning remains unresolved: run `47600472876` and the paired Android/PR CI runs failed before job steps (`steps=null`, no logs). The exact account-level cause remains unknown.
 - [x] PR #52 remains draft/open/unmerged; no production deployment, autonomous cloud execution, live wallet operation, or funds movement.
 
+## 40. Verification attempt after provider response-body epoch fix — 2026-12-06
+
+- [x] New PR #52 head is `025db7ba428cd173a2327f95b8333b2a9cec37e1`; PR remains draft/open/unmerged.
+- [x] Pull-request Jerry Android Native Verification run `47601256700`, job `145929754755`, and Jerry CI run `47601256756`, job `145929786746`, both completed as failure before any step was created. Both report `steps=null` and `logs_url=null`.
+- [x] The push-triggered Jerry CI run `47601252088` was cancelled by a subsequent push; its job `145929742037` then reported failure with no steps/logs.
+- [ ] No provider regression test, TypeScript compilation, Node test suite, PostgreSQL integration, Gradle, Kotlin, APK, emulator, or Termux command ran in these jobs. This remains an infrastructure/runner provisioning failure pattern, not a code-test result.
+- [ ] No claim is made that the epoch-race fix compiles or passes tests. A runner-backed verification remains required before merge or release.
+
