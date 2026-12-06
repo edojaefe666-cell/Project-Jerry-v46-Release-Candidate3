@@ -50,6 +50,7 @@ import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunit
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { mergeClientWorkspaceState } from './src/lib/workspaceMergePolicy.ts';
 import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
+import { runRegisteredTaskAdapter } from './src/lib/taskAdapterRegistry.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
@@ -61,6 +62,8 @@ import {
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
     recoverStaleTaskExecutions,
+  startTaskExecution,
+  completeTaskExecution,
 } from './src/db/users.ts';
 import type {
   BusinessOpportunity,
@@ -2825,15 +2828,77 @@ async function startServer() {
     }
   });
 
-  // Task execution is fail-closed until a real, independently verifiable
-  // execution adapter is configured. An LLM-generated summary is not evidence
-  // that an external task ran, so this endpoint must not create an execution
-  // record, consume approval, or mark a task complete.
-  app.post('/api/jerry/execute-task', requireAuth, (_req: AuthRequest, res) => {
-    res.status(501).json({
-      error: 'No verified task execution adapter is configured. No task was started or marked complete.',
-      status: 'not_executed',
-    });
+  // Restricted read-only research adapter. Financial, outreach, operations and
+  // engineering task categories remain unsupported by this execution endpoint.
+  app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown };
+    if (typeof body.taskId !== 'string' || body.taskId.length < 1 || body.taskId.length > 160 ||
+        typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200 ||
+        (body.approvalId !== undefined && (typeof body.approvalId !== 'string' || body.approvalId.length > 160))) {
+      res.status(400).json({ error: 'taskId, idempotencyKey and optional approvalId are invalid.' });
+      return;
+    }
+    if (!process.env.TAVILY_API_KEY || !process.env.JERRY_TASK_EVIDENCE_SECRET ||
+        process.env.JERRY_TASK_EVIDENCE_SECRET.length < 32 ||
+        !(process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).includes('jerry.research')) {
+      res.status(503).json({ error: 'The restricted research adapter is not fully configured; no task was started.' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    try {
+      const started = await withSharedExecutionLease(() => startTaskExecution(
+        uid, email, body.taskId as string, body.idempotencyKey as string,
+        typeof body.approvalId === 'string' ? body.approvalId : undefined,
+      ));
+      if (started.replayed) {
+        res.status(started.status === 'completed' ? 200 : 409).json({
+          status: started.status, executionId: started.executionId, replayed: true,
+          message: 'An existing execution was found; no second adapter dispatch was started.',
+        });
+        return;
+      }
+      const task = started.state.tasks.find((item) => item.id === body.taskId);
+      if (!task) throw new Error('Task not found after durable execution admission.');
+      if (task.category !== 'research') {
+        res.status(409).json({ error: 'Only read-only research tasks are supported by the currently registered adapter.' });
+        return;
+      }
+      const dispatched = await dispatchWithSharedExecutionLease(() => runRegisteredTaskAdapter({
+        executionId: started.executionId,
+        task,
+        startedAt: new Date().toISOString(),
+      }, {
+        tavilyApiKey: process.env.TAVILY_API_KEY,
+        evidenceSecret: process.env.JERRY_TASK_EVIDENCE_SECRET,
+        enabledAdapterIds: process.env.JERRY_TASK_ADAPTER_IDS,
+      }));
+      const result = await dispatched.completion;
+      await withSharedExecutionLease(async () => {
+        if (!await dispatched.isCurrent()) {
+          throw new Error('Emergency stop or execution epoch change detected; result was discarded and task requires recovery.');
+        }
+        await completeTaskExecution(uid, email, started.executionId, {
+          deliverableOutput: result.deliverableOutput,
+          projectedRevenueUsd: 0,
+          evidence: result.evidence,
+        });
+      });
+      res.json({
+        status: 'completed',
+        executionId: started.executionId,
+        taskId: body.taskId,
+        sourceCount: result.sourceCount,
+        deliverableOutput: result.deliverableOutput,
+        revenue: { projectedUsd: 0, realizedUsd: null },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task execution failed.';
+      const status = /approved task authorization|not found|already completed|already active|reconcile|research tasks only|unsupported|not in a completable state/i.test(message) ? 409
+        : /Emergency stop|epoch change|cancelled/i.test(message) ? 423
+        : /not configured|signing secret|provider/i.test(message) ? 503 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task execution failed; its durable record may require recovery.' : message, status: 'not_confirmed' });
+    }
   });
 
   app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
