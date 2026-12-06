@@ -61,7 +61,8 @@ export function verifyTaskExecutionEvidence(
   if (!SHA256.test(evidence.artifactSha256) || !SHA256.test(evidence.outputSha256) || !SHA256.test(evidence.signature)) return false;
   if (evidence.outputSha256 !== hashTaskArtifact(deliverableOutput)) return false;
   const started = Date.parse(evidence.startedAt), completed = Date.parse(evidence.completedAt);
-  if (!Number.isFinite(started) || !Number.isFinite(completed) || completed < started) return false;
+  if (!Number.isFinite(started) || !Number.isFinite(completed) || completed < started ||
+      completed > Date.now() + 5 * 60 * 1000) return false;
   const expected = createHmac('sha256', secret).update(canonicalEvidence({
     ownerUid: evidence.ownerUid, taskId: evidence.taskId,
     executionId: evidence.executionId, adapterId: evidence.adapterId,
@@ -77,4 +78,42 @@ export function verifyTaskExecutionEvidence(
 export function verifyTaskArtifactPayload(payload: string, expectedSha256: string, maxBytes = 64_000): boolean {
   return typeof payload === 'string' && payload.length > 0 && Buffer.byteLength(payload, 'utf8') <= maxBytes &&
     SHA256.test(expectedSha256) && hashTaskArtifact(payload) === expectedSha256;
+}
+
+
+export interface StoredTaskExecutionResult {
+  deliverableOutput: string;
+  artifactPayload: string;
+  projectedRevenueUsd: number;
+  evidence: TaskExecutionEvidence;
+}
+
+/**
+ * Revalidates the complete durable result at the point it is read back.
+ * A valid HMAC proves integrity and possession of the server key; it does
+ * not prove that an external real-world action occurred or that source claims are true.
+ */
+export function verifyStoredTaskExecutionResult(
+  result: unknown,
+  expectedExecutionId: string,
+  expectedOwnerUid: string,
+  expectedTaskId: string,
+  secret: string | undefined,
+  allowedAdapterIds: readonly string[] = [],
+): result is StoredTaskExecutionResult {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return false;
+  const candidate = result as Partial<StoredTaskExecutionResult>;
+  if (typeof candidate.deliverableOutput !== 'string' ||
+      candidate.deliverableOutput.trim().length === 0 ||
+      candidate.deliverableOutput.length > 100_000 ||
+      typeof candidate.artifactPayload !== 'string' ||
+      !Number.isFinite(candidate.projectedRevenueUsd) ||
+      (candidate.projectedRevenueUsd as number) < 0 ||
+      (candidate.projectedRevenueUsd as number) > 1_000_000_000 ||
+      !candidate.evidence || typeof candidate.evidence !== 'object') return false;
+  if (!verifyTaskArtifactPayload(candidate.artifactPayload, candidate.evidence.artifactSha256)) return false;
+  return verifyTaskExecutionEvidence(
+    candidate.evidence, expectedExecutionId, expectedOwnerUid, expectedTaskId,
+    candidate.deliverableOutput, secret, allowedAdapterIds,
+  );
 }
