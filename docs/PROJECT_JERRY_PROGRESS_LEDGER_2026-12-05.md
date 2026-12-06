@@ -1944,3 +1944,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `f44223de796f32ca76a943007c809119074dade6` — add response request-ID regression tests
   - `6af0da9c9190282764523ca9dd9f937989940244` — reject mismatched acknowledgement IDs in MainActivity
 - Source/tests authored only. No Kotlin/JVM/Gradle tests, compile, APK, emulator/device verification, live backend request, deployment or merge performed.
+
+
+## Milestone 140 — verify current shared state before accepting RESUME (2026-12-06)
+
+- Race review found a delayed successful RESUME POST response is only a transaction-time snapshot. A newer STOP can commit on another owner-authorized session before the phone receives that response; the old response could still show the expected resulting epoch and running state.
+- Native RESUME now performs a second authenticated GET of the exact emergency-stop status endpoint after validating the POST acknowledgement. Local STOP release is accepted only if the current shared state is still running, execution is not blocked, and the current epoch remains exactly the generation produced by the confirmed RESUME. A newer STOP, unavailable status endpoint, malformed state, or changed epoch fails closed and follows the existing shared STOP reassertion path.
+- Extended the exact endpoint policy to allow only GET status reads and POST owner updates; all other methods, hosts and paths remain rejected. Added regression tests for GET allowlisting, non-POST/GET method rejection and stale/current RESUME readback.
+- Commits on feature/android-independent-emergency-stop: 7b2785cf0310ee6f56f9052e819eb54d520810e3; a36feb45e77f6f16ae5325acb9e8e55d3c84e4a8; 53712919069eb2b90412dfaf4ad34c01323743bb; 1e667c20c5b3a89ebeb52ff82e18385b465d60c4; 4b9120d235a306ae12735eeab7158f07ea9dcbd9.
+- Source and tests authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed. The additional GET narrows the stale-response race but cannot make a phone-local UI transition atomic with future server-side STOPs; the shared server execution gate remains authoritative.
