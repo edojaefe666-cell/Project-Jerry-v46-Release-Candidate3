@@ -756,11 +756,53 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (!epochSaved) return false
             }
+            // A POST response is a transaction-time snapshot. A newer STOP may commit
+            // before this response reaches the phone, so never release the local latch
+            // for RESUME until a second authenticated GET confirms the same generation
+            // is still the current shared state.
+            if (action == "resume" && confirmed) {
+                val expectedEpoch = expectedResumeEpoch ?: return false
+                if (!confirmCurrentSharedResumeState(origin, idToken, expectedEpoch)) return false
+            }
             confirmed
         } catch (_: Exception) {
             false
         } finally {
             connection?.disconnect()
+        }
+    }
+
+
+    private fun confirmCurrentSharedResumeState(origin: String, idToken: String, expectedEpoch: Long): Boolean {
+        if (expectedEpoch !in 1 until Long.MAX_VALUE - 1L) return false
+        var verification: HttpsURLConnection? = null
+        return try {
+            val endpoint = "${origin.trimEnd('/')}/api/security/emergency-stop"
+            if (!isAllowedEmergencyStopSyncRequest("GET", endpoint, origin)) return false
+            verification = URL(endpoint).openConnection() as HttpsURLConnection
+            verification.instanceFollowRedirects = false
+            verification.connectTimeout = 10_000
+            verification.readTimeout = 15_000
+            verification.requestMethod = "GET"
+            verification.setRequestProperty("Authorization", "Bearer $idToken")
+            verification.setRequestProperty("Accept", "application/json")
+            val status = verification.responseCode
+            if (status !in 200..299) return false
+            val responseText = verification.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val payload = JSONObject(responseText)
+            val shared = payload.optJSONObject("sharedControl") ?: return false
+            val sharedStopped = if (shared.has("stopped")) shared.opt("stopped") as? Boolean else null
+            val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
+            val currentEpoch = EmergencyStopResumePolicy.parsePositiveServerEpoch(
+                if (shared.has("epoch")) shared.opt("epoch") else null
+            )
+            confirmsEmergencyStopResumeReadback(
+                status, sharedStopped, executionBlocked, currentEpoch, expectedEpoch
+            )
+        } catch (_: Exception) {
+            false
+        } finally {
+            verification?.disconnect()
         }
     }
 
