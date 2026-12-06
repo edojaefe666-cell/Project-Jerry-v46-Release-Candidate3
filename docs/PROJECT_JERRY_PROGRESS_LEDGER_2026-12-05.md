@@ -1023,3 +1023,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source re-fetch and inspection only. No Vite build, TypeScript check, component test, browser test, PostgreSQL integration test, live Tavily request or Android build has executed. CI runner provisioning remains blocked before workflow steps; no passing result is claimed.
 - Safety/feature boundary: current adapter supports read-only research only. Operations, finance, outreach and engineering categories are not executed by this adapter; no revenue, payment, wallet transaction or external commitment is created. PR #52 remains open and unmerged; no deployment.
 - Next: obtain a functioning CI runner, run typecheck/build/tests, then test authenticated research task admission → execution → verified result display end-to-end against the configured backend.
+
+
+## 76. Server-authoritative task queue admission and approval (2026-12-06)
+
+- Changed the task creation flow from local-first queueing to authenticated server admission. `handleCreateTask` now posts the bounded task brief to `POST /api/jerry/tasks` and adds it to the visible queue only after the server returns the durable task and any generated approval request.
+- The task creation idempotency key is derived from the client task's stable key and stored on the returned server task. Retries preserve the same admission identity.
+- The UI awaits task admission for both custom tasks and preset tasks. Failed admission is reported and does not create a local-only task that appears durably queued.
+- Server-generated approval requests are added to the Approval Center state. The task's Approve/Reject controls now call the authenticated `POST /api/approvals/:id/decision` endpoint with a stable idempotency key, and update the local view only after the server confirms the decision.
+- The execution handler locates the already-approved task authorization and includes its exact approval ID when required. It avoids replaying task admission for server-issued task IDs; this prevents an idempotent creation replay from returning an old pending approval snapshot and overwriting a newer approved task state.
+- Legacy locally-created task records are still admitted server-side on their first eligible research execution; the same original task idempotency identity is preserved.
+- Commits on PR #52 branch: `addf57ca4ba8c1734a854a5992844cb7c3e5953a` (durable task admission), `b87e62274088302bead23ee4ac49b62f7da53d3d` (async UI admission), `271997d496241f0d4ff433fac1e9336c37f6934c` (server approval decision), `34316b5d875ccd6b82314358e144632bd523f28a` (UI awaits approval), `cf7cd2df3c2edfa8e87d8364ed4f23421849adc9` (approved authorization binding), `701bfd1a16f7c485ecd3ca183d3329554f8e2270` (avoid stale admission replay after approval).
+- Source re-fetch/inspection only. No Vite build, TypeScript check, UI test, browser test, PostgreSQL integration test or live task execution has run. CI is still failing before any job steps are created.
+- Security boundary: financial-impact/revenue tasks remain pending until the server approval route records an owner decision. The currently registered adapter remains read-only research only. No external commitment, payment, settlement or revenue realization is created by this flow.
+- Next: validate approval-to-execution idempotency and task-state consistency in a working test runner; then exercise the complete authenticated workflow with the configured backend and research provider.
