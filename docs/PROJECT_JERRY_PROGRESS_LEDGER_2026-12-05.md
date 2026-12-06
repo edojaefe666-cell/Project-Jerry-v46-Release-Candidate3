@@ -973,3 +973,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Latest PR #52 head: `75d1e37814ed9021cccf7a16666e2026f9c15753`. PR remains open and unmerged; no deployment or external action.
 - Important limitation: this validator checks internal consistency and exact text containment against the retrieved in-memory documents. It does not authenticate publishers, prove page ownership, prove semantic entailment, or establish that the retrieved page is truthful.
 - Next: get this focused suite and TypeScript check to execute in a functioning runner/Termux environment, then review any runtime failures before expanding research capability.
+
+
+## 72. End-to-end research source provenance chain (2026-12-06)
+
+- Extended `PrimarySourceDocument` to preserve every validated HTTPS URL in redirect order, beginning with the requested URL and ending with the final response URL. Each redirect target continues to be DNS-resolved and checked before the next request.
+- The research adapter now records and persists: original provider URL; provider title SHA-256; provider summary SHA-256; full redirect chain and redirect count; final URL; fetch timestamp; content type; raw response-body SHA-256; exact extracted-text excerpt; and SHA-256 of that excerpt.
+- Upgraded research artifact schema to version 6. The human-readable research brief now includes requested/final URLs, redirect chain, and provider-title/provider-summary/raw-body/extracted-text fingerprints.
+- Added `validateResearchProvenance` and a fail-closed integration gate before claim assessment and artifact signing. It verifies source-to-record URL binding, record coverage for the actually fetched top-two subset, provider title/summary fingerprints, redirect continuity/count/HTTPS shape, fetch timestamp, content type, raw digest format, and exact extracted-text digest.
+- Added six provenance validator tests, a redirect-chain test and adapter assertions including the bounded top-two retrieval case. Registered `researchProvenance.test.ts` in the package test command.
+- Re-fetched the final PR #52 source set and verified redirect-chain capture, schema v6, adapter validation call over `research.sources.slice(0, 2)`, visible artifact provenance fields, seven adapter fetch fixtures, six provenance tests and package test registration.
+- Latest PR #52 head: `5dfb43d89c9058553440719143d2daeb996ae6a1`. PR remains open and unmerged; no deployment or production action.
+- Verification boundary: these are source inspections only. No test runner, TypeScript compiler, live retrieval or Android test executed. The raw-body digest is captured at retrieval and its format is checked later; the raw HTML itself is not retained in the artifact. A digest does not authenticate the publisher or prove page truth.
+- Next: execute the focused retrieval/provenance/claim-integrity suites and TypeScript check in a working runtime; review any failures before relying on this pipeline.
