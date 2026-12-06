@@ -72,6 +72,48 @@ class EmergencyStopControllerTest {
     }
 
     @Test
+    fun atomicResumeReleaseRejectsSupersededLocalStopSequence() {
+        val store = MemoryStore()
+        val controller = EmergencyStopController(store) { 900L }
+        val firstStop = controller.engage("First STOP")
+        controller.release(ownerConfirmed = true)
+        val secondStop = controller.engage("Newer STOP")
+
+        assertEquals(null, controller.releaseIfSequence(
+            ownerConfirmed = true,
+            expectedSequence = firstStop.sequence
+        ))
+        assertEquals(EmergencyStopStatus.STOPPED, controller.snapshot().status)
+        assertEquals(secondStop.sequence, controller.snapshot().sequence)
+        assertTrue(store.record!!.engaged)
+    }
+
+    @Test
+    fun atomicResumeReleaseAcceptsOnlyCurrentLocalStopSequence() {
+        val store = MemoryStore()
+        val controller = EmergencyStopController(store) { 950L }
+        val stop = controller.engage("Confirmed STOP")
+
+        val released = controller.releaseIfSequence(
+            ownerConfirmed = true,
+            expectedSequence = stop.sequence
+        )
+
+        assertEquals(EmergencyStopStatus.RUNNING, released?.status)
+        assertFalse(store.record!!.engaged)
+    }
+
+    @Test
+    fun atomicResumeReleaseStillRequiresOwnerConfirmation() {
+        val controller = EmergencyStopController(MemoryStore()) { 975L }
+        val stop = controller.engage("Confirmed STOP")
+        assertThrows(IllegalArgumentException::class.java) {
+            controller.releaseIfSequence(ownerConfirmed = false, expectedSequence = stop.sequence)
+        }
+        assertEquals(EmergencyStopStatus.STOPPED, controller.snapshot().status)
+    }
+
+    @Test
     fun unreadablePersistedStateLocksExecution() {
         val store = MemoryStore().apply { failReads = true }
         val controller = EmergencyStopController(store)
