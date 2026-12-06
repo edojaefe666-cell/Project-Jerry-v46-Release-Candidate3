@@ -856,3 +856,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Added a regression test checking the unknown age, warning and provenance issue code.
 - Commits: audit correction 9fac07c71e9d551bc2dc0049516cc6b8b9bf9377; regression test d09a382052697305ed1065075fd93ba7030f7c27.
 - Source-level only; test execution and TypeScript compilation remain blocked by unavailable GitHub Actions runner jobs and the user's Termux environment still lacks Bun.
+
+## 62. Fail-closed primary-source retrieval boundary (2026-12-06)
+
+- Added `src/lib/primarySourceFetch.ts` as a dedicated retrieval boundary for the next research-verification stage.
+- Requires HTTPS, standard port 443, no URL credentials, no localhost/local/internal hostnames, and no IP-literal hosts.
+- Resolves all DNS answers and rejects the request if any address is non-public. IPv4 filters reject private, loopback, link-local, carrier-grade NAT, documentation, benchmarking, multicast and reserved ranges. IPv6 is restricted to global-unicast space with special-use/documentation/6to4 exclusions.
+- Redirects are disabled at the transport contract and followed manually, with a maximum of three and full URL/DNS revalidation on every hop.
+- Only HTML/plain-text/XHTML responses are admitted; timeout, cancellation, response-size and content-type checks are applied.
+- Critical security boundary: no default fetch transport is supplied. The caller must provide a pinned transport that connects only to one of the validated IPs, preserves original hostname for TLS SNI/Host, disables automatic redirects, and enforces byte limits while streaming. An ordinary fetch implementation is explicitly rejected. This avoids claiming DNS validation protects against rebinding when the HTTP client does not pin its socket.
+- Added regression tests for private/special-use IPs, URL schemes/credentials/ports/IP literals, mixed public/private DNS answers, redirect-to-private host, redirect limits, content types, byte limits and missing pinned transport. Registered the suite in package.json.
+- Commits: retrieval boundary d48e0827989e34c1a443381667abdd044cebd8b9; tests 6df2ce65233385773da67c1ae02f9a6e3a4b56df; package registration 57a0d6cbcc7101b40db013f3d676fd0e8b8ae9dc; extra IPv6 special-use exclusions ea19455eb3feb7dd1cd8637152f47c046288d402; IPv6 regression coverage 848e31b770ea5b1e1109736b15ccf210edb380fd.
+- Source-level verification only. No test suite/typecheck/CI has run. No concrete pinned HTTP transport is implemented or configured, and this retrieval boundary is not yet wired into the research adapter. Jerry therefore still does not fetch primary pages. This stage intentionally fails closed until a vetted pinned transport exists.
+- Next: implement and test a transport adapter that actually pins socket connections to vetted DNS addresses with correct TLS hostname verification, bounded streaming, and redirect-disabled behavior; then integrate only after security review.
