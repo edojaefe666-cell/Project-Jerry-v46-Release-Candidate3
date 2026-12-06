@@ -6,7 +6,7 @@ import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecution
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
 import { verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
-import { canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
+import { canCompleteTaskExecution, canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
 export async function getOrCreateUser(uid: string, email: string) {
@@ -458,6 +458,10 @@ export async function completeTaskExecution(
     const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = rows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
+    const currentTask = current.tasks.find((item) => item.id === execution.taskId);
+    if (!canCompleteTaskExecution(currentTask, result.evidence.adapterId, result.projectedRevenueUsd)) {
+      throw new Error('Task completion rejected: task state, category, adapter identity, or revenue policy does not match this execution.');
+    }
     const now = new Date();
     const next: JerryState = {
       ...current,
