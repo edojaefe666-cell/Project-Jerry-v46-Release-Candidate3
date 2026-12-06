@@ -986,3 +986,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Latest PR #52 head: `5dfb43d89c9058553440719143d2daeb996ae6a1`. PR remains open and unmerged; no deployment or production action.
 - Verification boundary: these are source inspections only. No test runner, TypeScript compiler, live retrieval or Android test executed. The raw-body digest is captured at retrieval and its format is checked later; the raw HTML itself is not retained in the artifact. A digest does not authenticate the publisher or prove page truth.
 - Next: execute the focused retrieval/provenance/claim-integrity suites and TypeScript check in a working runtime; review any failures before relying on this pipeline.
+
+
+## 73. Durable task evidence read-back verification (2026-12-06)
+
+- Added `verifyStoredTaskExecutionResult` in `src/lib/taskExecutionEvidence.ts`. It validates the persisted deliverable and bounded artifact payload, recomputes the artifact SHA-256, verifies the signed receipt against the server-only HMAC secret and adapter allowlist, and binds the receipt to the expected owner UID, task ID and execution ID.
+- Tightened receipt timestamp validation to reject completion timestamps more than five minutes in the future. Historical durable evidence is not given an arbitrary expiry, so valid completed records remain verifiable after long-term storage.
+- Integrated the verifier into the completed-execution replay path in `src/db/users.ts`. If the stored `resultJson` is absent, altered, malformed, mismatched or cannot be verified with the configured server secret, the replay fails closed instead of returning the completed workspace as if its evidence were intact.
+- Added regression cases for valid stored read-back, artifact alteration, digest substitution, output alteration, receipt tampering, owner/task/execution replay, malformed signature, missing signing secret, future timestamps and null/malformed records. The existing `taskExecutionEvidence.test.ts` suite was already registered in the package test command.
+- Commits on PR #52 branch: verifier `02e8e917fe53f16e40db7e42fea82d801b3c8b09`; completed-replay integration `02fd7c0aa5998ec0329288113e2bd8a84a8fa051`; regression tests `ca94c9830f92a6cdbfa071638488c3fd3934b1da`.
+- Verification status: source changes committed; no runtime test, TypeScript check, PostgreSQL integration test or CI workflow step has executed. The previously observed GitHub Actions jobs failed before step creation; no test success is claimed.
+- Security boundary: HMAC and digest verification establish server-key-backed record integrity and identity binding, not that an external real-world operation occurred, that a source is independent, or that research claims are true. No HMAC secret is exposed to clients. PR #52 remains open and unmerged; no deployment or external action.
+- Next: run the focused task-evidence/task-lifecycle tests and TypeScript check in a functioning runner, then inspect the task-result read APIs to ensure they do not independently present unverified evidence as verified.
