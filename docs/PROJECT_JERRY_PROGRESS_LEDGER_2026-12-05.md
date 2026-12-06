@@ -1167,3 +1167,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - No Profit Reserve credit was added: a single provider's reference spot quote is valuation metadata, not an approved reserve-allocation policy. USD revenue remains subject to settlement owner approval and ledger rules. Existing stored legacy values are not automatically erased.
 - Source inspection only. No tests, typecheck, build, live Coinbase/Blockstream request, DB integration or Android verification has run. PR #52 remains draft/open/unmerged; no production migration or deployment.
 - Next: verify the authoritative revenue calculation consumes only owner-approved, non-reorged settlements with a valid valuation, then design a double-entry reserve allocation policy for owner review.
+
+
+## 85. Remove dashboard reserve fallback and require verified BTC for profit reporting (2026-12-06)
+
+- Found `WalletDashboard` still defaulted a missing `profitReserveUsd` prop to `1450`, so a dashboard with no reserve value could display fictional saved profit even after the workspace seed was corrected. Changed the default to `0`.
+- Found `calculateAuthoritativeRevenueUsd` and daily growth aggregation accepted a confirmed-looking BTC business-revenue row with a USD value even when `isVerifiedOnChain` was false/absent. Both calculations now require explicit `isVerifiedOnChain === true` in addition to confirmed status, BTC business-revenue type and positive captured USD valuation.
+- Updated the portfolio seed test to assert a new workspace with empty wallets, income streams and reserve reports zero financial holdings/revenue. The separate portfolio accounting test still tests a deliberately supplied $1,450 reserve as an isolated calculation fixture, not as seeded user money.
+- Updated revenue fixtures to include explicit chain-verification state and added a regression test proving a confirmed-looking 0.1 BTC / $9,000 record without chain evidence contributes $0 verified revenue.
+- Commits on PR #52: `a68974b4a747777d17160cad18916bdca46317fb` (dashboard reserve default), `6a601ab7816f17e7f2754671341743660b850e23` (verified-revenue predicates), `64e365412a074fe77c6407ef80955947cfd496f5` (portfolio/revenue test fixture updates), `9396f363009f428d4b4f357a26269e2cdc506502` (unverified revenue regression).
+- Source inspection only. No tests/typecheck/build/database integration/Android verification has run; CI jobs fail before steps. PR #52 remains draft/open/unmerged; no production migration/deployment or financial action.
+- Next: inspect all reporting and reserve consumers against the durable double-entry journal, especially whether `profitReserveUsd` is a display-only workspace bucket or has a genuine balanced journal account/credit/reversal lifecycle. Keep reserve credit disabled until the owner explicitly approves an allocation policy.
