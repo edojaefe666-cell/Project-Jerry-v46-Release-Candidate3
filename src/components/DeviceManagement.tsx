@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
-import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
+import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
 import { useAuth } from '../lib/AuthContext';
 import { getOrCreateJerryDeviceId, getOrCreatePersistentExchangeKeyPair } from '../lib/deviceIdentity';
 
@@ -38,6 +38,7 @@ export function DeviceManagement() {
   const [message, setMessage] = useState<string | null>(null);
   const [deviceName, setDeviceName] = useState('Jerry Android phone');
   const [sessionCheck, setSessionCheck] = useState<string | null>(null);
+  const [signedBodyCheck, setSignedBodyCheck] = useState<string | null>(null);
   const { user } = useAuth();
 
   const currentDeviceId = useMemo(() => {
@@ -120,6 +121,39 @@ export function DeviceManagement() {
     }
   };
 
+  const verifySignedBodyRequest = async () => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable || currentRecord?.status !== 'active') {
+      setError('Signed-body verification requires an authenticated owner and an active enrolled Android device.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSignedBodyCheck(null);
+    try {
+      const signed = await signNativeDeviceRequestBodyCheck(user.uid, currentDeviceId);
+      const result = await apiJson<{ authorized: boolean; deviceBound: boolean; bodyBytes: number; bodySha256: string }>(
+        '/api/security/device-request-body-check',
+        {
+          method: 'POST',
+          headers: { 'X-Jerry-Device-Proof': signed.proofHeader, 'Content-Type': 'application/json' },
+          body: signed.body,
+        },
+      );
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signed.body));
+      const expectedDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (result.authorized !== true || result.deviceBound !== true ||
+          result.bodyBytes !== new TextEncoder().encode(signed.body).byteLength ||
+          result.bodySha256 !== expectedDigest) {
+        throw new Error('Server response did not match the exact signed request bytes.');
+      }
+      setSignedBodyCheck('Server verified the exact JSON bytes signed by Android Keystore.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Signed-body verification failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const revokeDevice = async (target: DeviceRecord) => {
     if (!user?.uid || !currentDeviceId || !nativeAvailable ||
         currentRecord?.status !== 'active' || target.deviceId === currentDeviceId) {
@@ -189,6 +223,8 @@ export function DeviceManagement() {
         {currentRecord?.status === 'active' && <div className="mt-3 space-y-2">
           <button type="button" onClick={() => void verifyThisDeviceSession()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify this device session'}</button>
           {sessionCheck && <p role="status" className="text-xs text-emerald-300">{sessionCheck}</p>}
+          <button type="button" onClick={() => void verifySignedBodyRequest()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-sky-500/40 px-4 py-2 text-xs font-semibold text-sky-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify signed request body'}</button>
+          {signedBodyCheck && <p role="status" className="text-xs text-sky-300">{signedBodyCheck}</p>}
         </div>}
         {!currentRecord && currentDeviceId && <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
           <input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={80} aria-label="Device name" placeholder="Device name" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100" />
