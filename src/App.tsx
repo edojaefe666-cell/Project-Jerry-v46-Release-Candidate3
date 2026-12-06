@@ -86,6 +86,11 @@ export default function App() {
   const [backendReady, setBackendReady] = useState<boolean | null>(null);
   const [backendProbeAttempt, setBackendProbeAttempt] = useState(0);
   const [workspaceLoadError, setWorkspaceLoadError] = useState(false);
+  const [realizedRevenue, setRealizedRevenue] = useState<{
+    allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number;
+    transactionCount: number; excludedCount: number;
+  } | null>(null);
+  const [realizedRevenueStatus, setRealizedRevenueStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const autoSummaryTriggeredRef = useRef(false);
 
   useEffect(() => {
@@ -137,6 +142,50 @@ export default function App() {
       .finally(() => {
         if (active) setLoaded(true);
       });
+    return () => { active = false; };
+  }, [idToken, backendReady]);
+
+  useEffect(() => {
+    let active = true;
+    setRealizedRevenue(null);
+    if (!idToken || backendReady !== true) {
+      setRealizedRevenueStatus('unavailable');
+      return () => { active = false; };
+    }
+    setRealizedRevenueStatus('loading');
+    apiFetch('/api/wallet/realized-revenue', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${idToken}`, Accept: 'application/json' },
+    }).then(async (response) => {
+      if (!response.ok) throw new Error('Verified revenue unavailable');
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== 'object') throw new Error('Invalid revenue response');
+      const value = payload as Record<string, unknown>;
+      const numericFields = ['allTimeUsd', 'todayUsd', 'weekUsd', 'monthUsd', 'transactionCount', 'excludedCount'];
+      if (value.source !== 'verified-ledger-and-journal' ||
+          numericFields.some((key) => typeof value[key] !== 'number' ||
+            !Number.isFinite(value[key]) || (value[key] as number) < 0) ||
+          !Number.isInteger(value.transactionCount) || !Number.isInteger(value.excludedCount)) {
+        throw new Error('Revenue response failed validation');
+      }
+      if (active) {
+        setRealizedRevenue({
+          allTimeUsd: value.allTimeUsd as number,
+          todayUsd: value.todayUsd as number,
+          weekUsd: value.weekUsd as number,
+          monthUsd: value.monthUsd as number,
+          transactionCount: value.transactionCount as number,
+          excludedCount: value.excludedCount as number,
+        });
+        setRealizedRevenueStatus('ready');
+      }
+    }).catch(() => {
+      if (active) {
+        setRealizedRevenue(null);
+        setRealizedRevenueStatus('unavailable');
+      }
+    });
     return () => { active = false; };
   }, [idToken, backendReady]);
 
@@ -1282,6 +1331,8 @@ export default function App() {
               {activeTab === 'overview' && (
                 <OverviewHub
                   state={state}
+                  realizedRevenue={realizedRevenue}
+                  realizedRevenueStatus={realizedRevenueStatus}
                   onNavigate={setActiveTab}
                   onSelectCycleStage={handleSelectCycleStage}
                   onRespondDiscussion={handleRespondDiscussion}
@@ -1398,6 +1449,8 @@ export default function App() {
                   weeklyProfitMinimumUsd={state.owner.weeklyProfitMinimumUsd}
                   monthlyProfitMinimumUsd={state.owner.monthlyProfitMinimumUsd}
                   profitReserveUsd={state.profitReserveUsd ?? 0}
+                  realizedRevenue={realizedRevenue}
+                  realizedRevenueStatus={realizedRevenueStatus}
                   lastWalletSyncAt={state.lastWalletSyncAt}
                   onSubmitTransaction={handleSubmitTransaction}
                   onResolveTransaction={handleResolveTransaction}
