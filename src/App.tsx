@@ -566,21 +566,21 @@ export default function App() {
     return 'Daily opportunity execution is not enabled. The current adapter supports read-only research only; no opportunities were marked executed and no earnings were recorded.';
   };
 
-  const handleQueueDiscoveryTask = (discovery: DailyMoneyDiscovery): { ok: boolean; error?: string } => {
-    const res = handleCreateTask({
+  const handleQueueDiscoveryTask = async (discovery: DailyMoneyDiscovery): Promise<{ ok: boolean; error?: string }> => {
+    const res = await handleCreateTask({
       goalId: state.goals[0]?.id ?? 'goal-daily-1k-profit',
-      title: `Execute Learned Way: ${discovery.title}`,
-      description: `${discovery.whyEasierAndFaster} Shortcut: ${discovery.executionShortcut}`,
-      category: 'operations',
-      financialImpactUsd: discovery.startupCapitalUsd,
-      expectedRevenueUsd: discovery.estimatedDailyProfitUsd,
-      backgroundEligible: true,
+      title: `Review Opportunity: ${discovery.title}`,
+      description: `Advisory opportunity for owner review. ${discovery.whyEasierAndFaster} Proposed approach: ${discovery.executionShortcut} No external action or spending is authorized by queuing this task.`,
+      category: 'research',
+      financialImpactUsd: 0,
+      expectedRevenueUsd: 0,
+      backgroundEligible: false,
     });
     if (res.ok) {
       commitState((prev) => ({
         ...prev,
         dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) =>
-          d.id === discovery.id ? { ...d, status: 'adopted_into_daily_routine' } : d
+          d.id === discovery.id ? { ...d, status: 'queued_for_review' } : d
         ),
       }));
     }
