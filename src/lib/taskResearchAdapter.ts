@@ -1,6 +1,5 @@
 import { searchLiveResearch, type LiveResearchResult } from './liveResearch.ts';
 import { hashTaskArtifact, signTaskExecutionEvidence, type TaskExecutionEvidence } from './taskExecutionEvidence.ts';
-import { assessResearchSources } from './sourceEvidenceAssessment.ts';
 import type { AutonomousTask } from './types.ts';
 import { auditResearchSources } from './researchSourceAudit.ts';
 
