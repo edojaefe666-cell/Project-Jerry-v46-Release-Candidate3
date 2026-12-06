@@ -245,6 +245,23 @@ test('database failure fails closed with service unavailable', async () => {
   assert.equal(x.nextCalls, 0);
 });
 
+test('database failure during active-key lookup fails closed before nonce consumption', async () => {
+  const signed = await signedHeader();
+  const x = setup({ header: signed.header, contentType: 'application/json' });
+  let nonceAttempts = 0;
+  const middleware = createDeviceRequestProofMiddleware({
+    getActiveKey: async () => { throw new Error('database unavailable during active-key lookup'); },
+    verify: async () => true,
+    consumeNonce: async () => { nonceAttempts += 1; return 'consumed'; },
+    hashBody: (bytes) => sha256Hex(bytes, webcrypto as unknown as Crypto),
+    now: () => now,
+  });
+  await middleware(x.req, x.res, x.next);
+  assert.equal(x.res.code, 503);
+  assert.equal(nonceAttempts, 0);
+  assert.equal(x.nextCalls, 0);
+});
+
 test('rejects missing raw-body capture and oversized signed JSON', async () => {
   const signed = await signedHeader();
   const missing = setup({ header: signed.header, contentType: 'application/json' });
