@@ -47,4 +47,16 @@ class EmergencyStopResumePolicyTest {
         assertTrue(EmergencyStopResumePolicy.stopSyncCompletionState(Long.MAX_VALUE, 9L) == null)
     }
 
+    @Test
+    fun delayedOlderStopResponseCannotRollBackNewerServerEpoch() {
+        assertTrue(EmergencyStopResumePolicy.newestConfirmedServerEpoch(12L, 10L) == 12L)
+        assertTrue(EmergencyStopResumePolicy.newestConfirmedServerEpoch(10L, 12L) == 12L)
+    }
+
+    @Test
+    fun invalidServerEpochResponseCannotBePersisted() {
+        assertTrue(EmergencyStopResumePolicy.newestConfirmedServerEpoch(-1L, 0L) == null)
+        assertTrue(EmergencyStopResumePolicy.newestConfirmedServerEpoch(5L, Long.MAX_VALUE) == null)
+    }
+
 }
