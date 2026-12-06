@@ -8,7 +8,7 @@ export interface ControlledFetchReceipt {
   contentType: string;
   body: string;
   redirectChain: string[];
-  resolvedAddresses: string[];
+  resolvedAddressesByHop: Array<{ url: string; addresses: string[] }>;
   fetchedAt: string;
 }
 
@@ -42,7 +42,7 @@ export function isPublicResolvedAddress(value: string): boolean {
   if (a === 100 && b >= 64 && b <= 127) return false;
   if (a === 169 && b === 254) return false;
   if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && (b === 0 || b === 168)) return false;
+  if (a === 192 && (b === 0 || b === 2 || b === 168)) return false;
   if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
   if (a === 203 && b === 0) return false;
   return true;
@@ -74,10 +74,12 @@ export function admitControlledSourceDocument(
   if (chain.some((url) => !url)) throw new Error('Controlled source redirect chain contains an inadmissible URL.');
   const hops = [requested, ...chain as string[], finalUrl];
   if (new Set(hops).size !== hops.length) throw new Error('Controlled source redirect loop detected.');
-  const addresses = receipt.resolvedAddresses;
-  if (!Array.isArray(addresses) || addresses.length < 1 || addresses.length > 16 ||
-      addresses.some((address) => !isPublicResolvedAddress(address))) {
-    throw new Error('Controlled source resolved to a non-public or unverified address.');
+  const addressesByHop = receipt.resolvedAddressesByHop;
+  if (!Array.isArray(addressesByHop) || addressesByHop.length !== hops.length ||
+      addressesByHop.some((hop, index) => hop.url !== hops[index] || !Array.isArray(hop.addresses) ||
+        hop.addresses.length < 1 || hop.addresses.length > 16 ||
+        hop.addresses.some((address) => !isPublicResolvedAddress(address)))) {
+    throw new Error('Every controlled source redirect hop must have verified public DNS addresses.');
   }
   if (typeof receipt.body !== 'string' || !receipt.body.trim() ||
       Buffer.byteLength(receipt.body, 'utf8') > MAX_BODY_BYTES) {
@@ -94,6 +96,6 @@ export function admitControlledSourceDocument(
     requestedUrl: requested, finalUrl, fetchedAt: fetchedAt.toISOString(),
     contentType: contentType as 'text/html' | 'text/plain', body: receipt.body,
     bodySha256: createHash('sha256').update(receipt.body).digest('hex'),
-    redirectCount: receipt.redirectChain.length, resolvedAddresses: [...addresses],
+    redirectCount: receipt.redirectChain.length, resolvedAddresses: addressesByHop.flatMap((hop) => hop.addresses),
   };
 }
