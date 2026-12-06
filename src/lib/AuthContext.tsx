@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  onAuthStateChanged,
+  onIdTokenChanged,
   signInWithPopup,
   signInWithCredential,
   GoogleAuthProvider,
@@ -133,24 +133,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [sendNativeStopSyncToken]);
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+    let active = true;
+    let observerGeneration = 0;
+    const unsubscribe = onIdTokenChanged(auth, async (nextUser) => {
+      const generation = ++observerGeneration;
       setUser(nextUser);
       if (nextUser) {
         try {
           const token = await nextUser.getIdToken();
-          setIdToken(token);
+          if (active && generation === observerGeneration && auth.currentUser?.uid === nextUser.uid) {
+            setIdToken(token);
+          }
         } catch {
-          setIdToken(null);
+          if (active && generation === observerGeneration && auth.currentUser?.uid === nextUser.uid) {
+            setIdToken(null);
+          }
         }
-      } else {
+      } else if (active && generation === observerGeneration && auth.currentUser === null) {
         setIdToken(null);
       }
-      setLoading(false);
-      if (nextUser && pendingNativeStopReason && pendingNativeStopRequestId) {
+      if (active && generation === observerGeneration) setLoading(false);
+      if (active && generation === observerGeneration && nextUser && pendingNativeStopReason && pendingNativeStopRequestId) {
         void sendNativeStopSyncToken('stop', pendingNativeStopReason, pendingNativeStopRequestId);
       }
     });
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      observerGeneration += 1;
+      unsubscribe();
+    };
   }, [pendingNativeStopReason, pendingNativeStopRequestId, sendNativeStopSyncToken]);
 
   const signInWithGoogle = useCallback(async () => {
