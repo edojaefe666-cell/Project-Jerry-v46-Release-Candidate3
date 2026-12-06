@@ -15,6 +15,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
+import { isCurrentAuthTokenResult } from './authTokenPolicy';
 
 declare global {
   interface Window {
@@ -141,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (nextUser) {
         try {
           const token = await nextUser.getIdToken();
-          if (active && generation === observerGeneration && auth.currentUser?.uid === nextUser.uid) {
+          if (isCurrentAuthTokenResult({ active, generation, currentGeneration: observerGeneration, expectedUid: nextUser.uid, currentUid: auth.currentUser?.uid ?? null })) {
             setIdToken(token);
           }
         } catch {
@@ -149,7 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIdToken(null);
           }
         }
-      } else if (active && generation === observerGeneration && auth.currentUser === null) {
+      } else if (isCurrentAuthTokenResult({ active, generation, currentGeneration: observerGeneration, expectedUid: null, currentUid: auth.currentUser?.uid ?? null })) {
         setIdToken(null);
       }
       if (active && generation === observerGeneration) setLoading(false);
