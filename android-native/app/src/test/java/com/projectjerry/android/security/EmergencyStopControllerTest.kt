@@ -114,6 +114,33 @@ class EmergencyStopControllerTest {
     }
 
     @Test
+    fun atomicResumeReleasePersistenceFailureLocksAndRetainsStoredStop() {
+        val store = MemoryStore()
+        val controller = EmergencyStopController(store) { 980L }
+        val stop = controller.engage("Persisted STOP")
+        store.failWrites = true
+
+        assertThrows(IllegalStateException::class.java) {
+            controller.releaseIfSequence(ownerConfirmed = true, expectedSequence = stop.sequence)
+        }
+        assertEquals(EmergencyStopStatus.LOCKED, controller.snapshot().status)
+        assertTrue(controller.isBlocked())
+        assertTrue(store.record!!.engaged)
+    }
+
+    @Test
+    fun atomicResumeReleaseRejectsInvalidSequenceWithoutChangingStop() {
+        val store = MemoryStore()
+        val controller = EmergencyStopController(store) { 990L }
+        controller.engage("Persisted STOP")
+
+        assertEquals(null, controller.releaseIfSequence(ownerConfirmed = true, expectedSequence = 0L))
+        assertEquals(null, controller.releaseIfSequence(ownerConfirmed = true, expectedSequence = Long.MAX_VALUE))
+        assertEquals(EmergencyStopStatus.STOPPED, controller.snapshot().status)
+        assertTrue(store.record!!.engaged)
+    }
+
+    @Test
     fun unreadablePersistedStateLocksExecution() {
         val store = MemoryStore().apply { failReads = true }
         val controller = EmergencyStopController(store)
