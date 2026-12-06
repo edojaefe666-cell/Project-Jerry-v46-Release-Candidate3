@@ -77,7 +77,7 @@ test('fresh RESUME performs local pre-commit action before shared latch update',
   };
   const result = await applyEmergencyStopRequest({
     requestId: 'native-resume-0001', action: 'resume', actorUid: 'owner-a',
-    reason: 'Owner approved resume', beforeResumeCommit: () => order.push('local-resume'),
+    reason: 'Owner approved resume', expectedEpoch: 1, beforeResumeCommit: () => order.push('local-resume'),
   }, async () => client as unknown as PoolClient);
   assert.equal(result.control.stopped, false);
   assert.deepEqual(order, ['local-resume', 'shared-update']);
