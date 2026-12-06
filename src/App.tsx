@@ -449,11 +449,18 @@ export default function App() {
     }
   };
 
-  const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, _approvalId?: string) => {
+  const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, approvalId?: string) => {
     const target = state.tasks.find((task) => task.id === taskId);
     if (!target) return 'Task not found.';
     if (target.category !== 'research') {
       return 'This execution adapter currently supports read-only research tasks only. No task was dispatched.';
+    }
+    const approvedTaskAuthorization = (state.approvals ?? []).find((approval) =>
+      approval.kind === 'autonomous_task' && approval.subjectId === target.id && approval.decision === 'approved'
+    );
+    const authorizationId = approvalId?.trim() || approvedTaskAuthorization?.id;
+    if (target.requiresApproval && !authorizationId) {
+      return 'This task requires owner approval. Approve its pending request in the Approval Center before execution.';
     }
     try {
       const stableKey = target.idempotencyKey.startsWith('jerry-ui-task-')
@@ -490,6 +497,7 @@ export default function App() {
         body: JSON.stringify({
           taskId: serverTask.id,
           idempotencyKey: executionKey,
+          ...(authorizationId ? { approvalId: authorizationId } : {}),
         }),
       });
       const execution = await executeResponse.json().catch(() => ({}));
