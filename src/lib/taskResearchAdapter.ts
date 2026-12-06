@@ -44,7 +44,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   const audit = auditResearchSources(query, research.sources, completedAt);
   const output = renderResearchArtifact(input.task.title, research, audit);
   const artifactPayload = JSON.stringify({ schemaVersion: 1, sources: research.sources, audit });
-  if (artifactPayload.length > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
+  if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
     taskId: input.task.id,
