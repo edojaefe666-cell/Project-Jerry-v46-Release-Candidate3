@@ -442,7 +442,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Target ${monthlyProfitGoal.monthlyMinimumUsd.toLocaleString()}/mo · projected run-rate + verified receipts
+                Target ${monthlyProfitGoal.monthlyMinimumUsd.toLocaleString()}/mo · local planning indicator only; not the verified ledger total
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -476,7 +476,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Target ${weeklyProfitGoal.weeklyMinimumUsd.toLocaleString()}/wk · projected run-rate + verified receipts
+                Target ${weeklyProfitGoal.weeklyMinimumUsd.toLocaleString()}/wk · local planning indicator only; not the verified ledger total
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -493,7 +493,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Daily Forecast + Settled Revenue Indicator
+                Daily Forecast Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${dailyProfitGoal.currentDailyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} today
