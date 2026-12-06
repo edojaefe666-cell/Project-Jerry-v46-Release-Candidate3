@@ -1832,3 +1832,21 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source/tests authored only. No TypeScript/JVM tests, typecheck, build, PostgreSQL race test, Gradle/APK build, emulator or physical-device test, or live backend request was executed.
 
 - Follow-up regression: `bf4f3a603884046ab7d523ca0ed85cab9fcc402a` adds a deterministic test proving that a newer STOP invalidates a waiting RESUME even while the shared latch remains stopped; the local-release callback must not run.
+
+
+## Milestone 132 — Android STOP completion epoch preservation and worker-launch recovery (2026-12-06)
+
+- Audited native STOP/RESUME recovery and found a regression introduced by generation-bound RESUME: successful STOP cleanup called `SharedPreferences.Editor.clear()`, which also erased `server_shared_stop_epoch`. The local STOP confirmation sequence remained, but the next RESUME would fail closed because its required server epoch had disappeared.
+- Added `EmergencyStopResumePolicy.stopSyncCompletionState(serverEpoch, localStopSequence)`. It returns a completion record only when both values are valid positive, non-exhausted generations.
+- STOP completion now clears transient retry/request metadata while explicitly retaining the confirmed shared server epoch and local STOP sequence. If either value is invalid, cleanup does not commit and STOP synchronisation remains pending.
+- Added JVM unit tests verifying both values are retained for valid completion and invalid generations cannot finalize cleanup.
+- Hardened the native HTTPS worker launch: if `Thread.start()` throws a runtime exception, the Activity releases the in-flight request key; STOP remains pending and retry is scheduled, while RESUME remains stopped and its pending in-memory request is cleared with owner-visible feedback.
+- Re-reviewed Activity destruction handling: late callbacks return without clearing durable markers; startup still restores local STOP when an interrupted-resume marker survives. Network callback and retry Handler cleanup remain in `onDestroy()`.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `f5ef2404a4476976889c478811c7e49d1b4e4863` — preserve confirmed server epoch through STOP metadata cleanup
+  - `fa6b81e126aca2f59f1824519231538e2156ce81` — recover if native worker thread cannot start
+  - `36835b172c8681344aec0797e81e24c5734ef397` — add validated STOP completion state policy
+  - `3053f70ad66f0ff682be11d70846f6bcad43e77e` — integrate completion state into MainActivity
+  - `4f5c414c8976a330dd555ce5965c61b910e20528` — add STOP epoch-preservation tests
+  - `cc2e07f9a4a43073614c3b42235574e16be4c110` — make test assertions Kotlin-null-safe
+- Source and tests authored only. No Gradle/JVM tests, Kotlin compile, APK build, emulator or physical-device test was run. No server deployment or merge.
