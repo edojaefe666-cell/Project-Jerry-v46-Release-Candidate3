@@ -1300,3 +1300,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - A transient helper-file commit was mistakenly created on the repository default branch during tool invocation; it was immediately deleted in a follow-up commit. The intended helper and all functional changes are on PR #52 branch. Default branch has no remaining copy of that file; the create/delete commits remain visible in history.
 - PR #52 remains draft/open/unmerged; no deployment or financial operation.
 - Next: inspect stale-response races when auth token/workspace changes during concurrent fetches; add request-generation fencing if needed, then obtain an actual test/build run.
+
+
+## 95. Stale verified-revenue response fencing (2026-12-06)
+
+- Reviewed the realized-revenue effect against authentication-token changes, backend readiness transitions, workspace transaction/approval changes and React effect cleanup. Existing per-effect cancellation already prevented updates after cleanup, but a monotonic request-generation guard now makes latest-request ownership explicit and testable.
+- Added `createLatestRevenueRequestGuard` to `src/lib/realizedRevenueClient.ts`. Each new request supersedes older requests; effect cleanup invalidates the active generation.
+- Integrated the guard in `src/App.tsx`. Both success and failure handlers may update verified-revenue state only while their request generation remains current. A late success or late failure from an older request cannot overwrite the current request's status or totals.
+- Added tests for newer-request invalidation and effect-cleanup invalidation in `src/lib/realizedRevenueClient.test.ts`; tests are already registered in the standard test command.
+- Commits on PR #52: `108f2a5db868b003066e65727ee45686e199774b` (guard), `7b38703cde58c84970258d758cfc8821fb081506` (App integration), `1025b1ca2c3b9547e62decd98241269a357a29da` (regression tests).
+- Source inspection only. No Node/Bun test execution, typecheck, build, browser, Firebase, API, database or Android verification. The guard tests are authored but unexecuted.
+- PR #52 remains draft/open/unmerged; no deployment or financial operation.
+- Next: audit Firebase ID-token refresh behaviour and determine whether the realized-revenue fetch can obtain a fresh token without changing broader application authentication semantics.
