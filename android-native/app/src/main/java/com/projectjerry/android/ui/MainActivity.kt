@@ -243,14 +243,19 @@ class MainActivity : AppCompatActivity() {
                             if (action == "stop") {
                                 if (requestId != activeStopSyncRequestId) return@runOnUiThread
                                 if (serverConfirmed) {
-                                    stopSyncPreferences.edit().clear().commit()
-                                    activeStopSyncRequestId = null
-                                    activeStopSyncReason = null
-                                    stopSyncRetryAttempt = 0
-                                    stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
-                                    dispatchNativeStopSyncComplete()
-                                    refreshEmergencyStopButton()
-                                    Toast.makeText(this, "Jerry's shared server stop is confirmed.", Toast.LENGTH_LONG).show()
+                                    val cleared = stopSyncPreferences.edit().clear().commit()
+                                    if (cleared) {
+                                        activeStopSyncRequestId = null
+                                        activeStopSyncReason = null
+                                        stopSyncRetryAttempt = 0
+                                        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+                                        dispatchNativeStopSyncComplete()
+                                        refreshEmergencyStopButton()
+                                        Toast.makeText(this, "Jerry's shared server stop is confirmed.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        scheduleStopSyncRetry()
+                                        Toast.makeText(this, "Server stop is confirmed; local sync-marker cleanup will retry.", Toast.LENGTH_LONG).show()
+                                    }
                                 } else {
                                     scheduleStopSyncRetry()
                                     refreshEmergencyStopButton()
