@@ -1594,3 +1594,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `af0ba7947c270157dfb2040feb016d831058325b` — generation isolation regression test
 - Source inspection only. Tests/typecheck/build and PostgreSQL integration have not run; no database changed. No funds moved, transaction signed/broadcast, deployment or merge.
 - Next: inspect transaction lifecycle persistence to ensure reorg snapshots retain the original block identity and journal cycle before relying on this repair path; add database-level regression coverage for old-reorg/new-confirmation coexistence.
+
+
+## Milestone 116 — transaction generation lifecycle hardening (2026-12-06)
+
+- Audited Bitcoin reconciliation state transitions. Confirmed that a detected finality loss preserves the previous verified block height/hash while marking the transaction reorged and clearing its verified flag; an independently final, owner-approved reconfirmation stores the new block evidence and advances the journal cycle.
+- Confirmed generic client workspace merges preserve the server-authoritative transaction collection, so clients cannot overwrite the cycle/block audit fields through ordinary workspace sync.
+- Extracted cycle advancement into `src/lib/walletTransactionGenerationPolicy.ts`. It advances only for a reorged transaction that is final and still owner-approved; invalid/negative counters and exhausted safe-integer generations fail closed instead of reusing an identity.
+- Added deterministic policy tests for first/later reconfirmation, unfinalized chain, missing approval, normal confirmed/pending transactions, invalid counters and overflow.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `2fec6e2034037ea23c2a5487cb3bb9e19256e724` — generation policy
+  - `1a61748e0a35305b836d3452894d6ff5a9368224` — reconciliation integration
+  - `ca23cb417395cfca746fc9ec507c77f56af0b599` — regression tests
+- Source-level only: no TypeScript tests, build, live Bitcoin lookup, database integration or Android verification executed. No database changed, funds moved, transaction signed/broadcast, deployment or merge.
+- Next: add opt-in PostgreSQL integration coverage that journals generation 0, records its reorg reversal, confirms generation 1 and proves a delayed generation-0 backfill cannot reverse generation 1.
