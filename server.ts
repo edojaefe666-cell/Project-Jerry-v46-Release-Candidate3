@@ -575,6 +575,10 @@ async function startServer() {
       res.json({ revoked: true, registrationId: revoked.id, deviceId: revoked.deviceId, status: revoked.status });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
+      if (/requesting device is no longer active/i.test(message)) {
+        res.status(403).json({ error: 'The requesting device is no longer active.' });
+        return;
+      }
       if (/last active recovery device/i.test(message)) {
         res.status(409).json({ error: message });
         return;
