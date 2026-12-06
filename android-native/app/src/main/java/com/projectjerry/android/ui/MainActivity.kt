@@ -448,9 +448,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun persistAndDispatchStopSync(reason: String) {
-        val saved = stopSyncPreferences.edit().putBoolean("pending_stop", true).putString("reason", reason).commit()
-        if (saved) dispatchPendingStopSync()
-        else Toast.makeText(this, "Jerry is stopped locally; remote stop sync could not be saved.", Toast.LENGTH_LONG).show()
+        val requestId = UUID.randomUUID().toString()
+        val saved = stopSyncPreferences.edit()
+            .putBoolean("pending_stop", true)
+            .putString("reason", reason)
+            .putString("request_id", requestId)
+            .commit()
+        if (saved) {
+            dispatchPendingStopSync()
+        } else {
+            Toast.makeText(this, "Jerry is stopped locally; durable remote-sync retry could not be saved.", Toast.LENGTH_LONG).show()
+            // Still make an immediate best-effort server stop even if local sync metadata storage failed.
+            val quotedReason = JSONObject.quote(reason)
+            val quotedId = JSONObject.quote(requestId)
+            if (::webView.isInitialized) {
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quotedReason,requestId:$quotedId}}))",
+                        null
+                    )
+                }
+            }
+        }
     }
 
     private fun dispatchPendingStopSync() {
@@ -485,11 +504,11 @@ class MainActivity : AppCompatActivity() {
             EmergencyStopStatus.RUNNING -> {
                 try {
                     emergencyStopController.engage("Owner pressed the native STOP JERRY control")
-                    persistAndDispatchStopSync("Owner pressed the native STOP JERRY control")
                     Toast.makeText(this, "Jerry stopped locally. Server synchronization is pending.", Toast.LENGTH_LONG).show()
                 } catch (_: Exception) {
-                    Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified; server stop will still be attempted.", Toast.LENGTH_LONG).show()
                 } finally {
+                    persistAndDispatchStopSync("Owner pressed the native STOP JERRY control")
                     webView.stopLoading()
                     refreshEmergencyStopButton()
                 }
