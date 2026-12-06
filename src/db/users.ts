@@ -5,6 +5,7 @@ import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
+import { verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
 import crypto from 'node:crypto';
 
 export async function getOrCreateUser(uid: string, email: string) {
@@ -415,8 +416,14 @@ export async function completeTaskExecution(
   uid: string,
   email: string,
   executionId: string,
-  result: { deliverableOutput: string; projectedRevenueUsd: number },
+  result: { deliverableOutput: string; projectedRevenueUsd: number; evidence: TaskExecutionEvidence },
 ): Promise<JerryState> {
+  if (typeof result.deliverableOutput !== 'string' || result.deliverableOutput.trim().length === 0 || result.deliverableOutput.length > 100_000) {
+    throw new Error('A bounded non-empty task deliverable is required.');
+  }
+  if (!Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0 || result.projectedRevenueUsd > 1_000_000_000) {
+    throw new Error('Projected revenue must be a finite non-negative amount.');
+  }
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
     const userRows = await tx.insert(users).values({ uid, email })
@@ -426,6 +433,12 @@ export async function completeTaskExecution(
       .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.executionId} = ${executionId}`).limit(1);
     const execution = executionRows[0];
     if (!execution) throw new Error('Task execution record not found.');
+    if (!verifyTaskExecutionEvidence(result.evidence, executionId, result.deliverableOutput, process.env.JERRY_TASK_EVIDENCE_SECRET)) {
+      throw new Error('Task completion rejected: a valid server-signed adapter evidence receipt is required.');
+    }
+    if (execution.status !== 'running' && execution.status !== 'completed') {
+      throw new Error('Task completion rejected: execution is not in a completable state.');
+    }
     if (execution.status === 'completed') {
       const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
       return rows[0]?.stateJson as JerryState;
