@@ -45,7 +45,10 @@ export async function requireDeviceRequestProof(
   try {
     // This pilot protects a bodyless GET endpoint. Other routes must define
     // and sign an explicit byte-for-byte body serialization policy.
-    if (req.method !== 'GET' || req.body && Object.keys(req.body).length > 0) {
+    if (req.method !== 'GET' ||
+        (Number(req.headers['content-length'] ?? 0) > 0) ||
+        typeof req.headers['transfer-encoding'] === 'string' ||
+        (req.body && Object.keys(req.body).length > 0)) {
       res.status(400).json({ error: 'This device-proof route accepts bodyless GET requests only.' });
       return;
     }
