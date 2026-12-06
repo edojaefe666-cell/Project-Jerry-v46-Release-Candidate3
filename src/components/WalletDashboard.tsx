@@ -372,7 +372,7 @@ export function WalletDashboard({
             <p className="text-2xl font-semibold text-emerald-700 font-mono tabular-nums mt-1">
               ${portfolio.savedProfitReserveUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
-            <p className="text-xs text-slate-500 mt-1">Daily earned profit kept outside investments</p>
+            <p className="text-xs text-slate-500 mt-1">Owner-authorized reserve ledger balance; no automatic credits</p>
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500">External Wallet Valuation</p>
@@ -388,7 +388,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Monthly Minimum
+                Monthly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${monthlyProfitGoal.currentMonthlyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -405,7 +405,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Floor ${monthlyProfitGoal.monthlyMinimumUsd.toLocaleString()}/mo
+                Target ${monthlyProfitGoal.monthlyMinimumUsd.toLocaleString()}/mo · projected run-rate + verified receipts
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -413,7 +413,7 @@ export function WalletDashboard({
                 }`}
               >
                 {monthlyProfitGoal.achieved
-                  ? 'Monthly Minimum Met'
+                  ? 'Planning threshold reached'
                   : `${monthlyProfitGoal.progressPct}% ($${monthlyProfitGoal.remainingUsd.toLocaleString()} remaining)`}
               </span>
             </div>
@@ -422,7 +422,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Weekly Minimum
+                Weekly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${weeklyProfitGoal.currentWeeklyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -439,7 +439,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Floor ${weeklyProfitGoal.weeklyMinimumUsd.toLocaleString()}/wk
+                Target ${weeklyProfitGoal.weeklyMinimumUsd.toLocaleString()}/wk · projected run-rate + verified receipts
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -447,7 +447,7 @@ export function WalletDashboard({
                 }`}
               >
                 {weeklyProfitGoal.achieved
-                  ? 'Weekly Minimum Met'
+                  ? 'Planning threshold reached'
                   : `${weeklyProfitGoal.progressPct}% ($${weeklyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining)`}
               </span>
             </div>
@@ -456,7 +456,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Daily Portfolio Profit Threshold Goal
+                Daily Forecast + Settled Revenue Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${dailyProfitGoal.currentDailyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} today
@@ -472,7 +472,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Target ${dailyProfitGoal.dailyThresholdUsd.toLocaleString()}/day
+                Target ${dailyProfitGoal.dailyThresholdUsd.toLocaleString()}/day · planning estimate
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold whitespace-nowrap shrink-0 ${
@@ -480,7 +480,7 @@ export function WalletDashboard({
                 }`}
               >
                 {dailyProfitGoal.achieved
-                  ? 'Daily Threshold Achieved'
+                  ? 'Planning threshold reached'
                   : `${dailyProfitGoal.progressPct}% ($${dailyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining)`}
               </span>
             </div>
