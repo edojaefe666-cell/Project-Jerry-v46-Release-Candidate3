@@ -1988,3 +1988,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - `releaseLocked()` now rejects an exhausted sequence before timestamp or persistence work. The controller therefore remains STOPPED and the existing durable STOP record remains engaged. Added a regression test initializing an exhausted persisted STOP and proving the general owner release throws while preserving STOPPED/sequence/record.
 - Commits on `feature/android-independent-emergency-stop`: `a3283ec415c1930b6f976b4219581d4413c76323` (controller guard), `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45` (regression test).
 - Source/test authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 146 — native emergency-stop recovery audit (2026-12-06)
+
+- Reviewed the latest native Android emergency-stop controller, encrypted store, and MainActivity at feature head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`.
+- Generation exhaustion is fail-closed: STOP can remain engaged at Long.MAX_VALUE, while both release paths reject an exhausted generation. Production MainActivity uses the atomic `releaseIfSequence` method; a newer local STOP cannot be released by an older RESUME callback.
+- Encrypted persistence ordering remains conservative: STOP commits the independent latch before the encrypted record; RESUME commits encrypted RUNNING state before clearing the latch. A failed persistence operation leaves the controller blocked/LOCKED or the durable latch engaged.
+- RESUME captures the owner-confirmed server epoch and local STOP sequence before dispatch. Interrupted/uncertain resume paths reassert shared STOP. The native worker's Thread.start RuntimeException path removes its in-flight key and routes to retry/reassertion; this previously identified edge is already handled.
+- No new code change was justified by this audit. PR #52 remains draft/open/unmerged. No Kotlin/JVM tests, Gradle compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
