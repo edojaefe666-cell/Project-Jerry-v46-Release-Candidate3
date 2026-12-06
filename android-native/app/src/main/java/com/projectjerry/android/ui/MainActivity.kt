@@ -260,6 +260,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
                             runOnUiThread {
+                                try {
                             // The Activity may have been destroyed while the native HTTPS
                             // request was in flight. Leave durable pending markers untouched;
                             // the next Activity instance will replay STOP or recover RESUME.
@@ -321,9 +322,10 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 refreshEmergencyStopButton()
                             }
+                                } finally {
+                                    emergencyStopSyncInFlight.remove(syncKey)
+                                }
                             }
-                        } finally {
-                            emergencyStopSyncInFlight.remove(syncKey)
                         }
                     }.start()
                     replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("accepted", true).toString())
