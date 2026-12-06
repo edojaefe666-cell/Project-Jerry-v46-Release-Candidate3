@@ -371,3 +371,21 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Create a reviewed integration plan/PR rooted in `v46-verification-progress` for source-tree features; separately preserve PR #54's archive-holder/Termux tooling and port it into the canonical source line only after file/hash provenance review. Do not use force pushes or unrelated-history merges.
 
 **Current continuation point:** Android 10 is supported by the native project's declared `minSdk=29`, but the app remains unbuilt/uninstalled in the current session. The source-tree PR dependency chain is identified; PR #49 needs conflict reconciliation, PR #52 needs server-side stop/revocation before autonomy, and PR #55 remains dependent on owner-auth. The archive-holder `main` line is not the correct integration root for those source-tree branches.
+
+
+## 24. Cross-platform emergency-stop integration audit — 2026-12-06 (WAT)
+
+- [x] Inspected the existing owner-auth backend implementation on `reconcile/jerry-owner-only-auth`; a server-side shared stop foundation already exists. This corrects the earlier broad wording that could be read as saying the server-side registry itself was entirely missing.
+- [x] Confirmed PostgreSQL table `jerry_execution_control` is the canonical cross-instance stop state, with a monotonically increasing epoch and a separate audit table. `updateSharedExecutionControl` locks and updates the singleton row transactionally and records each state transition.
+- [x] Confirmed `acquireSharedExecutionLease` holds a PostgreSQL `FOR SHARE` lock while protected work runs; owner stop takes `FOR UPDATE`, preventing stop from committing while an admitted request still holds that lease. Result delivery checks the observed epoch and rejects stale output.
+- [x] Confirmed authenticated backend routes `GET/POST /api/security/emergency-stop` read and update the shared state, require a meaningful reason, require the exact `RESUME_JERRY_EXECUTION` confirmation for resume, and cannot clear the independent `JERRY_EMERGENCY_STOP=1` hard stop.
+- [x] Confirmed backend guarded routes fail closed if shared execution control cannot be read; cross-instance synchronization mirrors strictly newer epochs into the local security store and process cancellation registry.
+- [x] **Critical integration gap found:** the native Android STOP button currently engages only the local encrypted Keystore-backed controller, blocks WebView remote resource requests/navigation, and stops the current WebView load. The inspected `MainActivity` does not call the backend emergency-stop endpoint and does not persist/replay a pending stop event when connectivity returns.
+- [x] Added this finding to PR #52 for implementation planning. No merge or security-boundary change was made.
+- [ ] Implement an authenticated native-to-server stop bridge. The local device stop must engage first; then send the owner-authenticated stop request when online. If offline, persist a pending stop intent and retry safely on reconnection without ever releasing local stop automatically.
+- [ ] Bind the sync request to the authenticated owner identity and device registration; reject stale/replayed epochs and prevent any device from resuming the server stop without explicit owner confirmation.
+- [ ] Add integration tests for online stop, offline stop then reconnect, process death/restart, token expiry/refresh, duplicate delivery/idempotency, stale epoch, server outage, stop/resume ordering, and app reinstall/device re-enrolment.
+- [ ] Ensure server-side stop state is rechecked at dequeue and immediately before each external side effect; a transaction-scoped request lease alone is not a substitute for a short-lived device-authorized execution lease for autonomous background workers.
+- [ ] Keep autonomous cloud execution disabled until native-to-server synchronization and worker-side pre-side-effect checks are verified end to end.
+
+**Updated continuation point:** Jerry already has a shared backend emergency-stop foundation on the owner-auth source branch, and a local native emergency-stop foundation on the Android branch. The missing link is their authenticated, durable, offline-tolerant synchronization. This is now the next P0 Android/security integration target.
