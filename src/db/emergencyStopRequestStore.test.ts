@@ -167,3 +167,47 @@ test('RESUME is rejected when shared execution is already running', async () => 
   }, connect), /already running/);
   assert.equal(callbacks, 0);
 });
+
+
+test('PostgreSQL concurrent distinct STOP and stale RESUME cannot finish running', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Emergency-stop race integration requires a disposable PostgreSQL database.');
+  const { createPool } = await import('./index.ts');
+  const { applyEmergencyStopRequest } = await import('./emergencyStopRequestStore.ts');
+  const { readSharedExecutionControl } = await import('./executionControl.ts');
+  const pool = createPool();
+  const actorUid = 'emergency-stop-race-integration';
+  const suffix = Date.now().toString(36);
+  let prior: { stopped: boolean; reason: string; updated_by: string } | undefined;
+  try {
+    const snapshot = await pool.query('SELECT stopped, reason, updated_by FROM jerry_execution_control WHERE id=1');
+    assert.equal(snapshot.rowCount, 1);
+    prior = snapshot.rows[0];
+    await pool.query("UPDATE jerry_execution_control SET stopped=true, epoch=epoch+1, reason='race integration fixture stopped', updated_by=$1, updated_at=now() WHERE id=1", [actorUid]);
+    const outcomes = await Promise.allSettled([
+      applyEmergencyStopRequest({
+        requestId: `race-stop-${suffix}`, action: 'stop', actorUid, reason: 'concurrent fresh owner STOP',
+      }, () => pool.connect()),
+      applyEmergencyStopRequest({
+        requestId: `race-resume-${suffix}`, action: 'resume', actorUid, reason: 'concurrent stale owner RESUME',
+      }, () => pool.connect()),
+    ]);
+    const after = await readSharedExecutionControl();
+    assert.equal(after.stopped, true, 'A simultaneous STOP must win or make the competing RESUME stale.');
+    assert.equal(outcomes.some((outcome) => outcome.status === 'fulfilled'), true);
+    const resumeOutcome = outcomes[1];
+    if (resumeOutcome.status === 'rejected') {
+      assert.match(String(resumeOutcome.reason), /already running/);
+    }
+  } finally {
+    if (prior) {
+      await pool.query("UPDATE jerry_execution_control SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now() WHERE id=1 AND updated_by=$4 AND reason IN ('race integration fixture stopped','concurrent fresh owner STOP')", [prior.stopped, prior.reason, prior.updated_by, actorUid]);
+    }
+    await pool.end();
+  }
+});
