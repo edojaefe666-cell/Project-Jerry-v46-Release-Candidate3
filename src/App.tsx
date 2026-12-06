@@ -419,7 +419,7 @@ export default function App() {
     return { ok: true };
   };
 
-  const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, approvalId?: string) => {
+  const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, _approvalId?: string) => {
     const target = state.tasks.find((task) => task.id === taskId);
     if (!target) return 'Task not found.';
     if (target.category !== 'research') {
@@ -460,7 +460,6 @@ export default function App() {
         body: JSON.stringify({
           taskId: serverTask.id,
           idempotencyKey: executionKey,
-          ...(approvalId ? { approvalId } : {}),
         }),
       });
       const execution = await executeResponse.json().catch(() => ({}));
