@@ -2,6 +2,20 @@ package com.projectjerry.android.security
 
 /** Allows RESUME only after this exact local STOP generation was confirmed by the server. */
 object EmergencyStopResumePolicy {
+    data class StopSyncCompletionState(
+        val serverEpoch: Long,
+        val confirmedStopSequence: Long
+    )
+
+    /** Values retained when transient STOP retry metadata is cleared after confirmation. */
+    fun stopSyncCompletionState(
+        serverEpoch: Long,
+        localStopSequence: Long
+    ): StopSyncCompletionState? =
+        if (serverEpoch in 1 until Long.MAX_VALUE && localStopSequence in 1 until Long.MAX_VALUE) {
+            StopSyncCompletionState(serverEpoch, localStopSequence)
+        } else null
+
     fun canRequestResume(
         localStopSequence: Long,
         serverConfirmedStopSequence: Long,
