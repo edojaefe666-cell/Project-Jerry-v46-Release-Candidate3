@@ -21,18 +21,6 @@ export interface LiveResearchOptions {
   signal?: AbortSignal;
 }
 
-function normalizeSourceUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length > 2048) return null;
-  try {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-    url.hash = '';
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
 function normalizeDate(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const date = new Date(value);
