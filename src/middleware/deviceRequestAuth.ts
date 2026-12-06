@@ -43,13 +43,14 @@ export async function requireDeviceRequestProof(
     return;
   }
   try {
-    // This pilot protects a bodyless GET endpoint. Other routes must define
-    // and sign an explicit byte-for-byte body serialization policy.
-    if (req.method !== 'GET' ||
+    // Only explicitly enumerated bodyless endpoints are accepted here.
+    const isSessionCheck = req.method === 'GET' && req.path === '/api/security/device-session-check';
+    const isDeviceRevocation = req.method === 'DELETE' && /^\/api\/devices\/[0-9a-f-]{36}\/revoke$/i.test(req.path);
+    if ((!isSessionCheck && !isDeviceRevocation) ||
         (Number(req.headers['content-length'] ?? 0) > 0) ||
         typeof req.headers['transfer-encoding'] === 'string' ||
         (req.body && Object.keys(req.body).length > 0)) {
-      res.status(400).json({ error: 'This device-proof route accepts bodyless GET requests only.' });
+      res.status(400).json({ error: 'This device-proof route accepts only approved bodyless requests.' });
       return;
     }
     const bodyDigest = await sha256Hex(new Uint8Array());
@@ -77,6 +78,7 @@ export async function requireDeviceRequestProof(
       res.status(409).json({ error: 'Device request proof has already been used.' });
       return;
     }
+    (req as AuthRequest & { deviceRequestDeviceId?: string }).deviceRequestDeviceId = proof.deviceId;
     next();
   } catch {
     res.status(503).json({ error: 'Device authorization is temporarily unavailable.' });
