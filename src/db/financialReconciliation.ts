@@ -101,6 +101,79 @@ export function auditWalletJournalEntries(rows: WalletJournalEntryAuditRow[]): W
   };
 }
 
+export type ReorgedWalletGenerationInput = {
+  txRef: string;
+  journalCycleText?: string | null;
+  verifiedBlockHeight?: number | string | null;
+  verifiedBlockHash?: string | null;
+};
+
+export type ReorgedWalletGenerationAudit = {
+  missingReversalTransactions: string[];
+  ambiguousGenerationTransactions: string[];
+};
+
+/**
+ * Resolve a reorg against the exact persisted confirmation generation.
+ * A missing reversal is reported only when its original posting is identified;
+ * older or otherwise non-matching postings are ambiguity, not proof of target.
+ */
+export function auditReorgedWalletTransactionGenerations(
+  transactions: ReorgedWalletGenerationInput[],
+  journalRows: WalletJournalEntryAuditRow[],
+  audit: WalletJournalEntryAudit,
+): ReorgedWalletGenerationAudit {
+  const postedConfirmations = journalRows.filter((row) =>
+    row.status === 'posted' && parseWalletJournalEntryKey(row.idempotency_key)?.event === 'confirmed',
+  );
+  const missingReversalTransactions: string[] = [];
+  const ambiguousGenerationTransactions: string[] = [];
+
+  for (const item of transactions) {
+    const entries = postedConfirmations.filter((row) =>
+      parseWalletJournalEntryKey(row.idempotency_key)?.transactionRef === item.txRef,
+    );
+    const cycleText = item.journalCycleText;
+    const parsedCycle = cycleText == null || cycleText === '' ? 0 : Number(cycleText);
+    const cycleValid = Number.isSafeInteger(parsedCycle) && parsedCycle >= 0;
+    const blockHeight = item.verifiedBlockHeight == null ? undefined : Number(item.verifiedBlockHeight);
+    const heightValid = blockHeight === undefined ||
+      (Number.isSafeInteger(blockHeight) && blockHeight > 0);
+    const blockHash = item.verifiedBlockHash?.trim() || undefined;
+
+    if (!cycleValid || !heightValid) {
+      if (entries.length) ambiguousGenerationTransactions.push(item.txRef);
+      continue;
+    }
+
+    const generation = {
+      id: item.txRef,
+      status: 'reorged',
+      journalCycle: parsedCycle,
+      verifiedBlockHash: blockHash,
+      verifiedBlockHeight: blockHeight,
+    } as WalletTransaction;
+    const exactKey = `wallet-tx:${item.txRef}:confirmed:${getWalletJournalIdentity(generation)}`;
+    let candidates = entries.filter((row) => row.idempotency_key === exactKey);
+    if (!candidates.length && canUseLegacyWalletJournalFallback(generation)) {
+      candidates = entries.filter((row) => row.idempotency_key === `wallet-tx:${item.txRef}:confirmed`);
+    }
+
+    if (candidates.length > 1 || (!candidates.length && entries.length > 0)) {
+      ambiguousGenerationTransactions.push(item.txRef);
+      continue;
+    }
+    if (candidates.length === 1 && !audit.reversedOriginalEntryIds.has(String(candidates[0].id))) {
+      missingReversalTransactions.push(item.txRef);
+    }
+  }
+
+  return {
+    missingReversalTransactions: [...new Set(missingReversalTransactions)],
+    ambiguousGenerationTransactions: [...new Set(ambiguousGenerationTransactions)],
+  };
+}
+
 export type FinancialTruthReport = {
   legacyWalletSatoshis: string;
   journalWalletSatoshis: string;
@@ -109,6 +182,7 @@ export type FinancialTruthReport = {
   journaledTransactions: number;
   unjournaledConfirmedTransactions: string[];
   unreversedReorgedTransactions: string[];
+  ambiguousReorgGenerationTransactions: string[];
   duplicateConfirmedGenerations: string[];
   unmatchedReversalEntries: string[];
   duplicateReversalTargets: string[];
@@ -240,8 +314,17 @@ export async function getVerifiedRealizedRevenueForUser(
 export async function reconcileFinancialTruth(uid: string): Promise<FinancialTruthReport> {
   const pool = createPool();
   const legacy = await pool.query(
-    `SELECT lt.tx_ref, lt.tx_type, lt.amount, lt.fee, lt.status, lt.is_verified_on_chain
+    `SELECT lt.tx_ref, lt.tx_type, lt.amount, lt.fee, lt.status, lt.is_verified_on_chain,
+            lt.verified_block_height, lt.verified_block_hash,
+            tx.journal_cycle_text
        FROM ledger_transactions lt JOIN users u ON u.id = lt.user_id
+       LEFT JOIN workspaces w ON w.user_id = lt.user_id
+       LEFT JOIN LATERAL (
+         SELECT tx->>'journalCycle' AS journal_cycle_text
+           FROM jsonb_array_elements(COALESCE(w.state_json->'transactions', '[]'::jsonb)) tx
+          WHERE tx->>'id' = lt.tx_ref
+          LIMIT 1
+       ) tx ON true
       WHERE u.uid = $1 AND lt.asset = 'BTC' AND lt.network = 'Bitcoin Mainnet'
       ORDER BY lt.id`,
     [uid],
@@ -253,10 +336,17 @@ export async function reconcileFinancialTruth(uid: string): Promise<FinancialTru
   const deltaSatoshis = legacyWalletSatoshis - journalWalletSatoshis;
 
   const confirmedIds = new Set<string>();
-  const reorgedIds = new Set<string>();
+  const reorgedTransactions: ReorgedWalletGenerationInput[] = [];
   for (const row of legacy.rows) {
     if (row.status === 'confirmed' && row.is_verified_on_chain) confirmedIds.add(row.tx_ref);
-    if (row.status === 'reorged') reorgedIds.add(row.tx_ref);
+    if (row.status === 'reorged') {
+      reorgedTransactions.push({
+        txRef: String(row.tx_ref),
+        journalCycleText: row.journal_cycle_text == null ? null : String(row.journal_cycle_text),
+        verifiedBlockHeight: row.verified_block_height == null ? null : String(row.verified_block_height),
+        verifiedBlockHash: row.verified_block_hash == null ? null : String(row.verified_block_hash),
+      });
+    }
   }
   const journaled = await pool.query(
     `SELECT je.id::text, je.idempotency_key, je.reversal_of::text, je.status
@@ -279,10 +369,11 @@ export async function reconcileFinancialTruth(uid: string): Promise<FinancialTru
   const audit = auditWalletJournalEntries(journaled.rows as WalletJournalEntryAuditRow[]);
   const confirmedEntriesByTransaction = audit.confirmedEntriesByTransaction;
   const journaledIds = new Set(confirmedEntriesByTransaction.keys());
-  const unreversedReorged = [...reorgedIds].filter((txRef) => {
-    const postedGenerations = confirmedEntriesByTransaction.get(txRef) ?? [];
-    return postedGenerations.some((entryId) => !audit.reversedOriginalEntryIds.has(entryId));
-  });
+  const reorgAudit = auditReorgedWalletTransactionGenerations(
+    reorgedTransactions,
+    journaled.rows as WalletJournalEntryAuditRow[],
+    audit,
+  );
   const ineligibleJournaledTransactions = [...new Set(
     journaled.rows
       .filter((row) => row.status === 'posted')
@@ -305,7 +396,8 @@ export async function reconcileFinancialTruth(uid: string): Promise<FinancialTru
     eligibleHistoricalTransactions: confirmedIds.size,
     journaledTransactions: [...confirmedIds].filter((id) => journaledIds.has(id)).length,
     unjournaledConfirmedTransactions: [...confirmedIds].filter((id) => !journaledIds.has(id)),
-    unreversedReorgedTransactions: unreversedReorged,
+    unreversedReorgedTransactions: reorgAudit.missingReversalTransactions,
+    ambiguousReorgGenerationTransactions: reorgAudit.ambiguousGenerationTransactions,
     duplicateConfirmedGenerations: audit.duplicateConfirmedGenerations,
     unmatchedReversalEntries: audit.unmatchedReversalEntries,
     duplicateReversalTargets: audit.duplicateReversalTargets,
@@ -319,7 +411,8 @@ export async function reconcileFinancialTruth(uid: string): Promise<FinancialTru
       audit.unmatchedReversalEntries.length === 0 &&
       audit.duplicateReversalTargets.length === 0 &&
       ineligibleJournaledTransactions.length === 0 &&
-      unreversedReorged.length === 0 &&
+      reorgAudit.missingReversalTransactions.length === 0 &&
+      reorgAudit.ambiguousGenerationTransactions.length === 0 &&
       [...confirmedIds].every((id) => journaledIds.has(id)),
     balanced: deltaSatoshis === 0n,
   };
