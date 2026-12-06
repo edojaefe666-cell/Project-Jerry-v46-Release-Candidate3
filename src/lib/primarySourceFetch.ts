@@ -91,7 +91,7 @@ function validateSourceUrl(value: string): URL {
  * original hostname. https.request does not follow redirects automatically.
  */
 export const pinnedHttpsSourceTransport: PinnedSourceTransport = (request) => new Promise((resolve, reject) => {
-  if (!request.addresses.length || request.addresses.some((item) => !isPublicResolvedAddress(item.address))) {
+  if (!request.addresses.length || request.addresses.some((item) => !isPublicResolvedAddress(item.address) || item.family !== isIP(item.address))) {
     reject(new Error('Pinned transport received an unsafe DNS address.'));
     return;
   }
@@ -156,7 +156,7 @@ export const pinnedHttpsSourceTransport: PinnedSourceTransport = (request) => ne
 
 async function resolvePublic(hostname: string, resolver: (hostname: string) => Promise<ResolvedAddress[]>): Promise<ResolvedAddress[]> {
   const addresses = await resolver(hostname);
-  if (!addresses.length || addresses.some((item) => !isPublicResolvedAddress(item.address))) {
+  if (!addresses.length || addresses.some((item) => !isPublicResolvedAddress(item.address) || item.family !== isIP(item.address))) {
     throw new Error('Primary source DNS resolved to an unsafe or non-public address.');
   }
   return addresses;
