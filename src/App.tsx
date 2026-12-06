@@ -19,7 +19,6 @@ import {
   calculateUnifiedPortfolio,
   createAutonomousTask,
   evaluateDailyGrowthProgression,
-  executeLearnedDiscovery,
   executeRevenueTask,
   mergeUniqueDailyDiscoveries,
   pickRotatingDailyWays,
@@ -562,9 +561,6 @@ export default function App() {
     return 'This opportunity is advisory only. Jerry has no enabled operations adapter to carry it out. No task was executed and no earnings were recorded; create a server-admitted task for review instead.';
   };
 
-  const handleExecuteDifferentDailyMix = async (): Promise<string> => {
-    return 'Daily opportunity execution is not enabled. The current adapter supports read-only research only; no opportunities were marked executed and no earnings were recorded.';
-  };
 
   const handleQueueDiscoveryTask = async (discovery: DailyMoneyDiscovery): Promise<{ ok: boolean; error?: string }> => {
     const res = await handleCreateTask({
