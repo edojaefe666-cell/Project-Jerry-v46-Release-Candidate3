@@ -1702,3 +1702,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Re-fetched source and confirmed both sides of the handshake and the documentation are present. PR #52 remains open/draft/unmerged and mergeable at the time of inspection.
 - No TypeScript tests, Gradle/JVM tests, APK build, emulator/device test, backend request, database operation, deployment or merge was performed. CI was not triggered by the final documentation-only commit; prior runner failures remain unresolved.
 - Next: inspect whether the native bridge-ready signal can race the native WebView initialization or be replayed before pending state is restored, then perform a final branch/PR safety check.
+
+
+## Milestone 125 — retry-aware duplicate native STOP delivery (2026-12-06)
+
+- Follow-up inspection corrected an overstatement in Milestone 123: the React in-flight Set coalesced concurrent STOP token requests, but removed its key as soon as token retrieval completed. A duplicate native replay after that point could request another token before MainActivity's retry timer fired.
+- Added `shouldDispatchNativeStopDelivery` in `src/lib/nativeStopDispatchPolicy.ts`. It permits the first delivery, suppresses repeats inside the 5-second native retry interval, and permits a new attempt once that interval has elapsed. Invalid timestamps/intervals and clock rollback fail closed.
+- AuthContext now keys both in-flight and recent-delivery tracking by owner UID plus native request ID. The in-flight key is captured before asynchronous token work and removed using that exact key in `finally`, even if the authenticated user changes during the request.
+- Kept the existing owner/request pending-auth policy. No permanent sent marker was introduced: native retry after the 5-second interval can request a fresh Firebase ID token, preserving recovery after offline, signed-out, or token-refresh failures.
+- Added three deterministic tests covering duplicate suppression inside the retry window, re-dispatch at the retry boundary, and invalid timestamp/interval handling. These tests are committed but have not been executed.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `c5e0f508e1b1685ad163a10b1b42463336c2c68f` — retry-window delivery policy
+  - `659a9782f768e44b1c2a6cacf8c77fe57f1777e9` — policy regression tests
+  - `542528434f1372bed79abd77e9b651084b3e8638` — AuthContext duplicate-delivery coalescing
+  - `a32d9a8eee8add9510e85327f594b0d60b321818` — stable in-flight key across auth changes
+- No native origin restrictions, owner authorization, server endpoint, STOP persistence, or RESUME rules were weakened.
+- Source changes only. No TypeScript tests, typecheck, Gradle/JVM tests, APK build, emulator/device test, backend request, deployment, or merge was performed. PR #52 remains draft/open/unmerged pending final status recheck.
