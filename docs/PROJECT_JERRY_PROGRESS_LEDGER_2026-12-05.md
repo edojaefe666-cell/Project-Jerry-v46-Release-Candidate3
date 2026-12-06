@@ -1263,3 +1263,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection confirms route middleware order is `requireAuth` then isolated handler. The isolated handler unit tests have **not** been executed; no Node test, TypeScript check, build, live HTTP request, PostgreSQL integration, Firebase auth, or Android verification is claimed.
 - PR #52 remains draft/open/unmerged. No deployment or financial operation.
 - Next: inspect and run tests on an actual Node/Bun environment, then add a route-level integration test proving Firebase middleware behavior and owner binding without importing the monolithic server. Continue only when CI runner provisions steps or local Termux dependencies are installed.
+
+
+## 92. Compose owner authentication with realized-revenue handler tests (2026-12-06)
+
+- Added `src/lib/realizedRevenueAuth.integration.test.ts`, a dependency-injected middleware-composition test (not a live HTTP server test). It composes the same `createRequireAuth` authentication core with `createRealizedRevenueHandler`.
+- Covers absent bearer token returning 401 without invoking the financial reader; verified owner token passing only the verified UID into the reader; and a valid token for a different UID returning 403 without a financial read.
+- Confirms revocation checking is requested by the auth middleware and successful handler response retains `Cache-Control: no-store`.
+- Registered the composition tests in the standard test command.
+- Commits on PR #52: `3b1d689b5d0ad8d79f5ff273a182c3184031592f` (test), `de7ed3c8f236cccce929c5759e3c64e51c36aed6` (deterministic downstream-await fix), `a0a7838024beb31da494b926e5423aa38df1c8ac` (test registration).
+- Source inspection confirms production route order remains `requireAuth` then `createRealizedRevenueHandler`. These are injected middleware-composition tests, not a live Express listener/Firebase/PostgreSQL integration. Tests, typecheck and build remain unexecuted because the latest hosted Actions jobs fail before steps start and Termux lacks Bun.
+- PR #52 remains draft/open/unmerged. No deployment or financial operation.
+- Next: obtain a real test execution environment; then inspect the financial dashboard's client-side error/empty-state handling against this strict API contract, without converting unavailable data into zero revenue.
