@@ -848,3 +848,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Key commits: source provenance module f672afc82e53e1ef58b85a420f0a32dfd4a87b61; HTTPS source admission 242361f3b978fedfc894a289d6e2c5f47dbc58d1; adapter provenance integration e532a4bfe3dbc53905dde41bac89bc2cfb26f468; adapter test correction a152e00e912c343e6485a4445625df701766dc21; provenance tests 246316a45becd8f496081f25623399b3c60045b9; audit integration 5a33d37345a0c68559e2b9e1469824575b325f59; artifact persistence d7ed42f87ea01f1270ec615f67427de5bb9cbcd1; conflict status 3d4d56be6415a152878676a4d83e73c8b627ca20; conflict regression tests dadbaa7d719b639328456c5b7d05455ac575280c; renderer and URL parser cleanup 8f32729a0d7060b9193e600da0921786c4032818 and afa3b0ee1ba29940e22cc26a70f0597db9831a0f.
 - Source re-fetch confirms the provenance module is wired into research source audit, adapter artifact payload and Markdown output, and tests are listed in package.json. This is source-level verification only: no test execution, TypeScript compilation, database integration, live Tavily request, CI job, Android build, APK install or phone launch has run.
 - Important boundary: this is metadata/URL admissibility and digest/conflict assessment, not independent source-page retrieval or claim-level verification. No arbitrary source URL is fetched; safe independent verification still needs controlled egress, DNS/private-address checks, redirect restrictions, timeouts, response-size/content-type limits and claim-to-source entailment review.
+
+
+## 62. Publication-date edge-case correction (2026-12-06)
+
+- Corrected source audit age calculation so an unparseable publication date remains explicitly unknown (`null`) instead of producing `NaN` and silently bypassing the missing-date warning.
+- Added a regression test checking the unknown age, warning and provenance issue code.
+- Commits: audit correction 9fac07c71e9d551bc2dc0049516cc6b8b9bf9377; regression test d09a382052697305ed1065075fd93ba7030f7c27.
+- Source-level only; test execution and TypeScript compilation remain blocked by unavailable GitHub Actions runner jobs and the user's Termux environment still lacks Bun.
