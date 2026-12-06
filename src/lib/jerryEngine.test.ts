@@ -865,3 +865,24 @@ test('verified BTC settlement model preserves authoritative USD valuation fields
   assert.equal(tx.usdValue, 884);
   assert.equal(tx.isVerifiedOnChain, true);
 });
+
+test('authoritative USD revenue excludes confirmed-looking BTC records without chain verification', () => {
+  const unverified: WalletTransaction = {
+    id: 'unverified-btc-revenue',
+    timestamp: '2026-12-06T12:00:00.000Z',
+    type: 'business_revenue',
+    asset: 'BTC',
+    network: 'Bitcoin Mainnet',
+    amount: 0.1,
+    usdValue: 9000,
+    fee: 0,
+    counterparty: 'unverified sender',
+    status: 'confirmed',
+    note: 'Client-shaped record without chain evidence',
+    isVerifiedOnChain: false,
+  };
+  const result = calculateAuthoritativeRevenueUsd([unverified], '2026-12-06', 'day');
+  assert.equal(result.confirmedBusinessRevenueUsd, 0);
+  assert.equal(result.transactionCount, 0);
+  assert.equal(result.excludedCount, 1);
+});
