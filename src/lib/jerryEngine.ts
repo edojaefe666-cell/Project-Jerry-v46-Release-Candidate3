@@ -568,8 +568,8 @@ export function executeRevenueTask(
     deliverableOutput,
     lastCheckpoint:
       safeRevenue > 0
-        ? `Executed cleanly and recorded $${safeRevenue.toLocaleString()} business revenue in Jerry Wallet.`
-        : `Executed cleanly: ${deliverableOutput}`,
+        ? `Execution produced a projected opportunity of ${safeRevenue.toLocaleString()}; no verified settlement or wallet credit was created.`
+        : `Execution completed without a revenue settlement: ${deliverableOutput}`,
     updatedAt: now,
   };
 
