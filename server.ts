@@ -48,6 +48,7 @@ import { parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
+import { mergeClientWorkspaceState } from './src/lib/workspaceMergePolicy.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
@@ -934,19 +935,7 @@ async function startServer() {
     }
   });
 
-  const mergeClientWorkspaceState = (authoritative: JerryState, incoming: JerryState): JerryState => ({
-    ...incoming,
-    // Financial/security state is server-owned. Ordinary UI metadata may still
-    // use the generic workspace persistence path, but it cannot overwrite these
-    // authoritative fields.
-    walletAssets: authoritative.walletAssets,
-    externalWallets: authoritative.externalWallets,
-    transactions: authoritative.transactions,
-    profitReserveUsd: authoritative.profitReserveUsd,
-    approvals: authoritative.approvals,
-    selfUpgrades: authoritative.selfUpgrades,
-    lastWalletSyncAt: authoritative.lastWalletSyncAt,
-  });
+
 
   // Owner-only, read-only provider accounting ledger. This remains available
   // during emergency stop because it cannot initiate external execution.
@@ -1231,7 +1220,7 @@ async function startServer() {
           `workspace-reset:${approvalId}`,
           'workspace-reset:v1',
           async (latest) => {
-            const resetState = mergeClientWorkspaceState(latest, INITIAL_JERRY_STATE);
+            const resetState = mergeClientWorkspaceState(latest, INITIAL_JERRY_STATE, { preserveTasks: false });
             return { state: resetState, response: resetState };
           },
         );
