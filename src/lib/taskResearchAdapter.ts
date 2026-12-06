@@ -3,6 +3,7 @@ import { hashTaskArtifact, signTaskExecutionEvidence, type TaskExecutionEvidence
 import type { AutonomousTask } from './types.ts';
 import { auditResearchSources } from './researchSourceAudit.ts';
 import { fetchPrimarySource, pinnedHttpsSourceTransport, type PrimarySourceDocument } from './primarySourceFetch.ts';
+import { compareLeadWithPrimaryText, extractPrimaryText } from './primaryTextAssessment.ts';
 
 export const RESEARCH_ADAPTER_ID = 'jerry.research';
 export const RESEARCH_ADAPTER_VERSION = 'v1';
@@ -72,6 +73,11 @@ interface PrimarySourceCheck {
   bodySha256?: string;
   excerpt?: string;
   redirects?: number;
+  extractedTitle?: string | null;
+  canonicalUrl?: string | null;
+  extractedWordCount?: number;
+  extractionTruncated?: boolean;
+  leadAssessment?: ReturnType<typeof compareLeadWithPrimaryText>;
   error?: string;
 }
 
@@ -84,9 +90,13 @@ async function fetchPrimarySources(
       const document: PrimarySourceDocument = await fetchSource({
         url: source.url, transport: pinnedHttpsSourceTransport, signal, timeoutMs: 6_000, maxBytes: 12_000, maxRedirects: 2,
       });
+      const extracted = extractPrimaryText(document.body, document.finalUrl, 8_000);
+      const leadAssessment = compareLeadWithPrimaryText(source.content, extracted.text);
       return { requestedUrl: source.url, status: 'retrieved', finalUrl: document.finalUrl,
         fetchedAt: document.fetchedAt, contentType: document.contentType,
-        bodySha256: hashTaskArtifact(document.body), excerpt: document.body.slice(0, 8_000), redirects: document.redirects };
+        bodySha256: hashTaskArtifact(document.body), excerpt: extracted.text.slice(0, 8_000), redirects: document.redirects,
+        extractedTitle: extracted.title, canonicalUrl: extracted.canonicalUrl,
+        extractedWordCount: extracted.wordCount, extractionTruncated: extracted.truncated, leadAssessment };
     } catch (error) {
       if (signal?.aborted) throw error;
       return { requestedUrl: source.url, status: 'failed',
@@ -114,9 +124,9 @@ function renderResearchArtifact(
     ...audit.provenance.sources.map((source, index) => `- Source ${index + 1}: ${source.status}; SHA-256 ${source.contentSha256}; date ${source.publishedDateIso ?? 'unknown'}`),
     `- Conflicting source groups: ${audit.provenance.conflicts.length}`,
     '', '## Original source retrieval', '',
-    'Original pages are retrieved only through pinned HTTPS transport with DNS validation, redirect revalidation, timeouts and streaming byte limits. Retrieval does not itself verify that a source supports a claim.',
+    'Original pages are retrieved through pinned HTTPS transport with DNS validation, redirect revalidation, timeouts and streaming byte limits. Extracted text is compared lexically with provider summaries; overlap is not entailment, and missing terms do not prove a claim false.',
     ...primarySourceChecks.flatMap((item, index) => item.status === 'retrieved'
-      ? ['- Source ' + (index + 1) + ': retrieved; final URL ' + item.finalUrl + '; content type ' + item.contentType + '; redirects ' + item.redirects + '; SHA-256 ' + item.bodySha256, item.excerpt ?? '']
+      ? ['- Source ' + (index + 1) + ': retrieved; final URL ' + item.finalUrl + '; content type ' + item.contentType + '; redirects ' + item.redirects + '; extracted words ' + item.extractedWordCount + '; SHA-256 ' + item.bodySha256, '- Lead-to-page lexical assessment: ' + item.leadAssessment?.status + '; overlap ' + item.leadAssessment?.overlap, '- Assessment caveat: ' + (item.leadAssessment?.caveat ?? 'No assessment available.'), item.excerpt ?? '']
       : ['- Source ' + (index + 1) + ': retrieval failed; ' + (item.error ?? 'No details available.')]),
     '', '## Sources', '',
   ];
@@ -126,7 +136,7 @@ function renderResearchArtifact(
   }
   lines.push('## Verification required', '',
     ...audit.limitations.map((limitation) => `- ${limitation}`),
-    '- Open and inspect primary sources before relying on any claim.',
+    '- Inspect the extracted primary text and original page; lexical overlap does not establish support or truth.',
     '- Check publication dates and whether the source directly supports each statement.',
     '- No financial transaction, outreach, account change, or external commitment was performed.');
   return lines.join('\n').slice(0, 32_000);
