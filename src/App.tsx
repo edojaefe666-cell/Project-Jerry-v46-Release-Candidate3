@@ -463,32 +463,35 @@ export default function App() {
       return 'This task requires owner approval. Approve its pending request in the Approval Center before execution.';
     }
     try {
-      const stableKey = target.idempotencyKey.startsWith('jerry-ui-task-')
-        ? target.idempotencyKey
-        : `jerry-ui-task-${target.idempotencyKey}`;
-      const createResponse = await apiFetch('/api/jerry/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          goalId: target.goalId,
-          title: target.title,
-          description: target.description,
-          category: target.category,
-          expectedRevenueUsd: target.expectedRevenueUsd ?? 0,
-          financialImpactUsd: target.financialImpactUsd,
-          requiresApproval: target.requiresApproval,
-          idempotencyKey: stableKey,
-        }),
-      });
-      const created = await createResponse.json().catch(() => ({}));
-      if (!createResponse.ok || !created?.task?.id) {
-        return typeof created?.error === 'string' ? created.error : `Server task admission failed (${createResponse.status}).`;
+      let serverTask = target;
+      if (!/^task-[a-f0-9]{32}$/.test(target.id)) {
+        const stableKey = target.idempotencyKey.startsWith('jerry-ui-task-')
+          ? target.idempotencyKey
+          : `jerry-ui-task-${target.idempotencyKey}`;
+        const createResponse = await apiFetch('/api/jerry/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            goalId: target.goalId,
+            title: target.title,
+            description: target.description,
+            category: target.category,
+            expectedRevenueUsd: target.expectedRevenueUsd ?? 0,
+            financialImpactUsd: target.financialImpactUsd,
+            requiresApproval: target.requiresApproval,
+            idempotencyKey: stableKey,
+          }),
+        });
+        const created = await createResponse.json().catch(() => ({}));
+        if (!createResponse.ok || !created?.task?.id) {
+          return typeof created?.error === 'string' ? created.error : `Server task admission failed (${createResponse.status}).`;
+        }
+        serverTask = created.task as AutonomousTask;
+        commitState((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((task) => task.id === taskId ? serverTask : task),
+        }));
       }
-      const serverTask = created.task as AutonomousTask;
-      commitState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((task) => task.id === taskId ? serverTask : task),
-      }));
 
       const executionKey = `jerry-ui-exec-${serverTask.id}`;
       const executeResponse = await apiFetch('/api/jerry/execute-task', {
