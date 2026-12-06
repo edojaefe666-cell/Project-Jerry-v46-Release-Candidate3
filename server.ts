@@ -448,13 +448,16 @@ async function startServer() {
         if (!(await dispatched.isCurrent())) {
           throw new Error('Jerry emergency stop changed during private upload; uploaded object will be removed.');
         }
-        const metadata = await withSharedExecutionLease(() => recordStorageObjectForUser(
-          req.user!.uid,
-          req.user!.email ?? 'owner@jerry.local',
-          { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
-        ));
+        await withSharedExecutionLease(async () => {
+          const metadata = await recordStorageObjectForUser(
+            req.user!.uid,
+            req.user!.email ?? 'owner@jerry.local',
+            { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
+          );
+          // Linearize metadata persistence and the success response against STOP.
+          res.status(201).json({ ...metadata, stored: true });
+        });
         uploadedObjectKey = null;
-        res.status(201).json({ ...metadata, stored: true });
       } catch (error) {
         if (uploadedObjectKey) {
           try {
