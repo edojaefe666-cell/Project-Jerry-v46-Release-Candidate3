@@ -1,4 +1,5 @@
 import type { ResearchSource } from './liveResearch.ts';
+import { assessResearchSources, type ResearchSourceAssessment } from './sourceEvidenceAssessment.ts';
 
 export type ResearchSourceStatus = 'lead_only' | 'corroborated_lead';
 
@@ -20,6 +21,7 @@ export interface ResearchSourceAudit {
   distinctHosts: number;
   sources: ResearchSourceAuditItem[];
   limitations: string[];
+  provenance: ResearchSourceAssessment;
 }
 
 function terms(value: string): Set<string> {
@@ -39,6 +41,8 @@ export function auditResearchSources(
 ): ResearchSourceAudit {
   const now = Date.parse(capturedAt);
   if (!Number.isFinite(now)) throw new Error('Research audit timestamp is invalid.');
+  const provenance = assessResearchSources(sources, capturedAt);
+  if (provenance.sources.some((source) => source.status === 'inadmissible')) throw new Error('Research audit rejected a source that failed HTTPS or metadata admission.');
   const queryTerms = terms(query);
   const seenContent = new Set<string>();
   const items = sources.map((source): ResearchSourceAuditItem => {
@@ -77,6 +81,7 @@ export function auditResearchSources(
     overallStatus: corroborated ? 'corroborated_leads' : 'lead_only',
     distinctHosts: uniqueHosts.size,
     sources: items.map((item) => ({ ...item, status: corroborated && !item.duplicateContent ? 'corroborated_lead' : 'lead_only' })),
+    provenance,
     limitations: [
       'Search-provider snippets and metadata are not primary-source inspection.',
       'Different hostnames do not prove independent ownership or independent evidence.',
