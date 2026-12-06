@@ -45,12 +45,11 @@ async function requestThroughAuth(
     readerCalls += 1;
     return readForOwner(uid);
   });
+  let downstream: Promise<void> | undefined;
   await auth(request as never, response, (() => {
-    void handler(request, response, (() => undefined) as NextFunction);
+    downstream = handler(request, response, (() => undefined) as NextFunction);
   }) as NextFunction);
-  // The auth middleware awaits token verification but Express next() does not
-  // await downstream handlers; allow the delegated handler's promise to settle.
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  await downstream;
   return { state, readerCalls };
 }
 
