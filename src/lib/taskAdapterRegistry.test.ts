@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { runRegisteredTaskAdapter } from './taskAdapterRegistry.ts';
 
 const context = {
+  ownerUid: 'owner-123',
   executionId: 'exec-registry-001',
   task: { id: 'task-1', title: 'Research topic', description: 'Find source material.', category: 'research' as const },
   startedAt: '2026-12-06T00:00:00.000Z',
