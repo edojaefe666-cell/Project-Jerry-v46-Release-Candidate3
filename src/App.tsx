@@ -52,6 +52,7 @@ import type {
   WorkspaceTab,
 } from './lib/types';
 import { OwnerAvatar } from './components/OwnerAvatar';
+import { parseVerifiedRealizedRevenuePayload } from './lib/realizedRevenueClientPolicy';
 import { SecurityApprovals } from './components/SecurityApprovals';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
@@ -160,24 +161,9 @@ export default function App() {
     }).then(async (response) => {
       if (!response.ok) throw new Error('Verified revenue unavailable');
       const payload: unknown = await response.json();
-      if (!payload || typeof payload !== 'object') throw new Error('Invalid revenue response');
-      const value = payload as Record<string, unknown>;
-      const numericFields = ['allTimeUsd', 'todayUsd', 'weekUsd', 'monthUsd', 'transactionCount', 'excludedCount'];
-      if (value.source !== 'verified-ledger-and-journal' ||
-          numericFields.some((key) => typeof value[key] !== 'number' ||
-            !Number.isFinite(value[key]) || (value[key] as number) < 0) ||
-          !Number.isInteger(value.transactionCount) || !Number.isInteger(value.excludedCount)) {
-        throw new Error('Revenue response failed validation');
-      }
+      const verifiedRevenue = parseVerifiedRealizedRevenuePayload(payload);
       if (active) {
-        setRealizedRevenue({
-          allTimeUsd: value.allTimeUsd as number,
-          todayUsd: value.todayUsd as number,
-          weekUsd: value.weekUsd as number,
-          monthUsd: value.monthUsd as number,
-          transactionCount: value.transactionCount as number,
-          excludedCount: value.excludedCount as number,
-        });
+        setRealizedRevenue(verifiedRevenue);
         setRealizedRevenueStatus('ready');
       }
     }).catch(() => {
