@@ -366,3 +366,34 @@ test('owner-scoped provider dispatch lock is released before a pending HTTP resp
   finish(jsonResponse({ choices: [{ message: { content: 'done' } }] }));
   assert.equal((await result).text, 'done');
 });
+
+
+test('does not fall back to another provider when the shared epoch changes during a request', async () => {
+  let requests = 0;
+  await assert.rejects(() => generateWithModelFallback({
+    task: 'chat',
+    prompt: 'must remain bound to its admitted epoch',
+    ownerUid: 'owner-stale-epoch',
+    configuration: {
+      google: { apiKey: 'google-key', model: 'gemini-test' },
+      openai: { apiKey: 'openai-key', model: 'gpt-test' },
+    },
+    reserveTokens: async (input) => ({
+      reservationId: 'stale-epoch-token', ownerUid: input.ownerUid,
+      day: '2026-12-06', reservedTokens: input.reserveTokens, dailyLimitTokens: input.dailyLimitTokens,
+    }),
+    settleTokens: async () => {},
+    reserveOperation: async () => {},
+    withExecutionLease: async (work) => work(),
+    dispatchWithExecutionLease: async (dispatch) => ({
+      epoch: 4,
+      completion: dispatch(),
+      isCurrent: async () => false,
+    }),
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: 'stale' }] } }] });
+    },
+  }), /cancelled by emergency-stop transition/);
+  assert.equal(requests, 1, 'a stale execution must not fall through to another provider');
+});
