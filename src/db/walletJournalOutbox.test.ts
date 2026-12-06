@@ -209,6 +209,24 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
     [user.id, fencedEventKey, oldClaimToken],
   );
   assert.equal(staleFinalize.rowCount, 0, 'old worker must not finalize a task reclaimed by a newer worker');
+  const staleSideEffectClaim = await pool.query(
+    `SELECT id FROM wallet_journal_outbox
+      WHERE user_id = $1 AND event_key = $2
+        AND status = 'processing' AND claim_token = $3
+      FOR UPDATE`,
+    [user.id, fencedEventKey, oldClaimToken],
+  );
+  assert.equal(staleSideEffectClaim.rowCount, 0,
+    'a superseded worker must fail the claim-lock check before posting a journal side effect');
+  const currentSideEffectClaim = await pool.query(
+    `SELECT id FROM wallet_journal_outbox
+      WHERE user_id = $1 AND event_key = $2
+        AND status = 'processing' AND claim_token = $3
+      FOR UPDATE`,
+    [user.id, fencedEventKey, newClaimToken],
+  );
+  assert.equal(currentSideEffectClaim.rowCount, 1,
+    'the current claim owner must be able to lock the row for journal posting');
   const currentClaim = await pool.query(
     'SELECT status, claim_token FROM wallet_journal_outbox WHERE user_id = $1 AND event_key = $2',
     [user.id, fencedEventKey],
