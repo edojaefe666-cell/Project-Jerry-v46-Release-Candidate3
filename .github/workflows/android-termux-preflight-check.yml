@@ -1,0 +1,44 @@
+name: Jerry Termux Preflight Script Check
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/android-termux-preflight.sh"
+      - "scripts/android-termux-source-smoke.sh"
+      - "src/lib/opportunityScanRequest.ts"
+      - "src/lib/opportunityScanRequest.test.ts"
+      - ".github/workflows/android-termux-preflight-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  shell-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Validate Bash syntax
+        run: |
+          bash -n scripts/android-termux-preflight.sh
+          bash -n scripts/android-termux-source-smoke.sh
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run dependency-free Jerry source test
+        run: bash scripts/android-termux-source-smoke.sh
+
+      - name: Guard against destructive setup commands
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -nE '(^|[;&|[:space:]])(pkg|apt|apt-get|pip|npm|bun)[[:space:]]+install([[:space:]]|$)|rm[[:space:]]+-rf|git[[:space:]]+(reset|clean)[[:space:]]|adb[[:space:]]+start-server' scripts/android-termux-preflight.sh scripts/android-termux-source-smoke.sh; then
+            echo "Unexpected install, destructive, or ADB-start command found."
+            exit 1
+          fi
+          echo "Read-only command guard passed."
