@@ -8,6 +8,7 @@ export interface TaskAdapterRuntimeConfig {
 }
 
 export interface TaskAdapterExecutionContext {
+  ownerUid: string;
   executionId: string;
   task: Pick<AutonomousTask, 'id' | 'title' | 'description' | 'category'>;
   startedAt: string;
