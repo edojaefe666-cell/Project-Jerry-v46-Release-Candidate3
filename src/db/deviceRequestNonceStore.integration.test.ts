@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import express from 'express';
 import { webcrypto } from 'node:crypto';
 import { requireDeviceRequestProof } from '../middleware/deviceRequestAuth.ts';
+import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from '../middleware/approvalDecisionRoute.ts';
 import { canonicalDeviceRequest, sha256Hex } from '../lib/deviceRequestProof.ts';
 
 const execFileAsync = promisify(execFile);
@@ -198,33 +199,23 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
         (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(bytes);
       },
     }));
-    approvalApp.use((req, _res, next) => {
+    const testOwnerAuth: express.RequestHandler = (req, _res, next) => {
       (req as typeof req & { user?: unknown }).user = { uid, email };
       next();
+    };
+    const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
+      deviceProofRequired: true,
+      requireAuth: testOwnerAuth,
+      requireExecutionEnabled: (_req, _res, next) => next(),
+      deviceApprovalRateLimit: (_req, _res, next) => next(),
+      requireDeviceRequestProof,
     });
-    approvalApp.post('/api/security/approvals/:id/decision', requireDeviceRequestProof, async (req, res) => {
-      const decision = (req.body as { decision?: string }).decision;
-      if (decision !== 'approved' && decision !== 'rejected') {
-        res.status(400).json({ error: 'Decision must be approved or rejected.' });
-        return;
-      }
-      try {
-        const decided = await withSharedExecutionLease(() =>
-          decideSharedApproval(req.params.id, decision, uid),
-        );
-        if (!decided) {
-          res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' });
-          return;
-        }
-        res.status(200).json({ approval: decided });
-      } catch (error) {
-        if (/emergency stop is engaged/i.test(error instanceof Error ? error.message : String(error))) {
-          res.status(423).json({ error: 'Jerry emergency stop is engaged. Approval was not changed.' });
-          return;
-        }
-        res.status(503).json({ error: 'Approval decision could not be committed safely.' });
-      }
-    });
+    approvalApp.post('/api/security/approvals/:id/decision', ...approvalDecisionMiddlewares,
+      createApprovalDecisionHandler({
+        deviceProofRequired: true,
+        decide: decideSharedApproval,
+        runWithExecutionLease: (work) => withSharedExecutionLease(() => work()),
+      }));
     const approvalServer = approvalApp.listen(0, '127.0.0.1');
     try {
       await new Promise<void>((resolve, reject) => {
