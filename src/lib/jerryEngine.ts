@@ -194,10 +194,10 @@ export interface AuthoritativeRevenueSummary {
 }
 
 /**
- * Canonical USD revenue projection from the durable transaction state.
- * Only confirmed business-revenue BTC settlements with an authoritative USD
- * valuation contribute. Reorged, rejected, pending, unvalued, and duplicate
- * records are excluded. On-chain tx hashes are the replay identity when present.
+ * Client-side planning helper for historical workspace displays only.
+ * It is not the authoritative realized-revenue source: it does not independently
+ * validate owner approval or posted/reversed journal generations. Financial
+ * actuals must come from the authenticated /api/wallet/realized-revenue endpoint.
  */
 export function calculateAuthoritativeRevenueUsd(
   transactions: WalletTransaction[],
