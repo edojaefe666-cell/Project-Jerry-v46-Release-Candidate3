@@ -118,7 +118,7 @@ class DeviceSigningKeyStore(
             bodySha256,
             timestamp,
             nonce,
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val publicKey = createOrGetPublicKey()
         val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
         val proof = JSONObject()
