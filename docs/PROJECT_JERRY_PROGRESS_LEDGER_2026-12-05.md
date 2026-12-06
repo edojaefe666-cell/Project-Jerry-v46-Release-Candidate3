@@ -1608,3 +1608,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `ca23cb417395cfca746fc9ec507c77f56af0b599` — regression tests
 - Source-level only: no TypeScript tests, build, live Bitcoin lookup, database integration or Android verification executed. No database changed, funds moved, transaction signed/broadcast, deployment or merge.
 - Next: add opt-in PostgreSQL integration coverage that journals generation 0, records its reorg reversal, confirms generation 1 and proves a delayed generation-0 backfill cannot reverse generation 1.
+
+
+## Milestone 117 — delayed backfill across confirmation generations (2026-12-06)
+
+- Added the missing `journalCycle` field to the confirmed-transaction object constructed by `backfillHistoricalWalletJournal`. Previously the SQL query read the current workspace cycle, but the confirmed branch discarded it before calling the live journal writer; a delayed backfill could therefore reuse cycle 0 for a later confirmation.
+- Added an opt-in PostgreSQL integration scenario to the existing disposable-database outbox test: post generation 0, mark it reorged and reverse it, post generation 1 with a new block, persist the current workspace/ledger state, then run historical backfill. Assertions require the newer cycle-1 key to remain posted and the older generation's reversal link to remain present.
+- Test cleanup now removes the fixture workspace before deleting its owner row.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `8633778a1bb7ae87b86e8d32e41a68c4f50f0f85` — preserve cycle in confirmed backfill
+  - `f27b54d4425a8163e6f97e258968be9e3479b0ca` — PostgreSQL regression scenario
+- Source and test code committed; integration test is opt-in and has NOT been executed. Requires `JERRY_JOURNAL_TEST_DATABASE=1` and a disposable PostgreSQL database name containing `test` or `tenant`. No database was connected/changed during this work, no funds moved, no transaction signed/broadcast, deployment or merge.
+- Next: run this test and the TypeScript/build suite once a working disposable PostgreSQL environment and GitHub Actions runner are available; inspect SQL/runtime behavior before marking verified.
