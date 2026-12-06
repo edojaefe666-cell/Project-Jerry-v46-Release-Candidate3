@@ -139,3 +139,31 @@ test('PostgreSQL concurrent retries of one owner request produce one transition 
     await pool.end();
   }
 });
+
+test('each distinct STOP advances the epoch even when already stopped', async () => {
+  const db = fakeDatabase();
+  const connect = async () => db.client as unknown as PoolClient;
+  const first = await applyEmergencyStopRequest({
+    requestId: 'native-stop-epoch-01', action: 'stop', actorUid: 'owner-a', reason: 'Owner emergency stop',
+  }, connect);
+  const second = await applyEmergencyStopRequest({
+    requestId: 'native-stop-epoch-02', action: 'stop', actorUid: 'owner-a', reason: 'Owner emergency stop',
+  }, connect);
+  assert.equal(first.control.stopped, true);
+  assert.equal(second.control.stopped, true);
+  assert.equal(second.control.epoch, first.control.epoch + 1);
+});
+
+test('RESUME is rejected when shared execution is already running', async () => {
+  const db = fakeDatabase();
+  const connect = async () => db.client as unknown as PoolClient;
+  await applyEmergencyStopRequest({
+    requestId: 'native-stop-running-1', action: 'resume', actorUid: 'owner-a', reason: 'Owner approved resume',
+  }, connect);
+  let callbacks = 0;
+  await assert.rejects(applyEmergencyStopRequest({
+    requestId: 'native-resume-running-1', action: 'resume', actorUid: 'owner-a',
+    reason: 'Owner approved duplicate resume', beforeResumeCommit: () => { callbacks += 1; },
+  }, connect), /already running/);
+  assert.equal(callbacks, 0);
+});
