@@ -1667,3 +1667,23 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection after commit confirmed the UI consumes the authenticated endpoint and renders both generation categories. The endpoint itself is a direct authenticated serialization route; no separate HTTP route test harness was found in the inspected application structure, so no endpoint-level test was added in this milestone.
 - No test suite, typecheck, build, browser session, PostgreSQL integration, Android build/device test, financial backfill, wallet operation, signing, broadcast, deployment or merge was performed. PR #52 remains open/draft/unmerged; its base is `feature/android-keystore-device-signing-v2`.
 - Next: review the wallet dashboard's data-loading lifecycle and error/retry behavior, then inspect the complete PR diff for unintended scope before selecting the next safe source-only improvement.
+
+## Milestone 122 — generation-bound native STOP/RESUME recovery (2026-12-06)
+
+- Audited native STOP/RESUME synchronization after Milestone 121. Existing UI blocked resume while a pending STOP request was recorded, but did not bind the recorded server confirmation to the exact local emergency-stop sequence. A lost pending-sync marker after process recreation could therefore leave insufficient evidence about whether the current local STOP generation had reached the server.
+- Added `EmergencyStopResumePolicy`: resume eligibility requires a positive, non-exhausted local STOP sequence exactly equal to the persisted server-confirmed sequence, and no interrupted-resume marker.
+- On successful server STOP synchronization, MainActivity atomically clears pending retry metadata and stores the exact confirmed local sequence. New STOP requests persist their local sequence.
+- Before sending a server RESUME, MainActivity now requires the matching confirmation and durably commits a `resume_pending` marker. If confirmation is missing/stale or an earlier resume was interrupted, Jerry remains locally stopped and first re-synchronizes the shared STOP. The interrupted-resume marker is preserved until that STOP is actually confirmed.
+- After successful server RESUME, the local emergency-stop controller is released; its sequence advances, so the previous server-confirmed STOP generation cannot authorize another resume. A failed server resume leaves the durable interrupted-resume marker, forcing STOP reconciliation before another attempt.
+- Added four JVM policy tests for matching sequence, missing/stale confirmation, interrupted resume, and zero/exhausted sequence. Test source is committed but not executed.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `1d7d2b6278aec53a28a30a884a938c1ada0b2a16` — policy
+  - `f132cdd3b4e091fe278798a560bc0165d416de39` — initial tests
+  - `4249dab61fd3262f4a12b9c9e7a672f66224212e` — MainActivity sequence-bound STOP confirmation and resume recovery
+  - `ada1f498a9b3a661c9acbaf3a97af4e204ee6b48` — policy import
+  - `bff3fb03d8127f260d757a855eea6b24630c8e50` — preserve interrupted-resume marker until STOP confirmation
+  - `46888134d1fdff071cb9d33e113dbc93825f3377` — fail closed at exhausted generation counter
+  - `1edb3305754766d8bbc8ac9f6babfdf1b4acac0a` — exhausted-generation regression test
+- Repository hygiene correction: an intermediate contents-API write omitted the feature-branch argument and briefly added a duplicate MainActivity file on the default branch (commit `852b88a97c62f3be9f918f4a5ec7cd84d28efa01`). This was immediately removed in commit `812217c92e679c90bd91f988fae53e9a3bad72ff`. The intended changes are now on the feature branch; no merge, release or deployment occurred.
+- Source review only. No Android/Kotlin tests, Gradle build, APK build, emulator/device run, backend integration or server request was executed. PR #52 remains open/draft/unmerged.
+- Next: inspect native STOP/RESUME event delivery and retry callback behavior for duplicate or lost WebView bridge events, then re-check the full PR state and CI runner provisioning.
