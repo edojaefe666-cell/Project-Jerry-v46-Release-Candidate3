@@ -42,7 +42,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   const completedAt = new Date().toISOString();
   const audit = auditResearchSources(query, research.sources, completedAt);
   const output = renderResearchArtifact(input.task.title, research, audit);
-  const artifactPayload = JSON.stringify({ schemaVersion: 1, sources: research.sources, audit });
+  const artifactPayload = JSON.stringify({ schemaVersion: 1, sources: research.sources, audit, provenance: audit.provenance });
   if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -71,7 +71,7 @@ function renderResearchArtifact(title: string, research: LiveResearchResult, aud
       `- Source ${index + 1}: ${item.host} — ${item.status}; query overlap ${item.queryTermOverlap}; age days ${item.ageDays ?? 'unknown'}`,
       ...item.warnings.map((warning) => `  - Warning: ${warning}`),
     ]),
-    '', '## Sources', '',
+    '', '## Provenance assessment',\n    audit.provenance.summary,\n    ...audit.provenance.sources.map((source, index) => `- Source ${index + 1}: ${source.status}; SHA-256 ${source.contentSha256}; date ${source.publishedDateIso ?? 'unknown'}`),\n    `- Conflicting source groups: ${audit.provenance.conflicts.length}`,\n    '', '## Sources', '',
   ];
   for (const [index, source] of research.sources.entries()) {
     lines.push(`### ${index + 1}. ${source.title}`, `- URL: ${source.url}`,
