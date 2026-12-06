@@ -1889,3 +1889,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `15c4c01af03a3d641097761850aab410f43ea8ef` — add regression tests
   - `72f844bb1430ee32fb26c048b2e6db683d22d082` — queue shared STOP during interrupted-resume startup recovery
 - PR #52 remains open, draft and unmerged. Source and tests authored only. No JVM/Gradle test, Kotlin compile, APK build, emulator or physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 136 — reassert shared STOP after uncertain RESUME (2026-12-06)
+
+- Extended the RESUME failure-path audit. A rejected/uncertain server RESUME, unavailable owner-auth token, or native worker-thread launch failure previously left the phone locally stopped but could leave the shared server state dependent on the reason for failure.
+- Each of those failure paths now creates a fresh durable native STOP request through the existing owner-authenticated synchronization flow. The local STOP remains engaged, the interrupted-resume marker remains until shared STOP confirmation, and the standard retry/backoff path handles unavailable network/authentication.
+- Successful RESUME behavior is unchanged; failures never release the local controller. Existing release/marker-cleanup failures already re-engaged shared STOP and remain covered by that path.
+- Commit on `feature/android-independent-emergency-stop`: `a64e4e25980f7a8e6eab0ed0dd3084ce5ba44b4a` — reassert shared STOP after uncertain resume.
+- PR #52 remains draft/open/unmerged. Source-only change; no Kotlin/JVM/Gradle test, compile, APK, emulator/device, live backend request, deployment or merge was performed.
