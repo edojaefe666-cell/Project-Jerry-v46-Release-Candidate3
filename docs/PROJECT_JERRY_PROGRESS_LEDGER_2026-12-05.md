@@ -2154,3 +2154,5 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Added Android instrumentation source test covering fixed body, raw-body digest, and ECDSA signature verification.
 - Scope remains the single fixed read-only probe. No arbitrary method/path/body signing, no mutation endpoint, no general API-client interception, no web/desktop proof client and no sensitive route rollout.
 - Source inspection only. Kotlin/Android instrumentation, TypeScript tests, typecheck, lint, build, HTTP integration, APK, emulator and physical-device verification were not run. No merge, migration or deployment.
+
+- Follow-up source review corrected the instrumentation verifier to use the exact newline canonical delimiter and added a fail-closed test asserting the body signer does not create a missing enrollment key.
