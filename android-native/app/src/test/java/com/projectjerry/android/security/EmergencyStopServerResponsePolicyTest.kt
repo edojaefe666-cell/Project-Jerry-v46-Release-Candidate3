@@ -37,3 +37,11 @@ class EmergencyStopServerResponsePolicyTest {
         assertFalse(confirmsEmergencyStopServerState("unknown", 200, true, true))
     }
 }
+
+
+    @Test fun acceptsOnlyTheMatchingNativeRequestId() {
+        assertTrue(matchesEmergencyStopRequestId("native-stop-0001", "native-stop-0001"))
+        assertFalse(matchesEmergencyStopRequestId("native-stop-0001", null))
+        assertFalse(matchesEmergencyStopRequestId("native-stop-0001", "native-stop-0002"))
+        assertFalse(matchesEmergencyStopRequestId("bad id", "bad id"))
+    }
