@@ -209,7 +209,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       }
       return { uid, email } as never;
     }, { ownerUid: uid, requireOwner: true });
-    const approvalFetch = (url: string, init: RequestInit = {}) => approvalFetch(url, {
+    const approvalFetch = (url: string, init: RequestInit = {}) => fetch(url, {
       ...init,
       headers: {
         ...(init.headers as Record<string, string> | undefined),
