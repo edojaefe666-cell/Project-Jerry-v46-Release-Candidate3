@@ -2156,3 +2156,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. Kotlin/Android instrumentation, TypeScript tests, typecheck, lint, build, HTTP integration, APK, emulator and physical-device verification were not run. No merge, migration or deployment.
 
 - Follow-up source review corrected the instrumentation verifier to use the exact newline canonical delimiter and added a fail-closed test asserting the body signer does not create a missing enrollment key.
+
+
+## Milestone 160 — signed-body authorization middleware verification (2026-12-06)
+
+- Refactored `requireDeviceRequestProof` into `createDeviceRequestProofMiddleware(dependencies)`; production remains wired to the real active-key lookup, ECDSA verifier, PostgreSQL transactional nonce consumer and SHA-256 helper. Tests can now exercise the complete middleware decision path without connecting to production services.
+- Expanded `src/middleware/deviceRequestAuth.test.ts` with real P-256 WebCrypto key generation and signed proof construction. Cases cover valid signature + exact captured JSON body + fresh nonce; changed body bytes and altered whitespace; missing/malformed proof and Firebase identity; query-string rejection and explicit route allowlist; inactive/revoked device before nonce consumption; revocation between key lookup and nonce consume; replayed nonce; simulated concurrent same-nonce requests; database failure; missing raw-body capture; and payloads over 1 MiB.
+- The concurrent nonce test uses a deterministic in-memory fake. It does not replace a PostgreSQL concurrency/integration test. Production row-lock + unique-index behaviour remains source-inspected only.
+- Test file is already registered in `package.json`; no package script change required.
+- Verification: source inspection only. Node test suite, TypeScript, lint, build, PostgreSQL integration, HTTP server integration, Android instrumentation, APK, emulator and physical-device tests were not run. No migration, merge or deployment.
