@@ -2132,3 +2132,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Existing signature verifier and current two-route allowlist were not broadened. No claim of general device-bound API enforcement.
 - Important integration gaps remain: Express raw-body capture, generic server middleware, Android native bridge signing and sending identical request bytes, web/desktop enrollment/signing or scoped session alternative, and high-impact route enforcement.
 - Verification: source files and test cases added only. No test runner, typecheck, lint, build, Android compile, APK, emulator, backend or physical-device test was run. No migration, merge or deployment.
+
+
+## Milestone 158 — server-side raw-body verification pilot (2026-12-06)
+
+- Updated the global Express JSON parser with a `verify` hook that preserves the exact request bytes as `req.rawBody` before JSON parsing.
+- Extended `requireDeviceRequestProof` to hash captured raw bytes, enforce a 1 MiB cap, require captured `application/json` bytes for signed POST requests, reject bodies on the existing GET/DELETE pilots, and retain the active-device lookup, ECDSA verification and durable nonce consumption.
+- Added one read-only signed JSON pilot endpoint: `POST /api/security/device-request-body-check`. It accepts only the expected probe marker and returns the captured byte count and SHA-256 digest; it performs no mutation.
+- Expanded the explicit route allowlist and middleware route-policy test for this pilot. Existing GET session-check and DELETE revocation routes remain enabled.
+- This does not yet provide a general API signing bridge: Android cannot yet sign arbitrary request body bytes and submit the same bytes through the API client; web/desktop integration and high-impact route enforcement remain outstanding.
+- No endpoint beyond the dedicated read-only probe was newly protected. No DB migration or deployment.
+- Verification: source review only. Tests, typecheck, lint, build, HTTP integration, Android compile/APK/emulator/device test were not run.
