@@ -484,3 +484,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Do not classify source changes as passed or failed by these runs. No checkout, install, TypeScript, Gradle, Kotlin test, APK, emulator or Termux execution occurred in these CI jobs.
 
 **Current continuation point:** native stop-sync code and tests are committed but unverified. The immediate external blocker is GitHub Actions job execution; no further source changes can substitute for a real runner-backed build.
+
+## 29. Native backend response policy tests and live branch reconciliation — 2026-12-06 (WAT)
+
+- [x] Reconciled PR #52 against the actual GitHub branch ref and PR head. The live source-of-truth head is now `cb94f4033dc351687bdebf418c160f0866a7cec8`; PR #52 points to the same commit. Intermediate update commit SHAs were not all on the live branch; future work is verified against the branch ref after each write.
+- [x] Confirmed the backend endpoint in `server.ts`: `POST /api/security/emergency-stop` requires Firebase authentication, validates `action`, 5–1000 character reason, and exact `RESUME_JERRY_EXECUTION` confirmation for resume. Its success payload contains `sharedControl.stopped` and `executionBlocked`, matching the native client's response contract.
+- [x] Extracted strict native response acceptance into `EmergencyStopServerResponsePolicy.kt`. It accepts STOP only for 2xx + `sharedControl.stopped=true` + `executionBlocked=true`; RESUME only for 2xx + both false. Missing, malformed, contradictory and non-2xx responses fail closed.
+- [x] Added `EmergencyStopServerResponsePolicyTest.kt` for confirmed STOP, confirmed RESUME, mismatches, absent Boolean fields, non-2xx and invalid actions. Updated `MainActivity.kt` to use the tested policy and documented the behavior in `android-native/EMERGENCY_STOP.md`.
+- [ ] The new JVM tests have not run. The most recent Android/CI attempts still show failed jobs with `steps=null`; job-log retrieval returns a missing log blob. No Gradle, TypeScript, APK, emulator or device verification is claimed.
+- [ ] The workflow's `JERRY_BACKEND_ORIGIN` currently falls back to `https://jerry-backend.invalid` when the repository variable is absent. This is intentionally non-routable and fails closed at runtime, but a real Cloudflare/backend HTTPS origin must be configured before a phone build can synchronize server STOP/RESUME.
+- [ ] Retry is app-process based (network availability, page completion and bounded Handler retry), not guaranteed background work. WorkManager and process-death/offline integration tests remain outstanding.
+
+**Current continuation point:** native STOP/RESUME uses a native-owned authenticated HTTPS request and only accepts explicit shared-control state from the backend. URL and response policies now have focused source tests, but neither has been executed. PR #52 remains draft/unmerged; no live deployment or physical Android 10 installation is claimed.
