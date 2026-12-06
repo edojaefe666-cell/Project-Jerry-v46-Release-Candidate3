@@ -426,7 +426,9 @@ export default function App() {
       return 'This execution adapter currently supports read-only research tasks only. No task was dispatched.';
     }
     try {
-      const stableKey = `jerry-ui-task-${target.id}`;
+      const stableKey = target.idempotencyKey.startsWith('jerry-ui-task-')
+        ? target.idempotencyKey
+        : `jerry-ui-task-${target.idempotencyKey}`;
       const createResponse = await apiFetch('/api/jerry/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
