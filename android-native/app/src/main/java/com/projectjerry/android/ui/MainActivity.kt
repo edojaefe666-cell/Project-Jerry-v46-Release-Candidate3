@@ -195,6 +195,50 @@ class MainActivity : AppCompatActivity() {
                     )
                     true
                 }
+                "signDeviceRevocation" -> {
+                    emergencyStopController.requireExecutionAllowed()
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val registrationId = message.optString("registrationId")
+                    AlertDialog.Builder(this)
+                        .setTitle("Revoke this Jerry device?")
+                        .setMessage(
+                            "This will block future device-bound requests from registration " +
+                                registrationId + ". The device must be enrolled and approved again to regain access."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Device revocation was cancelled.").toString()
+                            )
+                        }
+                        .setPositiveButton("Revoke device") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                emergencyStopController.requireExecutionAllowed()
+                                val result = deviceSigningKeyStore.signDeviceRevocation(ownerUid, deviceId, registrationId)
+                                emergencyStopController.requireExecutionAllowed()
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                        .put("proofHeader", result.getString("proofHeader")).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Device revocation signing failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Device revocation was cancelled.").toString()
+                            )
+                        }
+                        .show()
+                    true
+                }
                 "signDeviceApprovalChallenge" -> {
                     emergencyStopController.requireExecutionAllowed()
                     val challenge = message.optJSONObject("challenge")
