@@ -584,3 +584,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] The failure pattern is consistent with the previously observed hosted-runner provisioning problem, but still does not establish whether the account-level cause is Actions minutes, billing, concurrency, storage, or a GitHub service issue.
 - [ ] No source-level verification is claimed. The new code remains uncompiled and untested.
 - [x] PR #52 remains draft/open/unmerged at head `e224093834cce0664d587bee7cc875e281e7b04e`.
+
+
+## 37. Private storage upload now participates in emergency-stop fencing — 2026-12-06
+
+- [x] Reviewed all remaining `fetch()` sites in `server.ts` against shared execution leases. The private object upload route previously performed a remote PUT without a shared STOP admission/epoch check.
+- [x] Updated `POST /api/storage/upload`: the S3-compatible PUT is dispatched under `dispatchWithSharedExecutionLease`, then awaited without holding the global STOP-row lock.
+- [x] After the PUT succeeds, the handler records the object key for compensation and checks the admitted epoch. If STOP/epoch changes during the upload, it does not register metadata and attempts an idempotent cleanup DELETE.
+- [x] Metadata registration is performed under a separate shared lease; metadata persistence and the success response are linearized inside that lease. The cleanup marker is cleared only after metadata is durable, preventing a post-commit release error from deleting an object whose metadata has already been committed.
+- [x] Cancellation returns HTTP 423 after attempting compensation. Cleanup remains best-effort; if the storage provider is unavailable, an orphaned unregistered object may require later owner-reviewed cleanup.
+- [x] Kept the private object deletion route's DELETE + metadata removal in one critical section. It remains intentionally serialized against STOP because the external DELETE is irreversible and there is no rollback for a successfully deleted object.
+- [ ] No TypeScript compile, Node tests, storage integration test, PostgreSQL integration, Android build, APK, emulator or physical-device test has run. The latest GitHub Actions runs observed for head `e224093` still failed before steps; the later storage commits have no confirmed runner-backed result yet.
+- [x] No PR merged, no deployment, no wallet operation, and no funds moved.
+
+**PR #52 storage-fencing commits:** `cc68b5a` (dispatch/compensation), `07a25e0` (423 cancellation response), `36839ac` (linearized metadata response), `4a03385` (preserve committed object and avoid duplicate response). Current PR head at this ledger update: `4a0338535839461c75a2f7b9f7917b50d2115fbb`.
