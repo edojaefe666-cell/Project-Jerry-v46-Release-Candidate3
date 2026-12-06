@@ -38,7 +38,7 @@ interface TasksRecoveryProps {
     expectedRevenueUsd?: number;
     backgroundEligible: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
-  onRecoverInterrupted: () => number;
+  onRecoverInterrupted: () => Promise<number>;
   onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => Promise<void>;
   onExecuteTaskForIncome: (taskId: string, expectedRevenueUsd: number, approvalId?: string) => Promise<string>;
   onFetchVerifiedTaskResult: (taskId: string) => Promise<VerifiedTaskResult>;
@@ -124,7 +124,7 @@ export function TasksRecovery({
     }
   };
 
-  const interruptedCount = tasks.filter((t) => t.status === 'interrupted').length;
+  const runningCount = tasks.filter((t) => t.status === 'running').length;
   const filteredTasks = filter === 'all' ? tasks : tasks.filter((t) => t.status === filter);
   const totalTaskRevenue = tasks.reduce((sum, t) => sum + (t.realizedRevenueUsd ?? 0), 0);
 
@@ -152,13 +152,17 @@ export function TasksRecovery({
     setApprovalId('');
   };
 
-  const handleResumeAll = () => {
-    const recovered = onRecoverInterrupted();
-    setFeedback(
-      recovered > 0
-        ? `Resumed ${recovered} interrupted task${recovered === 1 ? '' : 's'} cleanly from saved checkpoints without duplicate actions.`
-        : 'No interrupted tasks needed recovery.'
-    );
+  const handleResumeAll = async () => {
+    try {
+      const recovered = await onRecoverInterrupted();
+      setFeedback(
+        recovered > 0
+          ? `Reconciled ${recovered} stale server execution${recovered === 1 ? '' : 's'}; review their durable task status before retrying.`
+          : 'No stale server executions needed reconciliation.'
+      );
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Server task reconciliation was not confirmed.');
+    }
   };
 
   const handleTaskStatusChange = async (taskId: string, status: TaskExecutionStatus, checkpoint: string, successMessage: string) => {
@@ -239,11 +243,11 @@ export function TasksRecovery({
         </div>
         <button
           type="button"
-          onClick={handleResumeAll}
+          onClick={() => void handleResumeAll()}
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <RefreshCw className="w-4 h-4" />
-          Resume Interrupted Tasks ({interruptedCount})
+          Reconcile Stale Executions ({runningCount})
         </button>
       </section>
 
