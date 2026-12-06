@@ -765,3 +765,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Added tests for missing allowlist and unregistered adapter rejection.
 - Commits on PR #52 branch: allowlist gate `378150673e8372db9a703ab9ee54e7d01a553004`; DB configuration enforcement `b1a3b8365bef24ded53f55c5051afe7ad25925ba`; allowlist tests `7c66f6a658490e2210bc9106946154bd64f63595` and `d0e9068112c5a4e6f5a13cabf2b17744ef79da16`.
 - This is source-reviewed only. No real adapter exists; no receipt can be accepted in current configuration; execution endpoint remains fail-closed. Automated tests/typecheck/DB/CI remain unrun.
+
+## 55. First restricted task adapter and execution route wired (2026-12-06)
+
+- Added src/lib/taskResearchAdapter.ts: read-only Tavily search, restricted to research tasks. It produces a bounded Markdown research brief with source URLs, provider snippets, publication dates where present, and warnings that results require primary-source verification. It cannot send messages, change accounts, spend money, execute code, or make financial commitments.
+- Added src/lib/taskAdapterRegistry.ts: allowlist-only registry. Research execution requires JERRY_TASK_ADAPTER_IDS to include jerry.research, TAVILY_API_KEY, and JERRY_TASK_EVIDENCE_SECRET of at least 32 characters. Unsupported categories fail closed.
+- Replaced the previous 501-only POST /api/jerry/execute-task response with a restricted research-only flow: validate request, durably start the owner-scoped task, consume any required fresh approval in the DB transaction, dispatch under the shared execution lease, await the provider outside the lock, reject results if the emergency-stop epoch changed, then persist completion only after signed evidence validation.
+- Extended startTaskExecution with an optional allowed-category guard evaluated inside the same DB transaction before task state changes. The route passes only ['research'].
+- Adapter reports projected revenue as zero and does not write realized revenue. Provider summaries are not represented as verified facts.
+- Added taskResearchAdapter and taskAdapterRegistry tests; added both plus prior task policy/evidence suites to the standard npm test script.
+- Commits: adapter dee49c79f48157412557adc3cb37b3a275bb2f2a; tests a6f5a68fd615d9c0fe018085db7e846825fa1117; registry 04ebe58a18ad1c76f51e52945bd09513f878ce70; registry tests 906bd984a0c68ad44dab75a22471dfd38ce642df; route 6ea158e80ddb4560417ccc6049c3956f96b851ea; category guard 8dbd34643601c09d82baf6c3ffa462ae92087766; route allowlist argument 41e4267ec34fc7491d3885b3a70f06a25a389179; test script aee7a77bd48554f1fa028b2c2b1a218edbca01eb.
+- Source files and route were re-fetched from GitHub. PR #52 remains open/unmerged. Automated tests, TypeScript check, live Tavily request, DB integration, CI, and Android phone testing have NOT run.
+- Runtime remains disabled unless all three server settings are configured. No credentials were added, no deployment occurred, and no live research request was made from this session.
+- Residual limitation: provider snippets are not independently verified facts. If a provider call fails after durable start, the task remains running until stale-execution recovery marks it interrupted; retry requires reconciliation rather than blind duplicate dispatch.
