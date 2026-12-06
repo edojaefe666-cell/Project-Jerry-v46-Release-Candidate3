@@ -2108,3 +2108,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] The final active device cannot be revoked through this route. A separately designed owner recovery/rotation process is still required for lost-device scenarios where no other active device remains.
 - [!] No tests, TypeScript build, Android compilation, instrumentation, database migration or emulator/device execution performed. Termux Bun remains unavailable and previous hosted Actions failures occurred before steps. Changes are source-reviewed only.
 - [x] PR #52 remains open/draft/unmerged; no deployment or production action performed.
+
+
+## Milestone 156 — device-bound authorization coverage audit (2026-12-06)
+
+- Reviewed PR #52 current feature head `7304ff07dcaf7e9cdc5a33a5e5443df400515936`, server route registration, Firebase auth middleware, device proof middleware, device registration store, nonce store and API client.
+- Confirmed Firebase authentication calls Firebase Admin `verifyIdToken(token, true)`; production additionally pins the configured `JERRY_OWNER_UID`.
+- Confirmed device-bound request proof is currently enforced only on `GET /api/security/device-session-check` and `DELETE /api/devices/:registrationId/revoke`. Both require an active enrolled device key and one-time PostgreSQL nonce.
+- Confirmed revocation is owner-scoped, requires a different active device, serializes active-device changes, refuses revocation of the final active recovery device and deletes the target device's outstanding nonces.
+- Critical finding: revoking a device registration does not itself invalidate Firebase tokens. Other Firebase-only API routes remain accessible to a still-valid Firebase session, including sensitive wallet, security, storage, workspace and task routes. Their other approval/STOP controls remain separate safeguards.
+- Added `docs/DEVICE_BOUND_AUTHORIZATION_AUDIT_MILESTONE_156.md` to PR #52. It records route families, current boundaries and a safe phased rollout.
+- No route middleware was broadened in this milestone: the current request-proof protocol is restricted to fixed bodyless endpoints, and global enforcement would break browser/desktop clients or risk owner lockout. General method/path/raw-body signing plus client recovery must be implemented before selected high-impact routes are enforced.
+- Verification: source inspection only. No migration, tests, typecheck, lint, Android compile, APK, emulator, backend or physical-device test was run. No merge or deployment.
+- PR #52 remains open, draft and unmerged. Its mergeability currently reports false; investigate base-branch conflicts/checks before any future merge consideration.
+- PR #54 remains open, unmerged and currently reports mergeable=false.
