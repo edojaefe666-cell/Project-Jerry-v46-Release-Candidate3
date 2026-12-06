@@ -178,12 +178,12 @@ export function OverviewHub({
               ${portfolio.totalBalanceUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-              Invested ${portfolio.investedPrincipalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Saved Reserve ${portfolio.savedProfitReserveUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              Wallet assets ${portfolio.investedPrincipalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Saved Reserve ${portfolio.savedProfitReserveUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
           </div>
 
           <div>
-            <p className="text-xs font-medium text-slate-500">Projected Projected Monthly Net Profit</p>
+            <p className="text-xs font-medium text-slate-500">Projected Monthly Net Profit</p>
             <p className="text-2xl font-semibold text-emerald-700 font-mono tabular-nums mt-1">
               ${portfolio.monthlyNetProfitUsd.toLocaleString()}
             </p>
