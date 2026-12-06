@@ -424,3 +424,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Add tests for online STOP, offline STOP + reconnect, token refresh/expiry, app process death/restart, repeated stop delivery, stale acknowledgement, server outage, explicit online RESUME, and interrupted resume persistence.
 
 **Current continuation point:** native STOP now has a durable, authenticated, retryable-in-app path to Jerry's existing shared backend stop endpoint; native RESUME waits for the matching server response before releasing the local latch. This is implementation committed on the existing PR #52 branch only. Background retry, end-to-end tests, CI runner execution, APK build and physical Android 10 verification remain outstanding.
+
+## 27. Stop-time network allowlist correction and focused tests — 2026-12-06 (WAT)
+
+- [x] During review, caught an integration blocker before claiming completion: the existing native WebView interceptor returned HTTP 503 for every non-local request while STOPPED, which would also block the very Firebase-authenticated stop-sync POST.
+- [x] Corrected the interceptor to retain the default deny behavior while allowing exactly one exception: HTTPS POST to `/api/security/emergency-stop` on the exact configured backend origin. Other hosts, lookalike hosts, methods, paths, ports, HTTP URLs, query strings, fragments and user-info are rejected.
+- [x] Added Gradle `BuildConfig.BACKEND_ORIGIN`, validated as a clean HTTPS origin, and passed `JERRY_BACKEND_ORIGIN` into the native Gradle build workflow so the WebView exception and Vite API client use the same configured origin. Empty/placeholder configuration does not authorize a live backend request.
+- [x] Added pure Kotlin allowlist policy and `EmergencyStopSyncUrlPolicyTest` with coverage for the endpoint, host lookalikes, wrong method/path, HTTP, query/fragment/user-info and port mismatch.
+- [x] Updated the emergency-stop design document to explain the single endpoint exception and the fact that tests remain source-only until CI runs.
+- [ ] The Android Native Verification run #47594935111 and Jerry CI run #47594935033 for the code/workflow commit still failed before any job steps (`steps=null`). The new Kotlin tests have not executed; Gradle configuration has not been parsed by a runner.
+- [ ] End-to-end test the exact built APK with the configured backend origin to prove STOP can post the one allowed endpoint while all other remote requests stay blocked. Verify Firebase owner auth, offline retry, and owner-confirmed server/local RESUME ordering.
+
+**Current continuation point:** native stop synchronization now has a narrowly scoped WebView network exception for the owner-authenticated stop endpoint, rather than accidentally blocking its own synchronization request. This is a code-level correction with focused unit tests added but not run. No APK build, emulator, or physical Android 10 verification is claimed.
