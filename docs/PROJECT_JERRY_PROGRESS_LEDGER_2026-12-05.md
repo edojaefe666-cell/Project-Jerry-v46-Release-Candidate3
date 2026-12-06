@@ -1141,3 +1141,5 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - This reduces stale-evidence approval risk but cannot eliminate a chain reorganisation occurring after the finality refresh and before/after database commit. The independent reconciliation/reversal path remains required. No transaction or payment was initiated.
 - Source inspection only. No tests, typecheck, build, DB integration, live Blockstream request or Android verification has run. The latest Android workflow is queued; no passing result is claimed. PR #52 remains draft/open/unmerged.
 - Next: verify the finality approval flow with mocked HTTP/DB integration tests and then design timestamped BTC/USD valuation using a documented trusted source. Do not credit Profit Reserve until the owner approves a reserve-allocation policy.
+
+- Follow-up hardening: transport/dispatch exceptions during the finality refresh now preserve the emergency-stop response (HTTP 423) instead of being mislabeled as provider unavailability (HTTP 503). Commit: `c49395436fc33b97ec16f9852e5179bf3ef0c8bd`.
