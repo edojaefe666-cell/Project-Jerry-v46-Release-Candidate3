@@ -740,3 +740,10 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Existing `POST /api/approvals/:id/decision` resolves the approval and moves an approved task to `queued` or a rejected task to `rejected`; the durable execution start helper still independently consumes a fresh unused approval inside its DB transaction.
 - Follow-up source commit on PR #52 branch: `9958eaff79be52ef17dcecbbf937631ed9b877d7`.
 - Tests, typecheck, database integration, CI and Android verification remain unrun. This remains task intake/approval plumbing only; the execution endpoint is still fail-closed pending a real adapter.
+
+## 52. Task-intake idempotency payload binding (2026-12-06)
+
+- Final route review found that a fixed command name would allow the same idempotency key reused with a changed task brief to replay the prior result without detecting the changed payload.
+- Updated the idempotency command identity to include a SHA-256 fingerprint of the normalized parsed task input. Reusing a key for the same request replays; reusing it for a different request hits the existing command-mismatch guard.
+- Commit on PR #52 branch: `c5ebdbc0ea8d875767d0b872dbbde15f5fd00a10`.
+- This is source-reviewed only; tests and typecheck remain unrun.
