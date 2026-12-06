@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { assessClaimsAgainstSources, assessSourceIndependence, extractClaimCandidates } from './claimEvidenceAssessment.ts';
+
+test('extracts bounded deduplicated factual sentence candidates from source snippets', () => {
+  const claims = extractClaimCandidates([
+    { url: 'https://alpha.example/report', content: 'Solar capacity increased by 12 percent during the reporting year. The report also describes investment in storage projects.' },
+    { url: 'https://beta.example/news', content: 'Solar capacity increased by 12 percent during the reporting year.' },
+  ]);
+  assert.equal(claims.length, 2);
+  assert.equal(claims[0].originSourceHost, 'alpha.example');
+  assert.match(claims[0].id, /^claim-0-/);
+});
+
+test('assesses individual claims against matching passages without asserting truth', () => {
+  const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'Solar capacity increased by 12 percent during the reporting year.' }]);
+  const results = assessClaimsAgainstSources(claims, [{
+    url: 'https://primary.example/report', host: 'primary.example',
+    text: 'Solar capacity increased by 12 percent during the reporting year. Wind capacity remained steady during this period.',
+  }]);
+  assert.equal(results[0].status, 'text_overlap_only');
+  assert.match(results[0].evidence[0].passage ?? '', /12 percent/);
+  assert.match(results[0].caveat, /does not entail/);
+});
+
+test('flags numeric and polarity mismatches as potential conflicts for review', () => {
+  const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'Solar capacity increased by 12 percent during the reporting year.' }]);
+  const numeric = assessClaimsAgainstSources(claims, [{
+    url: 'https://primary.example/report', host: 'primary.example',
+    text: 'Solar capacity increased by 18 percent during the reporting year.',
+  }]);
+  assert.equal(numeric[0].status, 'potential_conflict');
+  const negativeClaims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'Solar capacity did not increase by 12 percent during the reporting year.' }]);
+  const polarity = assessClaimsAgainstSources(negativeClaims, [{
+    url: 'https://primary.example/report', host: 'primary.example',
+    text: 'Solar capacity increased by 12 percent during the reporting year.',
+  }]);
+  assert.equal(polarity[0].status, 'potential_conflict');
+});
+
+test('does not treat absence of a lexical match as proof a claim is false', () => {
+  const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'Quantum computing investment reached 5 billion dollars during the reporting year.' }]);
+  const results = assessClaimsAgainstSources(claims, [{
+    url: 'https://primary.example/report', host: 'primary.example',
+    text: 'Agricultural productivity and regional soil management were the main subjects of this annual report.',
+  }]);
+  assert.equal(results[0].status, 'no_matching_passage');
+  assert.match(results[0].caveat, /does not disprove/);
+});
+
+test('source independence remains unknown despite multiple hosts and flags shared domains or duplicate text', () => {
+  const result = assessSourceIndependence([
+    { url: 'https://news.example.com/a', text: 'The same syndicated report content appears across both news websites today.' },
+    { url: 'https://www.example.com/b', text: 'The same syndicated report content appears across both news websites today.' },
+    { url: 'https://independent.test/c', text: 'A separate report discusses unrelated regional economic and market developments.' },
+  ]);
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.distinctHostCount, 3);
+  assert.equal(result.sharedHostGroups.length, 1);
+  assert.equal(result.duplicateContentGroups.length, 1);
+});
