@@ -757,3 +757,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Commits on PR #52 branch: receipt policy `3e58ecf82b8bbd6b24655806384b311c7c07e267`; tests `6d358e880b78a1cb905780d02e7ad78297005ed1`; DB completion gate `8824bba339765c6bfc12f2bc8e70075e00d1d9cc`.
 - Important limitation: a valid HMAC receipt proves it was produced by code holding the server-side evidence secret; it does not, by itself, prove an external side effect happened. The future adapter must verify the operation and artifact before signing. No adapter is configured, no endpoint can currently submit a completion receipt, and `/api/jerry/execute-task` remains fail-closed.
 - Automated tests, TypeScript, database integration, CI and Android verification remain unrun.
+
+## 54. Task evidence receipts now require an explicit adapter allowlist (2026-12-06)
+
+- Tightened receipt verification: even a correctly HMAC-signed receipt is rejected unless its adapter ID is explicitly listed in `JERRY_TASK_ADAPTER_IDS`.
+- The database completion gate parses this server-side setting and fails closed when absent/empty. No adapter IDs are currently configured, so task completion remains unavailable until a reviewed adapter is implemented and explicitly registered.
+- Added tests for missing allowlist and unregistered adapter rejection.
+- Commits on PR #52 branch: allowlist gate `378150673e8372db9a703ab9ee54e7d01a553004`; DB configuration enforcement `b1a3b8365bef24ded53f55c5051afe7ad25925ba`; allowlist tests `7c66f6a658490e2210bc9106946154bd64f63595` and `d0e9068112c5a4e6f5a13cabf2b17744ef79da16`.
+- This is source-reviewed only. No real adapter exists; no receipt can be accepted in current configuration; execution endpoint remains fail-closed. Automated tests/typecheck/DB/CI remain unrun.
