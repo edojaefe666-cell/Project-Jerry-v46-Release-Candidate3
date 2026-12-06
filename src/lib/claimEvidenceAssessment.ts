@@ -107,11 +107,20 @@ function attributionCue(value: string): string | null {
 function reportingYears(value: string): string[] {
   return [...dateYears(value)].sort();
 }
+function attributionKind(value: string): string | null {
+  return value.match(/\\b(according to|said|stated|reported|alleged|claimed|estimated|projected|announced|found by|concluded by)\\b/i)?.[1]?.toLowerCase() ?? null;
+}
 function attributionReview(claim: string, passage: string): string[] {
   const a = attributionCue(claim), b = attributionCue(passage);
-  if (a && b && a !== b) return ['Attribution wording differs (' + a + ' vs ' + b + '); preserve who made the statement and whether it is an allegation, estimate, or finding'];
-  if ((a === 'alleged' || b === 'alleged' || a === 'claimed' || b === 'claimed') && a !== b) return ['One passage uses allegation/claim language; do not convert it into an established fact'];
-  return [];
+  const aKind = attributionKind(claim), bKind = attributionKind(passage);
+  const notes: string[] = [];
+  if (a && b && a !== b) notes.push('Attribution wording differs (' + a + ' vs ' + b + '); preserve who made the statement and whether it is an allegation, estimate, or finding');
+  const allegationKinds = new Set(['alleged', 'claimed']);
+  if ((allegationKinds.has(aKind ?? '') && !allegationKinds.has(bKind ?? '')) ||
+      (allegationKinds.has(bKind ?? '') && !allegationKinds.has(aKind ?? ''))) {
+    notes.push('One passage uses allegation/claim language while the other does not; do not convert an allegation into an established fact');
+  }
+  return notes;
 }
 /** Extracts candidate factual sentences with adjacent snippet context; candidates remain unverified. */
 export function extractClaimCandidates(sources: readonly { url: string; content: string; title?: string; publishedDate?: string | null }[], maxClaims = 12): ClaimCandidate[] {
