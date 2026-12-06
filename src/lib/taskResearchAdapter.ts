@@ -54,7 +54,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   const claimAssessments = assessClaimsAgainstSources(claimCandidates, primaryDocuments);
   const sourceIndependence = assessSourceIndependence(primaryDocuments);
   const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks, claimAssessments, sourceIndependence);
-  const artifactPayload = JSON.stringify({ schemaVersion: 3, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
+  const artifactPayload = JSON.stringify({ schemaVersion: 4, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
   if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -146,7 +146,13 @@ function renderResearchArtifact(
     ...claimAssessments.flatMap((assessment, index) => [
       `### Claim ${index + 1}: ${assessment.status}`,
       quoteUntrustedExcerpt(assessment.claim.text),
-      ...assessment.evidence.map((item) => `- ${item.sourceHost}: ${item.status}; overlap ${item.overlap}; passage: ${item.passage ? quoteUntrustedExcerpt(item.passage) : 'No passage extracted'}`),
+      ...(assessment.claim.contextBefore ? ['- Provider-summary context before:', quoteUntrustedExcerpt(assessment.claim.contextBefore)] : []),
+      ...(assessment.claim.contextAfter ? ['- Provider-summary context after:', quoteUntrustedExcerpt(assessment.claim.contextAfter)] : []),
+      ...assessment.evidence.flatMap((item) => [
+        `- ${item.sourceHost}: ${item.status}; overlap ${item.overlap}; anchor passage: ${item.passage ? quoteUntrustedExcerpt(item.passage) : 'No passage extracted'}`,
+        ...(item.contextPassage ? ['  - Adjacent source context:', quoteUntrustedExcerpt(item.contextPassage)] : []),
+        ...item.reviewNotes.map((note) => '  - Review flag: ' + note),
+      ]),
       `- Caveat: ${assessment.caveat}`,
     ]),
     '', '## Source independence',
