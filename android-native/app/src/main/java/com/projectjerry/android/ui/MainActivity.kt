@@ -411,6 +411,17 @@ class MainActivity : AppCompatActivity() {
         ) {
             emergencyStopController.engage("Interrupted owner resume recovered at app startup")
         }
+        // RESUME may already have committed on the server before the app crashed.
+        // Restoring only the phone's latch would leave the shared execution gate open.
+        // Persist a fresh STOP request before the WebView is created; bridge-ready replay
+        // will deliver it once authenticated web content is available.
+        if (EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(
+                interruptedResume,
+                stopSyncPreferences.getBoolean("pending_stop", false)
+            )
+        ) {
+            persistAndDispatchStopSync("Interrupted owner resume recovered; shared server STOP must be reconfirmed")
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain("localhost")
