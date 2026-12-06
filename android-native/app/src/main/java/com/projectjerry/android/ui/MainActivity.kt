@@ -543,7 +543,7 @@ class MainActivity : AppCompatActivity() {
             .putString("reason", reason)
             .putString("request_id", requestId)
             .putLong("stop_sequence", emergencyStopController.snapshot().sequence)
-            .putBoolean("resume_pending", false)
+            // Preserve an interrupted-resume marker until the shared STOP is confirmed.
             .putInt("retry_attempt", 0)
             .commit()
         if (saved) stopSyncRetryAttempt = 0
