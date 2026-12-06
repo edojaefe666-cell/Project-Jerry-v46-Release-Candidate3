@@ -1,3 +1,5 @@
+import { normalizeAdmissibleSourceUrl } from './sourceEvidenceAssessment.ts';
+
 export interface ResearchSource {
   title: string;
   url: string;
@@ -79,7 +81,7 @@ export async function searchLiveResearch(options: LiveResearchOptions): Promise<
     for (const item of raw) {
       if (!item || typeof item !== 'object') continue;
       const record = item as Record<string, unknown>;
-      const url = normalizeSourceUrl(record.url);
+      const url = normalizeAdmissibleSourceUrl(record.url);
       if (!url || seen.has(url)) continue;
       const title = typeof record.title === 'string' ? record.title.trim().slice(0, 240) : '';
       const content = typeof record.content === 'string' ? record.content.trim().slice(0, 6000) : '';
