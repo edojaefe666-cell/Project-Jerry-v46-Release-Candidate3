@@ -951,3 +951,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection confirms the parser line break is repaired, no literal escaped-newline remains in the assessment module, and the one-sided allegation regression is registered in the claim evidence test file. No automated test, TypeScript check or CI execution is claimed; GitHub Actions runner provisioning remains the verification blocker.
 - Scope remains read-only research. Attribution is heuristic and does not establish who actually made a statement; all allegation flags require human review. PR #52 remains unmerged; no deployment or external action.
 - Next: obtain a real test execution path (GitHub-hosted runner or owner-run Termux Node environment) and run the focused claim-evidence tests plus TypeScript checks before further increasing research autonomy.
+
+
+## 70. Attribution cue matcher correction (2026-12-06)
+
+- Follow-up inspection of the one-sided allegation change found that the new cue-kind matcher was not using JavaScript word-boundary escapes correctly. Corrected the helper so it recognizes cue words such as `alleged` and `claimed` with proper word boundaries.
+- Re-fetched the final PR #52 head source and confirmed the helper is present as a complete function with the intended regular expression; the allegation regression test remains present in `claimEvidenceAssessment.test.ts`.
+- Final source commit: `0bc9716ecb43dabb3367f7ffa721f919ba7f7bb3`.
+- A fresh Jerry CI run `47625664862` was created but again completed before creating any workflow steps (`steps=null`). No test or typecheck command ran. This is not a passing verification.
+- No runtime test, TypeScript check, live research, Android build, APK install or emulator test is claimed. PR #52 remains open and unmerged; no deployment or external action.
+- Next: secure a working execution environment for the focused claim evidence test and TypeScript checks; do not expand research autonomy until this code is executed and reviewed.
