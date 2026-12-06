@@ -1,0 +1,770 @@
+package com.projectjerry.android.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.net.Uri
+import android.view.Gravity
+import android.view.ViewGroup
+import android.webkit.PermissionRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewClientCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.JavaScriptReplyProxy
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.projectjerry.android.security.DeviceSigningKeyStore
+import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.EmergencyStopStatus
+import com.projectjerry.android.security.EncryptedEmergencyStopStore
+import com.projectjerry.android.security.EmergencyStopRetryPolicy
+import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
+import com.projectjerry.android.security.confirmsEmergencyStopServerState
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.URL
+import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Hosts the bundled Jerry React application. Cloud API calls use the HTTPS
+ * VITE_API_BASE_URL compiled into the web bundle; no API secret is stored here.
+ */
+class MainActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+    private lateinit var emergencyStopButton: Button
+    private val emergencyStopController by lazy {
+        EmergencyStopController(EncryptedEmergencyStopStore(applicationContext))
+    }
+    private val credentialManager by lazy { CredentialManager.create(this) }
+    private val authRequestInProgress = AtomicBoolean(false)
+    private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
+    private val stopSyncPreferences by lazy { getSharedPreferences("jerry_stop_sync_v1", Context.MODE_PRIVATE) }
+    private var stopSyncNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var pendingResumeRequestId: String? = null
+    private var activeStopSyncRequestId: String? = null
+    private var activeStopSyncReason: String? = null
+    private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
+    private var stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
+    private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
+    private var pendingAudioPermission: PermissionRequest? = null
+
+    // Ask for microphone access only when Jerry's trusted local UI requests audio.
+    private val audioPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val request = pendingAudioPermission
+        pendingAudioPermission = null
+        if (request != null) {
+            if (granted) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            else request.deny()
+        }
+    }
+
+    private fun beginNativeGoogleSignIn() {
+        if (emergencyStopController.isBlocked()) {
+            dispatchNativeAuthError()
+            return
+        }
+        if (isFinishing || isDestroyed || !authRequestInProgress.compareAndSet(false, true)) return
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(getString(com.projectjerry.android.R.string.default_web_client_id))
+            .setAutoSelectEnabled(false)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        try {
+            credentialManager.getCredentialAsync(
+                this,
+                request,
+                null,
+                ContextCompat.getMainExecutor(this),
+                object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                    override fun onResult(result: GetCredentialResponse) {
+                        authRequestInProgress.set(false)
+                        if (emergencyStopController.isBlocked()) {
+                            dispatchNativeAuthError()
+                            return
+                        }
+                        val credential = result.credential
+                        if (credential is CustomCredential &&
+                            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            try {
+                                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                                dispatchNativeAuthResult(idToken)
+                            } catch (_: Exception) {
+                                dispatchNativeAuthError()
+                            }
+                        } else {
+                            dispatchNativeAuthError()
+                        }
+                    }
+
+                    override fun onError(e: GetCredentialException) {
+                        authRequestInProgress.set(false)
+                        dispatchNativeAuthError()
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            authRequestInProgress.set(false)
+            dispatchNativeAuthError()
+        }
+    }
+
+    /**
+     * Device-key commands are accepted only through the trusted main-frame
+     * WebMessageListener registered for https://localhost.
+     */
+    private fun handleNativeDeviceSigningMessage(
+        messageData: String,
+        replyProxy: JavaScriptReplyProxy
+    ): Boolean {
+        var requestId = ""
+        return try {
+            val message = JSONObject(messageData)
+            requestId = message.optString("requestId")
+            require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
+            when (message.optString("type")) {
+                "getDeviceSigningPublicKey" -> {
+                    val key = deviceSigningKeyStore.createOrGetPublicKey()
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId).put(
+                            "publicKey",
+                            JSONObject().put("kty", key.kty).put("crv", key.crv).put("x", key.x).put("y", key.y)
+                        ).toString()
+                    )
+                    true
+                }
+                "signDeviceApprovalChallenge" -> {
+                    emergencyStopController.requireExecutionAllowed()
+                    val challenge = message.optJSONObject("challenge")
+                        ?: throw IllegalArgumentException("Approval challenge is required.")
+                    val targetRegistrationId = challenge.optString("targetRegistrationId")
+                    require(targetRegistrationId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) {
+                        "Target device registration is invalid."
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Approve another Jerry device?")
+                        .setMessage(
+                            "A new device is requesting access to your Jerry account. " +
+                                "Approve registration " + targetRegistrationId + "? " +
+                                "Only continue if you initiated this enrollment."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Device approval was cancelled by the owner.").toString()
+                            )
+                        }
+                        .setPositiveButton("Approve device") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                emergencyStopController.requireExecutionAllowed()
+                                val result = deviceSigningKeyStore.signApprovalChallenge(challenge.toString())
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                        .put("proof", result).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Device approval signing failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Device approval was cancelled by the owner.").toString()
+                            )
+                        }
+                        .show()
+                    true
+                }
+                "submitEmergencyStopSyncToken" -> {
+                    val action = message.optString("action")
+                    require(action == "stop" || action == "resume") { "Emergency-stop sync action is invalid." }
+                    val token = message.optString("idToken")
+                    val tokenParts = token.split('.')
+                    require(token.length in 100..8192 && tokenParts.size == 3 &&
+                        tokenParts.all { it.matches(Regex("[A-Za-z0-9_-]+")) }) {
+                        "A valid Firebase ID token is required for owner-authenticated stop synchronization."
+                    }
+                    if (action == "stop") {
+                        require(emergencyStopController.isBlocked() && requestId == activeStopSyncRequestId) {
+                            "No matching native stop-sync request is pending."
+                        }
+                    } else {
+                        require(emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED &&
+                            requestId == pendingResumeRequestId) {
+                            "No matching owner-confirmed native resume request is pending."
+                        }
+                    }
+                    val reason = message.optString("reason").take(1000).ifBlank {
+                        if (action == "stop") "Owner activated native emergency stop" else "Owner confirmed native emergency-stop resume"
+                    }
+                    Thread {
+                        val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
+                        runOnUiThread {
+                            if (action == "stop") {
+                                if (requestId != activeStopSyncRequestId) return@runOnUiThread
+                                if (serverConfirmed) {
+                                    val cleared = stopSyncPreferences.edit()
+                                        .clear()
+                                        .putLong("server_stop_confirmed_sequence", emergencyStopController.snapshot().sequence)
+                                        .putBoolean("resume_pending", false)
+                                        .commit()
+                                    if (cleared) {
+                                        activeStopSyncRequestId = null
+                                        activeStopSyncReason = null
+                                        stopSyncRetryAttempt = 0
+                                        stopSyncPreferences.edit().remove("retry_attempt").commit()
+                                        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+                                        dispatchNativeStopSyncComplete()
+                                        refreshEmergencyStopButton()
+                                        Toast.makeText(this, "Jerry's shared server stop is confirmed.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        scheduleStopSyncRetry()
+                                        Toast.makeText(this, "Server stop is confirmed; local sync-marker cleanup will retry.", Toast.LENGTH_LONG).show()
+                                    }
+                                } else {
+                                    scheduleStopSyncRetry()
+                                    refreshEmergencyStopButton()
+                                    Toast.makeText(this, "Jerry remains stopped locally; server sync is pending retry.", Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                if (requestId != pendingResumeRequestId) return@runOnUiThread
+                                pendingResumeRequestId = null
+                                if (serverConfirmed) {
+                                    try {
+                                        emergencyStopController.release(ownerConfirmed = true)
+                                        // The local STOP generation advances on release, so its prior
+                                        // server-confirmed sequence can no longer authorize another resume.
+                                        stopSyncPreferences.edit().putBoolean("resume_pending", false).commit()
+                                        Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
+                                    } catch (_: Exception) {
+                                        Toast.makeText(this, "Local resume failed. Jerry is locked; re-engaging the shared server stop.", Toast.LENGTH_LONG).show()
+                                        persistAndDispatchStopSync("Local emergency-stop release failed; shared stop re-engagement required")
+                                    }
+                                } else {
+                                    Toast.makeText(this, "Jerry remains stopped. Server resume was not confirmed.", Toast.LENGTH_LONG).show()
+                                }
+                                refreshEmergencyStopButton()
+                            }
+                        }
+                    }.start()
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("accepted", true).toString())
+                    true
+                }
+                "emergencyStopSyncUnavailable" -> {
+                    when (message.optString("action")) {
+                        "stop" -> if (requestId == activeStopSyncRequestId) scheduleStopSyncRetry()
+                        "resume" -> if (requestId == pendingResumeRequestId) {
+                            pendingResumeRequestId = null
+                            runOnUiThread { Toast.makeText(this, "Owner sign-in is required. Jerry remains stopped.", Toast.LENGTH_LONG).show() }
+                        }
+                    }
+                    true
+                }
+                "deleteDeviceSigningKey" -> {
+                    deviceSigningKeyStore.deleteKey()
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).toString())
+                    true
+                }
+                else -> false
+            }
+        } catch (error: Exception) {
+            replyProxy.postMessage(
+                JSONObject().put("ok", false).put("requestId", requestId).put(
+                    "error",
+                    error.message ?: "Native device signing operation failed."
+                ).toString()
+            )
+            true
+        }
+    }
+
+    private fun dispatchNativeAuthResult(idToken: String) {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val quotedToken = JSONObject.quote(idToken)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-auth-result',{detail:{idToken:$quotedToken}}))",
+                null
+            )
+        }
+    }
+
+    private fun dispatchNativeAuthError() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-auth-error',{detail:{message:'Google sign-in was cancelled or unavailable.'}}))",
+                null
+            )
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val assetLoader = WebViewAssetLoader.Builder()
+            .setDomain("localhost")
+            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView = WebView(this).apply {
+            tag = "jerry_web_view"
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            // The app loads bundled assets through WebViewAssetLoader; content:// access is unnecessary.
+            settings.allowContentAccess = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.safeBrowsingEnabled = true
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    val origin = request.origin
+                    val trustedLocalOrigin = origin.scheme == "https" &&
+                        origin.host == "localhost" && (origin.port == -1 || origin.port == 443)
+                    val audioOnly = request.resources.isNotEmpty() &&
+                        request.resources.all { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+
+                    if (!trustedLocalOrigin || !audioOnly) {
+                        request.deny()
+                        return
+                    }
+
+                    if (ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                        return
+                    }
+
+                    pendingAudioPermission?.deny()
+                    pendingAudioPermission = request
+                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    if (pendingAudioPermission === request) pendingAudioPermission = null
+                }
+            }
+            webViewClient = object : WebViewClientCompat() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    view.postDelayed({ dispatchPendingStopSync() }, 500)
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest
+                ): WebResourceResponse? {
+                    val uri = request.url
+                    val trustedLocalOrigin = uri.scheme == "https" &&
+                        uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
+                    if (trustedLocalOrigin) return assetLoader.shouldInterceptRequest(uri)
+                    if (emergencyStopController.isBlocked()) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            503,
+                            "Jerry emergency stop",
+                            mapOf("Cache-Control" to "no-store"),
+                            ByteArrayInputStream("Jerry emergency stop is engaged.".toByteArray(Charsets.UTF_8))
+                        )
+                    }
+                    return null
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest
+                ): Boolean {
+                    val uri = request.url
+                    val trustedLocalOrigin = uri.scheme == "https" &&
+                        uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
+                    if (trustedLocalOrigin) return false
+                    if (emergencyStopController.isBlocked()) return true
+                    if (uri.scheme == "https") {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    }
+                    return true
+                }
+            }
+        }
+
+        // WebMessageListener enforces both the trusted origin and main-frame caller.
+        // Unlike addJavascriptInterface, it does not expose a callable object to every frame.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(
+            webView,
+            "JerryNativeAuth",
+            setOf("https://localhost"),
+            object : WebViewCompat.WebMessageListener {
+                override fun onPostMessage(
+                    view: WebView,
+                    message: WebMessageCompat,
+                    sourceOrigin: Uri,
+                    isMainFrame: Boolean,
+                    replyProxy: JavaScriptReplyProxy
+                ) {
+                    val trustedOrigin = sourceOrigin.scheme == "https" &&
+                        sourceOrigin.host == "localhost" &&
+                        (sourceOrigin.port == -1 || sourceOrigin.port == 443)
+                    if (!isMainFrame || !trustedOrigin) return
+                    val data = message.data ?: return
+                    if (data.length > 16 * 1024) {
+                        replyProxy.postMessage(
+                            JSONObject().put("ok", false).put("error", "Native request is too large.").toString()
+                        )
+                        return
+                    }
+                    if (data == "signInWithGoogle") {
+                        if (emergencyStopController.isBlocked()) {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
+                            )
+                        } else {
+                            runOnUiThread { beginNativeGoogleSignIn() }
+                        }
+                    } else {
+                        handleNativeDeviceSigningMessage(data, replyProxy)
+                    }
+                }
+            }
+            )
+        }
+
+        val root = FrameLayout(this)
+        root.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        emergencyStopButton = Button(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { onEmergencyStopButtonPressed() }
+        }
+        val stopButtonLayout = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            val margin = dp(12)
+            setMargins(margin, margin, margin, margin)
+        }
+        root.addView(emergencyStopButton, stopButtonLayout)
+        setContentView(root)
+        registerStopSyncNetworkCallback()
+        refreshEmergencyStopButton()
+        webView.loadUrl("https://localhost/public/index.html")
+    }
+
+    private fun registerStopSyncNetworkCallback() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val resetPersisted = stopSyncPreferences.edit().remove("retry_attempt").commit()
+                if (resetPersisted) {
+                    stopSyncRetryAttempt = 0
+                    stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+                } else {
+                    Toast.makeText(this@MainActivity, "Network is available; Jerry will retry, but the saved retry counter could not be reset.", Toast.LENGTH_LONG).show()
+                }
+                dispatchPendingStopSync()
+            }
+        }
+        try {
+            manager.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
+            stopSyncNetworkCallback = callback
+        } catch (_: Exception) { /* pending intent retries on the next Activity launch */ }
+    }
+
+    private fun persistAndDispatchStopSync(reason: String) {
+        val requestId = UUID.randomUUID().toString()
+        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+        activeStopSyncRequestId = requestId
+        activeStopSyncReason = reason
+        // Commit the fresh STOP marker and retry reset together so a process
+        // restart cannot restore an old backoff counter for a new STOP request.
+        val saved = stopSyncPreferences.edit()
+            .putBoolean("pending_stop", true)
+            .putString("reason", reason)
+            .putString("request_id", requestId)
+            .putLong("stop_sequence", emergencyStopController.snapshot().sequence)
+            .putBoolean("resume_pending", false)
+            .putInt("retry_attempt", 0)
+            .commit()
+        if (saved) stopSyncRetryAttempt = 0
+        if (saved) {
+            dispatchPendingStopSync()
+        } else {
+            Toast.makeText(this, "Jerry is stopped locally; durable remote-sync retry could not be saved.", Toast.LENGTH_LONG).show()
+            // Still make an immediate best-effort server stop even if local sync metadata storage failed.
+            val quotedReason = JSONObject.quote(reason)
+            val quotedId = JSONObject.quote(requestId)
+            if (::webView.isInitialized) {
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quotedReason,requestId:$quotedId}}))",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun scheduleStopSyncRetry() {
+        if (isFinishing || isDestroyed || !isStopSyncPending()) return
+        val delayMillis = EmergencyStopRetryPolicy.delayMillis(stopSyncRetryAttempt)
+        val nextAttempt = EmergencyStopRetryPolicy.nextAttempt(stopSyncRetryAttempt)
+        // Keep the in-process retry moving if storage fails, but only claim
+        // process-restart durability when the synchronous preference commit succeeds.
+        if (stopSyncPreferences.edit().putInt("retry_attempt", nextAttempt).commit()) {
+            stopSyncRetryAttempt = nextAttempt
+        } else {
+            stopSyncRetryAttempt = nextAttempt
+            Toast.makeText(this, "Jerry remains stopped; retry timing could not be saved across an app restart.", Toast.LENGTH_LONG).show()
+        }
+        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+        stopSyncRetryHandler.postDelayed(stopSyncRetryRunnable, delayMillis)
+    }
+
+    private fun isStopSyncPending(): Boolean =
+        activeStopSyncRequestId != null || stopSyncPreferences.getBoolean("pending_stop", false)
+
+    private fun dispatchPendingStopSync() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed ||
+            (!stopSyncPreferences.getBoolean("pending_stop", false) && activeStopSyncRequestId == null)) return
+        val reason = stopSyncPreferences.getString("reason", null) ?: activeStopSyncReason ?: "Owner activated native emergency stop"
+        var requestId = stopSyncPreferences.getString("request_id", null) ?: activeStopSyncRequestId
+        if (requestId == null) {
+            requestId = UUID.randomUUID().toString()
+            activeStopSyncRequestId = requestId
+            activeStopSyncReason = reason
+            if (!stopSyncPreferences.edit().putString("request_id", requestId).commit()) {
+                val fallbackReason = JSONObject.quote(reason)
+                val fallbackId = JSONObject.quote(requestId)
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$fallbackReason,requestId:$fallbackId}}))",
+                        null
+                    )
+                }
+                return
+            }
+        }
+        activeStopSyncRequestId = requestId
+        activeStopSyncReason = reason
+        val quoted = JSONObject.quote(reason)
+        val quotedId = JSONObject.quote(requestId)
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quoted,requestId:$quotedId}}))", null) }
+    }
+
+    private fun dispatchNativeStopSyncComplete() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-complete'))", null) }
+    }
+
+    private fun postEmergencyStopToOwnerBackend(action: String, reason: String, idToken: String): Boolean {
+        val origin = com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
+        val endpoint = "$origin/api/security/emergency-stop"
+        if (!isAllowedEmergencyStopSyncRequest("POST", endpoint, origin)) return false
+        var connection: HttpsURLConnection? = null
+        return try {
+            connection = URL(endpoint).openConnection() as HttpsURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Authorization", "Bearer $idToken")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
+            val body = JSONObject().put("action", action).put("reason", reason)
+            if (action == "resume") body.put("confirmation", "RESUME_JERRY_EXECUTION")
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val status = connection.responseCode
+            val responseStream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
+            if (status !in 200..299) return false
+            val payload = JSONObject(responseText)
+            val shared = payload.optJSONObject("sharedControl") ?: return false
+            val sharedStopped = if (shared.has("stopped")) shared.opt("stopped") as? Boolean else null
+            val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
+            confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun dispatchNativeResumeRequest() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) {
+            Toast.makeText(this, "Open Jerry while online to confirm server resume. Jerry remains stopped.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val localStopSequence = emergencyStopController.snapshot().sequence
+        val confirmedStopSequence = stopSyncPreferences.getLong("server_stop_confirmed_sequence", -1L)
+        val resumePending = stopSyncPreferences.getBoolean("resume_pending", false)
+        if (!EmergencyStopResumePolicy.canRequestResume(localStopSequence, confirmedStopSequence, resumePending)) {
+            persistAndDispatchStopSync("Reconfirm the shared server STOP generation before owner resume")
+            Toast.makeText(this, "Jerry remains stopped. The shared server STOP must be reconfirmed before resume.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!stopSyncPreferences.edit().putBoolean("resume_pending", true).commit()) {
+            Toast.makeText(this, "Jerry remains stopped. Resume was not sent because its recovery marker could not be saved.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val requestId = UUID.randomUUID().toString()
+        pendingResumeRequestId = requestId
+        val quotedId = JSONObject.quote(requestId)
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-resume-request',{detail:{requestId:$quotedId}}))", null) }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** Native owner control remains available even when the web UI or network is unavailable. */
+    private fun onEmergencyStopButtonPressed() {
+        when (emergencyStopController.snapshot().status) {
+            EmergencyStopStatus.RUNNING -> {
+                try {
+                    emergencyStopController.engage("Owner pressed the native STOP JERRY control")
+                    Toast.makeText(this, "Jerry stopped locally. Server synchronization is pending.", Toast.LENGTH_LONG).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified; server stop will still be attempted.", Toast.LENGTH_LONG).show()
+                } finally {
+                    persistAndDispatchStopSync("Owner pressed the native STOP JERRY control")
+                    webView.stopLoading()
+                    refreshEmergencyStopButton()
+                }
+            }
+            EmergencyStopStatus.STOPPED -> {
+                if (isStopSyncPending()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Server stop still syncing")
+                        .setMessage("Jerry is stopped on this phone. The shared server stop has not yet been confirmed. Keep Jerry stopped until synchronization succeeds.")
+                        .setPositiveButton("Keep stopped", null)
+                        .show()
+                    return
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Resume Jerry?")
+                    .setMessage("The emergency stop is active. Resume only if you are the owner and intend to re-enable Jerry's app connections and actions.")
+                    .setNegativeButton("Keep stopped") { dialog, _ -> dialog.dismiss() }
+                    .setPositiveButton("Resume Jerry") { dialog, _ ->
+                        dialog.dismiss()
+                        try {
+                            dispatchNativeResumeRequest()
+                            Toast.makeText(this, "Requesting authenticated server resume. Jerry remains stopped until confirmed.", Toast.LENGTH_LONG).show()
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "Jerry remains locked. Stop state could not be safely released.", Toast.LENGTH_LONG).show()
+                        }
+                        refreshEmergencyStopButton()
+                    }
+                    .show()
+            }
+            EmergencyStopStatus.LOCKED -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Jerry is locked")
+                    .setMessage("The emergency-stop state cannot be verified. All app-originated remote requests remain blocked. Do not clear app data or reinstall until the owner recovery procedure is completed.")
+                    .setPositiveButton("Close", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun refreshEmergencyStopButton() {
+        if (!::emergencyStopButton.isInitialized) return
+        when (emergencyStopController.snapshot().status) {
+            EmergencyStopStatus.RUNNING -> {
+                emergencyStopButton.text = "STOP JERRY"
+                emergencyStopButton.setBackgroundColor(Color.rgb(176, 0, 32))
+                emergencyStopButton.isEnabled = true
+                emergencyStopButton.contentDescription = "Engage Jerry emergency stop"
+            }
+            EmergencyStopStatus.STOPPED -> {
+                val syncPending = isStopSyncPending()
+                emergencyStopButton.text = if (syncPending) "STOPPED • SYNCING" else "JERRY STOPPED"
+                emergencyStopButton.setBackgroundColor(Color.rgb(92, 0, 16))
+                emergencyStopButton.isEnabled = true
+                emergencyStopButton.contentDescription = if (syncPending)
+                    "Jerry is stopped locally; shared server stop synchronization is pending."
+                else "Jerry is stopped. Tap for owner-confirmed resume."
+            }
+            EmergencyStopStatus.LOCKED -> {
+                emergencyStopButton.text = "JERRY LOCKED"
+                emergencyStopButton.setBackgroundColor(Color.DKGRAY)
+                emergencyStopButton.isEnabled = true
+                emergencyStopButton.contentDescription = "Jerry is locked because emergency-stop state cannot be verified."
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        pendingAudioPermission?.deny()
+        pendingAudioPermission = null
+        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+        try {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            stopSyncNetworkCallback?.let { manager.unregisterNetworkCallback(it) }
+        } catch (_: Exception) { /* callback may already be unregistered */ }
+        stopSyncNetworkCallback = null
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+}
