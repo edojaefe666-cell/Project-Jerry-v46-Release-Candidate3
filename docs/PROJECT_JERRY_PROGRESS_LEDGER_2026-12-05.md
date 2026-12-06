@@ -518,3 +518,18 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] CI remains unverified: hosted jobs have previously failed before steps/logs. No Android build, Kotlin tests, APK, emulator, or Android 10 physical-device verification is claimed.
 
 **Current continuation point:** the next engineering task is redesigning the cloud execution lease/fencing protocol so an owner STOP can commit promptly while already-admitted work is cancelled or fenced from all later side effects. PR #52 remains draft and unmerged; PR #54 remains a documentation/preflight branch and is not merged.
+
+
+## 32. Short-lived cloud execution dispatch fencing — 2026-12-06 (WAT)
+
+- [x] Reconciled PR #52 live branch head before changes. Implemented a shared dispatch lease in src/db/executionControl.ts: begin the outbound request while holding the shared control-row lock, release/commit immediately after the request promise is created, and return the admission epoch plus an isCurrent() validator. Added an injectable DB connection for deterministic unit testing.
+- [x] Refactored providerAdapters.ts so owner budget reservations remain protected by a short shared lease, while Google/OpenAI/Anthropic provider HTTP requests are dispatched under a short lease and their response bodies are awaited without holding the global STOP row lock. Responses are rejected if the shared stop is active or the admitted epoch has changed. Stale-epoch failures are terminal and cannot fall through to another provider.
+- [x] Refactored the direct Gemini SDK helper used by opportunity/insight generation to use short budget reservation + short dispatch + lock-free response + shared epoch validation.
+- [x] Refactored the remote isolated self-upgrade runner path to hold the lock only during request dispatch, then validate cancellation and the shared epoch before accepting its signed runner result.
+- [x] Added tests for lock release before a pending response settles, reservation/dispatch ordering, and stale provider epoch rejection without fallback.
+- [x] Updated android-native/EMERGENCY_STOP.md with the dispatch-fencing design and limitations.
+- [!] Remaining lock contention exists in other bounded operations, including private object deletion and Bitcoin verification/reconciliation reads, which still hold shared leases over external calls. These paths need separate duration/cancellation review; do not claim global prompt STOP yet.
+- [ ] Tests remain unexecuted. GitHub Actions hosted jobs have previously failed before steps/logs. No TypeScript, Node test suite, PostgreSQL integration, Gradle, APK, emulator, or Android 10 device verification is claimed.
+- [ ] Durable queued-worker cancellation, device-bound short-lived execution leases, and pre-side-effect epoch fencing for future autonomous actions remain outstanding. Cloud autonomous execution stays disabled.
+
+**Commits on PR #52 branch during this continuation:** 19a4b92 (dispatch helper), ec07633 (provider short lock), 955d10d/e45c929/eb4ea98 (test and connection injection), 20e0b75 (Anthropic dispatch path), 11c772f/b317cfd (post-response epoch validation), 26641e6/962a0de/8f717d9 (typing and stale fallback tests), 36679e3 (direct Gemini), 4c1cef1 (isolated runner), 61c8fdf (Android emergency-stop documentation). PR #52 remains draft and unmerged.
