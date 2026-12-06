@@ -1045,3 +1045,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Narrowed the server approval-decision call to tasks whose current state is specifically `awaiting_approval`. Rejected/approved decisions still go through the authenticated server endpoint; already-approved interrupted tasks no longer attempt to re-decide a consumed approval.
 - Commit on PR #52 branch: `37d6e70c5f18595a5befa1aea625ca4cd0799967`.
 - Source inspection only; no typecheck, runtime test or CI step has run.
+
+
+## 76. Task UI authority and financial-label hardening (2026-12-06)
+
+- Corrected task admission so `handleCreateTask` persists the task to the authenticated server workspace before adding it to the visible local queue. Server-generated task ID/status and any pending approval request are used as the UI record; network or admission failure leaves the task out of the local queue.
+- The task form and preset creation handlers now await the server admission result and surface failures rather than implying a task was queued when only local state changed.
+- Corrected task-card revenue semantics: expected revenue is labeled **forecast only** until a positive `realizedRevenueUsd` value exists; only that realized field is labeled verified realized revenue. This prevents expected revenue from appearing as earnings.
+- Execution controls now appear only for `research` tasks, the only supported server adapter. Queued/running non-research tasks show an explicit “Adapter not enabled · no execution” state. The approval action is labeled “Approve Task” rather than “Approve & Run”, because approval is a separate authorization decision and does not itself execute the task.
+- Commits on PR #52 branch: `<commit for task admission persistence>`; UI boundary and forecast labeling `795c1fb7359ab65f4c639e2262800ee004067f49`.
+- Source inspection only. No TypeScript check, Vite build, component/browser test, database integration test, live adapter execution or Android build has run. CI runner provisioning remains unverified; no passing result is claimed.
+- PR #52 remains open and unmerged; no deployment. Next: inspect task status refresh and approval UI after server decisions, then get a functioning runner to run focused checks.
