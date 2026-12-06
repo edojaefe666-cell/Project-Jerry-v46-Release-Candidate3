@@ -2800,7 +2800,21 @@ async function startServer() {
             throw new Error('Task identifier already exists; use a new idempotency key.');
           }
           const task = buildQueuedTask(parsed.value, taskId);
-          return { state: { ...current, tasks: [...current.tasks, task] }, response: { task } };
+          const approval: ApprovalRequest | undefined = task.requiresApproval ? {
+            id: `approval-${randomUUID()}`,
+            kind: 'autonomous_task',
+            subjectId: task.id,
+            title: `Task approval: ${task.title}`,
+            reason: task.approvalReason ?? 'Owner approval is required before execution.',
+            requestedAt: new Date().toISOString(),
+            decision: 'pending',
+          } : undefined;
+          const state: JerryState = {
+            ...current,
+            tasks: [...current.tasks, task],
+            approvals: approval ? [approval, ...(current.approvals ?? [])] : current.approvals,
+          };
+          return { state, response: { task, approval } };
         },
       ));
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
