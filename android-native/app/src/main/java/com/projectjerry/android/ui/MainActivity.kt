@@ -680,7 +680,12 @@ class MainActivity : AppCompatActivity() {
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Accept", "application/json")
             val body = JSONObject().put("action", action).put("reason", reason).put("requestId", requestId)
-            if (action == "resume") body.put("confirmation", "RESUME_JERRY_EXECUTION")
+            if (action == "resume") {
+                val expectedEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
+                if (expectedEpoch < 1L) return false
+                body.put("expectedEpoch", expectedEpoch)
+                body.put("confirmation", "RESUME_JERRY_EXECUTION")
+            }
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             val responseStream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -690,7 +695,12 @@ class MainActivity : AppCompatActivity() {
             val shared = payload.optJSONObject("sharedControl") ?: return false
             val sharedStopped = if (shared.has("stopped")) shared.opt("stopped") as? Boolean else null
             val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
-            confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
+            val sharedEpoch = if (shared.has("epoch")) shared.optLong("epoch", -1L) else -1L
+            val confirmed = confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
+            if (action == "stop" && confirmed && sharedEpoch > 0L) {
+                if (!stopSyncPreferences.edit().putLong("server_shared_stop_epoch", sharedEpoch).commit()) return false
+            }
+            confirmed
         } catch (_: Exception) {
             false
         } finally {
