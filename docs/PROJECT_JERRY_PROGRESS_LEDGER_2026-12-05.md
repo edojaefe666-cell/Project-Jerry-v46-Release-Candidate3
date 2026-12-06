@@ -317,3 +317,22 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Actual deletion has NOT yet been executed. The connected GitHub integration supports artifact listing/download but does not expose the GitHub Actions artifact DELETE operation. No artifact has been deleted by this assistant.
 - [ ] Run the guarded script from the authenticated Termux repository checkout to execute the owner-authorized cleanup; inspect the dry-run output first and confirm it reports 896 candidates before applying.
 - [ ] After cleanup, recheck GitHub Actions storage usage and rerun CI/Android verification. Do not claim storage quota recovery until GitHub confirms the new usage figure.
+
+
+## 22. Android delivery and CI runner reassessment — 2026-12-06 (WAT)
+
+- [x] Rechecked the open pull-request dependency chain. PR #54 is based on `main`; PR #49 is based on `feature/digital-dominance-oauth-state`; PR #52 is based on `feature/android-keystore-device-signing-v2`; PR #55 is based on `reconcile/jerry-owner-only-auth`. A green/mergeable status on a child branch does not mean it is ready for `main`.
+- [x] PR #49 currently reports `mergeable=false`; do not merge or retarget it blindly. Resolve its base/dependency conflict first.
+- [x] PR #52 contains a native Android shell, Android Keystore AES-GCM emergency-stop persistence, a separate synchronous stop latch, native STOP/RESUME UI, WebView network blocking, and JVM/instrumentation tests. This is an implementation foundation, not proof of a physical-device installation or end-to-end stop coverage.
+- [x] Inspected the Android call services on PR #52: both remain observation/pass-through placeholders and do not answer, reject, disconnect or control calls. This is consistent with the current safety boundary.
+- [ ] Emergency-stop acceptance must include process restart, encrypted-record corruption, latch-write failure, interrupted release, and a documented recovery path. The local preference latch alone cannot prove persistence after app-data clearing/reinstallation; the owner recovery model must be designed and tested before claiming reset-resistant stop protection.
+- [ ] Confirm every future native execution adapter checks the shared emergency-stop controller immediately before dispatch. Current call services are non-executing placeholders; this does not prove future adapters are gated.
+- [ ] PR #52 remains draft and unmerged; do not treat its native emergency-stop work as part of the official app release.
+- [x] Inspected the latest PR #54 workflow runs #47592932724, #47592932716 and #47592928027. Each job ended in approximately 2–3 seconds and returned an empty `steps` array. No Bash validation, dependency install, build or test command ran.
+- [x] Confirmed the same zero-step runner-start pattern on prior Android and PR #55 jobs, including run #47063301266 and run #47063301191. These results are infrastructure/job-start failures, not source-code test outcomes.
+- [ ] Exact GitHub Actions account quota/billing cause remains unverified. Do not infer that artifact cleanup restored runner allocation or that storage quota is the cause of the zero-step failures.
+- [ ] Resume CI verification only when a workflow job actually starts and exposes named steps/logs. The first meaningful gate is shell validation + 4/4 source smoke; next is exact ZIP install/lint/build/full tests; then Android API 29 instrumentation and MainActivity launch.
+- [ ] Physical Android 10 installation, first launch, sign-in, persistence, network-loss behavior and native emergency-stop operation remain unverified.
+- [ ] Keep PR #54 open and unmerged until its CI checks can execute; keep PR #49, #52 and #55 on their dependency branches until lineage and verification gates are resolved.
+
+**Current continuation point:** Termux's dependency-free source smoke remains the only fresh physical-phone execution proof. The native Android code exists in feature branches, but no current Android APK build/install or emulator test is verified. Do not mark Android delivery complete.
