@@ -1718,18 +1718,28 @@ async function startServer() {
     }
 
     try {
-      await withSharedExecutionLease(async () => {
-      await reserveExternalServiceOperations(req.user!.uid, 2);
-      const [txResp, tipResp] = await Promise.all([
+      await withSharedExecutionLease(() => reserveExternalServiceOperations(req.user!.uid, 2));
+      // Dispatch public-chain reads under a short admission lease. The remote
+      // service response is awaited only after the global STOP row lock is released.
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [txResp, tipResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ verified: false, error: 'Jerry emergency stop changed during external verification; no result was accepted.' });
+        return;
+      }
       if (!txResp.ok || !tipResp.ok) {
         res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
         return;
       }
       const tx = (await txResp.json()) as { confirmed?: boolean; block_height?: number; block_hash?: string };
       const tipHeight = Number(await tipResp.text());
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ verified: false, error: 'Jerry emergency stop changed during external verification; no result was accepted.' });
+        return;
+      }
       const confirmationDepth = tx.confirmed && tx.block_height ? Math.max(0, tipHeight - tx.block_height + 1) : 0;
       const verified = Boolean(tx.confirmed && confirmationDepth >= 6 && tx.block_height && tx.block_hash);
       res.json({
@@ -1739,7 +1749,6 @@ async function startServer() {
         confirmationDepth,
         network,
         error: verified ? undefined : `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.`,
-      });
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
