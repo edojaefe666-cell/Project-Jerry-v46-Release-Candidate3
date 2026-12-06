@@ -5,6 +5,7 @@ import { withSharedExecutionLease } from './executionControl.ts';
 import { ensureWalletTransactionJournaled } from './walletJournal.ts';
 import type { WalletTransaction } from '../lib/types.ts';
 import { getWalletJournalEventKey, getWalletJournalRetryDelayMs, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
+import { isValidWalletJournalReviewLimit, parseWalletJournalReviewId } from '../lib/walletJournalReviewPolicy.ts';
 
 type PgQueryClient = {
   query: (text: string, values?: unknown[]) => Promise<unknown>;
@@ -100,17 +101,20 @@ export async function getWalletJournalOutboxHealth(uid: string): Promise<WalletJ
 export interface WalletJournalReviewItem { id: string; attempts: number; status: 'pending' | 'processing'; createdAt: string; updatedAt: string; availableAt: string; hasError: boolean; acknowledgedAt: string | null; }
 /** Bounded owner-scoped metadata; no payload or raw error text is returned. */
 export async function listWalletJournalReviewItems(uid: string, limit = 20): Promise<WalletJournalReviewItem[]> {
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error('Review limit must be between 1 and 50.');
+  if (!isValidWalletJournalReviewLimit(limit)) throw new Error('Review limit must be between 1 and 50.');
   const pool = createPool();
   const result = await pool.query(`SELECT o.id, o.attempts, o.status, o.created_at, o.updated_at, o.available_at, (o.last_error IS NOT NULL) AS has_error, (SELECT r.reviewed_at FROM wallet_journal_outbox_reviews r WHERE r.outbox_id = o.id AND r.user_id = o.user_id ORDER BY r.reviewed_at DESC, r.id DESC LIMIT 1) AS acknowledged_at FROM wallet_journal_outbox o JOIN users u ON u.id = o.user_id WHERE u.uid = $1 AND o.status <> 'processed' AND o.attempts >= 5 ORDER BY o.attempts DESC, o.updated_at ASC, o.id ASC LIMIT $2`, [uid, limit]);
   return result.rows.map((row: any) => ({ id: String(row.id), attempts: Number(row.attempts), status: row.status, createdAt: new Date(row.created_at).toISOString(), updatedAt: new Date(row.updated_at).toISOString(), availableAt: new Date(row.available_at).toISOString(), hasError: row.has_error === true, acknowledgedAt: row.acknowledged_at ? new Date(row.acknowledged_at).toISOString() : null }));
 }
 /** Append-only acknowledgement; does not alter or pause the financial event. */
 export async function acknowledgeWalletJournalReview(uid: string, outboxId: string): Promise<boolean> {
-  if (!/^[1-9][0-9]{0,18}$/.test(outboxId)) return false;
+  const safeId = parseWalletJournalReviewId(outboxId);
+  if (!safeId) return false;
   const pool = createPool();
-  const result = await pool.query(`INSERT INTO wallet_journal_outbox_reviews (user_id, outbox_id, reviewed_by_uid) SELECT u.id, o.id, u.uid FROM users u JOIN wallet_journal_outbox o ON o.user_id = u.id WHERE u.uid = $1 AND o.id = $2::bigint AND o.status <> 'processed' AND o.attempts >= 5 AND NOT EXISTS (SELECT 1 FROM wallet_journal_outbox_reviews prior WHERE prior.user_id = u.id AND prior.outbox_id = o.id) RETURNING id`, [uid, outboxId]);
-  return result.rowCount === 1;
+  const result = await pool.query(`INSERT INTO wallet_journal_outbox_reviews (user_id, outbox_id, reviewed_by_uid) SELECT u.id, o.id, u.uid FROM users u JOIN wallet_journal_outbox o ON o.user_id = u.id WHERE u.uid = $1 AND o.id = $2::bigint AND o.status <> 'processed' AND o.attempts >= 5 ON CONFLICT (user_id, outbox_id) DO NOTHING RETURNING id`, [uid, safeId]);
+  if (result.rowCount === 1) return true;
+  const existing = await pool.query(`SELECT 1 FROM wallet_journal_outbox_reviews r JOIN users u ON u.id = r.user_id JOIN wallet_journal_outbox o ON o.id = r.outbox_id AND o.user_id = r.user_id WHERE u.uid = $1 AND o.id = $2::bigint AND o.status <> 'processed' AND o.attempts >= 5 LIMIT 1`, [uid, safeId]);
+  return existing.rowCount === 1;
 }
 
 export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?: AbortSignal): Promise<{
