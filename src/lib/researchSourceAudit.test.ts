@@ -46,3 +46,12 @@ test('source audit rejects HTTP, localhost and literal IP source URLs', () => {
     assert.throws(() => auditResearchSources('solar energy market', [{ ...sources[0], url }]));
   }
 });
+
+test('unparseable publication dates remain unknown rather than producing NaN ages', () => {
+  const result = auditResearchSources('solar energy market', [
+    { ...sources[0], publishedDate: 'not-a-date' },
+  ], '2026-12-01T00:00:00.000Z');
+  assert.equal(result.sources[0].ageDays, null);
+  assert.ok(result.sources[0].warnings.some((warning) => warning.includes('Publication date')));
+  assert.ok(result.provenance.sources[0].issues.includes('unparseable_publication_date'));
+});
