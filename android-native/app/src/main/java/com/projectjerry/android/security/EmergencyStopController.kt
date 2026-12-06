@@ -71,13 +71,34 @@ class EmergencyStopController(
     /** Release is impossible without an explicit confirmation from the native owner UI. */
     fun release(ownerConfirmed: Boolean): EmergencyStopSnapshot = synchronized(lock) {
         require(ownerConfirmed) { "Explicit owner confirmation is required to release emergency stop." }
+        releaseLocked()
+    }
+
+    /**
+     * Atomically compare the exact local STOP generation and release it under the
+     * same controller lock. A concurrent newer STOP therefore either wins first
+     * (and makes this return null) or runs after release and re-engages STOP.
+     */
+    fun releaseIfSequence(
+        ownerConfirmed: Boolean,
+        expectedSequence: Long
+    ): EmergencyStopSnapshot? = synchronized(lock) {
+        require(ownerConfirmed) { "Explicit owner confirmation is required to release emergency stop." }
+        if (expectedSequence !in 1 until Long.MAX_VALUE ||
+            current.status != EmergencyStopStatus.STOPPED ||
+            current.sequence != expectedSequence
+        ) return@synchronized null
+        releaseLocked()
+    }
+
+    private fun releaseLocked(): EmergencyStopSnapshot {
         check(current.status == EmergencyStopStatus.STOPPED) {
             "Jerry emergency stop is not in a releasable state."
         }
         val timestamp = safeNow()
         val sequence = if (current.sequence == Long.MAX_VALUE) Long.MAX_VALUE else current.sequence + 1
         val record = EmergencyStopRecord(false, sequence, timestamp, "Owner explicitly resumed Jerry")
-        persistOrLock(record)
+        return persistOrLock(record)
     }
 
     private fun restoreInitialState(): EmergencyStopSnapshot {
