@@ -1,5 +1,6 @@
 import { searchLiveResearch, type LiveResearchResult } from './liveResearch.ts';
 import { hashTaskArtifact, signTaskExecutionEvidence, type TaskExecutionEvidence } from './taskExecutionEvidence.ts';
+import { assessResearchSources } from './sourceEvidenceAssessment.ts';
 import type { AutonomousTask } from './types.ts';
 import { auditResearchSources } from './researchSourceAudit.ts';
 
@@ -77,7 +78,7 @@ function renderResearchArtifact(title: string, research: LiveResearchResult, aud
     lines.push(`### ${index + 1}. ${source.title}`, `- URL: ${source.url}`,
       `- Published: ${source.publishedDate ?? 'Not provided'}`, '', source.content, '');
   }
-  lines.push('## Verification required', '',
+  lines.push('## Source assessment', '', assessment.summary,\n    `- Conflicting source groups: ${assessment.conflicts.length}`, '', '## Verification required', '',
     ...audit.limitations.map((limitation) => `- ${limitation}`),
     '- Open and inspect primary sources before relying on any claim.',
     '- Check publication dates and whether the source directly supports each statement.',
