@@ -10,10 +10,10 @@ object EmergencyStopResumePolicy {
         localStopSequence in 1 until Long.MAX_VALUE &&
             localStopSequence == serverConfirmedStopSequence &&
             !resumePending
-}
 
     /** A durable interrupted-resume marker must restore the local STOP latch after a crash. */
     fun shouldReengageAfterInterruptedResume(
         resumePending: Boolean,
         localStopEngaged: Boolean
     ): Boolean = resumePending && !localStopEngaged
+}
