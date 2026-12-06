@@ -493,7 +493,7 @@ export default function App() {
         }));
       }
 
-      const executionKey = `jerry-ui-exec-${serverTask.id}`;
+      const executionKey = `jerry-ui-exec-${serverTask.id}-${Math.max(1, (serverTask.attempts ?? 0) + 1)}`;
       const executeResponse = await apiFetch('/api/jerry/execute-task', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -813,53 +813,41 @@ export default function App() {
   const handleUpdateTaskStatus = async (
     taskId: string,
     status: TaskExecutionStatus,
-    checkpoint?: string
+    _checkpoint?: string
   ): Promise<void> => {
     const target = state.tasks.find((task) => task.id === taskId);
-    if (!target) return;
-    if (target.status === 'awaiting_approval' && (status === 'running' || status === 'rejected')) {
-      const pendingApproval = (state.approvals ?? []).find((approval) =>
-        approval.kind === 'autonomous_task' &&
-        approval.subjectId === taskId &&
-        approval.decision === 'pending'
-      );
-      if (!pendingApproval) {
-        throw new Error('No pending server-side owner approval exists for this task.');
-      }
-      const decision = status === 'running' ? 'approved' : 'rejected';
-      const response = await apiFetch(`/api/approvals/${encodeURIComponent(pendingApproval.id)}/decision`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': `jerry-task-approval-${pendingApproval.id}-${decision}`,
-        },
-        body: JSON.stringify({ decision }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload?.approval) {
-        throw new Error(typeof payload?.error === 'string' ? payload.error : 'The server did not confirm the task approval decision.');
-      }
-      const authoritativeTask = (payload.state?.tasks ?? []).find((task: AutonomousTask) => task.id === taskId);
-      commitState((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((task) => task.id === taskId && authoritativeTask ? authoritativeTask : task),
-        approvals: prev.approvals?.map((approval) => approval.id === pendingApproval.id ? payload.approval : approval) ?? [],
-      }));
-      return;
+    if (!target || target.status !== 'awaiting_approval' || (status !== 'running' && status !== 'rejected')) {
+      throw new Error('Only a pending owner approval decision can change task status through this control.');
+    }
+    const pendingApproval = (state.approvals ?? []).find((approval) =>
+      approval.kind === 'autonomous_task' &&
+      approval.subjectId === taskId &&
+      approval.decision === 'pending'
+    );
+    if (!pendingApproval) {
+      throw new Error('No pending server-side owner approval exists for this task.');
+    }
+    const decision = status === 'running' ? 'approved' : 'rejected';
+    const response = await apiFetch(`/api/approvals/${encodeURIComponent(pendingApproval.id)}/decision`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': `jerry-task-approval-${pendingApproval.id}-${decision}`,
+      },
+      body: JSON.stringify({ decision }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload?.approval) {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'The server did not confirm the task approval decision.');
+    }
+    const authoritativeTask = (payload.state?.tasks ?? []).find((task: AutonomousTask) => task.id === taskId);
+    if (!authoritativeTask) {
+      throw new Error('Approval was recorded, but the server did not return the updated task state. Refresh before proceeding.');
     }
     commitState((prev) => ({
       ...prev,
-      tasks: prev.tasks.map((task) =>
-        task.id === taskId
-          ? {
-              ...task,
-              status,
-              attempts: status === 'running' ? task.attempts + 1 : task.attempts,
-              lastCheckpoint: checkpoint ?? task.lastCheckpoint,
-              updatedAt: new Date().toISOString(),
-            }
-          : task
-      ),
+      tasks: prev.tasks.map((task) => task.id === taskId ? authoritativeTask : task),
+      approvals: prev.approvals?.map((approval) => approval.id === pendingApproval.id ? payload.approval : approval) ?? [],
     }));
   };
 
