@@ -48,7 +48,7 @@ async function requestJson(
   timeoutMs: number,
   fetchImpl: typeof fetch,
   parentSignal?: AbortSignal,
-  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T> }>
+  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T>; isCurrent?: () => Promise<boolean> }>
 ): Promise<Record<string, any>> {
   const controller = new AbortController();
   const abortFromParent = () => controller.abort(parentSignal?.reason);
@@ -111,7 +111,7 @@ async function generateFromProvider(
   timeoutMs: number,
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
-  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T> }>
+  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T>; isCurrent?: () => Promise<boolean> }>
 ): Promise<{ text: string; usageTokens?: number; inputTokens?: number; outputTokens?: number }> {
   if (provider === 'google') {
     const key = configuration.google?.apiKey;
