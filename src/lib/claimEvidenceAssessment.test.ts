@@ -80,7 +80,8 @@ test('flags a comparable reporting year mismatch but preserves attribution as a 
   const claims = extractClaimCandidates([{ url: 'https://alpha.example', content: 'According to the regulator, solar output increased by 12 percent in 2025.' }]);
   const result = assessClaimsAgainstSources(claims, [{ url: 'https://primary.example/report', host: 'primary.example',
     text: 'The regulator alleged that solar output increased by 12 percent in 2024.' }]);
-  assert.equal(result[0].status, 'potential_conflict');
+  assert.equal(result[0].status, 'text_overlap_only');
+  assert.ok(result[0].evidence[0].reviewNotes.some((note) => note.includes('Date or reporting-period year differs')));
   assert.ok(result[0].evidence[0].reviewNotes.some((note) => note.includes('Attribution wording differs')));
 });
 
