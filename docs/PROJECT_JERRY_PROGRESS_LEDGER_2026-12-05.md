@@ -1053,6 +1053,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - The task form and preset creation handlers now await the server admission result and surface failures rather than implying a task was queued when only local state changed.
 - Corrected task-card revenue semantics: expected revenue is labeled **forecast only** until a positive `realizedRevenueUsd` value exists; only that realized field is labeled verified realized revenue. This prevents expected revenue from appearing as earnings.
 - Execution controls now appear only for `research` tasks, the only supported server adapter. Queued/running non-research tasks show an explicit “Adapter not enabled · no execution” state. The approval action is labeled “Approve Task” rather than “Approve & Run”, because approval is a separate authorization decision and does not itself execute the task.
-- Commits on PR #52 branch: `<commit for task admission persistence>`; UI boundary and forecast labeling `795c1fb7359ab65f4c639e2262800ee004067f49`.
+- Commits on PR #52 branch: `addf57ca4ba8c1734a854a5992844cb7c3e5953a`; UI boundary and forecast labeling `795c1fb7359ab65f4c639e2262800ee004067f49`.
 - Source inspection only. No TypeScript check, Vite build, component/browser test, database integration test, live adapter execution or Android build has run. CI runner provisioning remains unverified; no passing result is claimed.
 - PR #52 remains open and unmerged; no deployment. Next: inspect task status refresh and approval UI after server decisions, then get a functioning runner to run focused checks.
+
+
+### Milestone 76 follow-up — approval and interrupted-research retry correctness
+
+- Restricted the UI task-status handler so it can only submit a server-backed owner decision for a task currently awaiting approval. It no longer locally fabricates running/completed/interrupted/rejected states through this handler.
+- Approval decisions are posted with a deterministic idempotency key; the UI requires the server to return the authoritative updated task and approval before updating local state.
+- Interrupted research now retries through the real execution handler instead of merely changing local status. Each attempt uses a deterministic key incorporating the server task ID and server-maintained attempt count: network retries of the same attempt reuse the same key, while a later retry after durable interruption receives a new key. This matches the server rule that interrupted research may retry with a new idempotency key.
+- Removed the old “Simulate Interruption” control, which only changed local UI state and did not cancel or interrupt the durable server execution. Non-research interrupted tasks display reconciliation required and cannot be retried by this adapter.
+- Related commits: approval flow `34316b5d875ccd6b82314358e144632bd523f28a`, `271997d496241f0d4ff433fac1e9336c37f6934c`, `cf7cd2df3c2edfa8e87d8364ed4f23421849adc9`, `701bfd1a16f7c485ecd3ca183d3329554f8e2270`, `37d6e70c5f18595a5befa1aea625ca4cd0799967`; status/idempotency hardening `726878b1807f7d41ff138241bd656f7cb800716b`; retry UI `f8d331399a18707e29a6c23b7fa2fd91e2310fe2`; unused-control cleanup `7d02bbe73429301db31312d4bfd6512127feb23d`.
+- Re-fetched App, task component, server approval route and database execution admission. Source inspection confirms approval is consumed transactionally by `startTaskExecution`, and only a fresh unused approval bound to the task can authorize a protected task. No runtime tests, typecheck, build, DB integration or phone tests have run.
