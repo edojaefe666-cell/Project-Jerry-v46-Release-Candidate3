@@ -17,7 +17,7 @@ export interface ResearchSourceAuditItem {
 
 export interface ResearchSourceAudit {
   schemaVersion: 1;
-  overallStatus: 'lead_only' | 'corroborated_leads';
+  overallStatus: 'lead_only' | 'corroborated_leads' | 'conflicting_evidence';
   distinctHosts: number;
   sources: ResearchSourceAuditItem[];
   limitations: string[];
@@ -75,10 +75,11 @@ export function auditResearchSources(
     };
   });
   const uniqueHosts = new Set(items.map((item) => item.host));
-  const corroborated = uniqueHosts.size >= 2 && items.length >= 2;
+  const hasConflicts = provenance.conflicts.length > 0;
+  const corroborated = uniqueHosts.size >= 2 && items.length >= 2 && !hasConflicts;
   return {
     schemaVersion: 1,
-    overallStatus: corroborated ? 'corroborated_leads' : 'lead_only',
+    overallStatus: hasConflicts ? 'conflicting_evidence' : corroborated ? 'corroborated_leads' : 'lead_only',
     distinctHosts: uniqueHosts.size,
     sources: items.map((item) => ({ ...item, status: corroborated && !item.duplicateContent ? 'corroborated_lead' : 'lead_only' })),
     provenance,
