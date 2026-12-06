@@ -112,7 +112,7 @@ async function fetchPrimarySources(
   }));
 }
 function quoteUntrustedExcerpt(value: string): string {
-  return value.split('\\n').map((line) => `> ${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`/g, '&#96;')}`).join('\\n');
+  return value.split('\n').map((line) => `> ${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`/g, '&#96;')}`).join('\n');
 }
 
 function renderResearchArtifact(
@@ -145,8 +145,8 @@ function renderResearchArtifact(
     'Claims below are extracted from provider summaries. Statuses are lexical triage, not semantic verification.',
     ...claimAssessments.flatMap((assessment, index) => [
       `### Claim ${index + 1}: ${assessment.status}`,
-      assessment.claim.text,
-      ...assessment.evidence.map((item) => `- ${item.sourceHost}: ${item.status}; overlap ${item.overlap}; passage: ${item.passage ?? 'No passage extracted'}`),
+      quoteUntrustedExcerpt(assessment.claim.text),
+      ...assessment.evidence.map((item) => `- ${item.sourceHost}: ${item.status}; overlap ${item.overlap}; passage: ${item.passage ? quoteUntrustedExcerpt(item.passage) : 'No passage extracted'}`),
       `- Caveat: ${assessment.caveat}`,
     ]),
     '', '## Source independence',
@@ -156,8 +156,8 @@ function renderResearchArtifact(
     '', '## Sources', '',
   ];
   for (const [index, source] of research.sources.entries()) {
-    lines.push(`### ${index + 1}. ${source.title}`, `- URL: ${source.url}`,
-      `- Published: ${source.publishedDate ?? 'Not provided'}`, '', source.content, '');
+    lines.push(`### Source ${index + 1}`, quoteUntrustedExcerpt(source.title), `- URL: ${quoteUntrustedExcerpt(source.url)}`,
+      `- Published: ${source.publishedDate ?? 'Not provided'}`, '', quoteUntrustedExcerpt(source.content), '');
   }
   lines.push('## Verification required', '',
     ...audit.limitations.map((limitation) => `- ${limitation}`),
