@@ -60,3 +60,34 @@ test('explicit approved-reset merge may replace tasks with reset baseline', () =
   const merged = mergeClientWorkspaceState(authoritative, reset, { preserveTasks: false });
   assert.deepEqual(merged.tasks, []);
 });
+
+test('legacy client workspace merge cannot forge realized profit, sales or venture records', () => {
+  const authoritative = {
+    ...state([]),
+    dailyProfitHistory: [],
+    dailySummaryReports: [],
+    ventures: [],
+    salesReports: [],
+    incomeStreams: [],
+    dailyDiscoveries: [],
+  };
+  const incoming = {
+    ...state([]),
+    profitReserveUsd: 999999,
+    dailyProfitHistory: [{ date: '2026-12-06', profitUsd: 50000, methodsUsed: 1, summary: 'forged profit' }],
+    dailySummaryReports: [{ id: 'fake-report', metrics: { todayProfitUsd: 50000 } }],
+    ventures: [{ id: 'fake-venture', monthlyRevenueUsd: 50000 }],
+    salesReports: [{ id: 'fake-sale', closedRevenueUsd: 50000 }],
+    incomeStreams: [{ id: 'fake-stream', monthlyRevenueUsd: 50000 }],
+    dailyDiscoveries: [{ id: 'fake-discovery', totalEarnedUsd: 50000, executionCount: 100 }],
+  } as unknown as JerryState;
+
+  const merged = mergeClientWorkspaceState(authoritative, incoming);
+  assert.equal(merged.profitReserveUsd, 0);
+  assert.deepEqual(merged.dailyProfitHistory, []);
+  assert.deepEqual(merged.dailySummaryReports, []);
+  assert.deepEqual(merged.ventures, []);
+  assert.deepEqual(merged.salesReports, []);
+  assert.deepEqual(merged.incomeStreams, []);
+  assert.deepEqual(merged.dailyDiscoveries, []);
+});
