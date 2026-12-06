@@ -676,3 +676,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] No source code changed in this audit. No TypeScript compile, Node tests, PostgreSQL integration, Android build, APK, emulator, or physical Android 10 test has been verified.
 - [ ] GitHub Actions runner provisioning remains the active verification blocker. The latest recorded PR #52 run `47602113952` / job `145932465634` failed before any steps (`steps=null`, no logs); no source tests ran.
 - [x] PR #52 remains draft/open/unmerged; PR #54 remains open/unmerged. No merge, deployment, autonomous execution enablement, wallet operation, or funds movement.
+
+
+## 46. Background wallet-journal worker STOP-boundary review — 2026-12-06
+
+- [x] Traced the periodic wallet-journal outbox worker in `server.ts`, its process-local cancellation registration in `src/lib/executionRegistry.ts`, and durable claim/post/finalize flow in `src/db/walletJournalOutbox.ts`.
+- [x] Confirmed the worker checks the shared PostgreSQL execution-control row before starting, registers a cancellable execution, and passes its AbortSignal into the outbox drain. The 250 ms shared-control poll propagates a durable STOP to active process-local controllers; a database read failure sets the local registry stopped (fail closed).
+- [x] Confirmed outbox rows are claimed under a short shared execution lease; each ledger-posting operation is separately guarded by a shared lease. If STOP is observed before posting, unstarted claims are returned to pending. Journal posting is idempotent; if STOP is observed after posting but before outbox finalization, the row is returned to pending for safe replay rather than discarded or falsely counted complete.
+- [x] Confirmed stale claim ownership is fenced by claim_token, so an old worker cannot finalize a row reclaimed by a newer worker. PostgreSQL SKIP LOCKED supports concurrent workers.
+- [!] STOP may wait for a currently admitted database journal-posting critical section to finish. This is intentional for financial consistency: STOP must not claim the ledger mutation was interrupted after it has already entered the atomic journal operation. The current code does not hold the lock across a remote provider call in this path.
+- [!] The outbox integration test is opt-in and requires a disposable PostgreSQL database. The checked-in source test includes crash replay, concurrent delivery, stale claim fencing and an already-aborted STOP signal case, but it has not been executed here.
+- [ ] No source change was made in this review. No TypeScript compile, unit test, PostgreSQL integration, Android build, APK, emulator, or physical Android 10 test is verified.
+- [ ] CI remains blocked before workflow steps; do not interpret this source review as a passing automated test.
+- [x] PR #52 and PR #54 remain open/unmerged. No deployment, wallet operation, or funds movement.
