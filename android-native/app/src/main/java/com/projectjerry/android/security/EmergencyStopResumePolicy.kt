@@ -47,6 +47,12 @@ object EmergencyStopResumePolicy {
             localStopSequence == serverConfirmedStopSequence &&
             !resumePending
 
+    /** Queue a new shared STOP after an interrupted RESUME unless one is already durable. */
+    fun shouldQueueServerStopAfterInterruptedResume(
+        resumePending: Boolean,
+        serverStopAlreadyPending: Boolean
+    ): Boolean = resumePending && !serverStopAlreadyPending
+
     /** A durable interrupted-resume marker must restore the local STOP latch after a crash. */
     fun shouldReengageAfterInterruptedResume(
         resumePending: Boolean,
