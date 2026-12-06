@@ -1813,7 +1813,6 @@ async function startServer() {
 
   app.post('/api/wallet/commands/reconcile-tx', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
-      await withSharedExecutionLease(async () => {
       const uid = req.user!.uid;
       const email = req.user!.email ?? 'owner@jerry.workspace';
       const txId = String((req.body as { txId?: string }).txId ?? '').trim();
@@ -1821,24 +1820,27 @@ async function startServer() {
         res.status(400).json({ error: 'Transaction id is required.' });
         return;
       }
-
-      const current = await getWorkspaceForUser(uid, email);
-      const existing = current?.transactions.find((item) => item.id === txId);
-      if (!existing) {
-        res.status(404).json({ error: 'Transaction not found.' });
-        return;
-      }
-      if (existing.asset !== 'BTC' || existing.network !== 'Bitcoin Mainnet' || !existing.txHash) {
+      const preflight = await withSharedExecutionLease(async () => {
+        const current = await getWorkspaceForUser(uid, email);
+        const existing = current?.transactions.find((item) => item.id === txId);
+        if (!existing) return { error: 'missing' as const, cleanHash: '' };
+        if (existing.asset !== 'BTC' || existing.network !== 'Bitcoin Mainnet' || !existing.txHash) {
+          return { error: 'unsupported' as const, cleanHash: '' };
+        }
+        await reserveExternalServiceOperations(uid, 2);
+        return { error: null, cleanHash: existing.txHash.trim().toLowerCase() };
+      });
+      if (preflight.error === 'missing') { res.status(404).json({ error: 'Transaction not found.' }); return; }
+      if (preflight.error === 'unsupported') {
         res.status(400).json({ error: 'Only Bitcoin Mainnet transactions with a transaction hash can be reconciled.' });
         return;
       }
-
-      const cleanHash = existing.txHash.trim().toLowerCase();
-      await reserveExternalServiceOperations(uid, 2);
-      const [txResp, tipResp] = await Promise.all([
+      const cleanHash = preflight.cleanHash;
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [txResp, tipResp] = await dispatched.completion;
       if (!txResp.ok || !tipResp.ok) {
         res.status(503).json({ error: 'Bitcoin verification service is unavailable; durable transaction state was not changed.' });
         return;
@@ -1846,6 +1848,10 @@ async function startServer() {
 
       const chainTx = (await txResp.json()) as { confirmed?: boolean; block_height?: number; block_hash?: string };
       const tipHeight = Number(await tipResp.text());
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during blockchain reconciliation; no result was persisted.' });
+        return;
+      }
       const confirmationDepth = chainTx.confirmed && chainTx.block_height
         ? Math.max(0, tipHeight - chainTx.block_height + 1)
         : 0;
@@ -1907,7 +1913,6 @@ async function startServer() {
         return { ...commandResult, journal };
       });
       res.json({ ...result.response, journal: result.journal, replayed: result.replayed });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (/emergency stop is engaged/i.test(message)) {
