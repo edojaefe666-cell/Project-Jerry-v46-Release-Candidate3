@@ -109,7 +109,7 @@ export async function listWalletJournalReviewItems(uid: string, limit = 20): Pro
 export async function acknowledgeWalletJournalReview(uid: string, outboxId: string): Promise<boolean> {
   if (!/^[1-9][0-9]{0,18}$/.test(outboxId)) return false;
   const pool = createPool();
-  const result = await pool.query(`INSERT INTO wallet_journal_outbox_reviews (user_id, outbox_id, reviewed_by_uid) SELECT u.id, o.id, u.uid FROM users u JOIN wallet_journal_outbox o ON o.user_id = u.id WHERE u.uid = $1 AND o.id = $2::bigint AND o.status <> 'processed' AND o.attempts >= 5 RETURNING id`, [uid, outboxId]);
+  const result = await pool.query(`INSERT INTO wallet_journal_outbox_reviews (user_id, outbox_id, reviewed_by_uid) SELECT u.id, o.id, u.uid FROM users u JOIN wallet_journal_outbox o ON o.user_id = u.id WHERE u.uid = $1 AND o.id = $2::bigint AND o.status <> 'processed' AND o.attempts >= 5 AND NOT EXISTS (SELECT 1 FROM wallet_journal_outbox_reviews prior WHERE prior.user_id = u.id AND prior.outbox_id = o.id) RETURNING id`, [uid, outboxId]);
   return result.rowCount === 1;
 }
 
