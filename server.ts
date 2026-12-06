@@ -2868,16 +2868,34 @@ async function startServer() {
         res.status(409).json({ error: 'Only read-only research tasks are supported by the currently registered adapter.' });
         return;
       }
+      const adapterAbortController = new AbortController();
       const dispatched = await dispatchWithSharedExecutionLease(() => runRegisteredTaskAdapter({
         executionId: started.executionId,
         task,
         startedAt: new Date().toISOString(),
+        signal: adapterAbortController.signal,
       }, {
         tavilyApiKey: process.env.TAVILY_API_KEY,
         evidenceSecret: process.env.JERRY_TASK_EVIDENCE_SECRET,
         enabledAdapterIds: process.env.JERRY_TASK_ADAPTER_IDS,
       }));
-      const result = await dispatched.completion;
+      // Monitor the shared STOP epoch while the read-only provider request is
+      // in flight. Tavily's fetch adapter consumes this signal and aborts.
+      const stopMonitor = setInterval(() => {
+        void readSharedExecutionControl().then((control) => {
+          if (control.stopped || control.epoch !== dispatched.epoch) {
+            adapterAbortController.abort(new Error('Emergency stop or execution epoch changed.'));
+          }
+        }).catch(() => {
+          adapterAbortController.abort(new Error('Unable to verify emergency-stop state.'));
+        });
+      }, 400);
+      let result: Awaited<typeof dispatched.completion>;
+      try {
+        result = await dispatched.completion;
+      } finally {
+        clearInterval(stopMonitor);
+      }
       await withSharedExecutionLease(async () => {
         if (!await dispatched.isCurrent()) {
           throw new Error('Emergency stop or execution epoch change detected; result was discarded and task requires recovery.');
