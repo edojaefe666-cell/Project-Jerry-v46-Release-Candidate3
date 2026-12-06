@@ -715,12 +715,15 @@ class MainActivity : AppCompatActivity() {
             val shared = payload.optJSONObject("sharedControl") ?: return false
             val sharedStopped = if (shared.has("stopped")) shared.opt("stopped") as? Boolean else null
             val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
-            val sharedEpoch = if (shared.has("epoch")) shared.optLong("epoch", -1L) else -1L
+            val sharedEpoch = EmergencyStopResumePolicy.parsePositiveServerEpoch(
+                if (shared.has("epoch")) shared.opt("epoch") else null
+            )
             val confirmed = confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
             if (action == "stop" && confirmed) {
+                val responseEpoch = sharedEpoch ?: return false
                 val epochSaved = synchronized(stopSyncPreferences) {
                     val currentEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
-                    val newestEpoch = EmergencyStopResumePolicy.newestConfirmedServerEpoch(currentEpoch, sharedEpoch)
+                    val newestEpoch = EmergencyStopResumePolicy.newestConfirmedServerEpoch(currentEpoch, responseEpoch)
                         ?: return@synchronized false
                     stopSyncPreferences.edit().putLong("server_shared_stop_epoch", newestEpoch).commit()
                 }
