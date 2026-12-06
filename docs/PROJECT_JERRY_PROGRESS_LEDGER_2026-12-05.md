@@ -1788,3 +1788,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `86c86c85bf72528d7f1d2b95f1eb2b1e9ca97712` — register tests in release suite
 - PR #52 remains open, draft, and unmerged. The latest PR head observed during this milestone was `24322c720d8886c056307186254d421a92bfc1ad`; compare showed no commits behind the observed base. No merge or deployment was performed.
 - Source and tests authored only. No TypeScript tests, typecheck, build, PostgreSQL migration/integration test, Android compile, APK build, emulator/phone test, or live backend request was executed. Migration 0013 must be applied to the configured database before this endpoint can accept requests successfully.
+
+
+## Milestone 130 — durable backend emergency STOP/RESUME idempotency review and regression coverage (2026-12-06)
+
+- Audited the native STOP/RESUME request from Android through the authenticated backend route and PostgreSQL request store.
+- Confirmed the feature branch contains a durable jerry_emergency_stop_requests receipt table keyed by (owner_uid, request_id), with action, SHA-256 payload fingerprint, resulting epoch and creation time.
+- applyEmergencyStopRequest serializes the same owner/request pair with a transaction-scoped PostgreSQL advisory lock; checks an existing receipt before changing shared state; rejects request-ID reuse with a different action/reason; and commits the shared control-row mutation, audit entry and idempotency receipt in one transaction.
+- A replay returns the current shared execution-control row and a replayed marker. The server route synchronizes local state from the current shared row rather than reapplying the original STOP/RESUME action, preventing a delayed duplicate STOP from undoing a later RESUME or a delayed duplicate RESUME from clearing a later STOP.
+- Confirmed the native HTTPS request now transmits its persisted request ID alongside action/reason. The backend requires a bounded request ID, keeps owner authentication, and retains explicit RESUME confirmation and the out-of-band hard-stop guard.
+- Added src/db/emergencyStopRequestStore.test.ts covering atomic STOP/audit/receipt flow, replay without a second state transition, conflicting request-ID reuse, and rollback on audit failure. Registered it in the release test script.
+- Commits authored in this continuation include:
+  - 96926ee5264b89dad42feb47757ff28d313d84e5 — add request-store regression tests
+  - a0586a3c5eb97f2d3725a726909fd2dd4a9d124c — register tests in release suite
+  - f32ecc0cccd754a31045a4059b9fac56425b4976, 24322c720d8886c056307186254d421a92bfc1ad, c0abc9ce78cceff332e620955bc6240af4ebeb65 — remove redundant, unused duplicate implementation/tests/import discovered during source review
+- Existing migration drizzle/0013_emergency_stop_request_idempotency.sql is retained because it creates the table used by the actual request store.
+- Source review and test authoring only. No TypeScript test execution, typecheck, database migration, live HTTP request, Kotlin/Gradle build, APK, emulator/device verification, deployment or merge. PR #52 remains open/draft/unmerged.
