@@ -50,7 +50,7 @@ export function validateClaimEvidenceBindings(
       let expectedHost = '';
       try { expectedHost = new URL(document.url).hostname.toLowerCase().replace(/^www\./, ''); }
       catch { errors.push('Retrieved document has an invalid URL: ' + document.url); }
-      const recordedHost = item.sourceHost.toLowerCase().replace(/^www\\./, '');
+      const recordedHost = item.sourceHost.toLowerCase().replace(/^www\./, '');
       if (expectedHost && recordedHost !== expectedHost) errors.push('Evidence source host mismatch: ' + item.sourceUrl);
 
       const sourceText = normalizedText(document.text);
