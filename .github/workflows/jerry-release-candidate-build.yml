@@ -1,0 +1,54 @@
+name: Jerry Release Candidate Build Verification
+
+on:
+  push:
+    branches:
+      - work/android-termux-preflight-2026-12-05
+    paths:
+      - "Project-Jerry-v46-corrected-release-candidate.zip"
+      - ".github/workflows/jerry-release-candidate-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "Project-Jerry-v46-corrected-release-candidate.zip"
+      - ".github/workflows/jerry-release-candidate-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  release-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify and extract release archive
+        id: extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="Project-Jerry-v46-corrected-release-candidate.zip"
+          test -f "$ZIP"
+          unzip -t "$ZIP"
+          mkdir -p release-candidate
+          unzip -q "$ZIP" -d release-candidate
+          PACKAGE_JSON="$(find release-candidate -type f -name package.json -print -quit)"
+          test -n "$PACKAGE_JSON"
+          PROJECT_DIR="$(dirname "$PACKAGE_JSON")"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Project directory: $PROJECT_DIR"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install locked dependencies
+        working-directory: ${{ steps.extract.outputs.project_dir }}
+        run: bun install --frozen-lockfile
+
+      - name: Run complete release verification
+        working-directory: ${{ steps.extract.outputs.project_dir }}
+        run: bun run verify:release
