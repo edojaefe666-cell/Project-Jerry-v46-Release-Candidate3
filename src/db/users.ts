@@ -501,6 +501,34 @@ export async function completeTaskExecution(
   });
 }
 
+export async function getVerifiedTaskExecutionResult(
+  uid: string,
+  email: string,
+  taskId: string,
+): Promise<{ deliverableOutput: string; artifactPayload: string; projectedRevenueUsd: number; executionId: string } | null> {
+  if (typeof taskId !== 'string' || taskId.length < 1 || taskId.length > 160) return null;
+  const user = await getOrCreateUser(uid, email);
+  const rows = await db.select().from(taskExecutions)
+    .where(and(eq(taskExecutions.userId, user.id), eq(taskExecutions.taskId, taskId), eq(taskExecutions.status, 'completed')))
+    .orderBy(desc(taskExecutions.completedAt))
+    .limit(1);
+  const execution = rows[0];
+  if (!execution) return null;
+  const allowedAdapterIds = (process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+  if (!verifyStoredTaskExecutionResult(
+    execution.resultJson, execution.executionId, uid, taskId,
+    process.env.JERRY_TASK_EVIDENCE_SECRET, allowedAdapterIds,
+  )) {
+    throw new Error('Stored task evidence failed integrity verification.');
+  }
+  return {
+    executionId: execution.executionId,
+    deliverableOutput: execution.resultJson.deliverableOutput,
+    artifactPayload: execution.resultJson.artifactPayload,
+    projectedRevenueUsd: execution.resultJson.projectedRevenueUsd,
+  };
+}
+
 export async function interruptTaskExecution(
   uid: string,
   email: string,
