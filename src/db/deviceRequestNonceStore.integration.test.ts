@@ -274,10 +274,14 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       assert.equal(decidedRow.rows[0]?.status, 'approved');
 
       // A proof replay is rejected before the approval handler can execute.
-      const replayBody = Buffer.from(JSON.stringify({ decision: 'rejected' }), 'utf8');
+      const replayApproval = await createSharedApproval({
+        action: 'high_impact_change', summary: 'Single-use signed approval replay test', ownerUid: uid,
+      });
+      const replayUrl = `http://127.0.0.1:${approvalAddress.port}/api/security/approvals/${replayApproval.id}/decision`;
+      const replayBody = Buffer.from(JSON.stringify({ decision: 'approved' }), 'utf8');
       const replayUnsigned = {
         ownerUid: uid, deviceId: requestingDeviceId, method: 'POST',
-        path: `/api/security/approvals/${approval.id}/decision`,
+        path: `/api/security/approvals/${replayApproval.id}/decision`,
         bodySha256: await sha256Hex(replayBody, webcrypto as unknown as Crypto),
         timestamp: String(Date.now()),
         nonce: Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48),
@@ -289,10 +293,10 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       const replayHeader = Buffer.from(JSON.stringify({
         ...replayUnsigned, signature: Buffer.from(replaySignature).toString('base64url'),
       })).toString('base64url');
-      const firstReplayAttempt = await fetch(approvalUrl, {
+      const firstReplayAttempt = await fetch(replayUrl, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': replayHeader }, body: replayBody,
       });
-      const duplicateReplayAttempt = await fetch(approvalUrl, {
+      const duplicateReplayAttempt = await fetch(replayUrl, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': replayHeader }, body: replayBody,
       });
       assert.deepEqual([firstReplayAttempt.status, duplicateReplayAttempt.status].sort(), [200, 409]);
