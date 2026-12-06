@@ -59,8 +59,9 @@ export function auditResearchSources(
     const sourceTerms = terms(`${source.title} ${source.content}`);
     const overlap = queryTerms.size === 0 ? 0 :
       [...queryTerms].filter((word) => sourceTerms.has(word)).length / queryTerms.size;
-    const ageDays = source.publishedDate
-      ? Math.max(0, Math.floor((now - Date.parse(source.publishedDate)) / 86_400_000))
+    const publicationTimestamp = source.publishedDate ? Date.parse(source.publishedDate) : Number.NaN;
+    const ageDays = Number.isFinite(publicationTimestamp)
+      ? Math.max(0, Math.floor((now - publicationTimestamp) / 86_400_000))
       : null;
     const warnings: string[] = [];
     if (parsed.protocol !== 'https:') warnings.push('Source uses HTTP rather than HTTPS.');
