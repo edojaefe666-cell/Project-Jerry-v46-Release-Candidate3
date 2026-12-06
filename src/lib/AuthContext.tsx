@@ -88,9 +88,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendNativeStopSyncToken = useCallback(async (action: 'stop' | 'resume', reason: string, requestId: string) => {
+    let stopDispatchKey: string | null = null;
     if (action === 'stop') {
       const ownerUid = auth.currentUser?.uid ?? 'signed-out';
       const dispatchKey = nativeStopDispatchKey(ownerUid, requestId);
+      stopDispatchKey = dispatchKey;
       if (nativeStopTokenDispatchInFlightRef.current.has(dispatchKey)) return;
       const now = Date.now();
       const lastAttemptAt = nativeStopLastDeliveryAtRef.current.get(dispatchKey) ?? null;
@@ -125,10 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
       }
     } finally {
-      if (action === 'stop') {
-        const ownerUid = auth.currentUser?.uid ?? 'signed-out';
-        nativeStopTokenDispatchInFlightRef.current.delete(nativeStopDispatchKey(ownerUid, requestId));
-      }
+      if (stopDispatchKey) nativeStopTokenDispatchInFlightRef.current.delete(stopDispatchKey);
     }
   }, []);
 
