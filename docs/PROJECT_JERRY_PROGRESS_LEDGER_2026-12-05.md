@@ -557,3 +557,21 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Financial settlement and reconciliation routes still require a careful split between remote chain observation and short, epoch-checked transactional journal mutation. Do not weaken approval, idempotency, or journal-generation checks while doing this.
 - Verification status: source change committed through GitHub API; no TypeScript build, unit tests, PostgreSQL integration, Android build, APK, or phone execution verified. GitHub Actions runner provisioning has previously failed before job steps; this commit has not yet been proven by CI.
 - No PR merged, no production deployment, no live wallet operation, and no funds moved.
+
+
+## 35. Bitcoin settlement, wallet sync and reconciliation dispatch fencing — 2026-12-06
+
+- [x] Refactored the owner-submitted Bitcoin settlement route: workspace/address snapshot and external-service quota reservation remain inside a short shared lease; Blockstream transaction, status and tip requests are dispatched under `dispatchWithSharedExecutionLease` and awaited without holding the global STOP-row lock.
+- [x] The settlement route validates the admitted epoch after network responses and again after parsing the chain-tip response. A stop/epoch change rejects the observation before it can create a pending settlement record.
+- [x] The settlement record and approval are still persisted through the existing idempotent workspace command under a separate shared execution lease. The callback rechecks that an originally observed receiving address is still configured and rejects duplicate transaction hashes. Existing approval-required settlement semantics are unchanged.
+- [x] Refactored BTC wallet sync: initial owner workspace/asset/address validation and quota reservation use a short lease; Coinbase spot-price and Blockstream address-balance requests are dispatched under the short dispatch lease and awaited lock-free.
+- [x] Wallet sync checks the admitted epoch after response and parsing, then persists observations and reloads the authoritative journal BTC balance inside a separate shared lease. On-chain address balance remains evidence only; it never becomes spendable balance.
+- [x] Added final-state concurrency checks to wallet sync: the BTC asset must still exist and remain BTC; if the request did not explicitly supply a replacement address, a concurrently changed saved address causes a retry error rather than a stale write.
+- [x] Refactored Bitcoin transaction reconciliation: transaction/hash preflight and quota reservation use a short lease; Blockstream status/tip reads run outside the global lock; the admitted epoch is checked before the idempotent state/journal mutation lease.
+- [x] Reconciliation still verifies the latest transaction hash inside the mutation callback, retains prior block proof on finality loss, and keeps journal reversal/re-credit rules and approval requirements intact.
+- [x] Kept the private-object storage deletion critical section under the shared lease because the remote DELETE is irreversible. Releasing that lock without a cancellation/compensation policy could let an already-dispatched deletion race a newly committed STOP.
+- [ ] These edits are source-level only. No TypeScript compilation, Node tests, PostgreSQL integration, Gradle, APK, emulator, or physical Android 10 test is claimed. GitHub Actions jobs have not yet provided a runner-backed result.
+- [ ] Remaining release blockers: complete cloud queue cancellation/revocation and device-bound short-lived execution leases; prove prompt STOP and stale-work rejection with race tests; configure a real HTTPS backend origin before phone/server sync tests; restore a functioning CI runner.
+- [x] PR #52 remains draft/open/unmerged. No deployment, live wallet operation, or funds movement.
+
+**PR #52 implementation commits:** `2e76cd2` (settlement dispatch fencing), `7599c87` (wallet sync dispatch fencing), `8233210` (reconciliation dispatch fencing), `4172660` (wallet sync closure correction), `e224093` (stale-address concurrency guard). Current branch head at this ledger update: `e224093834cce0664d587bee7cc875e281e7b04e`.
