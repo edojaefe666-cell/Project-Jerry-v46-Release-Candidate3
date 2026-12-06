@@ -82,3 +82,15 @@ A route is eligible only when:
 7. Tests and Android instrumentation actually execute successfully.
 
 Until these gates pass, existing Firebase-authenticated business routes remain as currently implemented; this is a documented coverage gap, not a claim that they are device-bound.
+
+
+## Milestone 169 — first Android approval-decision pilot (implementation staged)
+
+- Added a fixed native Android signing operation for `POST /api/security/approvals/:approvalId/decision`. Android constructs the UUID-bound route and exact JSON body containing only `decision`; JavaScript cannot supply a path, method, digest or arbitrary body.
+- The native bridge displays an explicit owner confirmation dialog for both approve and reject, checks the local emergency-stop latch before showing confirmation, rechecks immediately before signing and again before releasing the proof, and uses the existing non-exportable P-256 Android Keystore key.
+- Added a frontend bridge helper and wired the Security Center approvals panel to use it when running inside Jerry Android. Browser clients retain their existing flow while the feature flag is disabled.
+- Added the route to the server-owned device-proof allowlist and middleware route tests. The API route uses owner Firebase authentication, a shared rate limit, device proof, an execution STOP gate and a shared execution lease when the pilot is enabled.
+- Enforcement is deliberately opt-in through `JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS=1`. It is disabled by default to preserve existing web clients until Android APK compatibility and recovery tests are executed. When enabled, Firebase-only approval decisions are not accepted by this route.
+- Approval IDs are UUIDs issued by the server's shared approval store. The native method rejects malformed IDs and decisions outside `approved` / `rejected`. The request proof binds the exact method, path, body digest, owner, device, timestamp and nonce.
+- Added Android instrumentation coverage for exact body/path/signature verification and rejection of arbitrary operation inputs. Added server middleware allowlist coverage for the UUID approval-decision route.
+- Not yet verified: Android instrumentation, TypeScript typecheck, lint, build, HTTP integration against PostgreSQL, feature-flag-on live API flow, or APK installation on Android 10. Do not enable the feature flag in production until these gates pass.
