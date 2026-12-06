@@ -161,6 +161,11 @@ class MainActivity : AppCompatActivity() {
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
             when (message.optString("type")) {
+                "emergencyStopBridgeReady" -> {
+                    runOnUiThread { dispatchPendingStopSync() }
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).toString())
+                    true
+                }
                 "getDeviceSigningPublicKey" -> {
                     val key = deviceSigningKeyStore.createOrGetPublicKey()
                     replyProxy.postMessage(
