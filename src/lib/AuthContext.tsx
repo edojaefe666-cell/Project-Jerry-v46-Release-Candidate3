@@ -147,6 +147,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
     window.addEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
     window.addEventListener('jerry-native-emergency-stop-sync-complete', onStopSyncComplete);
+    // Tell the native host that the STOP/RESUME event listeners are now installed.
+    window.JerryNativeAuth?.postMessage(JSON.stringify({
+      type: 'emergencyStopBridgeReady',
+      requestId: 'bridge-ready-00000001',
+    }));
     return () => {
       window.removeEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
       window.removeEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
