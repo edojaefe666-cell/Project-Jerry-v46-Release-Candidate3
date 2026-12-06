@@ -7,6 +7,12 @@ object EmergencyStopResumePolicy {
         val confirmedStopSequence: Long
     )
 
+    /** Prevents a delayed response for an older STOP from rolling back a newer epoch. */
+    fun newestConfirmedServerEpoch(currentEpoch: Long, responseEpoch: Long): Long? {
+        if (currentEpoch < 0L || responseEpoch !in 1 until Long.MAX_VALUE) return null
+        return maxOf(currentEpoch, responseEpoch).takeIf { it in 1 until Long.MAX_VALUE }
+    }
+
     /** Values retained when transient STOP retry metadata is cleared after confirmation. */
     fun stopSyncCompletionState(
         serverEpoch: Long,
