@@ -23,7 +23,6 @@ import {
   executeRevenueTask,
   mergeUniqueDailyDiscoveries,
   pickRotatingDailyWays,
-  recoverInterruptedTasks,
   toggleExecutionStep,
 } from './lib/jerryEngine';
 import { normalizeJerryWalletState, SUPPORTED_CRYPTO_ASSET, SUPPORTED_CRYPTO_NETWORK } from './lib/walletPolicy';
