@@ -1972,3 +1972,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Added controller tests for stale-generation rejection, exact-generation success and required owner confirmation.
 - Commits on `feature/android-independent-emergency-stop`: `7e765b1dfd0292c3c5b7a91608aeb63f2c967d08`; `cdb8b455a253da37bc3fb5bbf9389399de38d93f`; `78eaa2568d2a2ec622833b1b67af5b08119073f6`; `471dae5b4d270e91df25b95890cf6b966ae59b06`.
 - Source/tests authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 144 — test atomic RESUME persistence failure (2026-12-06)
+
+- Reviewed the encrypted STOP store and controller release failure path. If `releaseIfSequence` passes the generation check but the durable RUNNING write fails, `persistOrLock` must leave the in-memory controller LOCKED; the memory store's previously persisted STOP record must remain engaged. The Android encrypted store also writes the RUNNING ciphertext before clearing its independent latch, so a failed latch clear remains fail-closed.
+- Added controller regression tests proving atomic RESUME persistence failure transitions to LOCKED while the stored STOP remains engaged, and zero/exhausted expected local sequences are rejected without changing STOP state.
+- Commit on `feature/android-independent-emergency-stop`: `1a7631c6eb0f8bc3d09a846940d9a7a2e0e43db0`.
+- Source/test authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
