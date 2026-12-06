@@ -557,11 +557,6 @@ export default function App() {
     };
   };
 
-  const handleExecuteLearnedDiscovery = async (_discoveryId: string): Promise<string> => {
-    return 'This opportunity is advisory only. Jerry has no enabled operations adapter to carry it out. No task was executed and no earnings were recorded; create a server-admitted task for review instead.';
-  };
-
-
   const handleQueueDiscoveryTask = async (discovery: DailyMoneyDiscovery): Promise<{ ok: boolean; error?: string }> => {
     const res = await handleCreateTask({
       goalId: state.goals[0]?.id ?? 'goal-daily-1k-profit',
@@ -572,14 +567,6 @@ export default function App() {
       expectedRevenueUsd: 0,
       backgroundEligible: false,
     });
-    if (res.ok) {
-      commitState((prev) => ({
-        ...prev,
-        dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) =>
-          d.id === discovery.id ? { ...d, status: 'queued_for_review' } : d
-        ),
-      }));
-    }
     return res;
   };
 
