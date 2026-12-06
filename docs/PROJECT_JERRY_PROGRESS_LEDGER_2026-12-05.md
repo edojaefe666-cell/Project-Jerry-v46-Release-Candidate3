@@ -1275,3 +1275,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection confirms production route order remains `requireAuth` then `createRealizedRevenueHandler`. These are injected middleware-composition tests, not a live Express listener/Firebase/PostgreSQL integration. Tests, typecheck and build remain unexecuted because the latest hosted Actions jobs fail before steps start and Termux lacks Bun.
 - PR #52 remains draft/open/unmerged. No deployment or financial operation.
 - Next: obtain a real test execution environment; then inspect the financial dashboard's client-side error/empty-state handling against this strict API contract, without converting unavailable data into zero revenue.
+
+
+## 93. Harden client-side realized-revenue response parsing (2026-12-06)
+
+- Audited the Overview/Wallet client fetch path against the strict server handler contract. The UI already clears stale totals before each fetch, requests `cache: no-store`, requires the expected server source label, and displays an unavailable state without rendering a zero total when the request or validation fails.
+- Found the client count parser used `Number.isInteger` rather than `Number.isSafeInteger`. Although the server handler already rejects unsafe counts, the client should independently mirror the same contract.
+- Extracted parsing into `src/lib/realizedRevenueClientPolicy.ts`. It requires the exact `verified-ledger-and-journal` source, finite non-negative monetary fields, and non-negative safe-integer counts. It rejects null/array/wrong-source payloads and malformed values.
+- Updated `src/App.tsx` to use the shared parser; successful responses update totals only after validation. Failure still clears totals and sets status unavailable.
+- Added `src/lib/realizedRevenueClientPolicy.test.ts` for valid response, missing/null/array/wrong source, negative/non-finite/non-number amounts, and negative/fractional/unsafe/non-number counts. Registered the tests in the standard test command.
+- Commits on PR #52: `53cbfe8d59e138aa6952eac61b4f48fc637f2fa2` (parser extraction), `a15a86fe9d6c7e92b94aada03a4d6ffe40b47f4e` (App integration), `f940017b30da1894280fd1bc2f9b7eca9af9359e` (parser tests), `e436fd374a111ba7f6f04ede6eebe3ef29327386` (test registration).
+- Source inspection only. No test execution, typecheck, build, browser run, API request, database, Firebase or Android verification. The dashboard unavailable-state behavior is source-inspected, not runtime-tested.
+- PR #52 remains draft/open/unmerged. No deployment or financial operation.
+- Next: run all three revenue policy/handler/client test files in a real Node/Bun environment; then verify full app build and inspect refresh/retry behavior when the endpoint recovers from unavailable to ready.
