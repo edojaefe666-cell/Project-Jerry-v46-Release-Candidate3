@@ -61,7 +61,7 @@ import {
   saveWorkspaceForUser,
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
-    recoverStaleTaskExecutions,
+    recoverAllStaleTaskExecutions,\n    recoverStaleTaskExecutions,
   startTaskExecution,
   completeTaskExecution,
   interruptTaskExecution,
@@ -396,6 +396,25 @@ async function startServer() {
   }, 250);
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
+
+  // Bounded, redundant-safe task recovery sweep. Every candidate is recovered
+  // under its owner's PostgreSQL advisory transaction lock; replicas may poll
+  // independently without creating a global single-worker dependency.
+  let taskRecoverySweepInFlight = false;
+  const runTaskRecoverySweep = async (): Promise<void> => {
+    if (taskRecoverySweepInFlight) return;
+    taskRecoverySweepInFlight = true;
+    try {
+      await withSharedExecutionLease(() => recoverAllStaleTaskExecutions(10 * 60 * 1000, 20));
+    } catch (error) {
+      console.error('Durable task recovery sweep deferred; owner records remain unchanged:', error);
+    } finally {
+      taskRecoverySweepInFlight = false;
+    }
+  };
+  const taskRecoveryPoller = setInterval(() => { void runTaskRecoverySweep(); }, 60_000);
+  taskRecoveryPoller.unref();
+  void runTaskRecoverySweep();
   // Private Neon object storage: owner-scoped keys, short-lived URLs and bounded uploads.
   // Permanent S3 credentials remain server-side; Android/web clients never receive them.
   const storageBucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
