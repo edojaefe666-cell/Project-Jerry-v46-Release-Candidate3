@@ -83,6 +83,12 @@ async function requestJson(
         ? controller.signal.reason
         : new Error('Provider request cancelled.');
     }
+    // Parsing the response body can itself take time. Revalidate the shared
+    // stop epoch after parsing so a STOP committed during body consumption
+    // cannot turn a previously-current response into accepted model output.
+    if (dispatched.isCurrent && !(await dispatched.isCurrent())) {
+      throw new Error('Provider response rejected because the shared execution epoch changed during body parsing.');
+    }
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       throw new Error('Provider returned an invalid response.');
     }
