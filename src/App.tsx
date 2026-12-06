@@ -314,32 +314,15 @@ export default function App() {
     }
   };
 
-  const handleApproveTaskFromOverview = (taskId: string) => {
-    commitState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: 'running',
-              lastCheckpoint: 'Explicitly authorized by owner; executing under idempotency lock.',
-              updatedAt: new Date().toISOString(),
-            }
-          : t
-      ),
-      memories: [
-        {
-          id: `mem-${Date.now()}`,
-          category: 'decision',
-          title: 'Authorized Financial Task Gate',
-          content: `Owner authorized task ${taskId} after reviewing financial commitment.`,
-          outcome: 'success',
-          tags: ['approval', 'governance'],
-          createdAt: new Date().toISOString(),
-        },
-        ...prev.memories,
-      ],
-    }));
+  const handleApproveTaskFromOverview = async (taskId: string) => {
+    // Overview approval must use the same authenticated owner-decision route
+    // as the task queue; never fabricate an approved/running state locally.
+    try {
+      await handleUpdateTaskStatus(taskId, 'running');
+    } catch {
+      // Keep the server-authoritative state unchanged on failure.
+      setActiveTab('tasks');
+    }
   };
 
   const handleAppendMessages = (newMessages: ChatMessage[]) => {
@@ -811,27 +794,14 @@ export default function App() {
     }));
   };
 
-  const handleRecoverInterrupted = () => {
-    const { updatedTasks, recoveredCount } = recoverInterruptedTasks(state.tasks);
-    if (recoveredCount > 0) {
-      commitState((prev) => ({
-        ...prev,
-        tasks: updatedTasks,
-        memories: [
-          {
-            id: `mem-${Date.now()}`,
-            category: 'workflow',
-            title: `Recovered ${recoveredCount} Interrupted Background Task(s)`,
-            content: 'Resumed from idempotent checkpoints without duplicate side effects.',
-            outcome: 'success',
-            tags: ['recovery', 'tasks'],
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.memories,
-        ],
-      }));
+  const handleRecoverInterrupted = async (): Promise<number> => {
+    const response = await apiFetch('/api/jerry/tasks/recover', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(payload?.tasks) || !Number.isSafeInteger(payload?.recoveredCount)) {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'Server task reconciliation was not confirmed.');
     }
-    return recoveredCount;
+    commitState((prev) => ({ ...prev, tasks: payload.tasks }));
+    return payload.recoveredCount;
   };
 
   const handleUpdateTaskStatus = async (
