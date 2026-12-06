@@ -506,3 +506,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] No TypeScript, Bun install, PostgreSQL integration, Gradle, Kotlin tests, APK, emulator, or Termux workflow commands ran in these attempts. Do not mark any code gate complete.
 
 **Next external dependency:** obtain a successful GitHub-hosted runner allocation or the exact GitHub Actions account/billing error. Once a job exposes real steps, resume the normal verification sequence from dependency install and lock check; do not skip directly to APK/device claims.
+
+## 31. Cloud emergency-stop lock contention review — 2026-12-06 (WAT)
+
+- [x] Re-checked live PR #52 head from GitHub: `34775b290e1a4f92bbbfcf8d461393c50ed6b8c7`. Confirmed the native response policy, tests, native HTTPS client and retry logic are present on this actual branch tip.
+- [x] Confirmed production auth pins Firebase identity to `JERRY_OWNER_UID`; production readiness fails closed when the owner UID is not configured. The emergency-stop endpoint uses this authentication boundary.
+- [x] Confirmed `src/db/executionControl.ts` acquires `FOR SHARE` on the singleton execution-control row for a shared execution lease, while stop/resume updates require a row write lock.
+- [!] Release-blocking latency finding: `generateDirectGeminiWithBudget()` holds `withSharedExecutionLease()` across the external Gemini network request. The owner STOP endpoint therefore waits for the provider request's shared row lock to release before the durable stop/epoch transition can commit. This preserves ordering but means cross-instance STOP is not promptly effective against a long-running provider request.
+- [x] Recorded the finding and required remediation on PR #52 (comment ID `7449670011`): avoid holding the global stop-row lock across network calls; use short-lived admission checks plus durable epoch/device-bound execution fencing; check immediately before every side effect and before publishing/persisting results; add races proving STOP commits promptly and stale work cannot continue.
+- [ ] No source change was made for this finding yet. The correct replacement design must preserve atomic stop/result ordering without serializing STOP behind long-running provider calls. Do not enable autonomous cloud execution until this is resolved and tested.
+- [ ] CI remains unverified: hosted jobs have previously failed before steps/logs. No Android build, Kotlin tests, APK, emulator, or Android 10 physical-device verification is claimed.
+
+**Current continuation point:** the next engineering task is redesigning the cloud execution lease/fencing protocol so an owner STOP can commit promptly while already-admitted work is cancelled or fenced from all later side effects. PR #52 remains draft and unmerged; PR #54 remains a documentation/preflight branch and is not merged.
