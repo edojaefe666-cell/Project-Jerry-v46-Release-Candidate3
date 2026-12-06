@@ -2791,7 +2791,7 @@ async function startServer() {
         uid,
         email,
         idempotencyKey,
-        'task-create:v1',
+        `task-create:v1:${createHash('sha256').update(JSON.stringify(parsed.value)).digest('hex')}`,
         async (current) => {
           if (!current.goals.some((goal) => goal.id === parsed.value.goalId)) {
             throw new Error('The referenced goal does not exist in this authenticated workspace.');
