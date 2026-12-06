@@ -7,7 +7,7 @@ object EmergencyStopResumePolicy {
         serverConfirmedStopSequence: Long,
         resumePending: Boolean
     ): Boolean =
-        localStopSequence > 0 &&
+        localStopSequence in 1 until Long.MAX_VALUE &&
             localStopSequence == serverConfirmedStopSequence &&
             !resumePending
 }
