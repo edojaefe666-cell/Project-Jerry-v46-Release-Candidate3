@@ -26,7 +26,6 @@ class EmergencyStopResumePolicyTest {
         assertFalse(EmergencyStopResumePolicy.canRequestResume(0L, 0L, false))
         assertFalse(EmergencyStopResumePolicy.canRequestResume(Long.MAX_VALUE, Long.MAX_VALUE, false))
     }
-}
 
     @Test
     fun interruptedResumeMarkerReengagesLocalStopAfterCrash() {
@@ -34,3 +33,4 @@ class EmergencyStopResumePolicyTest {
         assertFalse(EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume(true, true))
         assertFalse(EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume(false, false))
     }
+}
