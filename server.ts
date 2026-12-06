@@ -2895,6 +2895,7 @@ async function startServer() {
       }
       const adapterAbortController = new AbortController();
       const dispatched = await dispatchWithSharedExecutionLease(() => runRegisteredTaskAdapter({
+        ownerUid: uid,
         executionId: started.executionId,
         task,
         startedAt: new Date().toISOString(),
