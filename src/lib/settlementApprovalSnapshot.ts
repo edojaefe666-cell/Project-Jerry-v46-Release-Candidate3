@@ -28,7 +28,6 @@ export function matchesSettlementApprovalSnapshot(
   return Boolean(
     transaction && snapshot &&
     transaction.id === snapshot.id &&
-    transaction.id === snapshot.id &&
     transaction.approvalId === approvalId &&
     snapshot.approvalId === approvalId &&
     transaction.txHash?.toLowerCase() === snapshot.txHash &&
