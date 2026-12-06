@@ -419,29 +419,95 @@ export default function App() {
     return { ok: true };
   };
 
-  const handleExecuteTaskForIncome = async (taskId: string, expectedRevenueUsd: number, approvalId?: string) => {
-    const target = state.tasks.find((t) => t.id === taskId);
+  const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, approvalId?: string) => {
+    const target = state.tasks.find((task) => task.id === taskId);
     if (!target) return 'Task not found.';
+    if (target.category !== 'research') {
+      return 'This execution adapter currently supports read-only research tasks only. No task was dispatched.';
+    }
     try {
-      const res = await apiFetch('/api/jerry/execute-task', {
+      const stableKey = `jerry-ui-task-${target.id}`;
+      const createResponse = await apiFetch('/api/jerry/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: target.title, description: target.description, category: target.category, expectedRevenueUsd, ...(approvalId ? { approvalId } : {}) }),
+        body: JSON.stringify({
+          goalId: target.goalId,
+          title: target.title,
+          description: target.description,
+          category: 'research',
+          expectedRevenueUsd: 0,
+          financialImpactUsd: 0,
+          requiresApproval: false,
+          idempotencyKey: stableKey,
+        }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return typeof data?.error === 'string' ? data.error : `Task execution was blocked (${res.status}).`;
-      const projectedRevenueUsd = typeof data.revenueGeneratedUsd === 'number' ? data.revenueGeneratedUsd : expectedRevenueUsd;
-      const output = data.deliverableOutput || `Executed "${target.title}". Any revenue amount remains projected until settlement is independently verified.`;
-      const { updatedTask } = executeRevenueTask(target, projectedRevenueUsd, output);
+      const created = await createResponse.json().catch(() => ({}));
+      if (!createResponse.ok || !created?.task?.id) {
+        return typeof created?.error === 'string' ? created.error : `Server task admission failed (${createResponse.status}).`;
+      }
+      const serverTask = created.task as AutonomousTask;
       commitState((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((t) => t.id === taskId ? updatedTask : t),
-        memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Completed Task: ${target.title}`, content: `${output} Projected revenue: $${projectedRevenueUsd.toLocaleString()} USD. No wallet settlement was created by this execution path.`, outcome: 'success', tags: ['task-execution', 'projected-revenue'], createdAt: new Date().toISOString() }, ...prev.memories],
+        tasks: prev.tasks.map((task) => task.id === taskId ? serverTask : task),
       }));
-      return output;
+
+      const executionKey = `jerry-ui-exec-${serverTask.id}`;
+      const executeResponse = await apiFetch('/api/jerry/execute-task', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taskId: serverTask.id,
+          idempotencyKey: executionKey,
+          ...(approvalId ? { approvalId } : {}),
+        }),
+      });
+      const execution = await executeResponse.json().catch(() => ({}));
+      if (!executeResponse.ok || execution?.status !== 'completed') {
+        return typeof execution?.error === 'string'
+          ? execution.error
+          : `Task execution was not confirmed (${executeResponse.status}).`;
+      }
+
+      const verifiedResponse = await apiFetch(`/api/jerry/tasks/${encodeURIComponent(serverTask.id)}/result`);
+      const verified = await verifiedResponse.json().catch(() => ({}));
+      if (!verifiedResponse.ok || verified?.verification?.status !== 'integrity_verified' ||
+          typeof verified.deliverableOutput !== 'string') {
+        return 'Execution finished, but stored evidence could not be independently verified. The task is not marked complete in this interface.';
+      }
+
+      const { updatedTask } = executeRevenueTask(serverTask, 0, verified.deliverableOutput);
+      commitState((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((task) => task.id === taskId || task.id === serverTask.id ? updatedTask : task),
+        memories: [{
+          id: `mem-${Date.now()}`,
+          category: 'workflow',
+          title: `Research Task Verified: ${serverTask.title}`,
+          content: `Stored task artifact and server-signed receipt passed integrity verification. No revenue was generated or settled by this read-only research task.`,
+          outcome: 'success',
+          tags: ['task-execution', 'research', 'evidence-integrity'],
+          createdAt: new Date().toISOString(),
+        }, ...prev.memories],
+      }));
+      return `Research completed and stored evidence integrity-verified. Execution: ${verified.executionId}. No revenue or financial settlement was created.`;
     } catch {
-      return 'Task execution is unavailable right now; no local financial or completion fallback was applied.';
+      return 'Task execution or evidence verification is unavailable. No local financial or completion fallback was applied.';
     }
+  };
+
+  const handleFetchVerifiedTaskResult = async (taskId: string) => {
+    const response = await apiFetch(`/api/jerry/tasks/${encodeURIComponent(taskId)}/result`);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.verification?.status !== 'integrity_verified') {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'Stored evidence could not be verified.');
+    }
+    return payload as {
+      executionId: string;
+      deliverableOutput: string;
+      artifactPayload: string;
+      projectedRevenueUsd: number;
+      verification: { status: string; scope: string; limitation: string };
+    };
   };
 
   const handleExecuteLearnedDiscovery = async (discoveryId: string): Promise<string> => {
@@ -1286,6 +1352,7 @@ export default function App() {
                   onRecoverInterrupted={handleRecoverInterrupted}
                   onUpdateTaskStatus={handleUpdateTaskStatus}
                   onExecuteTaskForIncome={handleExecuteTaskForIncome}
+                  onFetchVerifiedTaskResult={handleFetchVerifiedTaskResult}
                   onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
                 />
               )}
