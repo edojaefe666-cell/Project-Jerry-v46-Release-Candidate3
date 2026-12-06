@@ -24,3 +24,15 @@ export function getWalletJournalEventKey(transaction: WalletTransaction): string
   const event = transaction.status === 'reorged' ? 'reorg' : transaction.status;
   return `wallet-tx:${transaction.id}:${event}:${getWalletJournalIdentity(transaction)}`;
 }
+
+/**
+ * Legacy journal keys contain no block/cycle identity. They may only be used
+ * for a legacy transaction snapshot that itself carries no generation
+ * evidence; a later cycle must never fall back and reverse that old entry.
+ */
+export function canUseLegacyWalletJournalFallback(transaction: WalletTransaction): boolean {
+  const cycle = transaction.journalCycle ?? 0;
+  return Number.isSafeInteger(cycle) && cycle === 0 &&
+    !transaction.verifiedBlockHash &&
+    !(Number.isSafeInteger(transaction.verifiedBlockHeight) && (transaction.verifiedBlockHeight ?? 0) > 0);
+}
