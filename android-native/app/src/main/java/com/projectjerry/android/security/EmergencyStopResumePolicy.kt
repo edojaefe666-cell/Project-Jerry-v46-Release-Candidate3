@@ -11,3 +11,9 @@ object EmergencyStopResumePolicy {
             localStopSequence == serverConfirmedStopSequence &&
             !resumePending
 }
+
+    /** A durable interrupted-resume marker must restore the local STOP latch after a crash. */
+    fun shouldReengageAfterInterruptedResume(
+        resumePending: Boolean,
+        localStopEngaged: Boolean
+    ): Boolean = resumePending && !localStopEngaged
