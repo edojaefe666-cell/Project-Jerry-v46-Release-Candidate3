@@ -132,6 +132,9 @@ export function WalletDashboard({
   } | null>(null);
   const [journalHealthUnavailable, setJournalHealthUnavailable] = useState(false);
   const [journalHealthLoading, setJournalHealthLoading] = useState(false);
+  const [journalReviewItems, setJournalReviewItems] = useState<Array<{id:string; attempts:number; status:'pending'|'processing'; createdAt:string; updatedAt:string; availableAt:string; hasError:boolean; acknowledgedAt:string|null}>>([]);
+  const [journalReviewUnavailable, setJournalReviewUnavailable] = useState(false);
+  const [journalReviewBusy, setJournalReviewBusy] = useState<string | null>(null);
   const refreshJournalHealth = async () => {
     setJournalHealthLoading(true);
     try {
@@ -146,7 +149,17 @@ export function WalletDashboard({
       setJournalHealthLoading(false);
     }
   };
-  useEffect(() => { void refreshJournalHealth(); }, []);
+  useEffect(() => { void refreshJournalHealth(); void refreshJournalReviews(); }, []);
+  const refreshJournalReviews = async () => {
+    try { const response = await apiFetch('/api/wallet/journal-reviews'); if (!response.ok) throw new Error('unavailable'); const data = await response.json(); setJournalReviewItems(Array.isArray(data.items) ? data.items : []); setJournalReviewUnavailable(false); }
+    catch { setJournalReviewUnavailable(true); }
+  };
+  const acknowledgeJournalReview = async (id: string) => {
+    setJournalReviewBusy(id);
+    try { const response = await apiFetch('/api/wallet/journal-reviews/' + encodeURIComponent(id) + '/acknowledge', { method: 'POST' }); if (!response.ok) throw new Error('acknowledgement failed'); await refreshJournalReviews(); }
+    finally { setJournalReviewBusy(null); }
+  };
+
 
   const selectedAsset = assets.find((a) => a.id === selectedAssetId) ?? assets[0];
   const bitcoinAsset = assets.find((a) => a.symbol === 'BTC') ?? assets[0];
@@ -408,6 +421,16 @@ export function WalletDashboard({
           ) : <p className="text-xs text-slate-500">Loading journal status…</p>}
         </section>
 
+
+        <section aria-label="Repeatedly failing journal events for owner review" className="rounded-lg border border-amber-300 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold text-slate-900">Owner review queue</h3><button type="button" onClick={() => void refreshJournalReviews()} className="text-xs text-blue-700 underline">Refresh reviews</button></div>
+          <p className="text-xs text-slate-600">Events remain in the normal retry queue. Acknowledging records that you reviewed the alert; it does not change, pause, retry, delete or approve a financial entry.</p>
+          {journalReviewUnavailable ? <p role="alert" className="text-sm text-amber-800">Owner review list unavailable. No review status is assumed.</p> : journalReviewItems.length === 0 ? <p className="text-xs text-slate-600">No events currently meet the repeated-failure review threshold.</p> : journalReviewItems.map((item) => (
+            <div key={item.id} className="rounded-md border border-slate-200 p-3 space-y-2"><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="font-medium">Event reference {item.id}</span><span>{item.attempts} attempts · {item.status}</span></div>
+              <p className="text-xs text-slate-600">Last updated: {new Date(item.updatedAt).toLocaleString()} · {item.hasError ? 'Processing error recorded' : 'No error detail recorded'}</p>
+              {item.acknowledgedAt ? <p className="text-xs text-emerald-800">Reviewed on {new Date(item.acknowledgedAt).toLocaleString()}. Processing continues independently.</p> : <button type="button" disabled={journalReviewBusy === item.id} onClick={() => void acknowledgeJournalReview(item.id)} className="text-xs text-blue-700 underline disabled:opacity-50">{journalReviewBusy === item.id ? 'Saving review…' : 'Acknowledge review'}</button>}
+            </div>))}
+        </section>
         <div className="rounded-lg border border-slate-200 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-slate-900">Verified Realized Revenue</h3>
