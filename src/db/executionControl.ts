@@ -140,8 +140,9 @@ export async function acquireSharedExecutionLease(
  */
 export async function dispatchWithSharedExecutionLease<T>(
   dispatch: () => Promise<T>,
+  connect: () => Promise<PoolClient> = () => pool.connect(),
 ): Promise<{ epoch: number; completion: Promise<T> }> {
-  const lease = await acquireSharedExecutionLease();
+  const lease = await acquireSharedExecutionLease(connect);
   try {
     const completion = dispatch();
     await lease.release();
