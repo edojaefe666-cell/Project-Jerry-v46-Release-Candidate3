@@ -94,3 +94,11 @@ Until these gates pass, existing Firebase-authenticated business routes remain a
 - Approval IDs are UUIDs issued by the server's shared approval store. The native method rejects malformed IDs and decisions outside `approved` / `rejected`. The request proof binds the exact method, path, body digest, owner, device, timestamp and nonce.
 - Added Android instrumentation coverage for exact body/path/signature verification and rejection of arbitrary operation inputs. Added server middleware allowlist coverage for the UUID approval-decision route.
 - Not yet verified: Android instrumentation, TypeScript typecheck, lint, build, HTTP integration against PostgreSQL, feature-flag-on live API flow, or APK installation on Android 10. Do not enable the feature flag in production until these gates pass.
+
+### Approval-decision route implementation checkpoint (Milestone 171)
+
+- Production and integration paths now share `src/middleware/approvalDecisionRoute.ts`: the exact opt-in middleware composition and the approval-decision handler (input validation, Firebase-owner binding, shared execution lease when enabled, and HTTP error mapping).
+- `server.ts` now registers the production endpoint through these shared functions. The disposable-PostgreSQL HTTP integration harness uses the same handler and middleware composition rather than maintaining a second copy of the approval decision logic.
+- A focused unit suite covers both rollout modes: disabled mode preserves the Firebase-auth compatibility chain without device proof, execution gate or device-approval rate limit; enabled mode orders Firebase auth, execution gate, shared rate limit and device proof. Handler tests cover authenticated owner binding, lease wrapping, invalid decisions, unresolved/cross-owner conflicts, STOP response and database outage response.
+- The HTTP/PostgreSQL integration harness still uses a test Firebase-identity middleware rather than booting Firebase Admin and the complete production Express server. It proves shared route-handler behavior plus real proof middleware and PostgreSQL persistence, but not production Firebase token verification.
+- Runtime verification remains pending because GitHub Actions runner allocation has been failing before steps start. The production feature flag remains disabled.
