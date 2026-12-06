@@ -22,7 +22,8 @@ class EmergencyStopResumePolicyTest {
     }
 
     @Test
-    fun uninitializedStopGenerationCannotResume() {
+    fun uninitializedOrExhaustedStopGenerationCannotResume() {
         assertFalse(EmergencyStopResumePolicy.canRequestResume(0L, 0L, false))
+        assertFalse(EmergencyStopResumePolicy.canRequestResume(Long.MAX_VALUE, Long.MAX_VALUE, false))
     }
 }
