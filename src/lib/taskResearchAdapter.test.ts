@@ -25,6 +25,8 @@ test('research adapter creates a bounded source-linked artifact and signed recei
   assert.equal(storedArtifact.provenance.sources[0].status, 'provider_summary_unverified');
   assert.equal(storedArtifact.provenance.conflicts.length, 0);
   assert.equal(storedArtifact.primarySourceChecks[0].status, 'retrieved');
+  assert.equal(storedArtifact.primarySourceChecks[0].leadAssessment.status, 'insufficient_text');
+  assert.match(result.deliverableOutput, /> Original source evidence/);
   assert.match(storedArtifact.primarySourceChecks[0].bodySha256, /^[a-f0-9]{64}$/);
   assert.match(result.deliverableOutput, /Original source evidence/);
   assert.match(result.deliverableOutput, /not verified facts/);
