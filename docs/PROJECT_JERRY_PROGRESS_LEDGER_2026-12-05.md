@@ -2122,3 +2122,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Verification: source inspection only. No migration, tests, typecheck, lint, Android compile, APK, emulator, backend or physical-device test was run. No merge or deployment.
 - PR #52 remains open, draft and unmerged. Its mergeability currently reports false; investigate base-branch conflicts/checks before any future merge consideration.
 - PR #54 remains open, unmerged and currently reports mergeable=false.
+
+
+## Milestone 157 — general device-request signing protocol groundwork (2026-12-06)
+
+- Added `src/lib/deviceRequestProtocol.ts`: creates signed-request fields from exact raw request bytes, hashes those bytes with SHA-256, uppercases/validates HTTP method, rejects query/fragment/traversal/backslash paths and caps request body at 1 MiB.
+- Added `src/lib/deviceRequestProtocol.test.ts`: covers exact body-byte digest binding (including JSON whitespace/key-order changes), empty body hashing, path/method rejection and body-size/type rejection. Registered test in package.json.
+- Added `docs/GENERAL_DEVICE_REQUEST_SIGNING_PROTOCOL.md`: specifies canonical fields, exact raw-body requirements, server verification, nonce/revocation serialization and staged route rollout.
+- Existing signature verifier and current two-route allowlist were not broadened. No claim of general device-bound API enforcement.
+- Important integration gaps remain: Express raw-body capture, generic server middleware, Android native bridge signing and sending identical request bytes, web/desktop enrollment/signing or scoped session alternative, and high-impact route enforcement.
+- Verification: source files and test cases added only. No test runner, typecheck, lint, build, Android compile, APK, emulator, backend or physical-device test was run. No migration, merge or deployment.
