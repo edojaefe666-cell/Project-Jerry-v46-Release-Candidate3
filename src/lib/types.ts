@@ -170,6 +170,8 @@ export interface WalletAsset {
   address: string;
   lastSyncedAt?: string;
   priceSource?: string;
+  /** Timestamp of the last successful price quote; separate from wallet sync time. */
+  priceUpdatedAt?: string;
   isLiveOnChainBalance?: boolean;
 }
 
