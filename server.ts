@@ -65,6 +65,7 @@ import {
     recoverStaleTaskExecutions,
   startTaskExecution,
   completeTaskExecution,
+  getVerifiedTaskExecutionResult,
   interruptTaskExecution,
 } from './src/db/users.ts';
 import type {
