@@ -643,3 +643,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] No workflow command ran: no shell validation, package install, TypeScript compilation, Node tests, release build, Gradle, Kotlin, APK assembly, emulator, or Termux checks.
 - [ ] The repeated zero-step failure remains an infrastructure/runner provisioning blocker; the exact account-level cause is not established. No quota or billing explanation is asserted without usage evidence.
 - [x] PR #52 remains draft/open/unmerged. PR #54 remains open/unmerged. No deployment or external operation was performed.
+
+## 43. Self-upgrade verification no longer holds the global STOP lock across remote tests — 2026-12-06
+
+- [x] Refactored `POST /api/jerry/self-upgrades/:id/verify` on PR #52 into three phases.
+- [x] Phase 1 takes a short shared execution lease, reads the owner workspace and exact persisted proposal, and captures the lease epoch.
+- [x] Phase 2 runs the isolated verifier outside the singleton execution-control row lock. The runner helper still dispatches under a short lease and rejects a result if its own dispatch epoch becomes stale.
+- [x] Phase 3 reacquires a short shared lease and persists through the existing idempotent workspace command only if the shared epoch still matches the preflight epoch and a SHA-256 fingerprint of the proposal's security-relevant fields remains unchanged.
+- [x] A stop/resume epoch change rejects stale test results; proposal edits, approval changes or concurrent verification state changes reject overwrite with a conflict. Idempotent persistence remains owner-scoped and transactionally serialized.
+- [x] Source commit: `b2943a3d36c5ba6139ffe105177db3ee00564294`.
+- [ ] No route integration test, TypeScript compilation, unit test, PostgreSQL test, Android build, APK, emulator or phone verification has run.
+- [ ] Latest CI run `47602055282` (job `145932276233`) and Android run `47602055283` (job `145932276121`) failed before any steps; both report `steps=null` and `logs_url=null`. No test command ran.
+- [x] PR #52 remains draft/open/unmerged; no deployment or autonomous execution was enabled.
