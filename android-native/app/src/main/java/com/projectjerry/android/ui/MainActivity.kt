@@ -43,6 +43,7 @@ import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
+import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.UUID
@@ -335,7 +336,13 @@ class MainActivity : AppCompatActivity() {
                     val trustedLocalOrigin = uri.scheme == "https" &&
                         uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
                     if (trustedLocalOrigin) return assetLoader.shouldInterceptRequest(uri)
-                    if (emergencyStopController.isBlocked()) {
+                    if (emergencyStopController.isBlocked() &&
+                        !isAllowedEmergencyStopSyncRequest(
+                            request.method,
+                            uri.toString(),
+                            com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
+                        )
+                    ) {
                         return WebResourceResponse(
                             "text/plain",
                             "UTF-8",
