@@ -141,6 +141,21 @@ class EmergencyStopControllerTest {
     }
 
     @Test
+    fun ownerReleaseCannotReleaseAnExhaustedStopGeneration() {
+        val store = MemoryStore(
+            EmergencyStopRecord(true, Long.MAX_VALUE, 1_000L, "Exhausted STOP generation")
+        )
+        val controller = EmergencyStopController(store) { 1_100L }
+
+        assertThrows(IllegalStateException::class.java) {
+            controller.release(ownerConfirmed = true)
+        }
+        assertEquals(EmergencyStopStatus.STOPPED, controller.snapshot().status)
+        assertEquals(Long.MAX_VALUE, controller.snapshot().sequence)
+        assertTrue(store.record!!.engaged)
+    }
+
+    @Test
     fun unreadablePersistedStateLocksExecution() {
         val store = MemoryStore().apply { failReads = true }
         val controller = EmergencyStopController(store)
