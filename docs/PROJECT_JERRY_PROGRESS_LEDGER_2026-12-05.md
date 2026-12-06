@@ -1368,3 +1368,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. No Gradle/JVM tests, Android build, API 29 emulator, process-kill/relaunch or physical Android 10 test was run. The GitHub workflow lookup for the new commit returned no associated pull-request runs; no build/test result is inferred.
 - PR #52 remains open, draft, unmerged and mergeable. No deployment or server execution-state change.
 - Next: continue the emergency-stop audit with durable pending-marker recovery and server-side execution-lease/revocation requirements; then seek an actual Android CI run.
+
+
+
+## 100. Shared emergency-stop owner authorization review (2026-12-06)
+
+- Traced the Android stop-sync request through `POST /api/security/emergency-stop` and the shared Firebase auth middleware.
+- Confirmed the route requires a verified Firebase ID token (`requireAuth`). In production, `createRequireAuth` enforces the configured `JERRY_OWNER_UID` and returns 403 for a different UID; it returns 503 if production owner authorization is not configured. The production readiness endpoint also fails closed when `JERRY_OWNER_UID` is absent.
+- Confirmed STOP commits the PostgreSQL shared control row before updating the local SQLite mirror; RESUME updates the local mirror first and clears the shared latch last, so a failed shared write leaves other instances stopped. The endpoint's out-of-band `JERRY_EMERGENCY_STOP=1` cannot be cleared through the app.
+- This is source inspection, not an HTTP integration or live multi-instance test. Development mode does not enforce the single-owner UID unless `requireOwner` is enabled; production configuration is the security boundary and must be set correctly.
+- No source change in this review. PR #52 remains draft/open/unmerged; no deployment or server execution-state change.
+- Next: inspect the shared STOP lease/epoch behavior against in-flight side effects and ensure route tests cover owner rejection, production misconfiguration and STOP/RESUME ordering.
