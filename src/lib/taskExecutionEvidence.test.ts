@@ -22,7 +22,9 @@ test('accepts a signed evidence receipt bound to execution and output', () => {
 
 test('rejects missing or weak server signing secret', () => {
   const receipt = signTaskExecutionEvidence(base, secret);
-  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, output, undefined), false);
+  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, output, undefined, ['jerry.research']), false);
+  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, output, secret), false);
+  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, output, secret, ['jerry.other']), false);
   assert.throws(() => signTaskExecutionEvidence(base, 'short'));
 });
 
