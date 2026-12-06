@@ -1911,3 +1911,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `30be1a4d653a671f4482fc0b59acd3ef83028be5` — add regression tests
   - `537e8679d2bc99aba445553276bdc46dc7e95c74` — validate and persist captured epoch in MainActivity
 - Source/tests authored only. No Kotlin/JVM/Gradle test execution, compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 138 — verify exact backend RESUME response epoch (2026-12-06)
+
+- Backend response audit found native RESUME release relied on HTTP 2xx plus `sharedControl.stopped=false` and `executionBlocked=false`, but did not verify the returned epoch corresponded to the exact owner-confirmed STOP generation.
+- Added `confirmsEmergencyStopServerEpoch`: STOP requires a valid positive returned epoch; RESUME additionally requires a valid captured `expectedResumeEpoch` and exact returned epoch `expectedResumeEpoch + 1`. Missing, malformed, stale, unexpected or exhausted epoch values fail closed.
+- Integrated the epoch policy into `postEmergencyStopToOwnerBackend` before the response can be treated as confirmed; the existing caller releases local STOP only after this validation and the other strict shared-state checks.
+- Added JVM unit coverage for exact expected epoch, mismatched/stale/missing/exhausted values, STOP epoch presence and unknown actions.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `c524218afabffac8c6c4b7dddded1b70f40cce11` — response epoch policy
+  - `36f995202edadd38a943e24b0290f8ce90927952` — regression tests
+  - `5c731002479d43b3ebf108fe2490a648b4dad7d0` — MainActivity integration
+- Source/tests authored only. No JVM/Gradle test execution, Kotlin compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
