@@ -95,8 +95,11 @@ class EmergencyStopController(
         check(current.status == EmergencyStopStatus.STOPPED) {
             "Jerry emergency stop is not in a releasable state."
         }
+        check(current.sequence < Long.MAX_VALUE) {
+            "Jerry emergency-stop generation is exhausted; owner resume is locked."
+        }
         val timestamp = safeNow()
-        val sequence = if (current.sequence == Long.MAX_VALUE) Long.MAX_VALUE else current.sequence + 1
+        val sequence = current.sequence + 1
         val record = EmergencyStopRecord(false, sequence, timestamp, "Owner explicitly resumed Jerry")
         return persistOrLock(record)
     }
