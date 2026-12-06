@@ -1806,3 +1806,27 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source review and test authoring only. No TypeScript test execution, typecheck, database migration, live HTTP request, Kotlin/Gradle build, APK, emulator/device verification, deployment or merge. PR #52 remains open/draft/unmerged.
 
 - Additional Milestone 130 coverage: added a disposable-PostgreSQL integration test that runs two concurrent copies of the same owner/request ID, asserts exactly one epoch transition, exactly one durable receipt, and one replay result. Commit: 0c0dd37111a3b8d727eb403943e80980200e8807. This test is gated by JERRY_JOURNAL_TEST_DATABASE=1 and has not been executed.
+
+
+## Milestone 131 — generation-bound RESUME and STOP/RESUME race fencing (2026-12-06)
+
+- Concurrency review found that checking only `sharedControl.stopped` was insufficient: a RESUME request created for an earlier STOP could wait behind a newer STOP and still release it.
+- Every distinct STOP request now advances the shared execution-control epoch, even when the latch was already stopped. Same-request retries are intercepted by the durable receipt and do not advance it again.
+- RESUME now requires the exact positive `expectedEpoch` of the server-confirmed STOP generation. The backend validates it while holding the singleton shared-control row lock. A stale epoch or already-running state returns HTTP 409 without invoking the local release callback.
+- The expected epoch is included in the idempotency payload fingerprint, so a request ID cannot be reused with a different generation.
+- Android stores the shared epoch only after a successful STOP response with a valid positive epoch and a durable preference commit. A RESUME request sends that exact epoch; missing epoch or failed persistence keeps the phone stopped.
+- Added unit coverage for every-distinct-STOP epoch advancement and stale/already-running RESUME rejection. Added a PostgreSQL integration race test: concurrent distinct STOP and RESUME from a stopped fixture must end stopped; either RESUME wins first and STOP fences it afterward, or STOP wins first and stale RESUME is rejected.
+- Removed a duplicate test-file entry from the package test script.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `8a6bd48084009f3efbd7af999228b30cd028fa8f` — advance epoch on each distinct STOP and reject RESUME when running
+  - `ac4a7a15a36685689663c22523d896ba9e039e89` — add unit tests for epoch fencing
+  - `ad5e68db826acd2f8d90d42f98ac70b7110ccdb0` — add PostgreSQL STOP/RESUME race test
+  - `e7ef122fdd42291fdeb3a2f163c8bf16c02ff854` — remove duplicate test registration
+  - `f72019bd2f451cfb135e26d93dc147ba034cd1b4` — require exact confirmed STOP epoch in store
+  - `b91757ef4ba28a7e08d060069bc83203548f4c84` — enforce expected epoch in backend route
+  - `cc4e5d961a9ecef38662c8543d728689855421e9` — native Android stores/sends confirmed shared epoch
+  - `9b17dea239fcbb9e813e31cb4ee6f7497d553578` — update tests for expected epoch
+  - `2cbd7e065f80ada741e31f30baa13adb5525ce5c` — fix fresh-RESUME test fixture
+  - `d4f550f4dd73232d463f439dac16dd6777f3cf2f` — fail closed when STOP response omits shared epoch
+- PR #52 remains open, draft and unmerged. No merge, deployment or production database migration was performed.
+- Source/tests authored only. No TypeScript/JVM tests, typecheck, build, PostgreSQL race test, Gradle/APK build, emulator or physical-device test, or live backend request was executed.
