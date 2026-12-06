@@ -601,20 +601,12 @@ export function OverviewHub({
             </button>
             <button
               type="button"
-              disabled={executingVariedMix}
-              onClick={async () => {
-                setExecutingVariedMix(true);
-                try {
-                  const msg = await onExecuteDifferentDailyMix();
-                  setLearningNotice(msg);
-                } finally {
-                  setExecutingVariedMix(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap cursor-pointer"
+              disabled
+              title="Execution is unavailable until an owner-approved operations adapter is implemented."
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap cursor-not-allowed"
             >
               <Play className="w-3.5 h-3.5" />
-              {executingVariedMix ? 'Executing Mix...' : 'Execute New Ways Today'}
+              Execution Adapter Not Enabled
             </button>
             <button
               type="button"
