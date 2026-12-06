@@ -11,13 +11,16 @@ const deviceId = 'registered_device_identifier_123';
 const body = Buffer.from('{"probe":"device-proof-body-v1"}', 'utf8');
 const now = Date.now();
 
-async function signedHeader(rawBody: Uint8Array = body) {
+async function signedHeader(
+  rawBody: Uint8Array = body,
+  path: string = '/api/security/device-request-body-check',
+) {
   const pair = await webcrypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
   );
   const jwk = await webcrypto.subtle.exportKey('jwk', pair.publicKey);
   const unsigned = {
-    ownerUid, deviceId, method: 'POST', path: '/api/security/device-request-body-check',
+    ownerUid, deviceId, method: 'POST', path,
     bodySha256: await sha256Hex(rawBody, webcrypto as unknown as Crypto),
     timestamp: String(now),
   };
@@ -134,6 +137,21 @@ test('allows only the fixed session-check, signed JSON probe and UUID revocation
   assert.equal(isAllowedDeviceProofRequest('GET', '/api/security/approvals/123e4567-e89b-42d3-a456-426614174000/decision'), false);
   assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/devices/not-a-uuid/revoke'), false);
   assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/storage/files/123e4567-e89b-42d3-a456-426614174000'), false);
+});
+
+test('valid device proof authorizes the exact UUID-scoped approval decision route', async () => {
+  const path = '/api/security/approvals/123e4567-e89b-42d3-a456-426614174000/decision';
+  const approvalBody = Buffer.from('{"decision":"approved"}', 'utf8');
+  const signed = await signedHeader(approvalBody, path);
+  const x = setup({
+    header: signed.header,
+    rawBody: approvalBody,
+    originalUrl: path,
+    path,
+    contentType: 'application/json',
+  });
+  await middlewareFor(signed.publicKey)(x.req, x.res, x.next);
+  assert.equal(x.nextCalls, 1);
 });
 
 test('valid signature, exact body digest and fresh nonce authorize the request', async () => {
