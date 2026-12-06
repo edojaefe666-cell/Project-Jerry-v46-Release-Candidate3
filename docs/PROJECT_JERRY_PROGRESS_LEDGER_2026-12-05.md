@@ -496,3 +496,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Retry is app-process based (network availability, page completion and bounded Handler retry), not guaranteed background work. WorkManager and process-death/offline integration tests remain outstanding.
 
 **Current continuation point:** native STOP/RESUME uses a native-owned authenticated HTTPS request and only accepts explicit shared-control state from the backend. URL and response policies now have focused source tests, but neither has been executed. PR #52 remains draft/unmerged; no live deployment or physical Android 10 installation is claimed.
+
+## 30. Latest Actions runner retry evidence — 2026-12-06 (WAT)
+
+- [x] Re-ran the failed Android, CI, Termux preflight and release-build jobs using GitHub's failed-job retry operation. Retry requests were accepted.
+- [ ] Retry attempts still fail before any workflow step is created. Latest job IDs `145913036491` (Android) and `145913050164` (CI) both report empty step arrays; their check-run output contains no title, summary or text, and the workflow job log download returns a missing blob. The Termux/release-build attempts show the same empty-step pattern.
+- [x] Confirmed the workflow files request GitHub-hosted `ubuntu-22.04` / `ubuntu-latest` runners, not a self-hosted runner. The failure therefore is not explained by a missing local runner label.
+- [ ] Exact account-level cause remains unverified. Current evidence is consistent with runner provisioning/account-level Actions availability failure, but does not prove a minutes quota, artifact storage quota, billing hold, concurrency cap or GitHub service incident. Do not attribute this to one of those causes without the GitHub billing/Actions usage screen or a meaningful runner-side error annotation.
+- [ ] No TypeScript, Bun install, PostgreSQL integration, Gradle, Kotlin tests, APK, emulator, or Termux workflow commands ran in these attempts. Do not mark any code gate complete.
+
+**Next external dependency:** obtain a successful GitHub-hosted runner allocation or the exact GitHub Actions account/billing error. Once a job exposes real steps, resume the normal verification sequence from dependency install and lock check; do not skip directly to APK/device claims.
