@@ -276,7 +276,7 @@ class DeviceSigningKeyStore(
         val canonical = listOf(
             "jerry-device-request-v1", ownerUid, deviceId, method, path,
             bodySha256, timestamp, nonce,
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val store = keyStore()
         require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
         val enrolledPublicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
