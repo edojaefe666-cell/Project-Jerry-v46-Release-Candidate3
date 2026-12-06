@@ -51,3 +51,13 @@ Unit tests cover default-running state, stop persistence across controller recre
 
 
 - Native backend response acceptance is isolated in `EmergencyStopServerResponsePolicy.kt`. It requires a 2xx HTTP status and explicit Boolean values for both `sharedControl.stopped` and `executionBlocked`; STOP is confirmed only for `true/true`, RESUME only for `false/false`. Missing, malformed, contradictory or non-success responses do not change native stop state. Focused JVM tests are in `EmergencyStopServerResponsePolicyTest.kt` and remain unexecuted until Gradle CI runs.
+
+
+## Cloud execution dispatch fencing — implementation added, verification pending
+
+- Provider adapters now keep the shared execution-control row lock only for short owner budget reservations and the initial HTTP dispatch. They release it before awaiting Google, OpenAI or Anthropic provider responses, so a long model response no longer holds the singleton STOP row lock.
+- dispatchWithSharedExecutionLease starts the outbound request while holding the shared row lock, commits/releases the lock immediately after the request promise is created, and returns the admitted epoch plus an isCurrent() check. After the response arrives, provider adapters reject it if the shared stop is active or the epoch changed. A stale-epoch rejection is terminal for that model request and cannot fall through to another provider.
+- The direct Gemini SDK path used by Jerry's opportunity/insight generation now follows the same short reservation + short dispatch + lock-free response + epoch validation pattern.
+- The isolated self-upgrade runner now uses a short dispatch lease rather than holding the shared stop row for the full remote sandbox request. It checks the stop signal and shared epoch after the signed runner response; interrupted/stale test results are not accepted.
+- Focused tests were added for releasing the shared dispatch lock before a provider response settles, provider dispatch sequencing, and rejecting stale provider epochs without fallback. These are source-level tests only; no successful TypeScript/test/CI run is claimed.
+- Remaining lock review is still required. Some bounded operations (for example private object deletion and Bitcoin verification/reconciliation reads) still hold shared execution leases across external calls. Their maximum waits and cancellation behavior must be assessed before claiming a global low-latency STOP guarantee. This work does not yet provide a durable distributed queue worker or device-bound execution lease for autonomous tasks.
