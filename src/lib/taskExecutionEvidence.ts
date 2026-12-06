@@ -75,6 +75,6 @@ export function verifyTaskExecutionEvidence(
 
 /** Independently checks durable artifact bytes against the digest in the signed receipt. */
 export function verifyTaskArtifactPayload(payload: string, expectedSha256: string, maxBytes = 64_000): boolean {
-  return typeof payload === 'string' && payload.length > 0 && payload.length <= maxBytes &&
+  return typeof payload === 'string' && payload.length > 0 && Buffer.byteLength(payload, 'utf8') <= maxBytes &&
     SHA256.test(expectedSha256) && hashTaskArtifact(payload) === expectedSha256;
 }
