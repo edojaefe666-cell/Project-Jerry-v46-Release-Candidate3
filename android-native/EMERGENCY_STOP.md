@@ -8,8 +8,9 @@ The stop state is persisted by `EncryptedEmergencyStopStore`:
 - A separate app-private synchronous latch is written first when stopping.
 - The detailed state is authenticated and encrypted with an Android Keystore AES-GCM key.
 - On release, the encrypted RUNNING record is committed before the latch is cleared. An interrupted release therefore remains stopped.
-- If the state cannot be read or authenticated, the controller enters `LOCKED` and denies execution.
-- Release requires a native confirmation dialog. App data clearing/reinstallation is not a recovery procedure.
+- If the state cannot be read or authenticated, the controller enters `LOCKED` and denies execution. If the encrypted record is missing while its Android Keystore key still exists, the store now fails closed instead of treating the device as a fresh install.
+- A genuinely new install (no record and no Keystore key) can initialize. Android Keystore keys are not a guaranteed anti-uninstall anchor: uninstall/reinstall may remove both the app data and its key. This local-only design therefore cannot prove stop-state continuity across uninstall/reinstall or a device reset. Before autonomous/cloud execution is enabled, a server-side owner stop/revocation registry and device re-enrolment policy must independently fail closed.
+- Release requires a native confirmation dialog. App data clearing/reinstallation is not an owner recovery procedure.
 
 The native stop blocks new non-local WebView resource requests, remote navigation, Google sign-in, and device-approval signing. It stops the current WebView load when engaged. Existing local assets remain available so the owner can see the stopped state. Audit, project and memory stores are not deleted.
 
