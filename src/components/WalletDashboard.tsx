@@ -361,11 +361,11 @@ export function WalletDashboard({
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Invested Capital Holdings</p>
+            <p className="text-xs font-medium text-slate-500">Tracked Wallet Asset Value</p>
             <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
               ${portfolio.investedPrincipalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
-            <p className="text-xs text-slate-500 mt-1">Untouched core investment principal</p>
+            <p className="text-xs text-slate-500 mt-1">Current tracked asset valuation; not a profit or reserve credit</p>
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500">Saved Profit Reserve (Non-Investment)</p>
