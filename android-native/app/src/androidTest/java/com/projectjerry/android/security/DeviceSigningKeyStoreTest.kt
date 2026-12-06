@@ -173,22 +173,7 @@ class DeviceSigningKeyStoreTest {
 
     @Test
     fun signsCanonicalDeleteProofForSpecificDeviceRevocation() {
-        val alias = "jerry-test-revoke-${'
-        require(raw.size == 64)
-        fun integer(part: ByteArray): ByteArray {
-            var start = 0
-            while (start < part.size - 1 && part[start] == 0.toByte()) start++
-            var value = part.copyOfRange(start, part.size)
-            if ((value[0].toInt() and 0x80) != 0) value = byteArrayOf(0) + value
-            return byteArrayOf(0x02, value.size.toByte()) + value
-        }
-        val r = integer(raw.copyOfRange(0, 32))
-        val s = integer(raw.copyOfRange(32, 64))
-        val body = r + s
-        return byteArrayOf(0x30, body.size.toByte()) + body
-    }
-}
-}{System.nanoTime()}"
+        val alias = "jerry-test-revoke-" + System.nanoTime()
         val store = DeviceSigningKeyStore(alias)
         try {
             store.createOrGetPublicKey()
