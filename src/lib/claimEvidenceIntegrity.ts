@@ -6,7 +6,7 @@ export interface ClaimEvidenceIntegrityResult {
 }
 
 function normalizedText(value: string): string {
-  return value.replace(/\\s+/g, ' ').trim();
+  return value.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -48,7 +48,7 @@ export function validateClaimEvidenceBindings(
         continue;
       }
       let expectedHost = '';
-      try { expectedHost = new URL(document.url).hostname.toLowerCase().replace(/^www\\./, ''); }
+      try { expectedHost = new URL(document.url).hostname.toLowerCase().replace(/^www\./, ''); }
       catch { errors.push('Retrieved document has an invalid URL: ' + document.url); }
       const recordedHost = item.sourceHost.toLowerCase().replace(/^www\\./, '');
       if (expectedHost && recordedHost !== expectedHost) errors.push('Evidence source host mismatch: ' + item.sourceUrl);
