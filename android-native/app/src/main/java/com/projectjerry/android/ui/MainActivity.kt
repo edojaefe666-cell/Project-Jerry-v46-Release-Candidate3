@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var stopSyncNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var pendingResumeRequestId: String? = null
     private var activeStopSyncRequestId: String? = null
+    private var activeStopSyncReason: String? = null
     private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
     private var stopSyncRetryAttempt = 0
     private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
@@ -244,6 +245,7 @@ class MainActivity : AppCompatActivity() {
                                 if (serverConfirmed) {
                                     stopSyncPreferences.edit().clear().commit()
                                     activeStopSyncRequestId = null
+                                    activeStopSyncReason = null
                                     stopSyncRetryAttempt = 0
                                     stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
                                     dispatchNativeStopSyncComplete()
@@ -513,6 +515,7 @@ class MainActivity : AppCompatActivity() {
         stopSyncRetryAttempt = 0
         stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
         activeStopSyncRequestId = requestId
+        activeStopSyncReason = reason
         val saved = stopSyncPreferences.edit()
             .putBoolean("pending_stop", true)
             .putString("reason", reason)
@@ -549,9 +552,10 @@ class MainActivity : AppCompatActivity() {
         activeStopSyncRequestId != null || stopSyncPreferences.getBoolean("pending_stop", false)
 
     private fun dispatchPendingStopSync() {
-        if (!::webView.isInitialized || isFinishing || isDestroyed || !stopSyncPreferences.getBoolean("pending_stop", false)) return
-        val reason = stopSyncPreferences.getString("reason", "Owner activated native emergency stop") ?: "Owner activated native emergency stop"
-        var requestId = stopSyncPreferences.getString("request_id", null)
+        if (!::webView.isInitialized || isFinishing || isDestroyed ||
+            (!stopSyncPreferences.getBoolean("pending_stop", false) && activeStopSyncRequestId == null)) return
+        val reason = stopSyncPreferences.getString("reason", null) ?: activeStopSyncReason ?: "Owner activated native emergency stop"
+        var requestId = stopSyncPreferences.getString("request_id", null) ?: activeStopSyncRequestId
         if (requestId == null) {
             requestId = UUID.randomUUID().toString()
             if (!stopSyncPreferences.edit().putString("request_id", requestId).commit()) return
