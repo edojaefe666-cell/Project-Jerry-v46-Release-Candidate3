@@ -253,7 +253,7 @@ class DeviceSigningKeyStoreTest {
                 "jerry-device-request-v1", proof.getString("ownerUid"), proof.getString("deviceId"),
                 proof.getString("method"), proof.getString("path"), proof.getString("bodySha256"),
                 proof.getString("timestamp"), proof.getString("nonce"),
-            ).joinToString("\\n")
+            ).joinToString("\n")
             val signature = Base64.decode(
                 proof.getString("signature"),
                 Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
