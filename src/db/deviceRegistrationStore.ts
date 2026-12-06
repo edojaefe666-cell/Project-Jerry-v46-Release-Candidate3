@@ -185,6 +185,9 @@ export async function revokeOtherDeviceRegistrationForUser(
       eq(deviceRegistrations.status, 'active'),
     )).orderBy(asc(deviceRegistrations.id)).for('update');
     const decision = assessDeviceRevocation(activeRows, registrationId, requestingDeviceId);
+    if (decision === 'requester_not_active') {
+      throw new Error('The requesting device is no longer active.');
+    }
     if (decision === 'last_active_device') {
       throw new Error('The last active recovery device cannot be revoked.');
     }
