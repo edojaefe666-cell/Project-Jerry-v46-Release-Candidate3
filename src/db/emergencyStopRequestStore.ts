@@ -34,6 +34,7 @@ export async function applyEmergencyStopRequest(input: {
   action: 'stop' | 'resume';
   actorUid: string;
   reason: string;
+  expectedEpoch?: number;
   beforeResumeCommit?: () => void;
 }, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<{
   control: EmergencyStopRequestControl;
@@ -44,11 +45,12 @@ export async function applyEmergencyStopRequest(input: {
   const reason = input.reason.trim();
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId) || !actorUid ||
       reason.length < 5 || reason.length > 1000 ||
-      (input.action !== 'stop' && input.action !== 'resume')) {
+      (input.action !== 'stop' && input.action !== 'resume') ||
+      (input.action === 'resume' && (!Number.isSafeInteger(input.expectedEpoch) || (input.expectedEpoch ?? 0) < 1))) {
     throw new Error('Invalid emergency-stop request identity or payload.');
   }
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ action: input.action, reason }))
+    .update(JSON.stringify({ action: input.action, reason, expectedEpoch: input.action === 'resume' ? input.expectedEpoch : null }))
     .digest('hex');
   const client = await connect();
   try {
@@ -82,6 +84,9 @@ export async function applyEmergencyStopRequest(input: {
     // already stopped. This invalidates any older in-flight RESUME attempt.
     if (input.action === 'resume' && !current.stopped) {
       throw new Error('RESUME rejected because shared execution is already running; a fresh STOP is required.');
+    }
+    if (input.action === 'resume' && current.epoch !== input.expectedEpoch) {
+      throw new Error('RESUME rejected because its confirmed STOP epoch is stale; reconfirm the latest STOP.');
     }
     if (input.action === 'resume') input.beforeResumeCommit?.();
     const stopped = input.action === 'stop';
