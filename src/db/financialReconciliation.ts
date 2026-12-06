@@ -3,6 +3,7 @@ import { reversePostedJournalEntry, getJournalAccountBalances } from './journal.
 import { ensureWalletTransactionJournaled } from './walletJournal.ts';
 import { calculateLegacyWalletSatoshis, mapLegacyWalletTransactionRows } from '../lib/financialReconciliationMath.ts';
 import type { WalletTransaction } from '../lib/types.ts';
+import { calculateVerifiedRealizedRevenue, type RealizedRevenueCandidate } from '../lib/realizedRevenuePolicy.ts';
 
 export async function getAuthoritativeWalletBtcSatoshis(uid: string): Promise<bigint> {
   const balances = await getJournalAccountBalances(uid);
@@ -116,6 +117,120 @@ export type FinancialTruthReport = {
   integrityClean: boolean;
   balanced: boolean;
 };
+
+/** Read realized business revenue from the normalized ledger, owner approval state and unreversed posted journal. */
+export async function getVerifiedRealizedRevenueForUser(
+  uid: string,
+  referenceDateIso = new Date().toISOString(),
+) {
+  const pool = createPool();
+  const result = await pool.query(
+    `SELECT
+       lt.tx_ref AS id,
+       lt.timestamp,
+       lt.tx_type AS type,
+       lt.asset,
+       lt.network,
+       lt.amount,
+       lt.status,
+       lt.tx_hash AS tx_hash,
+       COALESCE(lt.is_verified_on_chain, false) AS is_verified_on_chain,
+       lt.confirmation_depth,
+       lt.verified_block_height,
+       lt.verified_block_hash,
+       lt.usd_value,
+       lt.usd_valuation_at,
+       lt.usd_valuation_source,
+       tx->>'settlementMode' AS settlement_mode,
+       tx->>'approvalId' AS approval_id,
+       approval->>'decision' AS approval_decision,
+       (
+         SELECT count(*)::integer
+           FROM journal_entries je
+          WHERE je.user_id = lt.user_id
+            AND left(je.idempotency_key, length('wallet-tx:' || lt.tx_ref || ':confirmed:')) =
+                'wallet-tx:' || lt.tx_ref || ':confirmed:'
+            AND je.status = 'posted'
+            AND NOT EXISTS (
+              SELECT 1 FROM journal_entries reversal
+               WHERE reversal.user_id = je.user_id
+                 AND reversal.reversal_of = je.id
+                 AND reversal.status = 'posted'
+            )
+       ) AS active_journal_count,
+       (
+         SELECT count(*)::integer
+           FROM journal_entries je
+          WHERE je.user_id = lt.user_id
+            AND left(je.idempotency_key, length('wallet-tx:' || lt.tx_ref || ':confirmed:')) =
+                'wallet-tx:' || lt.tx_ref || ':confirmed:'
+            AND je.status = 'posted'
+            AND NOT EXISTS (
+              SELECT 1 FROM journal_entries reversal
+               WHERE reversal.user_id = je.user_id
+                 AND reversal.reversal_of = je.id
+                 AND reversal.status = 'posted'
+            )
+            AND EXISTS (
+              SELECT 1 FROM journal_lines line
+              JOIN journal_accounts account
+                ON account.user_id = line.user_id AND account.id = line.account_id
+               WHERE line.user_id = je.user_id
+                 AND line.journal_entry_id = je.id
+                 AND line.asset = 'BTC'
+                 AND account.account_code = 'income:btc:settlement'
+                 AND line.credit_units = round(lt.amount * 100000000)::bigint
+            )
+            AND EXISTS (
+              SELECT 1 FROM journal_lines line
+              JOIN journal_accounts account
+                ON account.user_id = line.user_id AND account.id = line.account_id
+               WHERE line.user_id = je.user_id
+                 AND line.journal_entry_id = je.id
+                 AND line.asset = 'BTC'
+                 AND account.account_code = 'asset:btc:wallet'
+                 AND line.debit_units = round(lt.amount * 100000000)::bigint
+            )
+       ) AS valid_journal_count
+       FROM ledger_transactions lt
+       JOIN users u ON u.id = lt.user_id
+       JOIN workspaces w ON w.user_id = lt.user_id
+       JOIN LATERAL jsonb_array_elements(COALESCE(w.state_json->'transactions', '[]'::jsonb)) tx
+         ON tx->>'id' = lt.tx_ref
+       LEFT JOIN LATERAL jsonb_array_elements(COALESCE(w.state_json->'approvals', '[]'::jsonb)) approval
+         ON approval->>'id' = tx->>'approvalId'
+      WHERE u.uid = $1
+        AND lt.tx_type = 'business_revenue'
+        AND lt.asset = 'BTC'
+        AND lt.network = 'Bitcoin Mainnet'`,
+    [uid],
+  );
+
+  const candidates: RealizedRevenueCandidate[] = result.rows.map((row) => ({
+    id: String(row.id),
+    timestamp: String(row.timestamp ?? ''),
+    type: String(row.type ?? ''),
+    asset: String(row.asset ?? ''),
+    network: String(row.network ?? ''),
+    amount: Number(row.amount),
+    status: String(row.status ?? ''),
+    txHash: row.tx_hash == null ? null : String(row.tx_hash),
+    isVerifiedOnChain: row.is_verified_on_chain === true,
+    confirmationDepth: row.confirmation_depth == null ? null : Number(row.confirmation_depth),
+    verifiedBlockHeight: row.verified_block_height == null ? null : Number(row.verified_block_height),
+    verifiedBlockHash: row.verified_block_hash == null ? null : String(row.verified_block_hash),
+    settlementMode: row.settlement_mode == null ? null : String(row.settlement_mode),
+    approvalId: row.approval_id == null ? null : String(row.approval_id),
+    approvalDecision: row.approval_decision == null ? null : String(row.approval_decision),
+    usdValue: row.usd_value == null ? null : Number(row.usd_value),
+    usdValuationAt: row.usd_valuation_at == null ? null : String(row.usd_valuation_at),
+    usdValuationSource: row.usd_valuation_source == null ? null : String(row.usd_valuation_source),
+    journalEvidenceValid: Number(row.active_journal_count) === 1 &&
+      Number(row.valid_journal_count) === 1,
+  }));
+
+  return calculateVerifiedRealizedRevenue(candidates, referenceDateIso);
+}
 
 export async function reconcileFinancialTruth(uid: string): Promise<FinancialTruthReport> {
   const pool = createPool();
