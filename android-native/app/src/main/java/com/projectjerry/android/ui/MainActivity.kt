@@ -210,6 +210,60 @@ class MainActivity : AppCompatActivity() {
                     )
                     true
                 }
+                "signApprovalDecisionRequest" -> {
+                    emergencyStopController.requireExecutionAllowed()
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val approvalId = message.optString("approvalId")
+                    val decision = message.optString("decision")
+                    require(decision == "approved" || decision == "rejected") {
+                        "Approval decision must be approved or rejected."
+                    }
+                    val title = if (decision == "approved") "Approve this Jerry action?" else "Reject this Jerry action?"
+                    val actionLabel = if (decision == "approved") "Approve action" else "Reject action"
+                    AlertDialog.Builder(this)
+                        .setTitle(title)
+                        .setMessage(
+                            "You are about to $decision approval $approvalId. " +
+                                "This decision changes the owner's authorization record. Continue only if you initiated this decision."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Approval decision signing was cancelled by the owner.").toString()
+                            )
+                        }
+                        .setPositiveButton(actionLabel) { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                emergencyStopController.requireExecutionAllowed()
+                                val result = deviceSigningKeyStore.signApprovalDecisionRequest(
+                                    ownerUid, deviceId, approvalId, decision,
+                                )
+                                // Recheck immediately before releasing the signed request.
+                                emergencyStopController.requireExecutionAllowed()
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                        .put("body", result.getString("body"))
+                                        .put("proofHeader", result.getString("proofHeader")).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Approval decision signing failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Approval decision signing was cancelled by the owner.").toString()
+                            )
+                        }
+                        .show()
+                    true
+                }
                 "signDeviceRevocation" -> {
                     emergencyStopController.requireExecutionAllowed()
                     val ownerUid = message.optString("ownerUid")
