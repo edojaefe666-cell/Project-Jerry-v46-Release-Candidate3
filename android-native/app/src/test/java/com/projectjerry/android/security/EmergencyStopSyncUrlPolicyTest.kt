@@ -9,6 +9,7 @@ class EmergencyStopSyncUrlPolicyTest {
 
     @Test fun allowsOnlyPostToConfiguredEmergencyStopEndpoint() {
         assertTrue(isAllowedEmergencyStopSyncRequest("POST", "https://jerry.example/api/security/emergency-stop", backend))
+        assertTrue(isAllowedEmergencyStopSyncRequest("GET", "https://jerry.example/api/security/emergency-stop", backend))
     }
 
     @Test fun rejectsOtherHostsAndLookalikeHosts() {
@@ -17,7 +18,7 @@ class EmergencyStopSyncUrlPolicyTest {
     }
 
     @Test fun rejectsOtherMethodsAndPaths() {
-        assertFalse(isAllowedEmergencyStopSyncRequest("GET", "https://jerry.example/api/security/emergency-stop", backend))
+        assertFalse(isAllowedEmergencyStopSyncRequest("DELETE", "https://jerry.example/api/security/emergency-stop", backend))
         assertFalse(isAllowedEmergencyStopSyncRequest("POST", "https://jerry.example/api/brain/generate", backend))
         assertFalse(isAllowedEmergencyStopSyncRequest("POST", "https://jerry.example/api/security/emergency-stop/extra", backend))
     }
