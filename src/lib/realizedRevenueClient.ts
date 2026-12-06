@@ -30,3 +30,17 @@ export async function loadVerifiedRealizedRevenue(
   if (!response.ok) throw new Error('Verified revenue unavailable.');
   return parseVerifiedRealizedRevenuePayload(await response.json());
 }
+
+/** A newer request or effect cleanup invalidates every older response. */
+export function createLatestRevenueRequestGuard() {
+  let generation = 0;
+  return {
+    begin(): () => boolean {
+      const requestGeneration = ++generation;
+      return () => requestGeneration === generation;
+    },
+    invalidate(): void {
+      generation += 1;
+    },
+  };
+}
