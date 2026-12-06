@@ -45,6 +45,7 @@ import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -62,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
     private val stopSyncPreferences by lazy { getSharedPreferences("jerry_stop_sync_v1", Context.MODE_PRIVATE) }
     private var stopSyncNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var pendingResumeRequestId: String? = null
     private var pendingAudioPermission: PermissionRequest? = null
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
@@ -204,14 +206,17 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "ackEmergencyStopStopSync" -> {
-                    if (message.optBoolean("ok") && emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED) {
+                    val expectedId = stopSyncPreferences.getString("request_id", null)
+                    if (message.optBoolean("ok") && requestId == expectedId && emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED) {
                         stopSyncPreferences.edit().clear().commit()
                     }
                     replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).toString())
                     true
                 }
                 "ackEmergencyStopResume" -> {
-                    if (message.optBoolean("ok") && emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED) {
+                    val expectedId = pendingResumeRequestId
+                    if (message.optBoolean("ok") && expectedId != null && requestId == expectedId && emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED) {
+                        pendingResumeRequestId = null
                         emergencyStopController.release(ownerConfirmed = true)
                         runOnUiThread {
                             Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
@@ -319,7 +324,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClientCompat() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     super.onPageFinished(view, url)
-                    dispatchPendingStopSync()
+                    view.postDelayed({ dispatchPendingStopSync() }, 500)
                 }
 
                 override fun shouldInterceptRequest(
@@ -451,8 +456,14 @@ class MainActivity : AppCompatActivity() {
     private fun dispatchPendingStopSync() {
         if (!::webView.isInitialized || isFinishing || isDestroyed || !stopSyncPreferences.getBoolean("pending_stop", false)) return
         val reason = stopSyncPreferences.getString("reason", "Owner activated native emergency stop") ?: "Owner activated native emergency stop"
+        var requestId = stopSyncPreferences.getString("request_id", null)
+        if (requestId == null) {
+            requestId = UUID.randomUUID().toString()
+            if (!stopSyncPreferences.edit().putString("request_id", requestId).commit()) return
+        }
         val quoted = JSONObject.quote(reason)
-        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quoted}}))", null) }
+        val quotedId = JSONObject.quote(requestId)
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quoted,requestId:$quotedId}}))", null) }
     }
 
     private fun dispatchNativeResumeRequest() {
@@ -460,7 +471,10 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Open Jerry while online to confirm server resume. Jerry remains stopped.", Toast.LENGTH_LONG).show()
             return
         }
-        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-resume-request'))", null) }
+        val requestId = UUID.randomUUID().toString()
+        pendingResumeRequestId = requestId
+        val quotedId = JSONObject.quote(requestId)
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-resume-request',{detail:{requestId:$quotedId}}))", null) }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
