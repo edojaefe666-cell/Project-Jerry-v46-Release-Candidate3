@@ -47,14 +47,14 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   if (input.signal?.aborted) throw new Error('Research task was cancelled during primary-source retrieval.');
   const completedAt = new Date().toISOString();
   const audit = auditResearchSources(query, research.sources, completedAt);
-  const claimCandidates = extractClaimCandidates(research.sources);
+  const claimCandidates = extractClaimCandidates(research.sources.map((source) => ({ ...source, title: source.title, publishedDate: source.publishedDate })));
   const primaryDocuments = primarySourceChecks.flatMap((item) => item.status === 'retrieved' && item.finalUrl && item.excerpt
-    ? [{ url: item.finalUrl, host: new URL(item.finalUrl).hostname.toLowerCase(), text: item.excerpt }]
+    ? [{ url: item.finalUrl, host: new URL(item.finalUrl).hostname.toLowerCase(), text: item.excerpt, title: item.extractedTitle, canonicalUrl: item.canonicalUrl, publishedDate: item.publishedDate, fetchedAt: item.fetchedAt }]
     : []);
   const claimAssessments = assessClaimsAgainstSources(claimCandidates, primaryDocuments);
   const sourceIndependence = assessSourceIndependence(primaryDocuments);
   const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks, claimAssessments, sourceIndependence);
-  const artifactPayload = JSON.stringify({ schemaVersion: 4, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
+  const artifactPayload = JSON.stringify({ schemaVersion: 5, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
   if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -76,6 +76,7 @@ interface PrimarySourceCheck {
   status: 'retrieved' | 'failed';
   finalUrl?: string;
   fetchedAt?: string;
+  publishedDate?: string;
   contentType?: string;
   bodySha256?: string;
   excerpt?: string;
@@ -100,7 +101,7 @@ async function fetchPrimarySources(
       const extracted = extractPrimaryText(document.body, document.finalUrl, 8_000);
       const leadAssessment = compareLeadWithPrimaryText(source.content, extracted.text);
       return { requestedUrl: source.url, status: 'retrieved', finalUrl: document.finalUrl,
-        fetchedAt: document.fetchedAt, contentType: document.contentType,
+        fetchedAt: document.fetchedAt, publishedDate: source.publishedDate ?? undefined, contentType: document.contentType,
         bodySha256: hashTaskArtifact(document.body), excerpt: extracted.text.slice(0, 8_000), redirects: document.redirects,
         extractedTitle: extracted.title, canonicalUrl: extracted.canonicalUrl,
         extractedWordCount: extracted.wordCount, extractionTruncated: extracted.truncated, leadAssessment };
@@ -145,11 +146,14 @@ function renderResearchArtifact(
     'Claims below are extracted from provider summaries. Statuses are lexical triage, not semantic verification.',
     ...claimAssessments.flatMap((assessment, index) => [
       `### Claim ${index + 1}: ${assessment.status}`,
+      `- Claim ID: ${assessment.claim.id}; origin: ${assessment.claim.originSourceHost}; provider publication date: ${assessment.claim.originPublishedDate ?? 'unknown'}; attribution cue: ${assessment.claim.attribution ?? 'not detected'}; reporting years: ${(assessment.claim.reportingYears ?? []).join(', ') || 'unknown'}`,
       quoteUntrustedExcerpt(assessment.claim.text),
       ...(assessment.claim.contextBefore ? ['- Provider-summary context before:', quoteUntrustedExcerpt(assessment.claim.contextBefore)] : []),
       ...(assessment.claim.contextAfter ? ['- Provider-summary context after:', quoteUntrustedExcerpt(assessment.claim.contextAfter)] : []),
       ...assessment.evidence.flatMap((item) => [
-        `- ${item.sourceHost}: ${item.status}; overlap ${item.overlap}; anchor passage: ${item.passage ? quoteUntrustedExcerpt(item.passage) : 'No passage extracted'}`,
+        `- Claim binding: ${item.claimId}; source: ${item.sourceTitle ?? item.sourceHost}; URL: ${item.canonicalUrl ?? item.sourceUrl}; status: ${item.status}; overlap: ${item.overlap}`,
+        `  - Source publication date: ${item.sourcePublishedDate ?? 'unknown'}; fetched: ${item.sourceFetchedAt ?? 'unknown'}; attribution cue: ${item.evidenceAttribution ?? 'not detected'}; reporting years: ${item.evidenceReportingYears.join(', ') || 'unknown'}`,
+        `  - Anchor passage: ${item.passage ? quoteUntrustedExcerpt(item.passage) : 'No passage extracted'}`,
         ...(item.contextPassage ? ['  - Adjacent source context:', quoteUntrustedExcerpt(item.contextPassage)] : []),
         ...item.reviewNotes.map((note) => '  - Review flag: ' + note),
       ]),
