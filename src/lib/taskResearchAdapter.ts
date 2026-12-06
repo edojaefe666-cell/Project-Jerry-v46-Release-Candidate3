@@ -6,6 +6,7 @@ import { fetchPrimarySource, pinnedHttpsSourceTransport, type PrimarySourceDocum
 import { compareLeadWithPrimaryText, extractPrimaryText } from './primaryTextAssessment.ts';
 import { assessClaimsAgainstSources, assessSourceIndependence, extractClaimCandidates } from './claimEvidenceAssessment.ts';
 import { validateClaimEvidenceBindings } from './claimEvidenceIntegrity.ts';
+import { validateResearchProvenance } from './researchProvenance.ts';
 
 export const RESEARCH_ADAPTER_ID = 'jerry.research';
 export const RESEARCH_ADAPTER_VERSION = 'v1';
@@ -45,6 +46,10 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   if (input.signal?.aborted) throw new Error('Research task was cancelled before artifact creation.');
   if (research.sources.length === 0) throw new Error('Research provider returned no usable sources; task remains incomplete.');
   const primarySourceChecks = await fetchPrimarySources(research.sources, input.signal, input.fetchSource);
+  const provenanceIntegrity = validateResearchProvenance(research.sources, primarySourceChecks);
+  if (!provenanceIntegrity.valid) {
+    throw new Error('Research provenance validation failed: ' + provenanceIntegrity.errors.slice(0, 8).join('; '));
+  }
   if (input.signal?.aborted) throw new Error('Research task was cancelled during primary-source retrieval.');
   const completedAt = new Date().toISOString();
   const audit = auditResearchSources(query, research.sources, completedAt);
