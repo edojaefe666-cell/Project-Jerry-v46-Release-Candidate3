@@ -1537,3 +1537,24 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `f6601440d49ae149fe82e13d1688fc45a68f127e` — visible UI failure handling
 - Verification is source inspection only. No migration applied, TypeScript check, build, tests, live DB/API, Android build or device verification ran. CI runner provisioning previously failed before steps. No funds moved, wallet signing, transaction broadcast, deployment or merge.
 - Next: verify migration compatibility/idempotency and add integration tests for cross-owner rejection, append-only audit behavior, bounded list and acknowledgement semantics; then resume the broader Jerry milestone plan.
+
+
+## 112. Wallet journal review migration and integration-test hardening (2026-12-06)
+
+- Confirmed the SQL migration runner discovers numbered `NNNN_*.sql` files in sorted order and applies each inside a transaction protected by a PostgreSQL advisory lock; migration `0012_wallet_journal_outbox_reviews.sql` is therefore in the runner's discovery pattern.
+- Hardened review acknowledgement IDs to positive PostgreSQL bigint range and review list limits to integers 1–50. Added deterministic tests for invalid, zero, negative, leading-zero, overflow, non-integer and injection-shaped IDs/limits.
+- Added one-acknowledgement-per-owner/event uniqueness and a foreign key from `reviewed_by_uid` to `users.uid`. Existing composite (owner,event) foreign key ensures the event belongs to the same user.
+- Made acknowledgement retry-safe: a repeated request for an already acknowledged, still-reviewable event returns acknowledged without appending a duplicate row.
+- Added opt-in PostgreSQL integration coverage (requires `JERRY_JOURNAL_TEST_DATABASE=1`, disposable DB name containing test/tenant, and migration 0012 applied) for cross-owner rejection, valid acknowledgement, duplicate idempotency, owner-scoped visibility and UPDATE/DELETE trigger rejection. Test runs in a rollback transaction and uses a dedicated pool.
+- Registered both test files in the package test script.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `750c4f19262b3cc4ba256e79a5c43a87d77a46af` — bounded ID/limit policy
+  - `514198d8a10835fc408550b9ad635d6dc19b80ab` — policy tests
+  - `3f4b587df4cc30e31e98a85a5da5fbe45be64de5` — use policy and idempotent acknowledgement
+  - `caa0411e85f19da3cf50a37ba5b4de2510e0d53d` — unique acknowledgement and UID foreign key
+  - `94a8f4e1c831fcb75e63aa8d362ef4e3e2864553` — PostgreSQL integration test
+  - `9244c453dfe286f27fcd580b652b98bfda52d5ee` — register integration test
+  - `5dc21ef4e4fbb4444d2c01fe7def53b107c0ded7` — isolate test database pool
+  - `20b0e317354cc3dff4e8834192f95a324abaf3c5` — register deterministic policy tests
+- Source/migration inspection only. Neither deterministic tests nor PostgreSQL integration test were executed; migration was not applied to any database. No typecheck, build, Android build/device check or CI workflow step has run. No funds moved, transaction signed/broadcast, deployment or merge.
+- Next: verify full test/build pipeline when a runner is available; then continue wallet reconciliation correctness and broader Android 10 compatibility work.
