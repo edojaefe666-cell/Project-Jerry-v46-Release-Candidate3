@@ -1437,7 +1437,12 @@ async function startServer() {
             ]));
             [statusResponse, tipResponse] = await dispatched.completion;
             dispatchCurrent = await dispatched.isCurrent();
-          } catch {
+          } catch (error) {
+            const message = error instanceof Error ? error.message : '';
+            if (/emergency stop is engaged/i.test(message)) {
+              res.status(423).json({ error: 'Jerry emergency stop is engaged. Settlement approval was not accepted.' });
+              return;
+            }
             res.status(503).json({ error: 'Bitcoin finality could not be refreshed; settlement approval was not accepted.' });
             return;
           }
