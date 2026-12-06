@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
-import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge } from '../lib/nativeDeviceSigning';
+import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck } from '../lib/nativeDeviceSigning';
+import { useAuth } from '../lib/AuthContext';
 import { getOrCreateJerryDeviceId, getOrCreatePersistentExchangeKeyPair } from '../lib/deviceIdentity';
 
 interface DeviceRecord {
@@ -36,6 +37,8 @@ export function DeviceManagement() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [deviceName, setDeviceName] = useState('Jerry Android phone');
+  const [sessionCheck, setSessionCheck] = useState<string | null>(null);
+  const { user } = useAuth();
 
   const currentDeviceId = useMemo(() => {
     try { return getOrCreateJerryDeviceId(); } catch { return null; }
@@ -89,6 +92,31 @@ export function DeviceManagement() {
     }
   };
 
+  const verifyThisDeviceSession = async () => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable || currentRecord?.status !== 'active') {
+      setError('Session verification requires an authenticated owner and an active enrolled Android device.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSessionCheck(null);
+    try {
+      const proofHeader = await signNativeDeviceSessionCheck(user.uid, currentDeviceId);
+      const result = await apiJson<{ authorized: boolean; ownerUid: string; deviceBound: boolean; checkedAt: string }>(
+        '/api/security/device-session-check',
+        { method: 'GET', headers: { 'X-Jerry-Device-Proof': proofHeader } },
+      );
+      if (result.authorized !== true || result.ownerUid !== user.uid || result.deviceBound !== true) {
+        throw new Error('Server did not confirm the expected owner-bound device session.');
+      }
+      setSessionCheck(`Verified by server at ${new Date(result.checkedAt).toLocaleString()}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Device session verification failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const approveDevice = async (target: DeviceRecord) => {
     if (!currentDeviceId || !nativeAvailable) {
       setError('Approval requires an already-active Jerry Android device with its Keystore signing key.');
@@ -131,6 +159,10 @@ export function DeviceManagement() {
         </div>
         {!nativeAvailable && <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">The Android Keystore bridge is not available here. View existing registrations, but enroll and approve only from the Jerry Android app.</p>}
         {currentRecord && <p className="mt-4 rounded-lg border border-slate-700 p-3 text-xs text-slate-300">This phone: <strong>{currentRecord.status}</strong> · Device ID <span className="font-mono">{currentRecord.deviceId}</span></p>}
+        {currentRecord?.status === 'active' && <div className="mt-3 space-y-2">
+          <button type="button" onClick={() => void verifyThisDeviceSession()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify this device session'}</button>
+          {sessionCheck && <p role="status" className="text-xs text-emerald-300">{sessionCheck}</p>}
+        </div>}
         {!currentRecord && currentDeviceId && <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
           <input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={80} aria-label="Device name" placeholder="Device name" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100" />
           <button type="button" onClick={() => void registerThisDevice()} disabled={busy || !nativeAvailable} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Working…' : 'Enroll this phone'}</button>
