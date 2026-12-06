@@ -465,3 +465,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] The latest Android Native Verification run #47595346644 for commit `4fefb803c40756c6cdcb9a2917de86369258ae57` failed before exposing steps (`steps=null`). No Kotlin compile/unit test, Gradle build, APK, emulator or physical-device verification has occurred.
 
 **Current continuation point:** local STOP now remains visibly pending and cannot be resumed until the native HTTPS client confirms the shared server stop. Retry is bounded while the app process is alive, with persistent replay on next launch; background execution and end-to-end verification remain outstanding.
+
+## 30. Retry recovery for legacy/missing request metadata — 2026-12-06 (WAT)
+
+- [x] Hardened pending-stop replay when an older pending marker exists without a request UUID. Native code now generates and retains an in-memory request ID/reason and still makes an immediate bridge attempt if the preference write for the ID fails.
+- [x] The bounded retry loop can continue using the in-memory request ID/reason while the Activity process remains alive even if the metadata write fails; durable replay across process death still depends on SharedPreferences commit success.
+- [x] Latest Jerry CI run #47595429199 for commit `97ebfa09120b0b2843e1cb9542b0e6ce6c284155` again completed with job `verify` failing and `steps=null`. No build/test step ran.
+- [ ] Native Android compile, Kotlin unit tests, Android 10 emulator and physical device install remain unverified. No production or cloud autonomy enablement.
+
+**Current continuation point:** pending STOP synchronization has request-ID recovery for legacy records and a bounded retry path in the live process. The next gate is runner-backed Gradle/TypeScript verification; repeated no-step CI failures remain an infrastructure blocker, not evidence of source test failure.
