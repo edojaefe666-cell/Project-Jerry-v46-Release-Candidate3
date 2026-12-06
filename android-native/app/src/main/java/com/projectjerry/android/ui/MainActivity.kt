@@ -304,15 +304,13 @@ class MainActivity : AppCompatActivity() {
                                 pendingResumeRequestId = null
                                 if (serverConfirmed) {
                                     val capturedLocalSequence = stopSyncPreferences.getLong("resume_expected_local_sequence", -1L)
-                                    val currentLocalSequence = emergencyStopController.snapshot().sequence
-                                    if (!EmergencyStopResumePolicy.matchesCapturedResumeStopSequence(
-                                            capturedLocalSequence, currentLocalSequence
+                                    try {
+                                        emergencyStopController.releaseIfSequence(
+                                            ownerConfirmed = true,
+                                            expectedSequence = capturedLocalSequence
+                                        ) ?: throw IllegalStateException(
+                                            "A newer local STOP superseded this owner-confirmed RESUME."
                                         )
-                                    ) {
-                                        Toast.makeText(this, "Jerry remains stopped. A newer local STOP superseded this RESUME; shared STOP is being reconfirmed.", Toast.LENGTH_LONG).show()
-                                        persistAndDispatchStopSync("A newer local STOP superseded an in-flight owner RESUME")
-                                    } else try {
-                                        emergencyStopController.release(ownerConfirmed = true)
                                         // Do not leave the process running if durable recovery-marker cleanup fails.
                                         // On the next launch, the same marker also forces local STOP restoration.
                                         val resumeMarkerCleared = stopSyncPreferences.edit()
