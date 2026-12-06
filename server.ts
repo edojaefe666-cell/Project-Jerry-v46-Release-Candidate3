@@ -1434,23 +1434,32 @@ async function startServer() {
         res.status(400).json({ error: 'A valid Bitcoin transaction hash is required for every settlement.' });
         return;
       }
-      await withSharedExecutionLease(async () => {
-      const workspace = await getWorkspaceForUser(uid, email);
-      if (!workspace) { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
-      const receivingAddresses = (workspace.walletAssets ?? [])
-        .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
-        .map((asset) => asset.address!.trim())
-        .filter((address) => /^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address));
+      const preflight = await withSharedExecutionLease(async () => {
+        const workspace = await getWorkspaceForUser(uid, email);
+        if (!workspace) return { error: 'missing' as const, receivingAddresses: [] as string[] };
+        const receivingAddresses = (workspace.walletAssets ?? [])
+          .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
+          .map((asset) => asset.address!.trim())
+          .filter((address) => /^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address));
+        if (receivingAddresses.length > 0) await reserveExternalServiceOperations(uid, 3);
+        return { error: null, receivingAddresses };
+      });
+      if (preflight.error) { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
+      const receivingAddresses = preflight.receivingAddresses;
       if (receivingAddresses.length === 0) {
         res.status(409).json({ error: 'Configure a Bitcoin Mainnet receiving address in this workspace before recording settlement.' });
         return;
       }
-      await reserveExternalServiceOperations(uid, 3);
-      const [detailsResp, statusResp, tipResp] = await Promise.all([
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}`, { signal: AbortSignal.timeout(5000) }),
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [detailsResp, statusResp, tipResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during Bitcoin verification; settlement was not recorded.' });
+        return;
+      }
       if (!detailsResp.ok || !statusResp.ok || !tipResp.ok) {
         res.status(503).json({ error: 'Bitcoin verification service is unavailable; settlement remains unrecorded.' });
         return;
@@ -1463,6 +1472,10 @@ async function startServer() {
         return;
       }
       const tipHeight = Number(await tipResp.text());
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during Bitcoin verification; settlement was not recorded.' });
+        return;
+      }
       const confirmationDepth = chainStatus.confirmed && chainStatus.block_height ? Math.max(0, tipHeight - chainStatus.block_height + 1) : 0;
       const verification = { verified: Boolean(chainStatus.confirmed && confirmationDepth >= 6 && chainStatus.block_height && chainStatus.block_hash), confirmationDepth, blockHeight: chainStatus.block_height, blockHash: chainStatus.block_hash };
       if (!verification.verified) {
@@ -1479,7 +1492,7 @@ async function startServer() {
         settlementMode: 'on_chain', approvalId: approval.id,
       };
       const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
-      const result = await runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
+      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
         const currentReceivingAddresses = (current.walletAssets ?? [])
           .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
           .map((asset) => asset.address!.trim());
@@ -1491,9 +1504,8 @@ async function startServer() {
         }
         const state = { ...current, approvals: [approval, ...(current.approvals ?? [])], transactions: [tx, ...(current.transactions ?? [])] };
         return { state, response: { transaction: tx, approval, state } };
-      });
+      }));
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to submit settlement evidence.';
       res.status(/already been recorded|Idempotency key is already bound/i.test(message) ? 409 : 500).json({ error: message });
