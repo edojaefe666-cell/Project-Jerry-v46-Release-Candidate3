@@ -77,7 +77,7 @@ function renderResearchArtifact(title: string, research: LiveResearchResult, aud
     lines.push(`### ${index + 1}. ${source.title}`, `- URL: ${source.url}`,
       `- Published: ${source.publishedDate ?? 'Not provided'}`, '', source.content, '');
   }
-  lines.push('## Source assessment', '', assessment.summary,\n    `- Conflicting source groups: ${assessment.conflicts.length}`, '', '## Verification required', '',
+  lines.push('## Verification required', '',
     ...audit.limitations.map((limitation) => `- ${limitation}`),
     '- Open and inspect primary sources before relying on any claim.',
     '- Check publication dates and whether the source directly supports each statement.',
