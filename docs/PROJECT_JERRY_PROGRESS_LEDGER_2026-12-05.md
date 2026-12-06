@@ -1571,3 +1571,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `c6b61ebfc9e49eafd057da2ff81eeb078cfec992` — add eligibility regression tests
 - Source-level changes only. Tests/typecheck/build, PostgreSQL integration, migration application, live Bitcoin verification, Android build and Android 10 device verification have not run. No funds moved, wallet signed, transaction broadcast, deployment or merge.
 - Next: audit generation-specific reorg reversal selection and settlement approval/reconciliation consistency, then resume executable verification when Actions runner provisioning works.
+
+
+## Milestone 114 — generation-specific reorganisation audit (2026-12-06)
+
+- Reviewed the journal writer's exact-generation lookup and legacy fallback. The live writer first seeks the cycle/block-specific original key; legacy fallback is restricted to generation-free snapshots.
+- Found a separate historical-backfill risk in `backfillHistoricalWalletJournal`: for a ledger row marked `reorged`, it selects every posted confirmation key for that transaction reference (base key and all cycle-aware prefixes) and reverses each one. If the same transaction reference has a later reconfirmed generation, a backfill of an older reorg state could reverse that newer generation too.
+- Did not change the backfill query yet. The ledger table does not itself expose the workspace journal-cycle/block generation in the selected row; a safe correction must bind the reorg event to the exact persisted generation and retain explicit legacy handling.
+- Corrected escaped newline characters accidentally introduced in the preceding source/test edits. Commits: `2f17f42db687c7fcac4d5f6e587cbc300dc6eaac` (source) and `4e4cd8e663981a3133c9c67b2a913d1a31d5b142` (test).
+- Source inspection only. No tests/typecheck/build, database migration, PostgreSQL integration, Android build or device verification ran. No funds moved, transaction signed/broadcast, deployment or merge.
+- Next: bind historical reorg backfill to the exact workspace generation (cycle and block hash), add a regression test proving a newer confirmed generation remains posted, and preserve the explicitly permitted legacy case.
