@@ -158,3 +158,43 @@ export async function revokeDeviceRegistrationForUser(
     .returning();
   return rows[0] ? toRecord(rows[0]) : null;
 }
+
+
+/**
+ * Revokes another active device while preserving at least one active recovery
+ * device. Row locks serialize concurrent revocations for this owner.
+ */
+export async function revokeOtherDeviceRegistrationForUser(
+  uid: string,
+  email: string,
+  registrationId: string,
+  requestingDeviceId: string,
+): Promise<DeviceRegistrationRecord | null> {
+  if (!uid || !/^[0-9a-f-]{36}$/i.test(registrationId) ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(requestingDeviceId)) {
+    throw new Error('Device revocation parameters are invalid.');
+  }
+  const user = await getOrCreateUser(uid, email);
+  return db.transaction(async (tx) => {
+    const activeRows = await tx.select({
+      id: deviceRegistrations.id,
+      deviceId: deviceRegistrations.deviceId,
+    }).from(deviceRegistrations).where(and(
+      eq(deviceRegistrations.userId, user.id),
+      eq(deviceRegistrations.status, 'active'),
+    )).orderBy(asc(deviceRegistrations.id)).for('update');
+    if (activeRows.length <= 1) {
+      throw new Error('The last active recovery device cannot be revoked.');
+    }
+    const target = activeRows.find((row) => row.id === registrationId);
+    if (!target || target.deviceId === requestingDeviceId) return null;
+    const rows = await tx.update(deviceRegistrations)
+      .set({ status: 'revoked', revokedAt: new Date() })
+      .where(and(
+        eq(deviceRegistrations.userId, user.id),
+        eq(deviceRegistrations.id, registrationId),
+        eq(deviceRegistrations.status, 'active'),
+      )).returning();
+    return rows[0] ? toRecord(rows[0]) : null;
+  });
+}
