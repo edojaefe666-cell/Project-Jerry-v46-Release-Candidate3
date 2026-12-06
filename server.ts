@@ -64,6 +64,7 @@ import {
     recoverStaleTaskExecutions,
   startTaskExecution,
   completeTaskExecution,
+  interruptTaskExecution,
 } from './src/db/users.ts';
 import type {
   BusinessOpportunity,
@@ -2846,12 +2847,14 @@ async function startServer() {
     }
     const uid = req.user!.uid;
     const email = req.user!.email ?? 'owner@jerry.workspace';
+    let admittedExecutionId: string | undefined;
     try {
       const started = await withSharedExecutionLease(() => startTaskExecution(
         uid, email, body.taskId as string, body.idempotencyKey as string,
         typeof body.approvalId === 'string' ? body.approvalId : undefined,
         ['research'],
       ));
+      if (!started.replayed) admittedExecutionId = started.executionId;
       if (started.replayed) {
         res.status(started.status === 'completed' ? 200 : 409).json({
           status: started.status, executionId: started.executionId, replayed: true,
@@ -2895,6 +2898,15 @@ async function startServer() {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Task execution failed.';
+      if (admittedExecutionId) {
+        try {
+          await interruptTaskExecution(uid, email, admittedExecutionId, /Emergency stop|epoch change|cancelled/i.test(message)
+            ? 'Emergency stop or execution epoch changed before completion.'
+            : 'Research adapter failed before verified completion.');
+        } catch (recoveryError) {
+          console.error('Failed to persist interrupted task execution:', recoveryError);
+        }
+      }
       const status = /approved task authorization|not found|already completed|already active|reconcile|research tasks only|unsupported|not in a completable state/i.test(message) ? 409
         : /Emergency stop|epoch change|cancelled/i.test(message) ? 423
         : /not configured|signing secret|provider/i.test(message) ? 503 : 500;
