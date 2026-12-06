@@ -16,6 +16,7 @@ import { validateSettlementFinalityForApproval } from './src/lib/settlementFinal
 import { createSettlementApprovalSnapshot, matchesSettlementApprovalSnapshot, type SettlementApprovalSnapshot } from './src/lib/settlementApprovalSnapshot.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { requireDeviceRequestProof } from './src/middleware/deviceRequestAuth.ts';
+import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from './src/middleware/approvalDecisionRoute.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -533,10 +534,13 @@ async function startServer() {
   const approvalDecisionExecutionGate = requireDeviceProofForApprovalDecisions
     ? requireExecutionEnabled
     : (_req: AuthRequest, _res: express.Response, next: express.NextFunction) => next();
-  const approvalDecisionMiddlewares: express.RequestHandler[] = [requireAuth, approvalDecisionExecutionGate];
-  if (requireDeviceProofForApprovalDecisions) {
-    approvalDecisionMiddlewares.push(deviceApprovalRateLimit, approvalDecisionDeviceProof);
-  }
+  const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
+    deviceProofRequired: requireDeviceProofForApprovalDecisions,
+    requireAuth,
+    requireExecutionEnabled,
+    deviceApprovalRateLimit,
+    requireDeviceRequestProof,
+  });
 
   // Device enrollment is owner-scoped. New devices always remain pending until
   // an already-active device proves possession of its separate ECDSA signing key.
@@ -871,28 +875,11 @@ async function startServer() {
   });
 
   app.post('/api/security/approvals/:id/decision', ...approvalDecisionMiddlewares,
-    async (req: AuthRequest, res) => {
-      const decision = (req.body as { decision?: string }).decision;
-      if (decision !== 'approved' && decision !== 'rejected') {
-        res.status(400).json({ error: 'Decision must be approved or rejected.' }); return;
-      }
-      try {
-        const decide = () => decideSharedApproval(req.params.id, decision, req.user!.uid);
-        const approval = requireDeviceProofForApprovalDecisions
-          ? await withSharedExecutionLease(decide)
-          : await decide();
-        if (!approval) {
-          res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
-        }
-        res.json({ approval });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Approval decision failed.';
-        if (/emergency stop is engaged/i.test(message)) {
-          res.status(423).json({ error: 'Jerry emergency stop is engaged. Approval was not changed.' }); return;
-        }
-        res.status(503).json({ error: 'Approval decision could not be committed safely.' });
-      }
-    });
+    createApprovalDecisionHandler({
+      deviceProofRequired: requireDeviceProofForApprovalDecisions,
+      decide: decideSharedApproval,
+      runWithExecutionLease: (work) => withSharedExecutionLease(() => work()),
+    }));
 
   app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
     try {
