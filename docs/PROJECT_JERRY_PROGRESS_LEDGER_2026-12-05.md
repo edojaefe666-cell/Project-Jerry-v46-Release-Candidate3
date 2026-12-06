@@ -1767,3 +1767,24 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `c7446149a7e5c0929856ee7d207221cabdcc2da0` — hold deduplication through UI state handling
   - `85aa48226e76901519027f93b2a1d67f38220269` — correct worker lifecycle block
 - Source review/edit only. No Kotlin compile, tests, Gradle build, APK, emulator/device test, backend request, deployment or merge.
+
+
+## Milestone 130 — durable backend idempotency for native emergency STOP/RESUME (2026-12-06)
+
+- Re-audited the current Android client and corrected the previous finding: the native client already includes its stable `requestId` in the JSON request body. The missing link was backend acceptance and durable processing, not Android request generation.
+- Added migration `drizzle/0013_emergency_stop_request_idempotency.sql` creating owner-scoped `jerry_emergency_stop_requests` receipts with a composite primary key on owner UID + request ID, action, SHA-256 payload fingerprint, resulting epoch and creation timestamp.
+- Added `src/db/emergencyStopRequestStore.ts`. It validates request identity and payload, serializes identical owner/request pairs with a PostgreSQL transaction-scoped advisory lock, rejects reuse of an ID with a different action/reason, locks the singleton shared-control row, updates the shared STOP epoch and audit row in the same transaction, and records the idempotency receipt atomically.
+- Replay handling does not reapply the historical action. It synchronizes the local mirror from the current canonical shared state, preventing an old RESUME receipt from clearing a newer STOP.
+- Preserved the fail-safe resume ordering: for a fresh RESUME, the local instance is released inside the database transaction before the shared latch is changed; if the transaction fails, the route re-engages local STOP and the execution registry remains blocked. Duplicate RESUME receipts do not repeat the local release callback.
+- Updated `POST /api/security/emergency-stop` to require a stable 8–128 character request ID, call the durable store, return request ID/replay status, return 409 for same-ID/different-payload reuse, and fail closed on persistence errors.
+- Added `src/db/emergencyStopRequestStore.test.ts` covering one-time processing across retries, payload-conflict rejection, local-before-shared resume ordering, and no local release callback on replay. Registered it in the package test script.
+- Relevant commits on `feature/android-independent-emergency-stop`:
+  - `63d3f0c219a3467531a60265654254ac3a616fdd` — durable idempotency store
+  - `6542fd3fdcd7792a95e610be31fe3dd769e1436b` — database migration
+  - `28b60db0453c28576e7431ede30f6e9340084dfb` — resume callback ordering
+  - `4c837cf6f6a5d4b4582dcf3d29c185e5783cb771` — route integration
+  - `6d5d7594cbab12649fbf60232122e6e59be9e97a` — local STOP re-engagement on failed transaction
+  - `51a5d7d9200de46a2adeedd9962edd4dbd20686f` — idempotency regression tests
+  - `86c86c85bf72528d7f1d2b95f1eb2b1e9ca97712` — register tests in release suite
+- PR #52 remains open, draft, and unmerged. The latest PR head observed during this milestone was `24322c720d8886c056307186254d421a92bfc1ad`; compare showed no commits behind the observed base. No merge or deployment was performed.
+- Source and tests authored only. No TypeScript tests, typecheck, build, PostgreSQL migration/integration test, Android compile, APK build, emulator/phone test, or live backend request was executed. Migration 0013 must be applied to the configured database before this endpoint can accept requests successfully.
