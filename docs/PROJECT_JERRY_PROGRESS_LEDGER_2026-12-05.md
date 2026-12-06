@@ -1315,3 +1315,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 
 
 - Integration follow-up: a source review caught that the initial App integration commit had updated the cleanup path but left the original local `active` flag in place, so the new generation guard was not yet consulted by the response handlers. Corrected in commit `e5799461cbcf3af9be8c2378aa5ab19d68544c69`: the realized-revenue effect now begins a generation and checks it before both success and failure state updates; cleanup invalidates that generation. Re-fetched source confirms the import, ref, generation check and cleanup are present.
+
+
+## 96. Firebase ID-token refresh and identity-switch safety (2026-12-06)
+
+- Replaced the AuthContext `onAuthStateChanged` observer with Firebase `onIdTokenChanged`, which observes sign-in/out and refreshed ID-token events. This keeps the app's shared `idToken` state current after Firebase refresh, allowing authenticated API effects (including realized revenue) to re-run with the refreshed token.
+- Added an observer-generation and mounted-lifecycle fence so late asynchronous token retrieval cannot overwrite a newer auth event or a disposed observer.
+- Added `observedAuthUidRef`: when the authenticated UID changes or signs out, the previous owner's ID token is cleared immediately before the new token is loaded. This avoids briefly sending the previous account's bearer token after an identity switch.
+- Isolated `isCurrentAuthTokenResult` in `src/lib/authTokenPolicy.ts`; added five tests for current owner, superseded event, disposed observer, changed owner and signed-out state. Registered in standard test script.
+- Commits on PR #52: `61d2c654006fb941223524b491215a0f8c9eae8b` (observe ID-token refresh), `70d7dee740964396fd639084a4756ea0a04ce0ce` (policy extraction), `03ab919655b15404d11bb3ce3be0dda7ac0f78b7` (stale callback guard), `6a755dd35b58aa2bb6ac15a0a9201c403db3ae5a` (tests), `d78a0c37d267e7fde79031e800e437a29c910eb5` (test registration), `975acd36aba28cb7eb5a9d10fedefd5ed746bc8c` (clear prior token on identity switch).
+- Source inspection only; no Firebase runtime, token refresh, account-switch, tests, typecheck, build, API or Android verification.
+- PR #52 remains draft/open/unmerged. No production deployment or financial operation.
+- Next: review auth observer resubscription behavior and ensure pending native emergency-stop synchronization remains durable and does not duplicate owner-authorized requests when Firebase emits token refresh events.
