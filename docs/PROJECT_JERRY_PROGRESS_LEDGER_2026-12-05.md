@@ -1066,3 +1066,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Removed the old “Simulate Interruption” control, which only changed local UI state and did not cancel or interrupt the durable server execution. Non-research interrupted tasks display reconciliation required and cannot be retried by this adapter.
 - Related commits: approval flow `34316b5d875ccd6b82314358e144632bd523f28a`, `271997d496241f0d4ff433fac1e9336c37f6934c`, `cf7cd2df3c2edfa8e87d8364ed4f23421849adc9`, `701bfd1a16f7c485ecd3ca183d3329554f8e2270`, `37d6e70c5f18595a5befa1aea625ca4cd0799967`; status/idempotency hardening `726878b1807f7d41ff138241bd656f7cb800716b`; retry UI `f8d331399a18707e29a6c23b7fa2fd91e2310fe2`; unused-control cleanup `7d02bbe73429301db31312d4bfd6512127feb23d`.
 - Re-fetched App, task component, server approval route and database execution admission. Source inspection confirms approval is consumed transactionally by `startTaskExecution`, and only a fresh unused approval bound to the task can authorize a protected task. No runtime tests, typecheck, build, DB integration or phone tests have run.
+
+
+
+## 77. Durable research result read-back integrity audit (2026-12-06)
+
+- Re-fetched the current PR #52 branch versions of `src/lib/taskExecutionEvidence.ts`, `src/db/users.ts` and `server.ts`.
+- Confirmed `GET /api/jerry/tasks/:taskId/result` is owner-authenticated and queries the completed execution by the authenticated user's database identity plus task ID. Before returning the result, `getVerifiedTaskExecutionResult` calls `verifyStoredTaskExecutionResult`.
+- The stored-result verifier recomputes the artifact payload SHA-256 digest, recomputes and timing-safely compares the server HMAC, validates the output digest, checks the configured adapter allowlist, and binds owner UID, task ID and execution ID to the expected authenticated request and durable execution record. Invalid stored evidence is not returned as integrity-verified.
+- The verifier also bounds payload/output sizes, rejects malformed digests/signatures and rejects invalid or future completion timestamps. The verified scope is integrity and identity binding only; it does not establish publisher authenticity, real-world side effects or truth of research claims.
+- Confirmed task attempt count is incremented transactionally by `startTaskExecution`. Found a UI consistency defect: after an interrupted attempt, the UI could still hold the pre-increment task snapshot and derive the old idempotency key, causing the server to correctly replay/reject the existing interrupted execution rather than start a new attempt.
+- Corrected `src/App.tsx` to refresh authenticated `GET /api/state` before executing an already server-issued task, use the latest durable task attempt count and approvals, and fail closed without dispatch if the refresh fails or the task is no longer present.
+- PR #52 branch commit: `4bd0962260005d19bbd317d8e77222e59190b38c`.
+- Source-level inspection only. No TypeScript check, unit/integration test, build, live provider execution or Android test has run. PR #52 remains open/unmerged; no deployment or external action.
+- Next: inspect other task entry points for legacy local-only completion/approval shortcuts, then run focused lifecycle tests and typecheck once a GitHub Actions runner can execute workflow steps.
