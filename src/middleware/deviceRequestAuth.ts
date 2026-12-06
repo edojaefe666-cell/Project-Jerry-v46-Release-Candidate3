@@ -5,7 +5,7 @@ import { sha256Hex, verifyDeviceRequestProof, type DeviceRequestProof } from '..
 
 export function isAllowedDeviceProofRequest(method: string, path: string): boolean {
   return (method === 'GET' && path === '/api/security/device-session-check') ||
-    (method === 'DELETE' && /^\/api\/devices\/[0-9a-f-]{36}\/revoke$/i.test(path));
+    (method === 'DELETE' && /^\/api\/devices\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/revoke$/i.test(path));
 }
 
 function decodeProofHeader(value: string): DeviceRequestProof | null {
