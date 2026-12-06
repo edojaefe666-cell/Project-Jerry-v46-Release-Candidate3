@@ -234,7 +234,7 @@ class DeviceSigningKeyStoreTest {
             val proof = Base64.decode(
                 result.getString("proofHeader"),
                 Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
-            ).toString(Charsets.UTF_8).let(::org.json.JSONObject)
+            ).toString(Charsets.UTF_8).let { org.json.JSONObject(it) }
             assertEquals("POST", proof.getString("method"))
             assertEquals("/api/security/device-request-body-check", proof.getString("path"))
             assertEquals(
