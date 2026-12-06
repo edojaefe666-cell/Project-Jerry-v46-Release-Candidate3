@@ -1251,3 +1251,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - PostgreSQL suite remains opt-in and unexecuted; no database credentials, Node test, typecheck, build, API request or Android verification are claimed. CI runner jobs must expose actual steps before their result can be interpreted.
 - PR #52 remains draft/open/unmerged. No deployment, financial transaction, reserve credit or wallet transfer.
 - Next: isolate the realized-revenue route behind a testable handler factory with injected auth/data dependencies, then exercise 401/500/200 response behavior without starting the full production server. Execute the PostgreSQL suite on a disposable database when available.
+
+
+## 91. Isolate and test the realized-revenue HTTP handler (2026-12-06)
+
+- Extracted `createRealizedRevenueHandler` into `src/lib/realizedRevenueHandler.ts`; the production route continues to apply Firebase `requireAuth` first, then delegates to the isolated handler using the authenticated owner's UID.
+- Handler rejects missing/blank owner identity before querying; calls only the owner-scoped read function; returns `Cache-Control: no-store`; validates all four monetary totals as finite non-negative numbers and both counts as non-negative safe integers; malformed data or read failure returns a generic HTTP 500 without leaking internal error details.
+- Added `src/lib/realizedRevenueHandler.test.ts` with tests for missing identity (401/no read), owner scoping, successful payload and no-store header, database failure (generic 500), and malformed/negative/non-finite/fractional payload rejection.
+- Registered handler tests in standard `npm test` / `bun run test` script.
+- Commits on PR #52: `f70c322dff71e1abb0bd58dabef261e3e95e9198` (extract handler), `e54c99783afc112c51fa440d9497762f5ea81204` (strict payload validation), `135b012e647f1c023f6b4d90899e1b8d34759b7d` (handler tests), `905ed87f8211bab86089d8ae22eb16b1446260ea` (mount after requireAuth), `489fe2c6f4f43d8a5ce906fb0b8065f754795aad` (register tests).
+- Source inspection confirms route middleware order is `requireAuth` then isolated handler. The isolated handler unit tests have **not** been executed; no Node test, TypeScript check, build, live HTTP request, PostgreSQL integration, Firebase auth, or Android verification is claimed.
+- PR #52 remains draft/open/unmerged. No deployment or financial operation.
+- Next: inspect and run tests on an actual Node/Bun environment, then add a route-level integration test proving Firebase middleware behavior and owner binding without importing the monolithic server. Continue only when CI runner provisions steps or local Termux dependencies are installed.
