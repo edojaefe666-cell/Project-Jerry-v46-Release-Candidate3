@@ -450,13 +450,37 @@ export default function App() {
   };
 
   const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, approvalId?: string) => {
-    const target = state.tasks.find((task) => task.id === taskId);
+    let target = state.tasks.find((task) => task.id === taskId);
+    let currentApprovals = state.approvals ?? [];
     if (!target) return 'Task not found.';
+    // A failed attempt increments the durable server counter before the UI
+    // receives its error response. Refresh owner state before deriving the
+    // next idempotency key so a retry cannot replay the prior interrupted ID.
+    if (/^task-[a-f0-9]{32}$/.test(target.id)) {
+      try {
+        const stateResponse = await apiFetch('/api/state');
+        const latestState = await stateResponse.json().catch(() => ({}));
+        if (!stateResponse.ok || !Array.isArray(latestState?.tasks)) {
+          return 'The latest server task state could not be refreshed. No retry was dispatched.';
+        }
+        const latestTask = latestState.tasks.find((task: AutonomousTask) => task.id === taskId);
+        if (!latestTask) return 'The task no longer exists in the authenticated server workspace.';
+        target = latestTask;
+        currentApprovals = Array.isArray(latestState.approvals) ? latestState.approvals : currentApprovals;
+        commitState((prev) => ({
+          ...prev,
+          tasks: latestState.tasks,
+          approvals: currentApprovals,
+        }));
+      } catch {
+        return 'The latest server task state could not be refreshed. No retry was dispatched.';
+      }
+    }
     if (target.category !== 'research') {
       return 'This execution adapter currently supports read-only research tasks only. No task was dispatched.';
     }
-    const approvedTaskAuthorization = (state.approvals ?? []).find((approval) =>
-      approval.kind === 'autonomous_task' && approval.subjectId === target.id && approval.decision === 'approved'
+    const approvedTaskAuthorization = currentApprovals.find((approval) =>
+      approval.kind === 'autonomous_task' && approval.subjectId === target!.id && approval.decision === 'approved'
     );
     const authorizationId = approvalId?.trim() || approvedTaskAuthorization?.id;
     if (target.requiresApproval && !authorizationId) {
