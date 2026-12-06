@@ -131,60 +131,57 @@ export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?
           throw new Error('Outbox owner no longer exists.');
         }
 
-        await withSharedExecutionLease(async () => {
-          // The PostgreSQL row lock is held through the ledger operation.
-          // A committed owner stop therefore serializes after this operation,
-          // and later worker attempts cannot enter the side-effect section.
+        const finalized = await withSharedExecutionLease(async () => {
+          // Lock the outbox row while the shared STOP lease is held. A stale
+          // worker must prove it still owns the claim before it can post any
+          // journal side effect; the row lock prevents a concurrent reclaim
+          // until the journal write and outbox finalization are atomic as a
+          // worker operation.
           if (signal?.aborted) {
             throw new Error('Jerry emergency stop interrupted the outbox before ledger posting.');
           }
-          await ensureWalletTransactionJournaled(
-            user.rows[0].uid,
-            row.payload_json,
-          );
+          await client.query('BEGIN');
+          try {
+            const currentClaim = await client.query(
+              `SELECT id FROM wallet_journal_outbox
+                WHERE id = $1 AND status = 'processing' AND claim_token = $2
+                FOR UPDATE`,
+              [row.id, claimToken],
+            );
+            if (currentClaim.rowCount !== 1) {
+              throw new Error('Wallet journal outbox claim was superseded; stale worker side effects are blocked.');
+            }
+            if (signal?.aborted) {
+              throw new Error('Jerry emergency stop interrupted the outbox before ledger posting.');
+            }
+            await ensureWalletTransactionJournaled(
+              user.rows[0].uid,
+              row.payload_json,
+            );
+            if (signal?.aborted) {
+              throw new Error('Jerry emergency stop interrupted the outbox before finalization.');
+            }
+            const result = await client.query(
+              `UPDATE wallet_journal_outbox
+                  SET status = 'processed', claim_token = NULL,
+                      processed_at = now(),
+                      last_error = NULL,
+                      updated_at = now()
+                WHERE id = $1 AND status = 'processing' AND claim_token = $2`,
+              [row.id, claimToken],
+            );
+            if (result.rowCount !== 1) {
+              throw new Error('Wallet journal outbox claim changed before finalization.');
+            }
+            await client.query('COMMIT');
+            return true;
+          } catch (error) {
+            try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+            throw error;
+          }
         });
 
-        // The journal operation may have completed while stop was engaged.
-        // Keep the outbox retryable; journal idempotency makes replay safe.
-        if (signal?.aborted) {
-          await client.query(
-            `UPDATE wallet_journal_outbox
-                SET status = 'pending', claim_token = NULL,
-                    available_at = now(),
-                    last_error = 'Paused by Jerry emergency stop after journal operation',
-                    updated_at = now()
-              WHERE id = $1 AND status = 'processing' AND claim_token = $2`,
-            [row.id, claimToken],
-          );
-          const remainingIds = claimedRows.slice(index + 1).map((item) => item.id);
-          if (remainingIds.length > 0) {
-            await client.query(
-              `UPDATE wallet_journal_outbox
-                  SET status = 'pending', claim_token = NULL,
-                      available_at = now(),
-                      last_error = 'Paused by Jerry emergency stop',
-                      updated_at = now()
-                WHERE id = ANY($1::bigint[]) AND status = 'processing' AND claim_token = $2`,
-              [remainingIds, claimToken],
-            );
-          }
-          break;
-        }
-
-        const finalized = await client.query(
-          `UPDATE wallet_journal_outbox
-              SET status = 'processed', claim_token = NULL,
-                  processed_at = now(),
-                  last_error = NULL,
-                  updated_at = now()
-            WHERE id = $1 AND status = 'processing' AND claim_token = $2`,
-          [row.id, claimToken],
-        );
-
-        // A stale worker may finish its idempotent journal call after a newer
-        // worker has reclaimed the row. Only the current claim owner may count
-        // or finalize that queue item.
-        if (finalized.rowCount === 1) processed++;
+        if (finalized) processed++;
       } catch (error) {
         const interrupted = signal?.aborted === true;
         const message = interrupted
