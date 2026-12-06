@@ -47,6 +47,10 @@ object EmergencyStopResumePolicy {
             localStopSequence == serverConfirmedStopSequence &&
             !resumePending
 
+    /** Snapshot only a valid confirmed server STOP generation for owner-authorized RESUME. */
+    fun captureConfirmedResumeEpoch(serverEpoch: Long): Long? =
+        serverEpoch.takeIf { it in 1 until Long.MAX_VALUE }
+
     /** Queue a new shared STOP after an interrupted RESUME unless one is already durable. */
     fun shouldQueueServerStopAfterInterruptedResume(
         resumePending: Boolean,
