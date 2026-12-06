@@ -1713,7 +1713,6 @@ async function startServer() {
         onChainBalances: assetId ? { [assetId]: { onChainBalance: liveBalance, rpcSource: 'Blockstream Bitcoin API', verified } } : {},
       });
       });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (/emergency stop is engaged/i.test(message)) {
