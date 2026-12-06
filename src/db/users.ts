@@ -5,7 +5,7 @@ import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
-import { hashTaskArtifact, verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
+import { verifyTaskArtifactPayload, verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
 import { canCompleteTaskExecution, canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
@@ -436,7 +436,7 @@ export async function completeTaskExecution(
   if (typeof result.artifactPayload !== 'string' || result.artifactPayload.length === 0 || result.artifactPayload.length > 64_000) {
     throw new Error('A bounded durable research artifact payload is required.');
   }
-  if (hashTaskArtifact(result.artifactPayload) !== result.evidence.artifactSha256) {
+  if (!verifyTaskArtifactPayload(result.artifactPayload, result.evidence.artifactSha256)) {
     throw new Error('Task completion rejected: persisted artifact bytes do not match the signed artifact digest.');
   }
   if (!Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0 || result.projectedRevenueUsd > 1_000_000_000) {
