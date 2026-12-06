@@ -27,10 +27,10 @@ export async function requireDeviceRequestProof(
   next: NextFunction,
 ): Promise<void> {
   const uid = req.user?.uid;
-  const email = req.user?.email;
+  const email = req.user?.email ?? 'owner@jerry.local';
   const header = req.headers['x-jerry-device-proof'];
-  if (!uid || typeof email !== 'string' || !email.trim()) {
-    res.status(403).json({ error: 'A verified owner identity with email is required.' });
+  if (!uid) {
+    res.status(403).json({ error: 'A verified owner identity is required.' });
     return;
   }
   if (typeof header !== 'string' || req.originalUrl !== req.path) {
