@@ -2053,3 +2053,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] No code change made: adding a superficial revoke endpoint would not solve API access while the API authenticates bearer Firebase tokens without device binding. Correct remediation requires an explicit device-bound session/request authorization design, revocation checks on protected routes, secure owner recovery, and tests for existing sessions/in-flight requests. This changes the security architecture and must be implemented coherently rather than by adding an isolated endpoint.
 - [!] Source inspection only. No runtime tests, build, database migration, live Firebase/API, emulator or device test performed.
 - [x] PR #52 remains draft and unmerged; no deployment or external action performed.
+
+
+## 13. Implementation update — 2026-12-06 (Milestone 152, foundation)
+
+- [x] Added `src/lib/deviceRequestProof.ts` on PR #52: canonical newline-delimited request proof binds protocol version, Firebase owner UID, registered device ID, HTTP method, exact path, SHA-256 body digest, 13-digit millisecond timestamp, and per-request nonce. ECDSA P-256/SHA-256 verification uses the registered public JWK; private key material is rejected.
+- [x] Added `src/lib/deviceRequestProof.test.ts` covering valid signature, method/path/body/owner tampering, stale timestamp, malformed signature, path traversal/query rejection, and unsupported method.
+- [x] Registered the new test file in `package.json` test command.
+- [!] This is a cryptographic verification primitive only, deliberately not an authorization middleware. It does not yet load an active device, atomically consume a nonce in shared PostgreSQL, enforce device revocation on an API route, or have an Android client request-signing bridge. Do not use it to authorize requests until those controls are integrated.
+- [!] The verifier enforces a 60-second clock-skew window. Replay prevention still requires a shared durable unique nonce store and an atomic active-device check; in-memory replay caches are explicitly unsuitable for multi-instance production.
+- [!] Source changes reviewed only. No TypeScript test, lint, build, APK, backend/database integration, emulator or device test ran (Termux Bun remains unavailable and CI runner jobs have not started).
+- [x] PR #52 remains draft/open/unmerged; no deployment or external action performed.
