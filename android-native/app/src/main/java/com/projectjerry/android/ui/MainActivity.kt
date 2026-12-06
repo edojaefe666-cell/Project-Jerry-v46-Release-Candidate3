@@ -507,9 +507,13 @@ class MainActivity : AppCompatActivity() {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                stopSyncRetryAttempt = 0
-                stopSyncPreferences.edit().remove("retry_attempt").commit()
-                stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+                val resetPersisted = stopSyncPreferences.edit().remove("retry_attempt").commit()
+                if (resetPersisted) {
+                    stopSyncRetryAttempt = 0
+                    stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+                } else {
+                    Toast.makeText(this@MainActivity, "Network is available; Jerry will retry, but the saved retry counter could not be reset.", Toast.LENGTH_LONG).show()
+                }
                 dispatchPendingStopSync()
             }
         }
@@ -521,16 +525,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun persistAndDispatchStopSync(reason: String) {
         val requestId = UUID.randomUUID().toString()
-        stopSyncRetryAttempt = 0
-        stopSyncPreferences.edit().remove("retry_attempt").commit()
         stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
         activeStopSyncRequestId = requestId
         activeStopSyncReason = reason
+        // Commit the fresh STOP marker and retry reset together so a process
+        // restart cannot restore an old backoff counter for a new STOP request.
         val saved = stopSyncPreferences.edit()
             .putBoolean("pending_stop", true)
             .putString("reason", reason)
             .putString("request_id", requestId)
+            .putInt("retry_attempt", 0)
             .commit()
+        if (saved) stopSyncRetryAttempt = 0
         if (saved) {
             dispatchPendingStopSync()
         } else {
@@ -552,9 +558,15 @@ class MainActivity : AppCompatActivity() {
     private fun scheduleStopSyncRetry() {
         if (isFinishing || isDestroyed || !isStopSyncPending()) return
         val delayMillis = EmergencyStopRetryPolicy.delayMillis(stopSyncRetryAttempt)
-        stopSyncRetryAttempt = EmergencyStopRetryPolicy.nextAttempt(stopSyncRetryAttempt)
-        // Preserve backoff progression across Activity/process recreation without persisting credentials.
-        stopSyncPreferences.edit().putInt("retry_attempt", stopSyncRetryAttempt).commit()
+        val nextAttempt = EmergencyStopRetryPolicy.nextAttempt(stopSyncRetryAttempt)
+        // Keep the in-process retry moving if storage fails, but only claim
+        // process-restart durability when the synchronous preference commit succeeds.
+        if (stopSyncPreferences.edit().putInt("retry_attempt", nextAttempt).commit()) {
+            stopSyncRetryAttempt = nextAttempt
+        } else {
+            stopSyncRetryAttempt = nextAttempt
+            Toast.makeText(this, "Jerry remains stopped; retry timing could not be saved across an app restart.", Toast.LENGTH_LONG).show()
+        }
         stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
         stopSyncRetryHandler.postDelayed(stopSyncRetryRunnable, delayMillis)
     }
