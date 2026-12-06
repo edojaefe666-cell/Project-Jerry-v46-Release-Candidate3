@@ -83,3 +83,37 @@ test('flags a comparable reporting year mismatch but preserves attribution as a 
   assert.equal(result[0].status, 'potential_conflict');
   assert.ok(result[0].evidence[0].reviewNotes.some((note) => note.includes('Attribution wording differs')));
 });
+
+test('binds evidence to exact claim text and carries publisher, date and attribution metadata', () => {
+  const claims = extractClaimCandidates([{
+    url: 'https://alpha.example/report', title: 'Energy Authority Report', publishedDate: '2026-03-01',
+    content: 'According to the Energy Authority, solar output increased by 12 percent in 2025 during the reporting period.',
+  }]);
+  const result = assessClaimsAgainstSources(claims, [{
+    url: 'https://primary.example/page', host: 'primary.example', title: 'Official Energy Findings',
+    canonicalUrl: 'https://primary.example/canonical', publishedDate: '2026-02-20', fetchedAt: '2026-12-06T08:00:00.000Z',
+    text: 'According to the Energy Authority, solar output increased by 12 percent in 2025 during the reporting period.',
+  }]);
+  const evidence = result[0].evidence[0];
+  assert.equal(result[0].schemaVersion, 3);
+  assert.equal(evidence.claimId, claims[0].id);
+  assert.equal(evidence.claimText, claims[0].text);
+  assert.equal(evidence.sourceTitle, 'Official Energy Findings');
+  assert.equal(evidence.canonicalUrl, 'https://primary.example/canonical');
+  assert.equal(evidence.sourcePublishedDate, '2026-02-20');
+  assert.equal(evidence.sourceFetchedAt, '2026-12-06T08:00:00.000Z');
+  assert.match(evidence.claimAttribution ?? '', /Energy Authority/);
+  assert.deepEqual(evidence.claimReportingYears, ['2025']);
+});
+
+test('does not let adjacent context inflate exact-claim lexical overlap', () => {
+  const claims = extractClaimCandidates([{
+    url: 'https://alpha.example', content: 'Renewable energy is important for the national economy. Solar capacity rose substantially during the reporting period. The programme was funded by regional authorities.',
+  }]);
+  const result = assessClaimsAgainstSources(claims, [{
+    url: 'https://primary.example', host: 'primary.example',
+    text: 'Renewable energy is important for the national economy. The programme was funded by regional authorities, but the solar figures are not included.',
+  }]);
+  assert.equal(result[0].evidence[0].overlap, 0);
+  assert.equal(result[0].status, 'no_matching_passage');
+});
