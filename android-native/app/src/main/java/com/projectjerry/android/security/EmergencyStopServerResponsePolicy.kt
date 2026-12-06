@@ -31,3 +31,8 @@ internal fun confirmsEmergencyStopServerEpoch(
         else -> false
     }
 }
+
+
+/** A response may acknowledge only the exact native request that was submitted. */
+internal fun matchesEmergencyStopRequestId(requestId: String, responseRequestId: String?): Boolean =
+    requestId.matches(Regex("[A-Za-z0-9_-]{8,128}")) && responseRequestId == requestId
