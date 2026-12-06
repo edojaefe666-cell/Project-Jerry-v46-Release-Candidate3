@@ -45,8 +45,9 @@ test('rejects query strings rather than silently signing a different URL', async
   assert.equal(x.nextCalls, 0);
 });
 
-test('requires a verified owner email before resolving the device registry', async () => {
-  const x = setup({ email: '' });
+test('requires a verified Firebase owner identity', async () => {
+  const x = setup();
+  (x.req as unknown as { user?: unknown }).user = undefined;
   await requireDeviceRequestProof(x.req, x.res, x.next);
   assert.equal(x.res.code, 403);
   assert.equal(x.nextCalls, 0);
