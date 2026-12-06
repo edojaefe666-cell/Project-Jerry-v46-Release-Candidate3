@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canUseLegacyWalletJournalFallback, getWalletJournalEventKey, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
+import { canUseLegacyWalletJournalFallback, getWalletJournalEventKey, getWalletJournalRetryDelayMs, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import type { WalletTransaction } from '../lib/types.ts';
 
 const transaction = (overrides: Partial<WalletTransaction> = {}): WalletTransaction => ({
@@ -301,4 +301,16 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
       }
     }
   }
+});
+
+
+test('wallet journal retries use bounded exponential backoff', () => {
+  assert.equal(getWalletJournalRetryDelayMs(1), 15_000);
+  assert.equal(getWalletJournalRetryDelayMs(2), 30_000);
+  assert.equal(getWalletJournalRetryDelayMs(3), 60_000);
+  assert.equal(getWalletJournalRetryDelayMs(8), 1_920_000);
+  assert.equal(getWalletJournalRetryDelayMs(20), 3_600_000);
+  assert.equal(getWalletJournalRetryDelayMs(Number.MAX_SAFE_INTEGER), 3_600_000);
+  assert.equal(getWalletJournalRetryDelayMs(0), 15_000);
+  assert.equal(getWalletJournalRetryDelayMs(-5), 15_000);
 });
