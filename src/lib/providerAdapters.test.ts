@@ -397,3 +397,35 @@ test('does not fall back to another provider when the shared epoch changes durin
   }), /cancelled by emergency-stop transition/);
   assert.equal(requests, 1, 'a stale execution must not fall through to another provider');
 });
+
+test('rejects a provider response if the shared epoch changes while parsing its body', async () => {
+  let currentChecks = 0;
+  let requests = 0;
+  await assert.rejects(() => generateWithModelFallback({
+    task: 'chat',
+    prompt: 'stop during response parsing',
+    ownerUid: 'owner-body-epoch-race',
+    configuration: {
+      google: { apiKey: 'google-key', model: 'gemini-test' },
+      openai: { apiKey: 'openai-key', model: 'gpt-test' },
+    },
+    reserveTokens: async (input) => ({
+      reservationId: 'body-epoch-token', ownerUid: input.ownerUid,
+      day: '2026-12-06', reservedTokens: input.reserveTokens, dailyLimitTokens: input.dailyLimitTokens,
+    }),
+    settleTokens: async () => {},
+    reserveOperation: async () => {},
+    withExecutionLease: async (work) => work(),
+    dispatchWithExecutionLease: async (dispatch) => ({
+      epoch: 11,
+      completion: dispatch(),
+      isCurrent: async () => ++currentChecks === 1,
+    }),
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: 'stale body' }] } }] });
+    },
+  }), /shared execution epoch changed during body parsing/);
+  assert.equal(currentChecks, 2, 'epoch must be checked both before and after consuming the response body');
+  assert.equal(requests, 1, 'a stale response must not trigger fallback to another provider');
+});
