@@ -1080,3 +1080,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - PR #52 branch commit: `4bd0962260005d19bbd317d8e77222e59190b38c`.
 - Source-level inspection only. No TypeScript check, unit/integration test, build, live provider execution or Android test has run. PR #52 remains open/unmerged; no deployment or external action.
 - Next: inspect other task entry points for legacy local-only completion/approval shortcuts, then run focused lifecycle tests and typecheck once a GitHub Actions runner can execute workflow steps.
+
+
+## 78. Server-authoritative overview approval and stale-task reconciliation (2026-12-06)
+
+- Continued the task lifecycle audit and found two remaining UI-only paths in `src/App.tsx`: the overview approval callback locally changed a task to `running` and wrote a success memory without consuming the server approval; the “Resume Interrupted Tasks” control used a local helper to rewrite task statuses without reconciling durable execution records.
+- Replaced overview approval with the same authenticated server approval-decision handler used by the task queue. If the server decision fails, no local approved/running state is fabricated and the UI returns to the task queue for review.
+- Replaced local recovery mutation with authenticated `POST /api/jerry/tasks/recover`. The UI now applies only the returned server task list and reports the number of stale executions reconciled. The control is relabeled “Reconcile Stale Executions”; it no longer claims that interrupted work was resumed.
+- Updated `TasksRecovery` to await the server reconciliation call, handle failure explicitly, and show the count of running tasks rather than mislabeling interrupted tasks as resumable.
+- Removed the obsolete local `recoverInterruptedTasks` import from `App.tsx`.
+- PR #52 commits: `7a84fe08bb9a2dfe6f37563c37b9e2d2a76e3471` (server-backed overview approval and recovery), `19eba084a1d923b39dc83f35658e11c42a962a16` (async reconciliation UI), `ebd1123198714f0cb1bdaf8c301dcbb7f1c08c2f` (remove obsolete local recovery helper).
+- Source inspection only. No typecheck, unit/integration tests, build, database integration, live provider execution or Android tests have run. CI runner provisioning remains blocked before workflow steps. PR #52 remains open, draft and unmerged.
+- Next: audit remaining legacy financial/daily-profit entry points and remove any local success claims that are not backed by server task execution or verified settlement records.
