@@ -31,18 +31,20 @@ Unit tests cover default-running state, stop persistence across controller recre
 
 ## Authenticated native-to-server stop synchronization — implementation added, verification pending
 
-- Pressing native STOP still commits the local Keystore-backed stop first. The app then persists a separate pending-sync marker and reason in app-private preferences.
-- The trusted main-frame WebMessage bridge asks the React/Firebase session to submit the existing owner-authenticated `POST /api/security/emergency-stop` request. Firebase ID tokens remain inside the existing Firebase web session and are not copied into native preferences or logs.
-- A successful server response is acknowledged back to native code; only then is the pending-stop marker cleared. Network failure, missing sign-in, server rejection, process restart, or missing acknowledgement leaves the native stop engaged and the pending marker available for retry.
-- A connectivity callback retries the pending stop when the app process is alive. The page-load event also triggers a retry. Android WorkManager/background retry is not yet implemented.
-- Native RESUME now requests the authenticated server resume with the explicit confirmation phrase. The local latch is released only after the server confirms success. Offline, unauthenticated, rejected, or failed requests leave the device stopped.
-- This bridge is limited to the trusted HTTPS localhost main frame. If WebMessageListener is unavailable, the device remains locally stopped and remote synchronization is not claimed.
-- The implementation is not yet verified by TypeScript, Gradle, instrumentation, API 29 emulator, or physical Android 10 device tests. Cloud autonomous execution remains disabled until background-worker lease fencing and end-to-end race tests are complete.
+- Pressing native STOP first engages the local Keystore-backed controller. It then persists a pending server-stop marker, reason and native-generated request UUID in app-private preferences.
+- The trusted HTTPS localhost main-frame bridge asks the existing React/Firebase session for a freshly refreshed Firebase ID token. The token is passed to native code in memory only; it is not written to preferences or logs.
+- Native code performs the HTTPS POST itself to the exact configured `JERRY_BACKEND_ORIGIN/api/security/emergency-stop`. It disables redirects, uses connection/read timeouts, and checks the returned shared-control state plus `executionBlocked` before treating STOP or RESUME as successful.
+- All non-local WebView network requests remain blocked while STOPPED. The emergency-stop API request is a native-owned HTTPS connection, not a WebView network exception. Its URL is checked against the compiled backend origin by `EmergencyStopSyncUrlPolicy`.
+- A successful server STOP clears the matching pending UUID only after the native HTTP client confirms that the shared server state is stopped and execution is blocked. Failed/offline/auth-expired requests retain the pending marker.
+- A connectivity callback and WebView page completion trigger retries. On next app launch, the pending intent is replayed after the web app restores its Firebase session. This is app-process/page lifecycle retry, not guaranteed background execution; Android WorkManager is not yet implemented.
+- Native RESUME requires the explicit owner confirmation dialog, then obtains a fresh Firebase ID token and asks the native HTTPS client to call the backend with `RESUME_JERRY_EXECUTION`. The local latch is released only after the native client verifies that the shared state is running and execution is no longer blocked. Failure leaves the local device stopped.
+- If local release persistence fails after server resume, the controller fails closed and the app attempts to re-engage the shared server stop. This compensating request is best effort and must be covered by instrumentation/race tests.
+- The native bridge is limited to the trusted HTTPS localhost main frame. If WebMessageListener is unavailable or Firebase owner authentication is unavailable, remote synchronization is not claimed and local stop remains engaged.
+- The configured backend origin is validated in Gradle and compiled into native `BuildConfig.BACKEND_ORIGIN`. The Android workflow passes the same `JERRY_BACKEND_ORIGIN` used by the Vite web build.
+- The implementation is not yet verified by TypeScript, Gradle, instrumentation, API 29 emulator, or physical Android 10 device tests. Cloud autonomous execution remains disabled until worker-side lease fencing and end-to-end race tests are complete.
 
-### Sync acknowledgement binding
+### Request binding and focused tests
 
-- Every stop-sync request carries a native-generated UUID persisted alongside the pending marker. Native code clears the pending marker only when the acknowledgement echoes that exact outstanding request ID.
-- Every native resume attempt uses a fresh in-memory UUID. A success acknowledgement is accepted only for the currently outstanding request, and the native latch remains engaged until that response arrives.
-- These request IDs prevent stale acknowledgements from clearing a newer pending stop or completing a later resume attempt. They are correlation controls, not substitutes for Firebase owner authentication; the backend remains the authority.
-
-- The stop-time endpoint allowlist is covered by `EmergencyStopSyncUrlPolicyTest` (exact origin/path/method, host lookalikes, HTTP, query/fragment/userinfo and port checks). These are source tests only until Gradle CI actually executes.
+- Every stop-sync request carries a native-generated UUID persisted with the pending marker. Native code accepts a Firebase token only for that currently pending stop request.
+- Every resume attempt uses a fresh in-memory UUID. Native code accepts the token only for the currently owner-confirmed resume request. Stale requests cannot complete a newer stop or resume.
+- `EmergencyStopSyncUrlPolicyTest` covers exact HTTPS origin/path/method, host lookalikes, HTTP, query/fragment/user-info and port mismatch. These tests are source-only until Gradle CI executes.
