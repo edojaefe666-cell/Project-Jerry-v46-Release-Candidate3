@@ -664,3 +664,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Workflow for this latest PR #52 head `5aa8a5ed2144c677815769c99017955e405d4081` completed as failed run `47602113952`, job `145932465634`, with `steps=null` and `logs_url=null`. No workflow step ran. Earlier CI/Android/Termux/release runs on adjacent commits also failed before steps with no logs.
 - [ ] No compile, test, database integration, Android build, APK, emulator or physical phone test has been verified.
 - [x] PR #52 remains draft/open/unmerged. No production deployment or autonomous execution enablement.
+
+## 45. Follow-up STOP, owner-boundary and financial reconciliation audit — 2026-12-06
+
+- [x] Re-read the current PR #52 implementation at head `5aa8a5ed2144c677815769c99017955e405d4081` and traced the remaining `withSharedExecutionLease` call sites relevant to external work.
+- [x] Confirmed `POST /api/wallet/financial-truth/backfill` invokes only PostgreSQL-backed historical journal/reconciliation routines in `src/db/financialReconciliation.ts`; no external provider/network request is made while its shared lease is held. The lease currently serializes the multi-entry idempotent backfill against STOP and other journal mutations. Kept this protection rather than weakening the financial write boundary without a transaction/compensation design.
+- [x] Confirmed `GET /api/wallet/financial-truth` is read-only and does not dispatch external work. It remains a diagnostic query and does not mutate the wallet ledger.
+- [x] Audited the owner authorization boundary: `src/middleware/auth.ts` wires Firebase ID-token verification with revocation checking into `createRequireAuth`; production requires a configured `JERRY_OWNER_UID`, rejects all other Firebase UIDs, and `/readyz` reports not-ready when the production owner UID is missing.
+- [x] Read `src/middleware/auth.test.ts`: source tests cover owner allow/deny, missing production owner configuration (503 before token verification), owner enforcement in non-production when configured, malformed/missing bearer tokens, and revoked tokens. These tests have not executed in this environment.
+- [!] Non-production deliberately permits any valid Firebase UID when `JERRY_OWNER_UID` is unset. This is not the production policy; local/staging environments must set `JERRY_OWNER_UID` whenever they contain real owner data or connected services.
+- [ ] No source code changed in this audit. No TypeScript compile, Node tests, PostgreSQL integration, Android build, APK, emulator, or physical Android 10 test has been verified.
+- [ ] GitHub Actions runner provisioning remains the active verification blocker. The latest recorded PR #52 run `47602113952` / job `145932465634` failed before any steps (`steps=null`, no logs); no source tests ran.
+- [x] PR #52 remains draft/open/unmerged; PR #54 remains open/unmerged. No merge, deployment, autonomous execution enablement, wallet operation, or funds movement.
