@@ -1,6 +1,6 @@
 import type { NextFunction, Response } from 'express';
 import type { AuthRequest } from './authCore.ts';
-import { consumeDeviceRequestNonceForUser } from '../db/deviceRequestNonceStore.ts';
+import { consumeDeviceRequestNonceForUser, getActiveDeviceSigningKeyForUser } from '../db/deviceRequestNonceStore.ts';
 import { sha256Hex, verifyDeviceRequestProof, type DeviceRequestProof } from '../lib/deviceRequestProof.ts';
 
 function decodeProofHeader(value: string): DeviceRequestProof | null {
@@ -50,21 +50,10 @@ export async function requireDeviceRequestProof(
       return;
     }
     const bodyDigest = await sha256Hex(new Uint8Array());
-    if (proof.bodySha256 !== bodyDigest ||
-        !await verifyDeviceRequestProof(proof, {
-          kty: 'EC', crv: 'P-256',
-          x: '', y: '',
-        }).catch(() => false)) {
-      // Signature verification is repeated below against the registered key.
-      if (proof.bodySha256 !== bodyDigest) {
-        res.status(401).json({ error: 'Device request body digest is invalid.' });
-        return;
-      }
+    if (proof.bodySha256 !== bodyDigest) {
+      res.status(401).json({ error: 'Device request body digest is invalid.' });
+      return;
     }
-
-    // The nonce store first checks the active device under a row lock. Fetch
-    // the registered public key only after the device identity is known.
-    const { getActiveDeviceSigningKeyForUser } = await import('../db/deviceRequestNonceStore.ts');
     const activeKey = await getActiveDeviceSigningKeyForUser(uid, email, proof.deviceId);
     if (!activeKey) {
       res.status(403).json({ error: 'This device is not active.' });
