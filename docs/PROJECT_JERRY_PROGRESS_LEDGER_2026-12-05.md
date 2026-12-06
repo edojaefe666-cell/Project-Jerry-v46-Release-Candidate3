@@ -2177,3 +2177,5 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Trigger/function names are UUID-derived and cleanup is in `finally`; the test is explicitly blocked from production. It mutates only its disposable test database schema temporarily. The suite must only be run against an isolated throwaway PostgreSQL database.
 - Registered the suite in the `package.json` test script.
 - Verification: source inspection only. The integration test has NOT been executed; PostgreSQL service and disposable database credentials were not available in this work session. No tests/typecheck/lint/build, migration, merge or deployment.
+
+- Follow-up safety hardening: the integration suite also requires `DATABASE_URL` to be unset because the shared pool factory gives it precedence over the explicit `SQL_HOST` test connection. This prevents a misleading safe test database name from accidentally routing the suite to a different configured database.
