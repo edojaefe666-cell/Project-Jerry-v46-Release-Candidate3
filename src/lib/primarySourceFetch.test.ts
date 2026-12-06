@@ -41,6 +41,7 @@ test('passes vetted addresses and byte/time limits to the pinned transport', asy
   });
   assert.equal(result.status, 200);
   assert.equal(result.finalUrl, 'https://example.org/report');
+  assert.deepEqual(result.redirectChain, ['https://example.org/report']);
   assert.equal(observed?.addresses[0].address, '93.184.216.34');
   assert.equal(observed?.maxBytes, 4096);
   assert.equal(observed?.hostname, 'example.org');
@@ -56,6 +57,29 @@ test('revalidates redirect target DNS and blocks redirect to private address', a
     transport: async () => { calls++; return response(302, '', 'https://internal.example/admin'); },
   }), /unsafe or non-public/);
   assert.equal(calls, 1);
+});
+
+
+test('records every validated URL in a redirect chain in request order', async () => {
+  let calls = 0;
+  const result = await fetchPrimarySource({
+    url: 'https://example.org/start', resolve: publicDns,
+    transport: async () => {
+      calls++;
+      return calls === 1
+        ? response(302, '', '/middle')
+        : calls === 2
+          ? response(301, '', 'https://example.org/final')
+          : response(200);
+    },
+  });
+  assert.equal(result.redirects, 2);
+  assert.deepEqual(result.redirectChain, [
+    'https://example.org/start',
+    'https://example.org/middle',
+    'https://example.org/final',
+  ]);
+  assert.equal(result.finalUrl, result.redirectChain.at(-1));
 });
 
 test('enforces redirect count and content type', async () => {
