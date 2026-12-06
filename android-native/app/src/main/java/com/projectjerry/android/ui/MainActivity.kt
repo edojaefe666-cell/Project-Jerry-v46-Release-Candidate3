@@ -256,8 +256,9 @@ class MainActivity : AppCompatActivity() {
                         )
                         return true
                     }
-                    Thread {
-                        val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, requestId, token)
+                    try {
+                        Thread {
+                            val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, requestId, token)
                             runOnUiThread {
                                 try {
                             // The Activity may have been destroyed while the native HTTPS
@@ -328,8 +329,20 @@ class MainActivity : AppCompatActivity() {
                                 } finally {
                                     emergencyStopSyncInFlight.remove(syncKey)
                                 }
+                            }
+                        }.start()
+                    } catch (_: RuntimeException) {
+                        emergencyStopSyncInFlight.remove(syncKey)
+                        runOnUiThread {
+                            if (action == "stop") {
+                                scheduleStopSyncRetry()
+                                refreshEmergencyStopButton()
+                            } else if (requestId == pendingResumeRequestId) {
+                                pendingResumeRequestId = null
+                                Toast.makeText(this, "Resume could not be dispatched. Jerry remains stopped.", Toast.LENGTH_LONG).show()
+                            }
                         }
-                    }.start()
+                    }
                     replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("accepted", true).toString())
                     true
                 }
