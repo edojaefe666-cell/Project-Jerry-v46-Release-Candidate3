@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from './index.ts';
-import { deviceRegistrations } from './schema.ts';
+import { deviceRegistrations, deviceRequestNonces } from './schema.ts';
 import { getOrCreateUser } from './users.ts';
 
 export type DeviceExchangePublicKey = {
@@ -195,6 +195,10 @@ export async function revokeOtherDeviceRegistrationForUser(
         eq(deviceRegistrations.id, registrationId),
         eq(deviceRegistrations.status, 'active'),
       )).returning();
+    if (rows[0]) {
+      await tx.delete(deviceRequestNonces)
+        .where(eq(deviceRequestNonces.deviceRegistrationId, rows[0].id));
+    }
     return rows[0] ? toRecord(rows[0]) : null;
   });
 }
