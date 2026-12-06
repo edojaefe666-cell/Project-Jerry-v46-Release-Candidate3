@@ -180,6 +180,21 @@ class MainActivity : AppCompatActivity() {
                     )
                     true
                 }
+                "signDeviceSessionCheck" -> {
+                    emergencyStopController.requireExecutionAllowed()
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val result = deviceSigningKeyStore.signDeviceSessionCheck(ownerUid, deviceId)
+                    // Recheck immediately before releasing the signed proof to the WebView.
+                    emergencyStopController.requireExecutionAllowed()
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId)
+                            .put("proof", result.getJSONObject("proof"))
+                            .put("proofHeader", result.getString("proofHeader"))
+                            .toString()
+                    )
+                    true
+                }
                 "signDeviceApprovalChallenge" -> {
                     emergencyStopController.requireExecutionAllowed()
                     val challenge = message.optJSONObject("challenge")
