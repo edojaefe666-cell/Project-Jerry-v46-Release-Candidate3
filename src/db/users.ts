@@ -1,11 +1,11 @@
-import { eq, desc, sql } from 'drizzle-orm';
+import { and, eq, desc, lt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
-import { verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
+import { hashTaskArtifact, verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
 import { canCompleteTaskExecution, canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
@@ -428,10 +428,16 @@ export async function completeTaskExecution(
   uid: string,
   email: string,
   executionId: string,
-  result: { deliverableOutput: string; projectedRevenueUsd: number; evidence: TaskExecutionEvidence },
+  result: { deliverableOutput: string; artifactPayload: string; projectedRevenueUsd: number; evidence: TaskExecutionEvidence },
 ): Promise<JerryState> {
   if (typeof result.deliverableOutput !== 'string' || result.deliverableOutput.trim().length === 0 || result.deliverableOutput.length > 100_000) {
     throw new Error('A bounded non-empty task deliverable is required.');
+  }
+  if (typeof result.artifactPayload !== 'string' || result.artifactPayload.length === 0 || result.artifactPayload.length > 64_000) {
+    throw new Error('A bounded durable research artifact payload is required.');
+  }
+  if (hashTaskArtifact(result.artifactPayload) !== result.evidence.artifactSha256) {
+    throw new Error('Task completion rejected: persisted artifact bytes do not match the signed artifact digest.');
   }
   if (!Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0 || result.projectedRevenueUsd > 1_000_000_000) {
     throw new Error('Projected revenue must be a finite non-negative amount.');
@@ -529,6 +535,26 @@ export async function interruptTaskExecution(
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return { interrupted: true, state: next };
   });
+}
+
+export async function recoverAllStaleTaskExecutions(
+  staleAfterMs = 10 * 60 * 1000,
+  ownerLimit = 20,
+): Promise<{ recoveredCount: number; ownersChecked: number }> {
+  if (!Number.isSafeInteger(ownerLimit) || ownerLimit < 1 || ownerLimit > 100) throw new Error('Recovery owner batch limit is invalid.');
+  const cutoff = new Date(Date.now() - staleAfterMs);
+  const owners = await db.select({ uid: users.uid, email: users.email })
+    .from(users)
+    .innerJoin(taskExecutions, eq(taskExecutions.userId, users.id))
+    .where(and(eq(taskExecutions.status, 'running'), lt(taskExecutions.updatedAt, cutoff)))
+    .groupBy(users.uid, users.email)
+    .limit(ownerLimit);
+  let recoveredCount = 0;
+  for (const owner of owners) {
+    const result = await recoverStaleTaskExecutions(owner.uid, owner.email, staleAfterMs);
+    recoveredCount += result.recoveredCount;
+  }
+  return { recoveredCount, ownersChecked: owners.length };
 }
 
 export async function recoverStaleTaskExecutions(
