@@ -1475,3 +1475,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - `recordLedgerTransactionsForUser` has its own transaction containing ledger upserts and matching outbox inserts, but no call site for this helper was found in the reviewed `server.ts`. A full-repository import/call-site scan was not completed, so do not claim it is unused globally.
 - Result: no wallet persistence bypass was identified in the reviewed HTTP routes. This is a source audit, not proof of every internal module or runtime path. Next inspect background jobs, migration/backfill utilities and any other imports/callers of the persistence helpers.
 - Source inspection only; no tests, typecheck, build, PostgreSQL integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction broadcast, deployment or merge occurred. PR #52 remains draft/open/unmerged.
+
+
+## 108. Internal wallet persistence and outbox worker audit (2026-12-06)
+
+- Continued the persistence audit into `src/db`, the outbox worker and SQL migrations.
+- `saveWorkspaceForUser` remains limited to the reviewed HTTP bootstrap/reset-initialization paths; it writes only an absent workspace initialized from `INITIAL_JERRY_STATE`, not a mutation of an existing wallet transaction set.
+- `recordLedgerTransactionsForUser` is a transactional ledger-upsert + outbox-insert helper. No caller was found in the reviewed `server.ts`; a complete branch-wide caller scan remains unverified because GitHub code search does not expose the feature branch in its indexed results.
+- The worker is started by `startServer` unless `JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1`; it attempts an initial drain and then polls every 15 seconds. It pauses if shared execution control is stopped or unavailable, registers with the shared execution registry, and passes its abort signal into the outbox drain. An in-process guard prevents overlapping timer ticks; PostgreSQL `SKIP LOCKED` and claim tokens provide cross-process fencing.
+- Migrations `0006_wallet_journal_outbox.sql` and `0011_wallet_outbox_claim_fencing.sql` create the durable event queue and claim-token column/index. The unique `(user_id,event_key)` constraint matches enqueue idempotency.
+- No confirmed wallet persistence bypass was identified in the inspected source. The branch-wide caller inventory remains incomplete; do not state that every internal caller has been proven safe.
+- No source change was warranted. Next milestone: examine wallet outbox recovery/operational observability and verify whether poison events or repeated worker failures can remain pending indefinitely without owner-visible alerting.
+- Source inspection only; no tests, typecheck, build, PostgreSQL migration application/integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction broadcast, deployment or merge occurred. PR #52 remains draft/open/unmerged.
