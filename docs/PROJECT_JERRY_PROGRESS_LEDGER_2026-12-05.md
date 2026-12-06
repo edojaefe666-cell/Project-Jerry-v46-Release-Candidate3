@@ -2188,3 +2188,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Important boundary: a request that successfully consumes its nonce immediately before a later revocation is already admitted; this is normal request-admission ordering, not a guarantee that revocation can cancel an already-authorized in-flight route. High-impact routes will need their own transaction/lease recheck immediately before side effects.
 - Multi-instance verification is still pending. The PostgreSQL integration suite races independent transactions through the shared test pool, but has not been run and does not yet launch separate application processes or verify independent pool connections/server workers. Add a true two-process/independent-pool integration test before claiming deployment-level multi-instance proof.
 - Verification: source inspection and GitHub commit only. No Node tests, TypeScript, lint, build, PostgreSQL integration, HTTP integration, Android instrumentation, APK, emulator or physical-device tests were run. No migration, merge or deployment.
+
+## Milestone 163 — independent-process PostgreSQL nonce replay test (2026-12-06)
+
+- Extended the disposable-PostgreSQL integration suite to launch two independent Node.js child processes concurrently. Each child imports a fresh module graph and creates its own `pg.Pool`; neither process shares JavaScript memory, locks or a pool with the other.
+- Both child processes submit the exact same owner/device/nonce tuple to `consumeDeviceRequestNonceForUser`. The integration assertion requires the two outcomes to be exactly one `consumed` and one `replayed`, validating the database-backed serialization path across process boundaries.
+- The child processes inherit the explicitly configured disposable SQL host/user/password/database, force `NODE_ENV=test`, and use an empty `DATABASE_URL` so the shared pool factory selects the explicit test connection. The parent integration test retains its production guard and test/tenant database-name check.
+- This is an integration test addition only. It has not been executed because no isolated PostgreSQL service/credentials were available. No evidence yet from two live server instances, no TypeScript/test/lint/build result, and no deployment-level claim.
+- Verification: source inspection and GitHub commit only. No migration, merge or deployment.
