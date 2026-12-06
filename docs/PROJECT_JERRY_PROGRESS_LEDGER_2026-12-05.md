@@ -1863,3 +1863,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `8e6a1a392f6127901872b7cea5bb9aef27f893cd` — synchronized monotonic persistence
   - `096721f629f131b625f1892b3f6ecab923c9e164` — regression tests
 - Source/tests authored only. No Kotlin compile, JVM/Gradle test execution, APK build, emulator or physical-device verification, backend deployment or merge.
+
+
+## Milestone 134 — strict server STOP epoch response validation (2026-12-06)
+
+- Continued native response-boundary audit. The previous code used permissive `JSONObject.optLong`, which can coerce numeric strings and accept values that were not represented as a valid integer JSON epoch.
+- Added `EmergencyStopResumePolicy.parsePositiveServerEpoch`. It accepts only actual integral JSON number types in the positive, non-exhausted Long range; rejects strings, fractional values, non-finite values, zero, negatives and exhausted values.
+- Native STOP confirmation now requires strict epoch parsing before persisting the shared STOP generation. It then applies the monotonic epoch merge from Milestone 133 under synchronized preference read/commit.
+- Added JVM regression coverage for Long, Int and integral Double values plus string, fractional, zero, negative and Long.MAX_VALUE rejection.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `76fad23925d11f644859ee693dd0d6fd7c1fd709` — strict epoch parser
+  - `588c59e7ce3ec60b2dc0e8fbe5e3f945a20b31a0` — require strict parsing in native response handling
+  - `9d59a61bcde572d91df17cbf9781897e78f40322` — parser regression tests
+- Source/tests authored only. No Kotlin compile, JVM/Gradle test execution, APK build, emulator or physical-device verification, backend deployment or merge.
