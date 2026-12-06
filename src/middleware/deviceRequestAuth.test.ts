@@ -19,7 +19,7 @@ async function signedHeader(rawBody: Uint8Array = body) {
   const unsigned = {
     ownerUid, deviceId, method: 'POST', path: '/api/security/device-request-body-check',
     bodySha256: await sha256Hex(rawBody, webcrypto as unknown as Crypto),
-    timestamp: String(now), nonce: webcrypto.getRandomValues(new Uint8Array(32)).toString(),
+    timestamp: String(now),
   };
   const nonce = Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64url');
   const fields = { ...unsigned, nonce };
@@ -163,6 +163,23 @@ test('validly signed but altered whitespace or JSON key order has a different di
   const x = setup({ header: signed.header, rawBody: Buffer.from('{ "probe" : "device-proof-body-v1" }'), contentType: 'application/json' });
   await middlewareFor(signed.publicKey)(x.req, x.res, x.next);
   assert.equal(x.res.code, 401);
+  assert.equal(x.nextCalls, 0);
+});
+
+test('inactive or revoked device with no active registered key is denied', async () => {
+  const signed = await signedHeader();
+  const x = setup({ header: signed.header, contentType: 'application/json' });
+  let nonceConsumed = false;
+  const middleware = createDeviceRequestProofMiddleware({
+    getActiveKey: async () => null,
+    verify: async () => true,
+    consumeNonce: async () => { nonceConsumed = true; return 'consumed'; },
+    hashBody: (bytes) => sha256Hex(bytes, webcrypto as unknown as Crypto),
+    now: () => now,
+  });
+  await middleware(x.req, x.res, x.next);
+  assert.equal(x.res.code, 403);
+  assert.equal(nonceConsumed, false);
   assert.equal(x.nextCalls, 0);
 });
 
