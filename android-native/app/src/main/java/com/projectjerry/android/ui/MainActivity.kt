@@ -377,8 +377,47 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "deleteDeviceSigningKey" -> {
-                    deviceSigningKeyStore.deleteKey()
-                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).toString())
+                    // A trusted WebView message is not owner authorization for a
+                    // destructive device-identity operation. Require native UI approval.
+                    emergencyStopController.requireExecutionAllowed()
+                    AlertDialog.Builder(this)
+                        .setTitle("Remove this device's Jerry identity?")
+                        .setMessage(
+                            "This permanently deletes this device's private signing key. " +
+                                "This device will need to be enrolled again before it can approve another device. " +
+                                "Continue only if you initiated this action."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Device identity removal was cancelled by the owner.").toString()
+                            )
+                        }
+                        .setPositiveButton("Remove key") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                // Recheck the emergency stop at the point of the
+                                // destructive operation, not only when showing UI.
+                                emergencyStopController.requireExecutionAllowed()
+                                deviceSigningKeyStore.deleteKey()
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Device identity removal failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Device identity removal was cancelled by the owner.").toString()
+                            )
+                        }
+                        .show()
                     true
                 }
                 else -> false
