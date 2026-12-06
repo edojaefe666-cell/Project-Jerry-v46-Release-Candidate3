@@ -635,29 +635,25 @@ export function TasksRecovery({
                       </span>
                     )}
 
-                    {task.status === 'interrupted' && (
+                    {task.status === 'interrupted' && task.category === 'research' && (
                       <button
                         type="button"
-                        onClick={() => void handleTaskStatusChange(task.id, 'running', 'Resume requested from saved checkpoint.', 'Resume request recorded locally; durable recovery still requires server confirmation.')}
-                        aria-label={`Resume ${task.title}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                        disabled={isExecuting}
+                        onClick={() => void handleRunTask(task)}
+                        aria-label={`Retry interrupted research task ${task.title}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Play className="w-3.5 h-3.5" />
-                        Resume
+                        {isExecuting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                        Retry Research
                       </button>
+                    )}
+                    {task.status === 'interrupted' && task.category !== 'research' && (
+                      <span className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md whitespace-nowrap">
+                        Reconciliation required · no retry
+                      </span>
                     )}
 
-                    {task.status === 'running' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleTaskStatusChange(task.id, 'interrupted', 'Paused at a user-requested checkpoint.', 'Task marked interrupted in the local workspace.')}
-                        aria-label={`Interrupt ${task.title}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <PauseOctagon className="w-3.5 h-3.5" />
-                        Simulate Interruption
-                      </button>
-                    )}
+
                   </div>
                 </div>
               );
