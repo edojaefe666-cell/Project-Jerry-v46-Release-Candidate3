@@ -187,7 +187,7 @@ export default function App() {
       }
     });
     return () => { active = false; };
-  }, [idToken, backendReady]);
+  }, [idToken, backendReady, state.transactions, state.approvals]);
 
   useEffect(() => {
     if (!idToken || backendReady !== true) return;
