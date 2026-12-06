@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getWalletJournalEventKey, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
+import { canUseLegacyWalletJournalFallback, getWalletJournalEventKey, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import type { WalletTransaction } from '../lib/types.ts';
 
 const transaction = (overrides: Partial<WalletTransaction> = {}): WalletTransaction => ({
@@ -16,6 +16,22 @@ const transaction = (overrides: Partial<WalletTransaction> = {}): WalletTransact
   note: 'verified settlement',
   isVerifiedOnChain: true,
   ...overrides,
+});
+
+
+test('legacy reversal fallback is limited to snapshots without generation evidence', () => {
+  assert.equal(canUseLegacyWalletJournalFallback(transaction()), true);
+  assert.equal(canUseLegacyWalletJournalFallback(transaction({ journalCycle: 1 })), false);
+  assert.equal(canUseLegacyWalletJournalFallback(transaction({ verifiedBlockHash: 'a'.repeat(64) })), false);
+  assert.equal(canUseLegacyWalletJournalFallback(transaction({ verifiedBlockHeight: 900000 })), false);
+  assert.equal(canUseLegacyWalletJournalFallback(transaction({ journalCycle: -1 })), false);
+});
+
+test('reorg event identity remains bound to its original cycle and block', () => {
+  const oldReorg = transaction({ status: 'reorged', isVerifiedOnChain: false, journalCycle: 0, verifiedBlockHash: 'a'.repeat(64) });
+  const laterConfirmation = transaction({ status: 'confirmed', journalCycle: 1, verifiedBlockHash: 'b'.repeat(64) });
+  assert.notEqual(getWalletJournalEventKey(oldReorg), getWalletJournalEventKey(laterConfirmation));
+  assert.equal(canUseLegacyWalletJournalFallback(oldReorg), false);
 });
 
 test('eligible: confirmed Bitcoin mainnet transaction with independent on-chain verification', () => {
