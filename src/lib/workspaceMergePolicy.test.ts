@@ -64,6 +64,19 @@ test('explicit approved-reset merge may replace tasks with reset baseline', () =
 test('legacy client workspace merge cannot forge realized profit, sales or venture records', () => {
   const authoritative = {
     ...state([]),
+    transactions: [{
+      id: 'server-settlement-1',
+      timestamp: '2026-12-06T10:00:00.000Z',
+      type: 'business_revenue',
+      asset: 'BTC',
+      network: 'Bitcoin Mainnet',
+      amount: 0.01,
+      fee: 0,
+      counterparty: 'verified settlement',
+      status: 'pending_approval',
+      note: 'awaiting owner approval',
+      isVerifiedOnChain: false,
+    }],
     dailyProfitHistory: [],
     dailySummaryReports: [],
     ventures: [],
@@ -73,6 +86,22 @@ test('legacy client workspace merge cannot forge realized profit, sales or ventu
   };
   const incoming = {
     ...state([]),
+    transactions: [{
+      id: 'server-settlement-1',
+      timestamp: '2026-12-06T10:00:00.000Z',
+      type: 'business_revenue',
+      asset: 'BTC',
+      network: 'Bitcoin Mainnet',
+      amount: 0.01,
+      fee: 0,
+      counterparty: 'forged client settlement',
+      status: 'confirmed',
+      note: 'client forged finality',
+      isVerifiedOnChain: true,
+      usdValue: 999999,
+      usdValuationAt: '2026-12-06T10:01:00.000Z',
+      usdValuationSource: 'forged',
+    }],
     profitReserveUsd: 999999,
     dailyProfitHistory: [{ date: '2026-12-06', profitUsd: 50000, methodsUsed: 1, summary: 'forged profit' }],
     dailySummaryReports: [{ id: 'fake-report', metrics: { todayProfitUsd: 50000 } }],
@@ -84,6 +113,7 @@ test('legacy client workspace merge cannot forge realized profit, sales or ventu
 
   const merged = mergeClientWorkspaceState(authoritative, incoming);
   assert.equal(merged.profitReserveUsd, 0);
+  assert.deepEqual(merged.transactions, authoritative.transactions);
   assert.deepEqual(merged.dailyProfitHistory, []);
   assert.deepEqual(merged.dailySummaryReports, []);
   assert.deepEqual(merged.ventures, []);
