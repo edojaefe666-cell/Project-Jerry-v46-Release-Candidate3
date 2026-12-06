@@ -183,7 +183,7 @@ export function OverviewHub({
           </div>
 
           <div>
-            <p className="text-xs font-medium text-slate-500">Projected Monthly Net Profit</p>
+            <p className="text-xs font-medium text-slate-500">Projected Projected Monthly Net Profit</p>
             <p className="text-2xl font-semibold text-emerald-700 font-mono tabular-nums mt-1">
               ${portfolio.monthlyNetProfitUsd.toLocaleString()}
             </p>
@@ -218,7 +218,7 @@ export function OverviewHub({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Monthly Minimum
+                Monthly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${monthlyProfitGoal.currentMonthlyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} / $
@@ -255,7 +255,7 @@ export function OverviewHub({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Weekly Minimum
+                Weekly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${weeklyProfitGoal.currentWeeklyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -320,7 +320,7 @@ export function OverviewHub({
                 }`}
               >
                 {dailyProfitGoal.achieved
-                  ? 'Threshold Met'
+                  ? 'Planning threshold reached'
                   : `${dailyProfitGoal.progressPct}% ($${dailyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} to go)`}
               </span>
             </div>
@@ -362,7 +362,7 @@ export function OverviewHub({
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Compiled automatically each day using Gemini from live daily profit, active tasks, learned revenue insights, and Internet distribution growth.
+              Compiled automatically each day using Gemini. Financial figures are shown only when supported by the verified ledger; estimates and opportunity projections are labelled separately.
             </p>
           </div>
 
