@@ -248,6 +248,51 @@ class DeviceSigningKeyStore(
                 .put("x", publicJwk.x).put("y", publicJwk.y))
     }
 
+    /**
+     * Signs one exact owner approval decision request. The route and body are
+     * constructed here; callers cannot supply arbitrary paths or request bytes.
+     */
+    fun signApprovalDecisionRequest(
+        ownerUid: String,
+        deviceId: String,
+        approvalId: String,
+        decision: String,
+    ): JSONObject {
+        require(ownerUid.isNotBlank() && ownerUid.length <= 160) { "Owner identity is invalid." }
+        require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Registered device ID is invalid." }
+        require(approvalId.matches(Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))) {
+            "Approval ID is invalid."
+        }
+        require(decision == "approved" || decision == "rejected") { "Approval decision is invalid." }
+        val method = "POST"
+        val path = "/api/security/approvals/$approvalId/decision"
+        val body = JSONObject().put("decision", decision).toString()
+        val bodyBytes = body.toByteArray(Charsets.UTF_8)
+        val bodySha256 = MessageDigest.getInstance("SHA-256")
+            .digest(bodyBytes).joinToString("") { "%02x".format(it) }
+        val timestamp = System.currentTimeMillis().toString()
+        val nonceBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val nonce = Base64.encodeToString(nonceBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val canonical = listOf(
+            "jerry-device-request-v1", ownerUid, deviceId, method, path,
+            bodySha256, timestamp, nonce,
+        ).joinToString("\\n")
+        val store = keyStore()
+        require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
+        val enrolledPublicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
+            ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
+        val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
+        val proof = JSONObject()
+            .put("ownerUid", ownerUid).put("deviceId", deviceId)
+            .put("method", method).put("path", path).put("bodySha256", bodySha256)
+            .put("timestamp", timestamp).put("nonce", nonce).put("signature", signature)
+        val header = Base64.encodeToString(
+            proof.toString().toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        return JSONObject().put("body", body).put("proofHeader", header)
+    }
+
     /** Signs the exact UTF-8 canonical challenge bytes; returns WebCrypto-compatible r||s. */
     fun signCanonicalChallenge(payload: ByteArray): String {
         require(payload.isNotEmpty() && payload.size <= 4096) { "Device signing payload is invalid." }
