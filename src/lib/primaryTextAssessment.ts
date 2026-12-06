@@ -32,8 +32,8 @@ function attribute(tag: string, name: string): string | null {
 function cleanText(value: string): string {
   return decodeEntities(value.replace(/<[^>]*>/g, ' '))
     .replace(/[\t\r\f\v ]+/g, ' ')
-    .replace(/ *\n */g, '\\n')
-    .replace(/\n{3,}/g, '\\n\\n')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
@@ -77,7 +77,7 @@ export function extractPrimaryText(
     .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\b[^>]*\/?>/gi, ' ')
     .replace(/<(br|p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\b[^>]*>/gi, '\n')
-    .replace(/<\\/(p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\\s*>/gi, '\\n');
+    .replace(/<\/(p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\s*>/gi, '\n');
   const text = cleanText(withoutHidden).slice(0, limit);
   return {
     title, description, canonicalUrl, text,
