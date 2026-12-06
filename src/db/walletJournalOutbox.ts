@@ -4,7 +4,7 @@ import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { ensureWalletTransactionJournaled } from './walletJournal.ts';
 import type { WalletTransaction } from '../lib/types.ts';
-import { getWalletJournalEventKey, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
+import { getWalletJournalEventKey, getWalletJournalRetryDelayMs, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 
 type PgQueryClient = {
   query: (text: string, values?: unknown[]) => Promise<unknown>;
@@ -85,7 +85,7 @@ export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?
          UPDATE wallet_journal_outbox o
             SET status = 'processing', claim_token = $${uid ? 3 : 2}, attempts = attempts + 1, updated_at = now()
           WHERE o.id IN (SELECT id FROM picked)
-         RETURNING o.id, o.user_id, o.event_key, o.tx_ref, o.payload_json, o.claim_token`,
+         RETURNING o.id, o.user_id, o.event_key, o.tx_ref, o.payload_json, o.claim_token, o.attempts`,
         uid ? [uid, limit, claimToken] : [limit, claimToken],
       );
     });
@@ -97,6 +97,7 @@ export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?
       tx_ref: string;
       payload_json: WalletTransaction;
       claim_token: string;
+      attempts: number;
     }>;
 
     for (let index = 0; index < claimedRows.length; index++) {
@@ -211,10 +212,10 @@ export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?
           `UPDATE wallet_journal_outbox
               SET status = 'pending', claim_token = NULL,
                   last_error = $3,
-                  available_at = now() + interval '15 seconds',
+                  available_at = now() + ($4 * interval '1 millisecond'),
                   updated_at = now()
             WHERE id = $1 AND status = 'processing' AND claim_token = $2`,
-          [row.id, claimToken, message],
+          [row.id, claimToken, message, getWalletJournalRetryDelayMs(row.attempts)],
         );
 
         // Do not report a retry for a stale worker whose claim was replaced.
