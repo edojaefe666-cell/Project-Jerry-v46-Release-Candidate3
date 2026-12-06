@@ -7,8 +7,9 @@ CREATE TABLE IF NOT EXISTS wallet_journal_outbox_reviews (
   id bigserial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id),
   outbox_id bigint NOT NULL,
-  reviewed_by_uid text NOT NULL,
+  reviewed_by_uid text NOT NULL REFERENCES users(uid),
   reviewed_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT wallet_journal_outbox_reviews_one_ack_per_event UNIQUE (user_id, outbox_id),
   CONSTRAINT wallet_journal_outbox_reviews_owner_event_fk
     FOREIGN KEY (user_id, outbox_id)
     REFERENCES wallet_journal_outbox(user_id, id)
