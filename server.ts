@@ -40,7 +40,7 @@ import { generateWithModelFallback, providerConfigurationFromEnvironment } from 
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
-import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser } from './src/db/deviceRegistrationStore.ts';
+import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser, revokeOtherDeviceRegistrationForUser } from './src/db/deviceRegistrationStore.ts';
 import {
   createDeviceApprovalChallengeForUser,
   getDeviceApprovalChallengeForUser,
@@ -529,6 +529,34 @@ async function startServer() {
       deviceBound: true,
       checkedAt: new Date().toISOString(),
     });
+  });
+
+  app.delete('/api/devices/:registrationId/revoke', requireAuth, deviceApprovalRateLimit, requireDeviceRequestProof, async (req: AuthRequest, res) => {
+    try {
+      const requestingDeviceId = (req as AuthRequest & { deviceRequestDeviceId?: string }).deviceRequestDeviceId;
+      if (!requestingDeviceId) {
+        res.status(403).json({ error: 'An active enrolled device is required to revoke another device.' });
+        return;
+      }
+      const revoked = await revokeOtherDeviceRegistrationForUser(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.local',
+        req.params.registrationId,
+        requestingDeviceId,
+      );
+      if (!revoked) {
+        res.status(404).json({ error: 'The target device was not found or is not eligible for revocation.' });
+        return;
+      }
+      res.json({ revoked: true, registrationId: revoked.id, deviceId: revoked.deviceId, status: revoked.status });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/last active recovery device/i.test(message)) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'Device revocation could not be confirmed.' });
+    }
   });
 
   app.get('/api/devices', requireAuth, async (req: AuthRequest, res) => {
