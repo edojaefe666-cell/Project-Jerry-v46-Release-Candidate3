@@ -533,6 +533,10 @@ async function startServer() {
   const approvalDecisionExecutionGate = requireDeviceProofForApprovalDecisions
     ? requireExecutionEnabled
     : (_req: AuthRequest, _res: express.Response, next: express.NextFunction) => next();
+  const approvalDecisionMiddlewares: express.RequestHandler[] = [requireAuth, approvalDecisionExecutionGate];
+  if (requireDeviceProofForApprovalDecisions) {
+    approvalDecisionMiddlewares.push(deviceApprovalRateLimit, approvalDecisionDeviceProof);
+  }
 
   // Device enrollment is owner-scoped. New devices always remain pending until
   // an already-active device proves possession of its separate ECDSA signing key.
@@ -866,8 +870,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/security/approvals/:id/decision', requireAuth, approvalDecisionExecutionGate,
-    ...(requireDeviceProofForApprovalDecisions ? [deviceApprovalRateLimit, approvalDecisionDeviceProof] : []),
+  app.post('/api/security/approvals/:id/decision', ...approvalDecisionMiddlewares,
     async (req: AuthRequest, res) => {
       const decision = (req.body as { decision?: string }).decision;
       if (decision !== 'approved' && decision !== 'rejected') {
