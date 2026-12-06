@@ -105,6 +105,7 @@ class DeviceSigningKeyStoreTest {
         val alias = "jerry-test-request-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
         try {
+            store.createOrGetPublicKey()
             val result = store.signDeviceSessionCheck(
                 "firebase-owner-uid",
                 "registered_device_identifier_123",
