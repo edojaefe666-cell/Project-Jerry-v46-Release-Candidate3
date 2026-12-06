@@ -1804,3 +1804,5 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - f32ecc0cccd754a31045a4059b9fac56425b4976, 24322c720d8886c056307186254d421a92bfc1ad, c0abc9ce78cceff332e620955bc6240af4ebeb65 — remove redundant, unused duplicate implementation/tests/import discovered during source review
 - Existing migration drizzle/0013_emergency_stop_request_idempotency.sql is retained because it creates the table used by the actual request store.
 - Source review and test authoring only. No TypeScript test execution, typecheck, database migration, live HTTP request, Kotlin/Gradle build, APK, emulator/device verification, deployment or merge. PR #52 remains open/draft/unmerged.
+
+- Additional Milestone 130 coverage: added a disposable-PostgreSQL integration test that runs two concurrent copies of the same owner/request ID, asserts exactly one epoch transition, exactly one durable receipt, and one replay result. Commit: 0c0dd37111a3b8d727eb403943e80980200e8807. This test is gated by JERRY_JOURNAL_TEST_DATABASE=1 and has not been executed.
