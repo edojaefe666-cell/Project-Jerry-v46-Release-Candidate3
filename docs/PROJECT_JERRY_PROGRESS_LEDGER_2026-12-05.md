@@ -1581,3 +1581,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Corrected escaped newline characters accidentally introduced in the preceding source/test edits. Commits: `2f17f42db687c7fcac4d5f6e587cbc300dc6eaac` (source) and `4e4cd8e663981a3133c9c67b2a913d1a31d5b142` (test).
 - Source inspection only. No tests/typecheck/build, database migration, PostgreSQL integration, Android build or device verification ran. No funds moved, transaction signed/broadcast, deployment or merge.
 - Next: bind historical reorg backfill to the exact workspace generation (cycle and block hash), add a regression test proving a newer confirmed generation remains posted, and preserve the explicitly permitted legacy case.
+
+
+## Milestone 115 — exact-generation historical reorg reversal (2026-12-06)
+
+- Replaced the historical backfill's broad selection of every confirmation key for a transaction reference with an exact-generation lookup.
+- Backfill now reads the transaction's persisted workspace `journalCycle` alongside the ledger's original verified block hash/height, builds the same cycle/block identity as the live journal writer, and selects only that exact posted confirmation entry.
+- Legacy compatibility is limited to the exact identity-free legacy key when the snapshot has no cycle, block-hash or positive block-height evidence. Missing generation evidence cannot select cycle-aware keys; it fails closed and increments skipped for owner review.
+- Added deterministic regression coverage proving an older cycle/block identity differs from a later reconfirmed generation and that later-cycle snapshots cannot use legacy fallback.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `b9e3341017646957e69292d54522bc0c9d0074cc` — exact-generation backfill lookup
+  - `af0ba7947c270157dfb2040feb016d831058325b` — generation isolation regression test
+- Source inspection only. Tests/typecheck/build and PostgreSQL integration have not run; no database changed. No funds moved, transaction signed/broadcast, deployment or merge.
+- Next: inspect transaction lifecycle persistence to ensure reorg snapshots retain the original block identity and journal cycle before relying on this repair path; add database-level regression coverage for old-reorg/new-confirmation coexistence.
