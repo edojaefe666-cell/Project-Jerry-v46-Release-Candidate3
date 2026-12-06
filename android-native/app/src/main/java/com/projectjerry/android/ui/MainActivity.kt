@@ -280,10 +280,20 @@ class MainActivity : AppCompatActivity() {
                                 if (serverConfirmed) {
                                     try {
                                         emergencyStopController.release(ownerConfirmed = true)
-                                        // The local STOP generation advances on release, so its prior
-                                        // server-confirmed sequence can no longer authorize another resume.
-                                        stopSyncPreferences.edit().putBoolean("resume_pending", false).commit()
-                                        Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
+                                        // Do not leave the process running if durable recovery-marker cleanup fails.
+                                        // On the next launch, the same marker also forces local STOP restoration.
+                                        val resumeMarkerCleared = stopSyncPreferences.edit()
+                                            .putBoolean("resume_pending", false)
+                                            .commit()
+                                        if (resumeMarkerCleared &&
+                                            emergencyStopController.snapshot().status == EmergencyStopStatus.RUNNING
+                                        ) {
+                                            Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            emergencyStopController.engage("Resume recovery-marker cleanup failed; fail-closed STOP restored")
+                                            Toast.makeText(this, "Jerry remains stopped. Resume recovery could not be safely completed.", Toast.LENGTH_LONG).show()
+                                            persistAndDispatchStopSync("Resume recovery-marker cleanup failed; shared STOP re-engagement required")
+                                        }
                                     } catch (_: Exception) {
                                         Toast.makeText(this, "Local resume failed. Jerry is locked; re-engaging the shared server stop.", Toast.LENGTH_LONG).show()
                                         persistAndDispatchStopSync("Local emergency-stop release failed; shared stop re-engagement required")
@@ -349,6 +359,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // A crash can occur after local release but before resume_pending is cleared.
+        // Restore STOP before constructing the WebView or exposing any remote UI.
+        val interruptedResume = stopSyncPreferences.getBoolean("resume_pending", false)
+        if (EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume(
+                interruptedResume,
+                emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED
+            )
+        ) {
+            emergencyStopController.engage("Interrupted owner resume recovered at app startup")
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain("localhost")
