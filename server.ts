@@ -2655,7 +2655,8 @@ async function startServer() {
     }
   });
 
-  // Verify the exact persisted proposal, not code supplied by the browser.
+  // Verify the exact persisted proposal. The isolated runner must never hold
+  // the singleton emergency-stop row lock while it is executing remotely.
   app.post('/api/jerry/self-upgrades/:id/verify', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
@@ -2663,35 +2664,89 @@ async function startServer() {
       const upgradeId = String(req.params.id);
       const key = String(req.header('Idempotency-Key') ?? '').trim();
       if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
-      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, `self-upgrade-verify:${upgradeId}`, async (current) => {
-        const proposal = current.selfUpgrades?.find((item) => item.id === upgradeId);
+
+      // Phase 1: snapshot the persisted proposal and its admission epoch under
+      // a short lease. No external runner work happens inside this callback.
+      const preflight = await withSharedExecutionLease(async (lease) => {
+        const state = await getWorkspaceForUser(uid, email);
+        if (!state) throw new Error('Workspace does not exist.');
+        const proposal = state.selfUpgrades?.find((item) => item.id === upgradeId);
         if (!proposal) throw new Error('Self-upgrade proposal not found.');
-        const audit = auditSelfProgrammedCode(proposal.code);
-        let securityAuditPassed = audit.passed;
-        let securityAuditNotes = audit.notes;
-        let testStatus: SelfUpgradeProposal['testStatus'] = 'pending';
-        let testReport = audit.passed
-          ? 'Security policy audit passed. Awaiting isolated runtime verification.'
-          : `Blocked by security policy: ${audit.notes}`;
-        if (audit.passed) {
-          const isolated = await runIsolatedTestsWithStop({
+        return { proposal, epoch: lease.epoch };
+      });
+      const proposal = preflight.proposal;
+      const audit = auditSelfProgrammedCode(proposal.code);
+
+      // Phase 2: perform remote isolated verification without holding the
+      // global STOP-row lock. The runner helper independently epoch-fences
+      // dispatch and result acceptance.
+      const isolated = audit.passed
+        ? await runIsolatedTestsWithStop({
             language: proposal.language,
             source: proposal.code,
             testCode: proposal.testCode,
-          });
-          testStatus = isolated.status === 'passed' ? 'passed' : isolated.status === 'failed' ? 'failed' : 'pending';
-          testReport = isolated.report;
-        } else {
-          testStatus = 'failed';
+          })
+        : null;
+      const testStatus: SelfUpgradeProposal['testStatus'] = !audit.passed
+        ? 'failed'
+        : isolated!.status === 'passed' ? 'passed'
+          : isolated!.status === 'failed' ? 'failed' : 'pending';
+      const testReport = !audit.passed
+        ? `Blocked by security policy: ${audit.notes}`
+        : isolated!.report;
+
+      // Bind the result to every security-relevant field of the exact
+      // proposal snapshot. A concurrent edit/approval/re-verification makes
+      // this result stale and it must not overwrite the newer state.
+      const proposalFingerprint = (item: SelfUpgradeProposal) => createHash('sha256').update(JSON.stringify({
+        id: item.id,
+        prompt: item.prompt,
+        language: item.language,
+        targetModule: item.targetModule,
+        title: item.title,
+        summary: item.summary,
+        code: item.code,
+        testCode: item.testCode,
+        securityAuditPassed: item.securityAuditPassed,
+        securityAuditNotes: item.securityAuditNotes,
+        testStatus: item.testStatus,
+        testReport: item.testReport,
+        approvalStatus: item.approvalStatus,
+        createdAt: item.createdAt,
+      })).digest('hex');
+      const expectedFingerprint = proposalFingerprint(proposal);
+
+      // Phase 3: briefly reacquire STOP admission and persist only if no
+      // stop/resume epoch transition occurred and the proposal is unchanged.
+      const result = await withSharedExecutionLease(async (lease) => {
+        if (lease.epoch !== preflight.epoch) {
+          throw new Error('Execution epoch changed during verification; stale test results were discarded.');
         }
-        const updated = { ...proposal, securityAuditPassed, securityAuditNotes, testStatus, testReport, approvalStatus: 'awaiting_permission' as const };
-        const state = { ...current, selfUpgrades: (current.selfUpgrades ?? []).map((item) => item.id === upgradeId ? updated : item) };
-        return { state, response: { proposal: updated, state } };
-      }));
+        return runIdempotentWorkspaceCommand(uid, email, key, `self-upgrade-verify:${upgradeId}`, (current) => {
+          const latest = current.selfUpgrades?.find((item) => item.id === upgradeId);
+          if (!latest) throw new Error('Self-upgrade proposal not found.');
+          if (proposalFingerprint(latest) !== expectedFingerprint) {
+            throw new Error('Self-upgrade proposal changed during verification; stale test results were discarded.');
+          }
+          const updated: SelfUpgradeProposal = {
+            ...latest,
+            securityAuditPassed: audit.passed,
+            securityAuditNotes: audit.notes,
+            testStatus,
+            testReport,
+            approvalStatus: 'awaiting_permission',
+          };
+          const state = { ...current, selfUpgrades: (current.selfUpgrades ?? []).map((item) => item.id === upgradeId ? updated : item) };
+          return { state, response: { proposal: updated, state } };
+        });
+      });
       res.json({ ...result.response, replayed: result.replayed });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to verify self-upgrade.';
-      res.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+      const status = /not found/i.test(message) ? 404
+        : /emergency stop|execution epoch changed/i.test(message) ? 423
+          : /changed during verification/i.test(message) ? 409 : 400;
+      res.status(status).json({ error: message });
     }
   });
 
