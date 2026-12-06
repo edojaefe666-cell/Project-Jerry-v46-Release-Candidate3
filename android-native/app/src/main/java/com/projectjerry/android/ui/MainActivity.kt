@@ -325,7 +325,11 @@ class MainActivity : AppCompatActivity() {
                                         persistAndDispatchStopSync("Local emergency-stop release failed; shared stop re-engagement required")
                                     }
                                 } else {
-                                    Toast.makeText(this, "Jerry remains stopped. Server resume was not confirmed.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(this, "Jerry remains stopped. Server resume was not confirmed; reasserting the shared STOP.", Toast.LENGTH_LONG).show()
+                                    // A rejected or uncertain RESUME must never leave cloud execution
+                                    // enabled while this phone remains stopped. Reassert STOP through
+                                    // the normal authenticated, durable retry path.
+                                    persistAndDispatchStopSync("Owner resume was not confirmed; shared STOP re-engagement required")
                                 }
                                 refreshEmergencyStopButton()
                             }
@@ -342,7 +346,8 @@ class MainActivity : AppCompatActivity() {
                                 refreshEmergencyStopButton()
                             } else if (requestId == pendingResumeRequestId) {
                                 pendingResumeRequestId = null
-                                Toast.makeText(this, "Resume could not be dispatched. Jerry remains stopped.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this, "Resume could not be dispatched. Jerry remains stopped; shared STOP will be reconfirmed.", Toast.LENGTH_LONG).show()
+                                persistAndDispatchStopSync("Native resume dispatch failed; shared STOP reconfirmation required")
                             }
                         }
                     }
@@ -354,7 +359,10 @@ class MainActivity : AppCompatActivity() {
                         "stop" -> if (requestId == activeStopSyncRequestId) scheduleStopSyncRetry()
                         "resume" -> if (requestId == pendingResumeRequestId) {
                             pendingResumeRequestId = null
-                            runOnUiThread { Toast.makeText(this, "Owner sign-in is required. Jerry remains stopped.", Toast.LENGTH_LONG).show() }
+                            runOnUiThread {
+                                Toast.makeText(this, "Owner sign-in is required. Jerry remains stopped; shared STOP will be reconfirmed.", Toast.LENGTH_LONG).show()
+                                persistAndDispatchStopSync("Owner resume could not be authenticated; shared STOP reconfirmation required")
+                            }
                         }
                     }
                     true
