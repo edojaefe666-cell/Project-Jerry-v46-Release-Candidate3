@@ -2064,3 +2064,18 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] The verifier enforces a 60-second clock-skew window. Replay prevention still requires a shared durable unique nonce store and an atomic active-device check; in-memory replay caches are explicitly unsuitable for multi-instance production.
 - [!] Source changes reviewed only. No TypeScript test, lint, build, APK, backend/database integration, emulator or device test ran (Termux Bun remains unavailable and CI runner jobs have not started).
 - [x] PR #52 remains draft/open/unmerged; no deployment or external action performed.
+
+
+## 14. Implementation update — 2026-12-06 (Milestone 153, narrow device authorization pilot)
+
+- [x] Added SQL migration `drizzle/0022_device_request_nonces.sql` and Drizzle schema for durable request nonces, unique per device registration + nonce, with expiry index.
+- [x] Added `src/db/deviceRequestNonceStore.ts`: reads the active owner-scoped device signing key; atomically locks the device registration row, verifies it remains active, removes expired nonce rows, and inserts the presented nonce under a shared PostgreSQL uniqueness constraint. Duplicate nonce => replay result; revoked/missing device => inactive result.
+- [x] Added fail-closed `src/middleware/deviceRequestAuth.ts`: requires prior Firebase auth, exact owner UID/method/path binding, rejects query strings and non-empty request bodies, verifies ECDSA proof against the active registered public key, then consumes the nonce. Database errors return 503; invalid proof 401; inactive device 403; replay 409.
+- [x] Added `GET /api/security/device-session-check` protected by Firebase auth, a shared owner rate limit (120/minute), and device proof middleware. The endpoint returns only an authorization confirmation and owner UID; it performs no sensitive operation.
+- [x] Updated readiness check to require migration `0022_device_request_nonces.sql`.
+- [x] Added middleware rejection tests and registered them with the existing proof tests in the package test command.
+- [!] Not yet integrated with Android request signing: `DeviceSigningKeyStore` still needs a native method/bridge to sign the exact canonical request and send the proof header. The endpoint cannot yet be used by the Android UI until that integration is completed.
+- [!] This is a narrow read-only pilot, not blanket device-bound enforcement. Other authenticated API routes still rely on Firebase authentication only. No device-revocation route or full lost-device recovery has been added.
+- [!] The public key is loaded before the nonce transaction; the transaction rechecks and row-locks active device status before consuming. This protects the pilot against revocation before nonce consumption. Since the pilot handler is read-only, no operation is held under the row lock after consumption; future mutating endpoints need an execution/authorization lease spanning the protected operation or an equivalent final revocation check.
+- [!] No database migration applied, TypeScript tests, lint, build, CI job steps, emulator, APK or physical-device verification performed. Termux Bun remains unavailable; prior GitHub Actions runner provisioning issue remains unresolved.
+- [x] PR #52 remains open/draft/unmerged; no deployment or production action performed.
