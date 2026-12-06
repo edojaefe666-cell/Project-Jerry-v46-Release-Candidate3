@@ -104,6 +104,10 @@ async function fetchPrimarySources(
     }
   }));
 }
+function quoteUntrustedExcerpt(value: string): string {
+  return value.split('\\n').map((line) => `> ${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`/g, '&#96;')}`).join('\\n');
+}
+
 function renderResearchArtifact(
   title: string, research: LiveResearchResult, audit: ReturnType<typeof auditResearchSources>,
   primarySourceChecks: PrimarySourceCheck[],
@@ -126,7 +130,7 @@ function renderResearchArtifact(
     '', '## Original source retrieval', '',
     'Original pages are retrieved through pinned HTTPS transport with DNS validation, redirect revalidation, timeouts and streaming byte limits. Extracted text is compared lexically with provider summaries; overlap is not entailment, and missing terms do not prove a claim false.',
     ...primarySourceChecks.flatMap((item, index) => item.status === 'retrieved'
-      ? ['- Source ' + (index + 1) + ': retrieved; final URL ' + item.finalUrl + '; content type ' + item.contentType + '; redirects ' + item.redirects + '; extracted words ' + item.extractedWordCount + '; SHA-256 ' + item.bodySha256, '- Lead-to-page lexical assessment: ' + item.leadAssessment?.status + '; overlap ' + item.leadAssessment?.overlap, '- Assessment caveat: ' + (item.leadAssessment?.caveat ?? 'No assessment available.'), item.excerpt ?? '']
+      ? ['- Source ' + (index + 1) + ': retrieved; final URL ' + item.finalUrl + '; content type ' + item.contentType + '; redirects ' + item.redirects + '; extracted words ' + item.extractedWordCount + '; SHA-256 ' + item.bodySha256, '- Lead-to-page lexical assessment: ' + item.leadAssessment?.status + '; overlap ' + item.leadAssessment?.overlap, '- Assessment caveat: ' + (item.leadAssessment?.caveat ?? 'No assessment available.'), item.excerpt ? quoteUntrustedExcerpt(item.excerpt) : '']
       : ['- Source ' + (index + 1) + ': retrieval failed; ' + (item.error ?? 'No details available.')]),
     '', '## Sources', '',
   ];
