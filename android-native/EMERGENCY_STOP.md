@@ -27,3 +27,14 @@ The app's current bridge command ledger is in-memory and is not a durable produc
 ## Verification
 
 Unit tests cover default-running state, stop persistence across controller recreation, explicit owner release, corrupt/unreadable state, storage failure, and bridge command rejection. Android instrumentation tests cover encrypted storage, the independent latch, and native stop persistence across Activity restart. These tests must pass on the Android 10/API 29 CI emulator before this feature is considered verified.
+
+
+## Authenticated native-to-server stop synchronization — implementation added, verification pending
+
+- Pressing native STOP still commits the local Keystore-backed stop first. The app then persists a separate pending-sync marker and reason in app-private preferences.
+- The trusted main-frame WebMessage bridge asks the React/Firebase session to submit the existing owner-authenticated `POST /api/security/emergency-stop` request. Firebase ID tokens remain inside the existing Firebase web session and are not copied into native preferences or logs.
+- A successful server response is acknowledged back to native code; only then is the pending-stop marker cleared. Network failure, missing sign-in, server rejection, process restart, or missing acknowledgement leaves the native stop engaged and the pending marker available for retry.
+- A connectivity callback retries the pending stop when the app process is alive. The page-load event also triggers a retry. Android WorkManager/background retry is not yet implemented.
+- Native RESUME now requests the authenticated server resume with the explicit confirmation phrase. The local latch is released only after the server confirms success. Offline, unauthenticated, rejected, or failed requests leave the device stopped.
+- This bridge is limited to the trusted HTTPS localhost main frame. If WebMessageListener is unavailable, the device remains locally stopped and remote synchronization is not claimed.
+- The implementation is not yet verified by TypeScript, Gradle, instrumentation, API 29 emulator, or physical Android 10 device tests. Cloud autonomous execution remains disabled until background-worker lease fencing and end-to-end race tests are complete.
