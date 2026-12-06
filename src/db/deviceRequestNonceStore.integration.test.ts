@@ -7,6 +7,7 @@ import express from 'express';
 import { webcrypto } from 'node:crypto';
 import { requireDeviceRequestProof } from '../middleware/deviceRequestAuth.ts';
 import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from '../middleware/approvalDecisionRoute.ts';
+import { createRequireAuth } from '../middleware/authCore.ts';
 import { canonicalDeviceRequest, sha256Hex } from '../lib/deviceRequestProof.ts';
 
 const execFileAsync = promisify(execFile);
@@ -199,10 +200,22 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
         (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(bytes);
       },
     }));
-    const testOwnerAuth: express.RequestHandler = (req, _res, next) => {
-      (req as typeof req & { user?: unknown }).user = { uid, email };
-      next();
-    };
+    // Exercise the same bearer-token / revoked-token / owner-UID boundary used
+    // by production auth.ts. The Firebase Admin verifier itself is injected
+    // because this disposable integration test must not need production creds.
+    const testOwnerAuth = createRequireAuth(async (token, checkRevoked) => {
+      if (checkRevoked !== true || token !== 'jerry-disposable-owner-token') {
+        throw new Error('Invalid or revoked disposable Firebase identity.');
+      }
+      return { uid, email } as never;
+    }, { ownerUid: uid, requireOwner: true });
+    const approvalFetch = (url: string, init: RequestInit = {}) => approvalFetch(url, {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string> | undefined),
+        authorization: 'Bearer jerry-disposable-owner-token',
+      },
+    });
     const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
       deviceProofRequired: true,
       requireAuth: testOwnerAuth,
@@ -245,7 +258,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
         const header = Buffer.from(JSON.stringify({
           ...unsigned, signature: Buffer.from(signatureBytes).toString('base64url'),
         })).toString('base64url');
-        return fetch(approvalUrl, {
+        return approvalFetch(approvalUrl, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-jerry-device-proof': header },
           body: signedBody,
@@ -285,10 +298,10 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       const replayHeader = Buffer.from(JSON.stringify({
         ...replayUnsigned, signature: Buffer.from(replaySignature).toString('base64url'),
       })).toString('base64url');
-      const firstReplayAttempt = await fetch(replayUrl, {
+      const firstReplayAttempt = await approvalFetch(replayUrl, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': replayHeader }, body: replayBody,
       });
-      const duplicateReplayAttempt = await fetch(replayUrl, {
+      const duplicateReplayAttempt = await approvalFetch(replayUrl, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': replayHeader }, body: replayBody,
       });
       assert.deepEqual([firstReplayAttempt.status, duplicateReplayAttempt.status].sort(), [200, 409]);
@@ -313,7 +326,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       const foreignHeader = Buffer.from(JSON.stringify({
         ...foreignUnsigned, signature: Buffer.from(foreignSignature).toString('base64url'),
       })).toString('base64url');
-      const foreignResponse = await fetch(
+      const foreignResponse = await approvalFetch(
         `http://127.0.0.1:${approvalAddress.port}/api/security/approvals/${foreignApproval.id}/decision`,
         { method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': foreignHeader }, body: foreignBody },
       );
@@ -340,7 +353,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       const identityHeader = Buffer.from(JSON.stringify({
         ...identityUnsigned, signature: Buffer.from(identitySignature).toString('base64url'),
       })).toString('base64url');
-      const identityResponse = await fetch(approvalUrl, {
+      const identityResponse = await approvalFetch(approvalUrl, {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': identityHeader }, body: identityBody,
       });
       assert.equal(identityResponse.status, 401, 'The signed owner UID must match the verified Firebase identity.');
@@ -366,7 +379,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       await pool.query(
         "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='approval HTTP STOP fixture',updated_by='test-fixture',updated_at=now() WHERE id=1",
       );
-      const blocked = await fetch(
+      const blocked = await approvalFetch(
         `http://127.0.0.1:${approvalAddress.port}/api/security/approvals/${stopApproval.id}/decision`,
         { method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': stopHeader }, body: stopBody },
       );
