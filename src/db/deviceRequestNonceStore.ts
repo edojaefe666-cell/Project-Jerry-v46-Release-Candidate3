@@ -50,3 +50,25 @@ export async function consumeDeviceRequestNonceForUser(
     return inserted.length === 1 ? 'consumed' : 'replayed';
   });
 }
+
+
+/** Returns the registered public key only for an active device owned by uid. */
+export async function getActiveDeviceSigningKeyForUser(
+  uid: string,
+  email: string,
+  deviceId: string,
+): Promise<{ kty: 'EC'; crv: 'P-256'; x: string; y: string } | null> {
+  if (!uid || !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId)) return null;
+  const user = await getOrCreateUser(uid, email);
+  const [row] = await db.select({
+    signingPublicKey: deviceRegistrations.signingPublicKey,
+  }).from(deviceRegistrations).where(and(
+    eq(deviceRegistrations.userId, user.id),
+    eq(deviceRegistrations.deviceId, deviceId),
+    eq(deviceRegistrations.status, 'active'),
+  )).limit(1);
+  const key = row?.signingPublicKey as { kty?: string; crv?: string; x?: string; y?: string } | null;
+  if (!key || key.kty !== 'EC' || key.crv !== 'P-256' ||
+      typeof key.x !== 'string' || typeof key.y !== 'string' || 'd' in key) return null;
+  return { kty: 'EC', crv: 'P-256', x: key.x, y: key.y };
+}
