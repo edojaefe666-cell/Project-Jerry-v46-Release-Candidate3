@@ -2959,6 +2959,35 @@ async function startServer() {
     }
   });
 
+  // Read-back is owner-authenticated and revalidates the durable receipt and
+  // artifact before describing a result as integrity-verified.
+  app.get('/api/jerry/tasks/:taskId/result', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const taskId = String(req.params.taskId ?? '');
+      const result = await getVerifiedTaskExecutionResult(uid, email, taskId);
+      if (!result) {
+        res.status(404).json({ error: 'No completed task result was found for this owner and task.' });
+        return;
+      }
+      res.json({
+        taskId,
+        executionId: result.executionId,
+        deliverableOutput: result.deliverableOutput,
+        artifactPayload: result.artifactPayload,
+        projectedRevenueUsd: result.projectedRevenueUsd,
+        verification: {
+          status: 'integrity_verified',
+          scope: 'Stored artifact digest, server-signed receipt and owner/task/execution bindings were revalidated.',
+          limitation: 'This does not prove external real-world actions occurred or that research claims are true.',
+        },
+      });
+    } catch {
+      res.status(503).json({ error: 'Stored task result could not be integrity-verified; it has not been returned as verified.' });
+    }
+  });
+
   app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
