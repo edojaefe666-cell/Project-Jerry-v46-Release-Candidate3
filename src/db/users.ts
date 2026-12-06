@@ -5,7 +5,7 @@ import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
-import { verifyTaskArtifactPayload, verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
+import { verifyTaskArtifactPayload, verifyTaskExecutionEvidence, verifyStoredTaskExecutionResult, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
 import { canCompleteTaskExecution, canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
@@ -458,6 +458,13 @@ export async function completeTaskExecution(
       throw new Error('Task completion rejected: execution is not in a completable state.');
     }
     if (execution.status === 'completed') {
+      if (!verifyStoredTaskExecutionResult(
+        execution.resultJson, executionId, uid, execution.taskId,
+        process.env.JERRY_TASK_EVIDENCE_SECRET,
+        (process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).filter(Boolean),
+      )) {
+        throw new Error('Task replay rejected: stored execution evidence failed integrity verification.');
+      }
       const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
       return rows[0]?.stateJson as JerryState;
     }
