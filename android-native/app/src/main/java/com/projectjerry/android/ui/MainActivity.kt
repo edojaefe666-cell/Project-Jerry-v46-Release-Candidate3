@@ -563,9 +563,22 @@ class MainActivity : AppCompatActivity() {
         var requestId = stopSyncPreferences.getString("request_id", null) ?: activeStopSyncRequestId
         if (requestId == null) {
             requestId = UUID.randomUUID().toString()
-            if (!stopSyncPreferences.edit().putString("request_id", requestId).commit()) return
+            activeStopSyncRequestId = requestId
+            activeStopSyncReason = reason
+            if (!stopSyncPreferences.edit().putString("request_id", requestId).commit()) {
+                val fallbackReason = JSONObject.quote(reason)
+                val fallbackId = JSONObject.quote(requestId)
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$fallbackReason,requestId:$fallbackId}}))",
+                        null
+                    )
+                }
+                return
+            }
         }
         activeStopSyncRequestId = requestId
+        activeStopSyncReason = reason
         val quoted = JSONObject.quote(reason)
         val quotedId = JSONObject.quote(requestId)
         webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quoted,requestId:$quotedId}}))", null) }
