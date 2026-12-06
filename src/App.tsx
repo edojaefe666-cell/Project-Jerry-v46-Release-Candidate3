@@ -1301,7 +1301,6 @@ export default function App() {
                   onApproveTask={handleApproveTaskFromOverview}
                   onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
                   onDiscoverDailyWays={handleDiscoverDailyWays}
-                  onExecuteDifferentDailyMix={handleExecuteDifferentDailyMix}
                   onCompileDailySummary={handleCompileDailySummary}
                   onMarkSummaryRead={handleMarkSummaryRead}
                 />
@@ -1467,7 +1466,6 @@ export default function App() {
                   dailyProfitHistory={state.dailyProfitHistory ?? []}
                   dailyProfitThresholdUsd={state.owner.dailyProfitThresholdUsd}
                   onDiscoverDailyWays={handleDiscoverDailyWays}
-                  onExecuteLearnedDiscovery={handleExecuteLearnedDiscovery}
                   onExecuteDifferentDailyMix={handleExecuteDifferentDailyMix}
                   onQueueDiscoveryTask={handleQueueDiscoveryTask}
                   onLearnHumanInsight={handleLearnHumanInsight}
