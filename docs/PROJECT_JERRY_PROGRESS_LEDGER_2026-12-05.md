@@ -2283,3 +2283,9 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - The integration suite is gated by `JERRY_DEVICE_NONCE_TEST_DATABASE=1` and requires a disposable PostgreSQL database. It has NOT been executed. No PostgreSQL service/credentials were available in this continuation, and no test, typecheck, lint, build, migration, APK packaging, emulator, Android 10 physical-device, or live HTTP server test was run.
 - This test harness exercises the actual middleware, database stores and STOP lease but is not a boot of the complete production Express server with Firebase Admin authentication. Its auth context is a test fixture. The feature flag `JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS` remains OFF by default; do not enable until CI, full-server/Firebase integration, PostgreSQL tests and Android API 29 instrumentation pass.
 - PR #52 remains open, draft and unmerged. No merge, production flag change, deployment, financial action or external side effect occurred.
+
+### Milestone 170 CI allocation check
+
+- New PR-triggered runs were created for code head `05ed95e26d1c2a2c8f0181dd906d9c29a65566d4`: Android Native Verification run `47699374887` and Jerry CI run `47699375086`.
+- Both jobs completed as failure before runner allocation: Android job `android` and CI job `verify` each reported `runner_id=0`, empty runner name, and zero steps. No workflow command ran. This is runner provisioning/account-level evidence, not a test failure in the changed code. It still does not identify the underlying account quota/billing/availability cause.
+- Do not rerun repeatedly or treat these as test results. Continue local/disposable test preparation; resume CI verification when GitHub allocates a runner and returns named steps/logs.
