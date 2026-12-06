@@ -59,4 +59,16 @@ class EmergencyStopResumePolicyTest {
         assertTrue(EmergencyStopResumePolicy.newestConfirmedServerEpoch(5L, Long.MAX_VALUE) == null)
     }
 
+    @Test
+    fun serverEpochParserAcceptsOnlyPositiveIntegralNumbers() {
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(7L) == 7L)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(8) == 8L)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(9.0) == 9L)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch("10") == null)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(10.5) == null)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(0) == null)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(-1L) == null)
+        assertTrue(EmergencyStopResumePolicy.parsePositiveServerEpoch(Long.MAX_VALUE) == null)
+    }
+
 }
