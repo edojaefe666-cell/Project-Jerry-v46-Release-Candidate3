@@ -575,3 +575,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] PR #52 remains draft/open/unmerged. No deployment, live wallet operation, or funds movement.
 
 **PR #52 implementation commits:** `2e76cd2` (settlement dispatch fencing), `7599c87` (wallet sync dispatch fencing), `8233210` (reconciliation dispatch fencing), `4172660` (wallet sync closure correction), `e224093` (stale-address concurrency guard). Current branch head at this ledger update: `e224093834cce0664d587bee7cc875e281e7b04e`.
+
+
+## 36. Verification attempt for Bitcoin dispatch-fencing changes — 2026-12-06
+
+- [x] GitHub Actions automatically triggered for PR #52 head `e224093834cce0664d587bee7cc875e281e7b04e`: push Jerry CI run `47600324022`, pull-request Jerry CI run `47600328737`, and Android Native Verification run `47600328739`.
+- [ ] All three runs failed before any workflow step was created. Job IDs `145926798248`, `145926814119`, and `145926814416` expose `steps=null` and `logs_url=null`. No package install, TypeScript compilation, Node test, PostgreSQL integration, Gradle, Kotlin, APK, emulator, or Termux command ran.
+- [x] The failure pattern is consistent with the previously observed hosted-runner provisioning problem, but still does not establish whether the account-level cause is Actions minutes, billing, concurrency, storage, or a GitHub service issue.
+- [ ] No source-level verification is claimed. The new code remains uncompiled and untested.
+- [x] PR #52 remains draft/open/unmerged at head `e224093834cce0664d587bee7cc875e281e7b04e`.
