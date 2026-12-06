@@ -290,8 +290,10 @@ class MainActivity : AppCompatActivity() {
                                         ) {
                                             Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
                                         } else {
-                                            emergencyStopController.engage("Resume recovery-marker cleanup failed; fail-closed STOP restored")
-                                            Toast.makeText(this, "Jerry remains stopped. Resume recovery could not be safely completed.", Toast.LENGTH_LONG).show()
+                                            if (emergencyStopController.snapshot().status == EmergencyStopStatus.RUNNING) {
+                                                emergencyStopController.engage("Resume recovery-marker cleanup failed; fail-closed STOP restored")
+                                            }
+                                            Toast.makeText(this, "Jerry remains stopped or locked. Resume recovery could not be safely completed.", Toast.LENGTH_LONG).show()
                                             persistAndDispatchStopSync("Resume recovery-marker cleanup failed; shared STOP re-engagement required")
                                         }
                                     } catch (_: Exception) {
@@ -365,7 +367,7 @@ class MainActivity : AppCompatActivity() {
         val interruptedResume = stopSyncPreferences.getBoolean("resume_pending", false)
         if (EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume(
                 interruptedResume,
-                emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED
+                emergencyStopController.snapshot().status != EmergencyStopStatus.RUNNING
             )
         ) {
             emergencyStopController.engage("Interrupted owner resume recovered at app startup")
