@@ -2320,3 +2320,8 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - **Verification status:** source changes and GitHub file inspection only. No Node tests, TypeScript check, lint, build, PostgreSQL suite, Firebase emulator/live Firebase test, full-server HTTP integration, Android instrumentation, APK build, emulator or physical Android 10 test was executed. GitHub Actions runner allocation remains unresolved. No feature flag enabled, merge, deployment, migration or financial action occurred.
 - PR #52 remains open, draft and unmerged. Device-bound approval feature flag remains OFF.
 - Next gate: execute focused route/auth tests and disposable PostgreSQL suite on an allocated runner; provision a Firebase emulator or dedicated non-production Firebase project for actual Admin token verification; then run Android API 29 signing/confirmation instrumentation. Do not enable the production feature flag until all gates pass.
+
+### Milestone 172 CI allocation check
+
+- Latest paired PR workflows for head `c32341a850aabb18aea843a61221466cf067a08c`: Jerry CI run `47700674209` and Jerry Android Native Verification run `47700674176`.
+- Both jobs failed before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name and zero steps. No workflow command executed. These are not source/test results. Root GitHub account, billing or runner-availability cause remains unconfirmed. Avoid repeated reruns until runner allocation is restored.
