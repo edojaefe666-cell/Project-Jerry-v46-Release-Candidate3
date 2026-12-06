@@ -7,6 +7,8 @@ import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Signature
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import org.json.JSONObject
@@ -87,6 +89,59 @@ class DeviceSigningKeyStore(
             .put("challengeId", challengeId)
             .put("signature", signature)
             .put("publicKey", JSONObject().put("kty", publicKey.kty).put("crv", publicKey.crv).put("x", publicKey.x).put("y", publicKey.y))
+    }
+
+    /**
+     * Creates a narrowly scoped proof for the read-only device-session pilot.
+     * Request fields that affect authorization are generated/validated here,
+     * not accepted as arbitrary JavaScript-provided canonical bytes.
+     */
+    fun signDeviceSessionCheck(ownerUid: String, deviceId: String): JSONObject {
+        require(ownerUid.isNotBlank() && ownerUid.length <= 160) { "Owner identity is invalid." }
+        require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Registered device ID is invalid." }
+        val method = "GET"
+        val path = "/api/security/device-session-check"
+        val bodySha256 = MessageDigest.getInstance("SHA-256")
+            .digest(ByteArray(0))
+            .joinToString("") { "%02x".format(it) }
+        val timestamp = System.currentTimeMillis().toString()
+        val nonceBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val nonce = Base64.encodeToString(
+            nonceBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        val canonical = listOf(
+            "jerry-device-request-v1",
+            ownerUid,
+            deviceId,
+            method,
+            path,
+            bodySha256,
+            timestamp,
+            nonce,
+        ).joinToString("\\n")
+        val publicKey = createOrGetPublicKey()
+        val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
+        val proof = JSONObject()
+            .put("ownerUid", ownerUid)
+            .put("deviceId", deviceId)
+            .put("method", method)
+            .put("path", path)
+            .put("bodySha256", bodySha256)
+            .put("timestamp", timestamp)
+            .put("nonce", nonce)
+            .put("signature", signature)
+        val encodedProof = Base64.encodeToString(
+            proof.toString().toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        return JSONObject()
+            .put("proof", proof)
+            .put("proofHeader", encodedProof)
+            .put("publicKey", JSONObject()
+                .put("kty", publicKey.kty)
+                .put("crv", publicKey.crv)
+                .put("x", publicKey.x)
+                .put("y", publicKey.y))
     }
 
     /** Signs the exact UTF-8 canonical challenge bytes; returns WebCrypto-compatible r||s. */
