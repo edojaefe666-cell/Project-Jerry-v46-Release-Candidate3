@@ -146,7 +146,7 @@ class DeviceSigningKeyStore(
 
     /** Signs the exact UTF-8 canonical challenge bytes; returns WebCrypto-compatible r||s. */
     fun signCanonicalChallenge(payload: ByteArray): String {
-        require(payload.isNotEmpty() && payload.size <= 4096) { "Approval challenge payload is invalid." }
+        require(payload.isNotEmpty() && payload.size <= 4096) { "Device signing payload is invalid." }
         val store = keyStore()
         val privateKey = store.getKey(alias, null)
             ?: throw IllegalStateException("Device signing key has not been enrolled.")
