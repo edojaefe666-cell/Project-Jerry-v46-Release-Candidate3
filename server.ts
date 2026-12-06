@@ -13,6 +13,7 @@ import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { createBtcUsdValuation } from './src/lib/btcUsdValuation.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { validateSettlementFinalityForApproval } from './src/lib/settlementFinalityPolicy.ts';
+import { createSettlementApprovalSnapshot, matchesSettlementApprovalSnapshot, type SettlementApprovalSnapshot } from './src/lib/settlementApprovalSnapshot.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
@@ -1405,11 +1406,7 @@ async function startServer() {
       // record later committed under the shared STOP lease. Otherwise a
       // concurrent reconciliation could replace the transaction between
       // network verification and owner approval.
-      let settlementSnapshot: {
-        transactionId: string; approvalId: string; txHash: string;
-        verifiedBlockHeight: number; verifiedBlockHash: string;
-        amount: number; counterparty: string;
-      } | null = null;
+      let settlementSnapshot: SettlementApprovalSnapshot | null = null;
       if (decision === 'approved') {
         const preflight = await withSharedExecutionLease(async () => {
           const current = await getWorkspaceForUser(uid, email);
@@ -1476,15 +1473,7 @@ async function startServer() {
             res.status(409).json({ error: finality.reason, reconcileRequired: true });
             return;
           }
-          settlementSnapshot = {
-            transactionId: preflight.transaction.id,
-            approvalId: preflight.transaction.approvalId!,
-            txHash: preflight.transaction.txHash!.toLowerCase(),
-            verifiedBlockHeight: preflight.transaction.verifiedBlockHeight!,
-            verifiedBlockHash: preflight.transaction.verifiedBlockHash!.toLowerCase(),
-            amount: preflight.transaction.amount,
-            counterparty: preflight.transaction.counterparty,
-          };
+          settlementSnapshot = createSettlementApprovalSnapshot(preflight.transaction);
         }
       }
 
@@ -1498,15 +1487,8 @@ async function startServer() {
           const latest = (current.transactions ?? []).find((item) =>
             item.id === target.subjectId && item.approvalId === approvalId
           );
-          if (!snapshot || snapshot.transactionId !== target.subjectId ||
-              !latest || latest.id !== snapshot.transactionId ||
-              latest.approvalId !== snapshot.approvalId ||
-              latest.txHash?.toLowerCase() !== snapshot.txHash ||
-              latest.verifiedBlockHeight !== snapshot.verifiedBlockHeight ||
-              latest.verifiedBlockHash?.toLowerCase() !== snapshot.verifiedBlockHash ||
-              latest.amount !== snapshot.amount ||
-              latest.counterparty !== snapshot.counterparty ||
-              latest.status !== 'pending_approval' || latest.isVerifiedOnChain !== true) {
+          if (!snapshot || snapshot.id !== target.subjectId ||
+              !matchesSettlementApprovalSnapshot(latest, snapshot, approvalId)) {
             throw new Error('Settlement changed after Bitcoin finality refresh; approval was blocked. Reconcile and retry.');
           }
         }
