@@ -1,5 +1,5 @@
 CREATE TABLE IF NOT EXISTS device_request_nonces (
-  id bigserial PRIMARY KEY,
+  id serial PRIMARY KEY,
   device_registration_id text NOT NULL REFERENCES device_registrations(id) ON DELETE CASCADE,
   nonce text NOT NULL,
   expires_at timestamptz NOT NULL,
