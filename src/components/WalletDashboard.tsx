@@ -37,6 +37,8 @@ interface WalletDashboardProps {
   weeklyProfitMinimumUsd?: number;
   monthlyProfitMinimumUsd?: number;
   profitReserveUsd?: number;
+  realizedRevenue: { allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number; transactionCount: number; excludedCount: number } | null;
+  realizedRevenueStatus: 'loading' | 'ready' | 'unavailable';
   lastWalletSyncAt?: string;
   onSubmitTransaction: (tx: WalletTransaction, approvalId: string) => Promise<string>;
   onResolveTransaction: (txId: string, decision: 'confirmed' | 'rejected') => Promise<void>;
@@ -66,6 +68,8 @@ export function WalletDashboard({
   weeklyProfitMinimumUsd = 5000,
   monthlyProfitMinimumUsd = 20000,
   profitReserveUsd = 0,
+  realizedRevenue,
+  realizedRevenueStatus,
   lastWalletSyncAt,
   onSubmitTransaction,
   onResolveTransaction,
@@ -349,6 +353,39 @@ export function WalletDashboard({
             </button>
           </div>
         )}
+
+        <div className="rounded-lg border border-slate-200 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">Verified Realized Revenue</h3>
+            <span className="text-xs text-slate-500">Not a forecast · no reserve auto-credit</span>
+          </div>
+          {realizedRevenueStatus === 'loading' ? (
+            <p className="text-sm text-slate-500">Loading verified revenue…</p>
+          ) : realizedRevenueStatus !== 'ready' || !realizedRevenue ? (
+            <p role="status" className="text-sm text-amber-800">Verified revenue unavailable. Realized totals are hidden until the server confirms them.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[
+                  ['Today', realizedRevenue.todayUsd],
+                  ['Last 7 days', realizedRevenue.weekUsd],
+                  ['This month', realizedRevenue.monthUsd],
+                  ['All time', realizedRevenue.allTimeUsd],
+                ].map(([label, value]) => (
+                  <div key={String(label)}>
+                    <p className="text-xs text-slate-500">{label}</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                      ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">
+                {realizedRevenue.transactionCount} verified settlement(s) · {realizedRevenue.excludedCount} excluded record(s). Figures come from the server's current recorded verification state.
+              </p>
+            </>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-5 border-t border-slate-200">
           <div>
