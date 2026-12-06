@@ -747,3 +747,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Updated the idempotency command identity to include a SHA-256 fingerprint of the normalized parsed task input. Reusing a key for the same request replays; reusing it for a different request hits the existing command-mismatch guard.
 - Commit on PR #52 branch: `c5ebdbc0ea8d875767d0b872dbbde15f5fd00a10`.
 - This is source-reviewed only; tests and typecheck remain unrun.
+
+## 53. Task completion now requires a server-signed adapter evidence receipt (2026-12-06)
+
+- Added `src/lib/taskExecutionEvidence.ts` with a canonical HMAC-SHA256 receipt format binding the durable execution ID, adapter ID/version, operation ID, artifact SHA-256, deliverable SHA-256, and ordered start/completion timestamps.
+- Receipt verification uses timing-safe signature comparison, validates bounded identifier formats and hashes, requires the output hash to match the submitted deliverable, rejects reversed/invalid timestamps, and fails closed when `JERRY_TASK_EVIDENCE_SECRET` is absent or shorter than 32 characters.
+- Updated `completeTaskExecution` in `src/db/users.ts` to require a valid receipt tied to the exact durable execution ID before any completion write. It also rejects empty/oversized deliverables, invalid projected-revenue amounts, and execution rows outside running/completed states. Projected revenue remains distinct from realized revenue.
+- Added `src/lib/taskExecutionEvidence.test.ts` for valid signatures, missing/weak secrets, execution/output replay, tampered metadata, and invalid time order.
+- Commits on PR #52 branch: receipt policy `3e58ecf82b8bbd6b24655806384b311c7c07e267`; tests `6d358e880b78a1cb905780d02e7ad78297005ed1`; DB completion gate `8824bba339765c6bfc12f2bc8e70075e00d1d9cc`.
+- Important limitation: a valid HMAC receipt proves it was produced by code holding the server-side evidence secret; it does not, by itself, prove an external side effect happened. The future adapter must verify the operation and artifact before signing. No adapter is configured, no endpoint can currently submit a completion receipt, and `/api/jerry/execute-task` remains fail-closed.
+- Automated tests, TypeScript, database integration, CI and Android verification remain unrun.
