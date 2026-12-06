@@ -39,7 +39,8 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
   const triggerSuffix = suffix.replace(/-/g, '');
   const triggerName = `jerry_nonce_fail_${triggerSuffix}`;
   const functionName = `jerry_nonce_fail_fn_${triggerSuffix}`;
-  let triggerInstalled = false;\n  let functionCreated = false;
+  let triggerInstalled = false;
+  let functionCreated = false;
 
   try {
     const user = await getOrCreateUser(uid, email);
@@ -93,7 +94,8 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
         END IF;
         RETURN NEW;
       END;
-      $$`);
+      $`);
+    functionCreated = true;
     await pool.query(`
       CREATE TRIGGER ${triggerName}
       BEFORE INSERT ON device_request_nonces
@@ -120,6 +122,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
     await pool.query(`DROP TRIGGER ${triggerName} ON device_request_nonces`);
     await pool.query(`DROP FUNCTION ${functionName}()`);
     triggerInstalled = false;
+    functionCreated = false;
     assert.equal(
       await consumeDeviceRequestNonceForUser(uid, email, requestingDeviceId, failingNonce, expiresAt),
       'consumed',
@@ -129,7 +132,9 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
     if (triggerInstalled) {
       await pool.query(`DROP TRIGGER IF EXISTS ${triggerName} ON device_request_nonces`).catch(() => undefined);
       await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`).catch(() => undefined);
+      functionCreated = false;
     }
+    if (functionCreated) await pool.query(`DROP FUNCTION IF EXISTS ${functionName}()`).catch(() => undefined);
     const userRows = await pool.query('SELECT id FROM users WHERE uid=$1', [uid]).catch(() => ({ rows: [] as Array<{id:number}> }));
     if (userRows.rows[0]) {
       await pool.query(
