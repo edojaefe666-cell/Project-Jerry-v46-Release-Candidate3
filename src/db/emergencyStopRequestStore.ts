@@ -34,6 +34,7 @@ export async function applyEmergencyStopRequest(input: {
   action: 'stop' | 'resume';
   actorUid: string;
   reason: string;
+  beforeResumeCommit?: () => void;
 }, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<{
   control: EmergencyStopRequestControl;
   replayed: boolean;
@@ -77,6 +78,7 @@ export async function applyEmergencyStopRequest(input: {
       'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE',
     );
     const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
+    if (input.action === 'resume') input.beforeResumeCommit?.();
     const stopped = input.action === 'stop';
     let control = current;
     if (current.stopped !== stopped || current.reason !== reason || current.updatedBy !== actorUid) {
