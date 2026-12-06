@@ -54,6 +54,7 @@ import java.io.ByteArrayInputStream
 import java.net.URL
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -74,6 +75,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingResumeRequestId: String? = null
     private var activeStopSyncRequestId: String? = null
     private var activeStopSyncReason: String? = null
+    // Prevent overlapping native HTTPS submissions for the same action/request within this Activity.
+    private val emergencyStopSyncInFlight = ConcurrentHashMap.newKeySet<String>()
     private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
     private var stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
     private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
@@ -245,9 +248,18 @@ class MainActivity : AppCompatActivity() {
                     val reason = message.optString("reason").take(1000).ifBlank {
                         if (action == "stop") "Owner activated native emergency stop" else "Owner confirmed native emergency-stop resume"
                     }
+                    val syncKey = "$action:$requestId"
+                    if (!emergencyStopSyncInFlight.add(syncKey)) {
+                        replyProxy.postMessage(
+                            JSONObject().put("ok", true).put("requestId", requestId)
+                                .put("accepted", true).put("duplicate", true).toString()
+                        )
+                        return true
+                    }
                     Thread {
-                        val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
-                        runOnUiThread {
+                        try {
+                            val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
+                            runOnUiThread {
                             // The Activity may have been destroyed while the native HTTPS
                             // request was in flight. Leave durable pending markers untouched;
                             // the next Activity instance will replay STOP or recover RESUME.
@@ -309,6 +321,9 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 refreshEmergencyStopButton()
                             }
+                            }
+                        } finally {
+                            emergencyStopSyncInFlight.remove(syncKey)
                         }
                     }.start()
                     replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("accepted", true).toString())
