@@ -731,3 +731,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Verification: files were re-fetched from GitHub and the route/policy/test paths confirmed present. Automated tests, TypeScript check, database integration, CI, and phone tests have NOT run; recent Actions runner provisioning failures remain unresolved.
 - Critical limitation retained: `POST /api/jerry/execute-task` remains fail-closed (501) because no independently verifiable task execution adapter is configured. This intake API only creates a queued/approval-needed record; it does not start work, create execution receipts, mark completion, or establish revenue.
 - PR #52 remains unmerged. No production deployment or external side effects were performed.
+
+## 51. Task approval request is created atomically with gated task intake (2026-12-06)
+
+- Follow-up review found that task intake correctly set `awaiting_approval` but did not yet create the corresponding `ApprovalRequest`; this would leave the task waiting without an approval item in the owner approval queue.
+- Updated `POST /api/jerry/tasks` so a task requiring approval creates a pending `autonomous_task` approval request in the same idempotent workspace transaction as the task itself.
+- The approval request is scoped to the exact task ID, has a server-generated approval ID, and is returned alongside the task. No approval is granted automatically.
+- Existing `POST /api/approvals/:id/decision` resolves the approval and moves an approved task to `queued` or a rejected task to `rejected`; the durable execution start helper still independently consumes a fresh unused approval inside its DB transaction.
+- Follow-up source commit on PR #52 branch: `9958eaff79be52ef17dcecbbf937631ed9b877d7`.
+- Tests, typecheck, database integration, CI and Android verification remain unrun. This remains task intake/approval plumbing only; the execution endpoint is still fail-closed pending a real adapter.
