@@ -14,7 +14,7 @@ test('research adapter creates a bounded source-linked artifact and signed recei
   const result = await executeResearchTask({
     ownerUid: 'owner-123', executionId: 'exec-research-001', task, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'test-key', evidenceSecret: secret,
-    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0 }),
+    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async (options) => ({ query: options.query, sources }),
   });
   assert.equal(result.sourceCount, 1);
@@ -52,7 +52,7 @@ test('research adapter refuses artifacts above the durable evidence size limit',
   await assert.rejects(() => executeResearchTask({
     ownerUid: 'owner-123', executionId: 'exec-large-artifact', task, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'test-key', evidenceSecret: secret,
-    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0 }),
+    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async (options) => ({
       query: options.query,
       sources: [{ title: 'Large source', url: 'https://example.org', content: 'x'.repeat(65_000) }],
@@ -63,7 +63,7 @@ test('research adapter refuses artifacts above the durable evidence size limit',
 test('research adapter refuses non-research task categories', async () => {
   await assert.rejects(() => executeResearchTask({
     ownerUid: 'owner-123', executionId: 'exec-2', task: { ...task, category: 'financial' }, startedAt: '2026-12-06T00:00:00.000Z',
-    tavilyApiKey: 'key', evidenceSecret: secret, fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0 }),
+    tavilyApiKey: 'key', evidenceSecret: secret, fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async () => ({ query: '', sources }),
   }), /research tasks only/);
 });
@@ -71,14 +71,14 @@ test('research adapter refuses non-research task categories', async () => {
 test('research adapter refuses empty source results and cancellation', async () => {
   await assert.rejects(() => executeResearchTask({
     ownerUid: 'owner-123', executionId: 'exec-3', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
-    evidenceSecret: secret, fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0 }),
+    evidenceSecret: secret, fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async () => ({ query: 'x', sources: [] }),
   }), /no usable sources/);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(() => executeResearchTask({
     ownerUid: 'owner-123', executionId: 'exec-4', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
     evidenceSecret: secret, signal: controller.signal,
-    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0 }),
+    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async () => ({ query: 'x', sources }),
   }), /cancelled/);
 });
@@ -88,7 +88,7 @@ test('research adapter passes stop cancellation through to the provider and refu
   await assert.rejects(() => executeResearchTask({
     ownerUid: 'owner-123', executionId: 'exec-research-abort', task, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'test-key', evidenceSecret: secret, signal: controller.signal,
-    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0 }),
+    fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async (options) => {
       assert.equal(options.signal, controller.signal);
       controller.abort(new Error('Emergency stop'));
