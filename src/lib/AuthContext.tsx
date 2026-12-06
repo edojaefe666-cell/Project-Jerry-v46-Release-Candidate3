@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   type ReactNode,
 } from 'react';
 import {
@@ -51,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [pendingNativeStopReason, setPendingNativeStopReason] = useState<string | null>(null);
   const [pendingNativeStopRequestId, setPendingNativeStopRequestId] = useState<string | null>(null);
+  const observedAuthUidRef = useRef<string | null>(null);
 
   useEffect(() => {
     const handleNativeAuthResult = (event: Event) => {
@@ -138,6 +140,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let observerGeneration = 0;
     const unsubscribe = onIdTokenChanged(auth, async (nextUser) => {
       const generation = ++observerGeneration;
+      const nextUid = nextUser?.uid ?? null;
+      if (observedAuthUidRef.current !== nextUid) {
+        observedAuthUidRef.current = nextUid;
+        setIdToken(null);
+      }
       setUser(nextUser);
       if (nextUser) {
         try {
@@ -146,7 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIdToken(token);
           }
         } catch {
-          if (active && generation === observerGeneration && auth.currentUser?.uid === nextUser.uid) {
+          if (isCurrentAuthTokenResult({ active, generation, currentGeneration: observerGeneration, expectedUid: nextUser.uid, currentUid: auth.currentUser?.uid ?? null })) {
             setIdToken(null);
           }
         }
