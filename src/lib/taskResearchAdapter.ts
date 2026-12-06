@@ -1,0 +1,82 @@
+import { searchLiveResearch, type LiveResearchResult } from './liveResearch.ts';
+import { hashTaskArtifact, signTaskExecutionEvidence, type TaskExecutionEvidence } from './taskExecutionEvidence.ts';
+import type { AutonomousTask } from './types.ts';
+
+export const RESEARCH_ADAPTER_ID = 'jerry.research';
+export const RESEARCH_ADAPTER_VERSION = 'v1';
+
+export interface ResearchTaskExecutionInput {
+  executionId: string;
+  task: Pick<AutonomousTask, 'id' | 'title' | 'description' | 'category'>;
+  startedAt: string;
+  tavilyApiKey: string;
+  evidenceSecret: string;
+  signal?: AbortSignal;
+  search?: typeof searchLiveResearch;
+}
+
+export interface ResearchTaskExecutionResult {
+  deliverableOutput: string;
+  projectedRevenueUsd: number;
+  evidence: TaskExecutionEvidence;
+  sourceCount: number;
+}
+
+/** Restricted read-only research adapter. It performs web search only; it cannot spend, message, modify accounts, or commit funds. */
+export async function executeResearchTask(input: ResearchTaskExecutionInput): Promise<ResearchTaskExecutionResult> {
+  if (input.task.category !== 'research') throw new Error('Research adapter accepts research tasks only.');
+  if (!input.executionId || input.executionId.length > 160) throw new Error('A valid durable execution ID is required.');
+  const query = `${input.task.title.trim()} — ${input.task.description.trim()}`.slice(0, 500);
+  if (!query.trim()) throw new Error('Research task must include a title and description.');
+  const started = new Date(input.startedAt);
+  if (!Number.isFinite(started.getTime())) throw new Error('A valid execution start timestamp is required.');
+  const research = await (input.search ?? searchLiveResearch)({
+    query,
+    apiKey: input.tavilyApiKey,
+    maxResults: 5,
+    timeoutMs: 12_000,
+    signal: input.signal,
+  });
+  if (input.signal?.aborted) throw new Error('Research task was cancelled before artifact creation.');
+  if (research.sources.length === 0) throw new Error('Research provider returned no usable sources; task remains incomplete.');
+  const output = renderResearchArtifact(input.task.title, research);
+  const completedAt = new Date().toISOString();
+  const artifactSha256 = hashTaskArtifact(JSON.stringify(research.sources));
+  const evidence = signTaskExecutionEvidence({
+    executionId: input.executionId,
+    adapterId: RESEARCH_ADAPTER_ID,
+    adapterVersion: RESEARCH_ADAPTER_VERSION,
+    operationId: `tavily-${hashTaskArtifact(`${input.executionId}:${query}`).slice(0, 32)}`,
+    artifactSha256,
+    outputSha256: hashTaskArtifact(output),
+    startedAt: started.toISOString(),
+    completedAt,
+  }, input.evidenceSecret);
+  return { deliverableOutput: output, projectedRevenueUsd: 0, evidence, sourceCount: research.sources.length };
+}
+
+function renderResearchArtifact(title: string, research: LiveResearchResult): string {
+  const lines = [
+    `# Research brief: ${title.trim()}`,
+    '',
+    `Query: ${research.query}`,
+    `Collected: ${new Date().toISOString()}`,
+    '',
+    '> Evidence note: These are search-provider summaries and source references. They are leads for review, not independently verified facts or professional advice.',
+    '',
+    '## Sources',
+    '',
+  ];
+  for (const [index, source] of research.sources.entries()) {
+    lines.push(
+      `### ${index + 1}. ${source.title}`,
+      `- URL: ${source.url}`,
+      `- Published: ${source.publishedDate ?? 'Not provided'}`,
+      '',
+      source.content,
+      '',
+    );
+  }
+  lines.push('## Verification required', '', '- Open and inspect primary sources before relying on any claim.', '- Check publication dates and whether the source directly supports each statement.', '- No financial transaction, outreach, account change, or external commitment was performed.');
+  return lines.join('\n').slice(0, 32_000);
+}
