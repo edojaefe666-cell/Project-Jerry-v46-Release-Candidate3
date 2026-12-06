@@ -257,8 +257,7 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     Thread {
-                        try {
-                            val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
+                        val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
                             runOnUiThread {
                                 try {
                             // The Activity may have been destroyed while the native HTTPS
@@ -325,7 +324,6 @@ class MainActivity : AppCompatActivity() {
                                 } finally {
                                     emergencyStopSyncInFlight.remove(syncKey)
                                 }
-                            }
                         }
                     }.start()
                     replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).put("accepted", true).toString())
