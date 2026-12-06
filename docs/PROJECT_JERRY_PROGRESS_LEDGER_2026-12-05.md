@@ -2205,3 +2205,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Scope limitation: the two Express listeners run in one integration-test process and use the shared test database pool in that process; they are separate HTTP server instances, but this test alone is not a full multi-process HTTP deployment simulation. Cross-process nonce-store coverage remains in the child-process test.
 - Database outage behavior remains fail-closed at middleware level (HTTP 503 before route execution) and is covered by dependency-injected middleware tests. A live HTTP/database-disconnect fault injection has not been run or added here.
 - Verification: source edits and GitHub commit only. No PostgreSQL test execution, HTTP test execution, TypeScript, lint, build, Android instrumentation, migration, merge or deployment.
+
+## Milestone 165 — live HTTP database-outage fail-closed regression (2026-12-06)
+
+- Added `src/middleware/deviceRequestAuth.http.test.ts`, a standalone HTTP integration regression that creates an isolated PostgreSQL `pg.Pool` aimed at a locally reserved then closed ephemeral TCP port. It does not read or connect to the configured Jerry database and cannot affect production data.
+- The test creates a valid P-256 signed request and sends it twice through an Express HTTP server using `createDeviceRequestProofMiddleware`. The active-key dependency performs a real PostgreSQL `SELECT 1`, which fails because the isolated endpoint is unavailable.
+- Assertions require HTTP 503 on both attempts, a fresh database lookup on each request, zero nonce-consumption attempts, and zero protected-route executions. This demonstrates no cached active-device authorization is used after the database connection fails.
+- Registered the test in the package `test` script. Existing middleware tests also cover failure during nonce consumption; this new HTTP test focuses on failure at the active-key lookup stage.
+- Verification: source changes only. The HTTP test, PostgreSQL integration suite, TypeScript, lint, build, Android tests and APK were not run in this environment.
