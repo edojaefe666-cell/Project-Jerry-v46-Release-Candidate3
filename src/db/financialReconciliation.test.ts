@@ -189,3 +189,15 @@ test('legacy reorg metadata resolves only to the exact legacy confirmation key',
   assert.deepEqual(result.missingReversalTransactions, ['tx-legacy-a']);
   assert.deepEqual(result.ambiguousGenerationTransactions, ['tx-legacy-b']);
 });
+
+test('reconciliation classifies a mis-keyed reversal as ambiguous rather than missing', () => {
+  const rows = [
+    { id: '130', idempotency_key: `wallet-tx:tx-miskey:confirmed:cycle-1:block-${'1'.repeat(64)}`, reversal_of: null, status: 'posted' },
+    { id: '131', idempotency_key: `wallet-tx:tx-miskey:reorg-reversal:cycle-2:block-${'2'.repeat(64)}`, reversal_of: '130', status: 'posted' },
+  ];
+  const result = auditReorgedWalletTransactionGenerations([
+    { txRef: 'tx-miskey', journalCycleText: '1', verifiedBlockHash: '1'.repeat(64), verifiedBlockHeight: 900010 },
+  ], rows, auditWalletJournalEntries(rows));
+  assert.deepEqual(result.missingReversalTransactions, []);
+  assert.deepEqual(result.ambiguousGenerationTransactions, ['tx-miskey']);
+});
