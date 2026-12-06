@@ -36,9 +36,8 @@ class EmergencyStopResumePolicyTest {
     @Test
     fun confirmedStopCleanupRetainsServerEpochAndLocalSequence() {
         val completion = EmergencyStopResumePolicy.stopSyncCompletionState(42L, 9L)
-        assertTrue(completion != null)
-        assertTrue(completion!!.serverEpoch == 42L)
-        assertTrue(completion.confirmedStopSequence == 9L)
+        assertTrue(completion?.serverEpoch == 42L)
+        assertTrue(completion?.confirmedStopSequence == 9L)
     }
 
     @Test
