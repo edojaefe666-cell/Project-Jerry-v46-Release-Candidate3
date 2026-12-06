@@ -16,7 +16,7 @@ test('research adapter creates a bounded source-linked artifact and signed recei
     tavilyApiKey: 'test-key', evidenceSecret: secret,
     search: async (options) => ({ query: options.query, sources }),
   });
-  assert.equal(result.sourceCount, 1);
+  assert.equal(result.sourceCount, 1);\n  assert.equal(JSON.parse(result.artifactPayload).length, 1);\n  assert.equal(result.evidence.artifactSha256, (await import('./taskExecutionEvidence.ts')).hashTaskArtifact(result.artifactPayload));
   assert.match(result.deliverableOutput, /https:\/\/example\.org\/report/);
   assert.match(result.deliverableOutput, /not independently verified facts/);
   assert.equal(result.projectedRevenueUsd, 0);
