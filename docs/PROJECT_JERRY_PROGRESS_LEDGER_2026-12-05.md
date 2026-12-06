@@ -961,3 +961,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - A fresh Jerry CI run `47625664862` was created but again completed before creating any workflow steps (`steps=null`). No test or typecheck command ran. This is not a passing verification.
 - No runtime test, TypeScript check, live research, Android build, APK install or emulator test is claimed. PR #52 remains open and unmerged; no deployment or external action.
 - Next: secure a working execution environment for the focused claim evidence test and TypeScript checks; do not expand research autonomy until this code is executed and reviewed.
+
+
+## 71. Claim-evidence artifact integrity gate (2026-12-06)
+
+- Added `src/lib/claimEvidenceIntegrity.ts` with a fail-closed validator that runs after claim assessments are generated and before the research artifact is rendered, serialized and signed.
+- Validator checks unique/non-empty claim IDs; exact claim ID/text binding on every evidence row; one-to-one coverage of retrieved primary-source URLs; duplicate and unknown source URLs; source-host consistency; anchor/context passage presence in retrieved source text; and finite overlap scores within 0..1.
+- Integrated the gate in `taskResearchAdapter.ts`. Any integrity error rejects artifact creation rather than signing or accepting a mismatched evidence payload.
+- Added five focused regression tests for valid bindings, claim ID/text substitution, unknown source URL, forged passage/host substitution, duplicate claim IDs, missing evidence, invalid overlap and duplicate retrieved URLs. Registered the suite in the package test command.
+- Source re-fetch confirmed the final whitespace and hostname normalization regular expressions, adapter fail-closed gate, test registration, and 5 test cases. This is source inspection only: no test runner, TypeScript compiler, live source retrieval or signing execution was available in this turn.
+- Latest PR #52 head: `75d1e37814ed9021cccf7a16666e2026f9c15753`. PR remains open and unmerged; no deployment or external action.
+- Important limitation: this validator checks internal consistency and exact text containment against the retrieved in-memory documents. It does not authenticate publishers, prove page ownership, prove semantic entailment, or establish that the retrieved page is truthful.
+- Next: get this focused suite and TypeScript check to execute in a functioning runner/Termux environment, then review any runtime failures before expanding research capability.
