@@ -1228,3 +1228,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - UI integration is source-complete but not runtime verified. The server endpoint still reflects the latest recorded Bitcoin verification/reconciliation state; it does not live re-query Blockstream. No periodic background refresh is implemented; fetches occur at authenticated workspace load and when transaction/approval collections change.
 - No Node tests, TypeScript check, build, SQL integration test, live DB/API request, Android build or device verification ran. No financial transactions, Profit Reserve credits, deployment or merge.
 - Next: add DB-backed integration tests for the new query (approval linkage, journal generation and reversal handling, malformed workspace JSON, duplicate ledger records and owner/tenant isolation); then run CI once hosted jobs expose actual steps. Do not enable Profit Reserve credits without a separately approved accounting policy.
+
+
+## 89. Add database integration coverage for verified realized revenue (2026-12-06)
+
+- Added opt-in PostgreSQL integration suite `src/db/realizedRevenue.integration.test.ts`, guarded by `JERRY_REALIZED_REVENUE_TEST_DATABASE=1`, a non-production environment check, and a disposable database-name guard (`SQL_DB_NAME` must contain `test` or `tenant`).
+- The fixture creates two isolated owners, an owner workspace containing transaction/approval records, normalized BTC ledger rows, and double-entry journal postings.
+- Assertions cover owner-approved settlement inclusion; pending owner approval exclusion; exact current journal-cycle/block-generation matching (a valid settlement with a journal posting for the wrong block is excluded); tenant isolation; and removal of realized revenue after a posted journal reversal.
+- Registered the integration suite in the standard `npm test` / `bun run test` script. It skips safely unless the explicit disposable-database opt-in is set.
+- Commits on PR #52: `085609c542a5a01e4d7e3a675b03679840d2d687` (initial integration suite), `5a948cf8fe2674dc263962277fa05030d56ea339` (test registration), `099a07c09595e46f81e01e7f226161ada9659c40` (stale journal generation regression).
+- This is test source only. The PostgreSQL suite has **not** been executed; no disposable DB credentials or runtime are available in this session. No Node test run, TypeScript check, build, SQL query, API request, or CI runner execution is claimed. The integration test must be run against a dedicated disposable PostgreSQL database before relying on it.
+- PR #52 remains open, draft and unmerged. No deployment, financial transaction, wallet credit or Profit Reserve allocation occurred.
+- Next: review the SQL integration fixture against the actual disposable database/migration schema, run the full Node/TypeScript/build suites when a runner starts, then add API-level response tests for the authenticated realized-revenue endpoint and malformed workspace/approval data.
