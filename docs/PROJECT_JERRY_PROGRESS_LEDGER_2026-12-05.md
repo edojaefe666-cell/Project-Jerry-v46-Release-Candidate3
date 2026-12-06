@@ -1430,3 +1430,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. The PostgreSQL integration test is opt-in (`JERRY_JOURNAL_TEST_DATABASE=1`) and was not executed. No Node tests, typecheck, build, database concurrency run, Android build or physical-device verification is claimed.
 - No Bitcoin transaction was broadcast, no wallet funds moved, and no deployment or PR merge occurred. PR #52 remains draft/open/unmerged.
 - Next: inspect the wallet outbox enqueue producer and reorg reversal lifecycle for atomicity between authoritative settlement updates, event creation and journal reversal; verify that stale or reordered reorg events cannot reverse a newer confirmation cycle.
+
+
+## 104. Prevent stale Bitcoin reorg cycles from reversing legacy journal entries (2026-12-06)
+
+- Reviewed the reorg reversal path in `src/db/walletJournal.ts`. Cycle-aware reversal first looks up the exact transaction/cycle/block journal entry, but if it was absent the code unconditionally fell back to the pre-cycle legacy key. A delayed reorg event from a later cycle could therefore find and reverse an older legacy entry even though its own generation did not match.
+- Added `canUseLegacyWalletJournalFallback` in `src/lib/walletJournalPolicy.ts`. Legacy fallback is now permitted only when the incoming snapshot itself has no positive cycle, block hash or verified block height. A generation-aware reorg cannot fall back to an identity-free legacy journal entry.
+- Integrated the guard into `ensureWalletTransactionJournaled` and added regression cases for cycle > 0, block-hash evidence, block-height evidence, invalid cycle and old-reorg/new-confirmation identity separation.
+- Commits: `7e20c09b7e756ef31e943560a78d1d5982af5214` (policy), `a730953ab8d9b22471a3c33964d1bd62fd299fee` (reversal guard), `4211b12736b190abd6b3d169d4b0a06d8f15168e` (tests).
+- Source inspection only. No unit tests, typecheck, build, PostgreSQL reorg integration, live Bitcoin query, Android build or device verification ran. Existing database reconciliation still needs a disposable PostgreSQL test that exercises old reorg delivery after a later confirmation.
+- No transaction was broadcast, no wallet funds moved, and no deployment or merge occurred. PR #52 remains draft/open/unmerged.
+- Next: inspect all producers that enqueue confirmation/reorg events to ensure authoritative transaction state mutation and outbox insertion are committed atomically, and stale event payloads are not generated from pre-update snapshots.
