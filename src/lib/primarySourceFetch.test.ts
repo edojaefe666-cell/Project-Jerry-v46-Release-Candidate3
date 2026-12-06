@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchPrimarySource, isPublicResolvedAddress, type PinnedSourceTransport } from './primarySourceFetch.ts';
+import { fetchPrimarySource, isPublicResolvedAddress, pinnedHttpsSourceTransport, type PinnedSourceTransport } from './primarySourceFetch.ts';
 
 const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
 const response = (status: number, body = '<html>Evidence document</html>', location: string | null = null) => ({
@@ -74,4 +74,17 @@ test('enforces returned body byte limit', async () => {
     url: 'https://example.org', resolve: publicDns, maxBytes: 1024,
     transport: async () => response(200, 'é'.repeat(600)),
   }), /size limit/);
+});
+
+test('pinned HTTPS transport rejects unsafe addresses and hostname mismatch before connecting', async () => {
+  await assert.rejects(() => pinnedHttpsSourceTransport({
+    url: 'https://example.org', hostname: 'example.org',
+    addresses: [{ address: '127.0.0.1', family: 4 }],
+    timeoutMs: 1000, maxBytes: 1024,
+  }), /unsafe DNS address/);
+  await assert.rejects(() => pinnedHttpsSourceTransport({
+    url: 'https://other.example', hostname: 'example.org',
+    addresses: [{ address: '93.184.216.34', family: 4 }],
+    timeoutMs: 1000, maxBytes: 1024,
+  }), /do not match/);
 });
