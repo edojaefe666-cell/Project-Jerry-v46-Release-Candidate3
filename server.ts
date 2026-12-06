@@ -815,7 +815,7 @@ async function startServer() {
   });
 
   app.post('/api/security/emergency-stop', requireAuth, async (req: AuthRequest, res) => {
-    const body = req.body as { action?: string; reason?: string; confirmation?: string; requestId?: string };
+    const body = req.body as { action?: string; reason?: string; confirmation?: string; requestId?: string; expectedEpoch?: number };
     const reason = String(body.reason ?? '').trim();
     const requestId = String(body.requestId ?? '').trim();
     if (body.action !== 'stop' && body.action !== 'resume') {
@@ -831,6 +831,10 @@ async function startServer() {
       return;
     }
     if (body.action === 'resume') {
+      if (!Number.isSafeInteger(body.expectedEpoch) || (body.expectedEpoch ?? 0) < 1) {
+        res.status(400).json({ error: 'A valid confirmed shared STOP epoch is required to resume.' });
+        return;
+      }
       if (process.env.JERRY_EMERGENCY_STOP === '1') {
         res.status(423).json({ error: 'The out-of-band JERRY_EMERGENCY_STOP switch is active and cannot be cleared through the application.' });
         return;
@@ -846,6 +850,7 @@ async function startServer() {
         action: body.action,
         actorUid: req.user!.uid,
         reason,
+        expectedEpoch: body.action === 'resume' ? body.expectedEpoch : undefined,
         beforeResumeCommit: body.action === 'resume'
           ? () => securityStore.setEmergencyStop(false, req.user!.uid, reason)
           : undefined,
@@ -868,7 +873,7 @@ async function startServer() {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Emergency-stop update failed.';
-      if (message.includes('already used with a different payload')) {
+      if (message.includes('already used with a different payload') || message.includes('RESUME rejected')) {
         res.status(409).json({ error: message });
         return;
       }
