@@ -139,6 +139,27 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   assert.equal(otherTenant.transactionCount, 0,
     'A different owner must not see another tenant settlement.');
 
+  // Corrupt JSON shapes must fail the read rather than silently treating
+  // malformed financial evidence as an empty or valid collection.
+  await saveWorkspaceForUser(uid, email, {
+    ...state,
+    transactions: { malformed: true },
+  } as unknown as typeof INITIAL_JERRY_STATE);
+  await assert.rejects(
+    getVerifiedRealizedRevenueForUser(uid, timestamp),
+    'Malformed transaction collection must make the endpoint's data read fail closed.',
+  );
+  await saveWorkspaceForUser(uid, email, state as typeof INITIAL_JERRY_STATE);
+  await saveWorkspaceForUser(uid, email, {
+    ...state,
+    approvals: { malformed: true },
+  } as unknown as typeof INITIAL_JERRY_STATE);
+  await assert.rejects(
+    getVerifiedRealizedRevenueForUser(uid, timestamp),
+    'Malformed approval collection must make the endpoint's data read fail closed.',
+  );
+  await saveWorkspaceForUser(uid, email, state as typeof INITIAL_JERRY_STATE);
+
   const original = await pool.query(
     `SELECT je.id::text
        FROM journal_entries je
