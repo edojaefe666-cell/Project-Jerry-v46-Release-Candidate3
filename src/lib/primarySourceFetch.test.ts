@@ -8,11 +8,12 @@ const response = (status: number, body = '<html>Evidence document</html>', locat
 });
 
 test('public address filter rejects private, loopback, link-local and special-use ranges', () => {
-  for (const address of ['10.0.0.1','127.0.0.1','169.254.169.254','172.16.0.1','192.168.1.1','100.64.0.1','198.18.0.1','224.0.0.1','::1','::ffff:127.0.0.1','fe80::1','fc00::1','2001:db8::1','2002::1']) {
+  for (const address of ['10.0.0.1','127.0.0.1','169.254.169.254','172.16.0.1','192.168.1.1','100.64.0.1','198.18.0.1','224.0.0.1','::1','::ffff:127.0.0.1','fe80::1','fc00::1','2001:db8::1','2001:20::1','2002::1','3fff::1']) {
     assert.equal(isPublicResolvedAddress(address), false, address);
   }
   assert.equal(isPublicResolvedAddress('93.184.216.34'), true);
   assert.equal(isPublicResolvedAddress('2606:4700:4700::1111'), true);
+  assert.equal(isPublicResolvedAddress('2001:4860:4860::8888'), true);
 });
 
 test('refuses unsafe URL schemes, credentials, nonstandard ports and IP literals', async () => {
