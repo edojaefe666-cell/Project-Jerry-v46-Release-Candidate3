@@ -175,6 +175,171 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       ));
     }
 
+    // Exercise the approval-decision security boundary over real HTTP, using
+    // the production proof middleware, PostgreSQL approval store and shared STOP lease.
+    const [{ createSharedApproval, decideSharedApproval }, { withSharedExecutionLease }] = await Promise.all([
+      import('./approvalStore.ts'),
+      import('./executionControl.ts'),
+    ]);
+    const initialControl = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
+    if (typeof initialControl.rows[0]?.stopped !== 'boolean') {
+      throw new Error('Shared execution control fixture is missing.');
+    }
+    const originalStopped = initialControl.rows[0].stopped as boolean;
+    const approval = await createSharedApproval({
+      action: 'high_impact_change',
+      summary: 'Device-bound approval HTTP integration test',
+      ownerUid: uid,
+    });
+    const approvalApp = express();
+    approvalApp.use(express.json({
+      verify: (req, _res, bytes) => {
+        (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(bytes);
+      },
+    }));
+    approvalApp.use((req, _res, next) => {
+      (req as typeof req & { user?: unknown }).user = { uid, email };
+      next();
+    });
+    approvalApp.post('/api/security/approvals/:id/decision', requireDeviceRequestProof, async (req, res) => {
+      const decision = (req.body as { decision?: string }).decision;
+      if (decision !== 'approved' && decision !== 'rejected') {
+        res.status(400).json({ error: 'Decision must be approved or rejected.' });
+        return;
+      }
+      try {
+        const decided = await withSharedExecutionLease(() =>
+          decideSharedApproval(req.params.id, decision, uid),
+        );
+        if (!decided) {
+          res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' });
+          return;
+        }
+        res.status(200).json({ approval: decided });
+      } catch (error) {
+        if (/emergency stop is engaged/i.test(error instanceof Error ? error.message : String(error))) {
+          res.status(423).json({ error: 'Jerry emergency stop is engaged. Approval was not changed.' });
+          return;
+        }
+        res.status(503).json({ error: 'Approval decision could not be committed safely.' });
+      }
+    });
+    const approvalServer = approvalApp.listen(0, '127.0.0.1');
+    try {
+      await new Promise<void>((resolve, reject) => {
+        approvalServer.once('listening', resolve);
+        approvalServer.once('error', reject);
+      });
+      const approvalAddress = approvalServer.address();
+      if (!approvalAddress || typeof approvalAddress === 'string') {
+        throw new Error('Approval integration server did not bind a TCP port.');
+      }
+      const approvalUrl = `http://127.0.0.1:${approvalAddress.port}/api/security/approvals/${approval.id}/decision`;
+      const signApprovalRequest = async (decision: 'approved' | 'rejected', nonce: string) => {
+        const signedBody = Buffer.from(JSON.stringify({ decision }), 'utf8');
+        const unsigned = {
+          ownerUid: uid,
+          deviceId: requestingDeviceId,
+          method: 'POST',
+          path: `/api/security/approvals/${approval.id}/decision`,
+          bodySha256: await sha256Hex(signedBody, webcrypto as unknown as Crypto),
+          timestamp: String(Date.now()),
+          nonce,
+        };
+        const signatureBytes = await webcrypto.subtle.sign(
+          { name: 'ECDSA', hash: 'SHA-256' }, signingPair.privateKey,
+          canonicalDeviceRequest(unsigned),
+        );
+        const header = Buffer.from(JSON.stringify({
+          ...unsigned, signature: Buffer.from(signatureBytes).toString('base64url'),
+        })).toString('base64url');
+        return fetch(approvalUrl, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-jerry-device-proof': header },
+          body: signedBody,
+        });
+      };
+      await pool.query(
+        "UPDATE jerry_execution_control SET stopped=false,epoch=epoch+1,reason='approval HTTP fixture enabled',updated_by='test-fixture',updated_at=now() WHERE id=1",
+      );
+      const accepted = await signApprovalRequest(
+        'approved', Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48),
+      );
+      assert.equal(accepted.status, 200,
+        'A valid owner-bound signature and exact raw JSON body must reach the approval decision handler.');
+      const decidedRow = await pool.query(
+        'SELECT status FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+        [approval.id, uid],
+      );
+      assert.equal(decidedRow.rows[0]?.status, 'approved');
+
+      // A proof replay is rejected before the approval handler can execute.
+      const replayBody = Buffer.from(JSON.stringify({ decision: 'rejected' }), 'utf8');
+      const replayUnsigned = {
+        ownerUid: uid, deviceId: requestingDeviceId, method: 'POST',
+        path: `/api/security/approvals/${approval.id}/decision`,
+        bodySha256: await sha256Hex(replayBody, webcrypto as unknown as Crypto),
+        timestamp: String(Date.now()),
+        nonce: Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48),
+      };
+      const replaySignature = await webcrypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' }, signingPair.privateKey,
+        canonicalDeviceRequest(replayUnsigned),
+      );
+      const replayHeader = Buffer.from(JSON.stringify({
+        ...replayUnsigned, signature: Buffer.from(replaySignature).toString('base64url'),
+      })).toString('base64url');
+      const firstReplayAttempt = await fetch(approvalUrl, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': replayHeader }, body: replayBody,
+      });
+      const duplicateReplayAttempt = await fetch(approvalUrl, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': replayHeader }, body: replayBody,
+      });
+      assert.deepEqual([firstReplayAttempt.status, duplicateReplayAttempt.status].sort(), [200, 409]);
+
+      const stopApproval = await createSharedApproval({
+        action: 'high_impact_change', summary: 'STOP must block approval decision', ownerUid: uid,
+      });
+      const stopBody = Buffer.from(JSON.stringify({ decision: 'approved' }), 'utf8');
+      const stopUnsigned = {
+        ownerUid: uid, deviceId: requestingDeviceId, method: 'POST',
+        path: `/api/security/approvals/${stopApproval.id}/decision`,
+        bodySha256: await sha256Hex(stopBody, webcrypto as unknown as Crypto),
+        timestamp: String(Date.now()),
+        nonce: Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48),
+      };
+      const stopSignature = await webcrypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' }, signingPair.privateKey,
+        canonicalDeviceRequest(stopUnsigned),
+      );
+      const stopHeader = Buffer.from(JSON.stringify({
+        ...stopUnsigned, signature: Buffer.from(stopSignature).toString('base64url'),
+      })).toString('base64url');
+      await pool.query(
+        "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='approval HTTP STOP fixture',updated_by='test-fixture',updated_at=now() WHERE id=1",
+      );
+      const blocked = await fetch(
+        `http://127.0.0.1:${approvalAddress.port}/api/security/approvals/${stopApproval.id}/decision`,
+        { method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': stopHeader }, body: stopBody },
+      );
+      assert.equal(blocked.status, 423, 'The shared STOP lease must block an otherwise valid signed approval.');
+      const stopRow = await pool.query(
+        'SELECT status FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+        [stopApproval.id, uid],
+      );
+      assert.equal(stopRow.rows[0]?.status, 'pending', 'STOP must leave the owner approval unresolved.');
+    } finally {
+      await pool.query(
+        "UPDATE jerry_execution_control SET stopped=$1,epoch=epoch+1,reason='approval HTTP fixture restored',updated_by='test-fixture',updated_at=now() WHERE id=1",
+        [originalStopped],
+      ).catch(() => undefined);
+      await new Promise<void>((resolve, reject) =>
+        approvalServer.close((error) => error ? reject(error) : resolve()),
+      );
+      await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [uid]).catch(() => undefined);
+      await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [uid]).catch(() => undefined);
+    }
+
     const raceNonce = Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48);
     const [raceConsume, revoke] = await Promise.all([
       consumeDeviceRequestNonceForUser(uid, email, targetDeviceId, raceNonce, expiresAt),
