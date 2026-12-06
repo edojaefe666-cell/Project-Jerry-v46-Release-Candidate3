@@ -431,22 +431,29 @@ async function startServer() {
           contentType,
           expiresInSeconds: 120,
         });
-        const uploaded = await fetch(signed.url, {
+        const dispatched = await dispatchWithSharedExecutionLease(() => fetch(signed.url, {
           method: 'PUT',
           headers: signed.headers,
           body: new Uint8Array(req.body),
           signal: AbortSignal.timeout(20_000),
-        });
+        }));
+        const uploaded = await dispatched.completion;
         if (!uploaded.ok) {
           res.status(502).json({ error: 'Private file storage rejected the upload.' });
           return;
         }
+        // Record the object key before the epoch check so the existing catch
+        // path can compensate with a DELETE if STOP wins after upload dispatch.
         uploadedObjectKey = objectKey;
-        const metadata = await recordStorageObjectForUser(
+        if (!(await dispatched.isCurrent())) {
+          throw new Error('Jerry emergency stop changed during private upload; uploaded object will be removed.');
+        }
+        const metadata = await withSharedExecutionLease(() => recordStorageObjectForUser(
           req.user!.uid,
           req.user!.email ?? 'owner@jerry.local',
           { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
-        );
+        ));
+        uploadedObjectKey = null;
         res.status(201).json({ ...metadata, stored: true });
       } catch {
         if (uploadedObjectKey) {
