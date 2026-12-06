@@ -49,6 +49,7 @@ import com.projectjerry.android.security.EmergencyStopRetryPolicy
 import com.projectjerry.android.security.EmergencyStopResumePolicy
 import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
 import com.projectjerry.android.security.confirmsEmergencyStopServerState
+import com.projectjerry.android.security.confirmsEmergencyStopServerEpoch
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URL
@@ -739,7 +740,11 @@ class MainActivity : AppCompatActivity() {
             val sharedEpoch = EmergencyStopResumePolicy.parsePositiveServerEpoch(
                 if (shared.has("epoch")) shared.opt("epoch") else null
             )
-            val confirmed = confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
+            val expectedResumeEpoch = if (action == "resume") {
+                stopSyncPreferences.getLong("resume_expected_epoch", -1L)
+            } else null
+            val confirmed = confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked) &&
+                confirmsEmergencyStopServerEpoch(action, sharedEpoch, expectedResumeEpoch)
             if (action == "stop" && confirmed) {
                 val responseEpoch = sharedEpoch ?: return false
                 val epochSaved = synchronized(stopSyncPreferences) {
