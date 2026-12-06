@@ -28,6 +28,14 @@ class EmergencyStopResumePolicyTest {
     }
 
     @Test
+    fun resumeConfirmationCapturesOnlyValidServerStopEpoch() {
+        assertTrue(EmergencyStopResumePolicy.captureConfirmedResumeEpoch(12L) == 12L)
+        assertTrue(EmergencyStopResumePolicy.captureConfirmedResumeEpoch(-1L) == null)
+        assertTrue(EmergencyStopResumePolicy.captureConfirmedResumeEpoch(0L) == null)
+        assertTrue(EmergencyStopResumePolicy.captureConfirmedResumeEpoch(Long.MAX_VALUE) == null)
+    }
+
+    @Test
     fun interruptedResumeQueuesSharedStopUnlessOneIsAlreadyPending() {
         assertTrue(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(true, false))
         assertFalse(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(true, true))
