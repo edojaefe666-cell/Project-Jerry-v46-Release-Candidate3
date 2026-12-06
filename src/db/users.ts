@@ -476,6 +476,49 @@ export async function completeTaskExecution(
   });
 }
 
+export async function interruptTaskExecution(
+  uid: string,
+  email: string,
+  executionId: string,
+  reason = 'Execution did not complete; manual reconciliation is required before retry.',
+): Promise<{ interrupted: boolean; state: JerryState }> {
+  const safeReason = typeof reason === 'string'
+    ? reason.replace(/[\\r\\n\\t]+/g, ' ').trim().slice(0, 240)
+    : 'Execution did not complete; manual reconciliation is required before retry.';
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
+    const userRows = await tx.insert(users).values({ uid, email })
+      .onConflictDoUpdate({ target: users.uid, set: { email } }).returning();
+    const user = userRows[0];
+    const executionRows = await tx.select().from(taskExecutions)
+      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.executionId} = ${executionId}`).limit(1);
+    const execution = executionRows[0];
+    const workspaceRows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
+    const current = workspaceRows[0]?.stateJson as JerryState | undefined;
+    if (!current) throw new Error('Workspace does not exist.');
+    if (!execution || execution.status !== 'running') return { interrupted: false, state: current };
+    const now = new Date();
+    const checkpoint = `Execution ${executionId} interrupted: ${safeReason || 'manual reconciliation required'}`;
+    const next: JerryState = {
+      ...current,
+      tasks: current.tasks.map((task) => task.id === execution.taskId && task.status === 'running' ? {
+        ...task,
+        status: 'interrupted',
+        lastCheckpoint: checkpoint,
+        updatedAt: now.toISOString(),
+      } : task),
+    };
+    await tx.update(taskExecutions).set({
+      status: 'interrupted',
+      checkpoint,
+      updatedAt: now,
+    }).where(eq(taskExecutions.id, execution.id));
+    await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
+      .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
+    return { interrupted: true, state: next };
+  });
+}
+
 export async function recoverStaleTaskExecutions(
   uid: string,
   email: string,
