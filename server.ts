@@ -455,7 +455,7 @@ async function startServer() {
         ));
         uploadedObjectKey = null;
         res.status(201).json({ ...metadata, stored: true });
-      } catch {
+      } catch (error) {
         if (uploadedObjectKey) {
           try {
             const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: uploadedObjectKey, expiresInSeconds: 120 });
@@ -464,7 +464,12 @@ async function startServer() {
             // Do not expose signed URLs or storage credentials in client errors.
           }
         }
-        res.status(503).json({ error: 'Private file storage is unavailable; the upload was not confirmed.' });
+        const stopped = error instanceof Error && /emergency stop changed during private upload/i.test(error.message);
+        res.status(stopped ? 423 : 503).json({
+          error: stopped
+            ? 'Jerry emergency stop changed during private upload; the object was not registered and cleanup was attempted.'
+            : 'Private file storage is unavailable; the upload was not confirmed.',
+        });
       }
     },
   );
