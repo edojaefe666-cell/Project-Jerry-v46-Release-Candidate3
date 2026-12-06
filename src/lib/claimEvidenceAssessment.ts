@@ -134,7 +134,8 @@ export function extractClaimCandidates(sources: readonly { url: string; content:
 /** Context-window lexical triage only. It does not determine semantic entailment, truth, or falsity. */
 export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], documents: readonly ClaimEvidenceDocument[]): StructuredClaimAssessment[] {
   return claims.map((claim): StructuredClaimAssessment => {
-    // Match the exact claim sentence; context is retained for human review, not allowed to inflate the score.\n    const claimTerms = terms(claim.text);
+    // Match the exact claim sentence; context is retained for human review, not allowed to inflate the score.
+    const claimTerms = terms(claim.text);
     const evidence: ClaimEvidenceMatch[] = documents.map((document) => {
       const passages = sentenceList(document.text);
       if (claimTerms.size < 5 || passages.length === 0) return {
