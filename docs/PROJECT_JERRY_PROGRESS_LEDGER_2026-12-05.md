@@ -2079,3 +2079,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] The public key is loaded before the nonce transaction; the transaction rechecks and row-locks active device status before consuming. This protects the pilot against revocation before nonce consumption. Since the pilot handler is read-only, no operation is held under the row lock after consumption; future mutating endpoints need an execution/authorization lease spanning the protected operation or an equivalent final revocation check.
 - [!] No database migration applied, TypeScript tests, lint, build, CI job steps, emulator, APK or physical-device verification performed. Termux Bun remains unavailable; prior GitHub Actions runner provisioning issue remains unresolved.
 - [x] PR #52 remains open/draft/unmerged; no deployment or production action performed.
+
+
+## 15. Implementation update — 2026-12-06 (Milestone 154, Android native device-request signing bridge)
+
+- [x] Extended `DeviceSigningKeyStore` with `signDeviceSessionCheck(ownerUid, deviceId)`. It generates a fresh 32-byte cryptographic nonce and millisecond timestamp, fixes method to `GET`, path to `/api/security/device-session-check`, and body digest to SHA-256 of the empty body, then signs the exact newline-delimited `jerry-device-request-v1` canonical payload using the existing non-exportable P-256 Android Keystore key.
+- [x] Native method emits the signed proof and URL-safe base64 proof header expected by the server middleware. Corrected the canonical delimiter to actual newline characters (not literal backslash+n).
+- [x] Added trusted-origin/main-frame WebMessage command `signDeviceSessionCheck`; native host checks the emergency-stop execution gate before signing and again before returning the proof to WebView. It only signs the fixed read-only endpoint; JavaScript cannot choose arbitrary method/path/body for this bridge operation.
+- [x] Added TypeScript bridge helper `signNativeDeviceSessionCheck` and connected Device Management's “Verify this device session” action to the protected API endpoint. The normal API client supplies the Firebase bearer token; the new header carries the device proof.
+- [x] Added Android instrumentation test covering the exact fixed route, empty-body digest shape, timestamp/nonce fields, base64url header encoding, and ECDSA signature verification against the registered public JWK.
+- [!] Android instrumentation test, Kotlin compilation, APK build, TypeScript lint/tests and backend integration have not been run. No emulator or physical phone verification. The previously observed CI jobs failed before steps started; no fresh successful runner evidence.
+- [!] This bridge is limited to the read-only session-check pilot. It does not yet sign arbitrary API requests and does not retrofit device-bound authorization onto other endpoints. The owner device must already be enrolled and active; the configured HTTPS backend and migration 0022 must be deployed/applied before a live check can succeed.
+- [x] PR #52 remains open/draft/unmerged. No merge, deployment, external account changes, or destructive actions performed.
