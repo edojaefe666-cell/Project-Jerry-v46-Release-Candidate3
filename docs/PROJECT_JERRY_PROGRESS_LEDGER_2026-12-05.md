@@ -1980,3 +1980,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Added controller regression tests proving atomic RESUME persistence failure transitions to LOCKED while the stored STOP remains engaged, and zero/exhausted expected local sequences are rejected without changing STOP state.
 - Commit on `feature/android-independent-emergency-stop`: `1a7631c6eb0f8bc3d09a846940d9a7a2e0e43db0`.
 - Source/test authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 145 — reject release at exhausted local STOP generation (2026-12-06)
+
+- Reviewed both native controller release APIs. `releaseIfSequence` already rejected `Long.MAX_VALUE`, but the general owner-confirmed `release()` path reached `releaseLocked()` and could persist RUNNING with the exhausted generation unchanged. That created inconsistent release semantics and removed the local STOP latch without a fresh generation.
+- `releaseLocked()` now rejects an exhausted sequence before timestamp or persistence work. The controller therefore remains STOPPED and the existing durable STOP record remains engaged. Added a regression test initializing an exhausted persisted STOP and proving the general owner release throws while preserving STOPPED/sequence/record.
+- Commits on `feature/android-independent-emergency-stop`: `a3283ec415c1930b6f976b4219581d4413c76323` (controller guard), `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45` (regression test).
+- Source/test authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
