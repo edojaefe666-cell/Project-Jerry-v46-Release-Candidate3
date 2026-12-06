@@ -212,3 +212,25 @@ test('PostgreSQL concurrent distinct STOP and stale RESUME cannot finish running
     await pool.end();
   }
 });
+
+test('a newer STOP invalidates a waiting RESUME even while the latch remains stopped', async () => {
+  const db = fakeDatabase();
+  const connect = async () => db.client as unknown as PoolClient;
+  const firstStop = await applyEmergencyStopRequest({
+    requestId: 'native-stop-stale-epoch-01', action: 'stop', actorUid: 'owner-a',
+    reason: 'Owner emergency stop',
+  }, connect);
+  const newerStop = await applyEmergencyStopRequest({
+    requestId: 'native-stop-stale-epoch-02', action: 'stop', actorUid: 'owner-a',
+    reason: 'Owner emergency stop reaffirmed',
+  }, connect);
+  let callbacks = 0;
+  await assert.rejects(applyEmergencyStopRequest({
+    requestId: 'native-resume-stale-epoch-01', action: 'resume', actorUid: 'owner-a',
+    reason: 'Owner approved resume', expectedEpoch: firstStop.control.epoch,
+    beforeResumeCommit: () => { callbacks += 1; },
+  }, connect), /STOP epoch is stale/);
+  assert.equal(newerStop.control.stopped, true);
+  assert.equal(db.state().stopped, true);
+  assert.equal(callbacks, 0);
+});
