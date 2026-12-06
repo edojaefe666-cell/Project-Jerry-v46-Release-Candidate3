@@ -1932,3 +1932,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - STOPPED UI now explicitly shows `RESUME PENDING • STOPPED` while server confirmation is in progress. Repeated taps show a keep-stopped explanation and do not create another request. Jerry remains stopped until the original server response is validated and local recovery completes.
 - Commit on `feature/android-independent-emergency-stop`: `fb6000c0512e22af8b1f70d298344c4aa7392697` — prevent duplicate owner resume while confirmation pending.
 - PR #52 remains draft/open/unmerged. Source-only UI/lifecycle change; no Kotlin compile, tests, Gradle, APK, emulator/physical-device test, backend request, deployment or merge.
+
+
+## Milestone 139 — bind backend acknowledgements to the native request ID (2026-12-06)
+
+- Response-validation audit found native code validated HTTP status, shared STOP state and epoch, but did not compare the backend's echoed `requestId` with the exact UUID submitted by this Activity. A mismatched/stale response could otherwise be considered for local state transition if its other fields happened to match.
+- Added `matchesEmergencyStopRequestId` and integrated it before parsing/accepting shared control state. Missing, malformed or different IDs fail closed for both STOP and RESUME.
+- Added JVM policy tests for exact match, missing ID, mismatched ID and invalid submitted ID.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `7486892af237e136e1c5297d2a92ea73a13abae7` — require exact native request ID in stop acknowledgements
+  - `f44223de796f32ca76a943007c809119074dade6` — add response request-ID regression tests
+  - `6af0da9c9190282764523ca9dd9f937989940244` — reject mismatched acknowledgement IDs in MainActivity
+- Source/tests authored only. No Kotlin/JVM/Gradle tests, compile, APK, emulator/device verification, live backend request, deployment or merge performed.
