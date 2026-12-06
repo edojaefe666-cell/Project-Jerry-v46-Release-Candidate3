@@ -36,3 +36,17 @@ internal fun confirmsEmergencyStopServerEpoch(
 /** A response may acknowledge only the exact native request that was submitted. */
 internal fun matchesEmergencyStopRequestId(requestId: String, responseRequestId: String?): Boolean =
     requestId.matches(Regex("[A-Za-z0-9_-]{8,128}")) && responseRequestId == requestId
+
+
+/** A follow-up GET must still report the exact RESUME generation as running. */
+internal fun confirmsEmergencyStopResumeReadback(
+    httpStatus: Int,
+    sharedStopped: Boolean?,
+    executionBlocked: Boolean?,
+    currentEpoch: Long?,
+    expectedResumeEpoch: Long?,
+): Boolean =
+    confirmsEmergencyStopServerState("resume", httpStatus, sharedStopped, executionBlocked) &&
+        expectedResumeEpoch != null &&
+        expectedResumeEpoch in 1 until Long.MAX_VALUE - 1L &&
+        currentEpoch == expectedResumeEpoch + 1L
