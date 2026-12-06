@@ -48,7 +48,7 @@ export function extractPrimaryText(
   }
   const limit = Math.min(40_000, Math.max(1_000, Math.floor(maxCharacters)));
   let title: string | null = null;
-  const titleMatch = html.match(/<title\b[^>]*>([\\s\\S]*?)<\\/title\\s*>/i);
+  const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
   if (titleMatch) title = cleanText(titleMatch[1]).slice(0, 300) || null;
   let description: string | null = null;
   for (const match of html.matchAll(/<meta\b[^>]*>/gi)) {
@@ -74,9 +74,9 @@ export function extractPrimaryText(
   }
   const withoutHidden = html
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, ' ')
-    .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\\b[^>]*\\/?>/gi, ' ')
-    .replace(/<(br|p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\\b[^>]*>/gi, '\\n')
+    .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<(script|style|noscript|template|svg|canvas|iframe|object|form|nav|footer|header)\b[^>]*\/?>/gi, ' ')
+    .replace(/<(br|p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\b[^>]*>/gi, '\n')
     .replace(/<\\/(p|div|section|article|main|h[1-6]|li|tr|blockquote|pre)\\s*>/gi, '\\n');
   const text = cleanText(withoutHidden).slice(0, limit);
   return {
