@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const enabled = process.env.JERRY_DEVICE_NONCE_TEST_DATABASE === '1';
 const databaseName = process.env.SQL_DB_NAME ?? '';
@@ -56,6 +60,37 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
        JSON.stringify({ kty:'EC',crv:'P-256',x:'A'.repeat(43),y:'B'.repeat(43) }),
        targetRegistrationId, targetDeviceId],
     );
+
+    // Launch separate Node processes. Each process imports its own module graph
+    // and creates its own pg Pool; no in-memory lock or shared JS state is shared.
+    const crossProcessNonce = Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48);
+    const childCode = [
+      "import { consumeDeviceRequestNonceForUser } from './src/db/deviceRequestNonceStore.ts';",
+      "import { createPool } from './src/db/index.ts';",
+      "try {",
+      "  const result = await consumeDeviceRequestNonceForUser(" +
+        JSON.stringify(uid) + "," + JSON.stringify(email) + "," +
+        JSON.stringify(targetDeviceId) + "," + JSON.stringify(crossProcessNonce) +
+        ",new Date(" + JSON.stringify(expiresAt.toISOString()) + "));",
+      "  process.stdout.write(result);",
+      "} finally { await createPool().end(); }",
+    ].join("\\n");
+    const childEnv = {
+      ...process.env,
+      NODE_ENV: 'test',
+      JERRY_DEVICE_NONCE_TEST_DATABASE: '1',
+      DATABASE_URL: '',
+    };
+    // createPool treats an empty DATABASE_URL as unset after trim().
+    const childRuns = await Promise.all([
+      execFileAsync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childCode],
+        { cwd: process.cwd(), env: childEnv, timeout: 30_000, maxBuffer: 1024 * 1024 }),
+      execFileAsync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childCode],
+        { cwd: process.cwd(), env: childEnv, timeout: 30_000, maxBuffer: 1024 * 1024 }),
+    ]);
+    const crossProcessResults = childRuns.map((run) => run.stdout.trim()).sort();
+    assert.deepEqual(crossProcessResults, ['consumed', 'replayed'],
+      'Independent Node processes and PostgreSQL pools must serialize the same nonce.');
 
     const replayResults = await Promise.all([
       consumeDeviceRequestNonceForUser(uid, email, targetDeviceId, nonce, expiresAt),
