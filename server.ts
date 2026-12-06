@@ -61,7 +61,8 @@ import {
   saveWorkspaceForUser,
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
-    recoverAllStaleTaskExecutions,\n    recoverStaleTaskExecutions,
+    recoverAllStaleTaskExecutions,
+    recoverStaleTaskExecutions,
   startTaskExecution,
   completeTaskExecution,
   interruptTaskExecution,
@@ -2926,6 +2927,7 @@ async function startServer() {
         }
         await completeTaskExecution(uid, email, started.executionId, {
           deliverableOutput: result.deliverableOutput,
+          artifactPayload: result.artifactPayload,
           projectedRevenueUsd: 0,
           evidence: result.evidence,
         });
