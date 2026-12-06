@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { executeResearchTask, RESEARCH_ADAPTER_ID } from './taskResearchAdapter.ts';
+import { verifyTaskExecutionEvidence } from './taskExecutionEvidence.ts';
+
+const secret = 'test-only-research-adapter-secret-with-more-than-32-characters';
+const task = { id: 'task-1', title: 'Compare renewable energy markets', description: 'Find recent market trends and source links.', category: 'research' as const };
+const sources = [{
+  title: 'Primary market report', url: 'https://example.org/report', publishedDate: '2026-01-01T00:00:00.000Z',
+  content: 'The provider returned this source summary; verify it at the original source.',
+}];
+
+test('research adapter creates a bounded source-linked artifact and signed receipt', async () => {
+  const result = await executeResearchTask({
+    executionId: 'exec-research-001', task, startedAt: '2026-12-06T00:00:00.000Z',
+    tavilyApiKey: 'test-key', evidenceSecret: secret,
+    search: async (options) => ({ query: options.query, sources }),
+  });
+  assert.equal(result.sourceCount, 1);
+  assert.match(result.deliverableOutput, /https:\/\/example\.org\/report/);
+  assert.match(result.deliverableOutput, /not independently verified facts/);
+  assert.equal(result.projectedRevenueUsd, 0);
+  assert.equal(verifyTaskExecutionEvidence(result.evidence, 'exec-research-001', result.deliverableOutput, secret, [RESEARCH_ADAPTER_ID]), true);
+});
+
+test('research adapter refuses non-research task categories', async () => {
+  await assert.rejects(() => executeResearchTask({
+    executionId: 'exec-2', task: { ...task, category: 'financial' }, startedAt: '2026-12-06T00:00:00.000Z',
+    tavilyApiKey: 'key', evidenceSecret: secret, search: async () => ({ query: '', sources }),
+  }), /research tasks only/);
+});
+
+test('research adapter refuses empty source results and cancellation', async () => {
+  await assert.rejects(() => executeResearchTask({
+    executionId: 'exec-3', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
+    evidenceSecret: secret, search: async () => ({ query: 'x', sources: [] }),
+  }), /no usable sources/);
+  const controller = new AbortController(); controller.abort();
+  await assert.rejects(() => executeResearchTask({
+    executionId: 'exec-4', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
+    evidenceSecret: secret, signal: controller.signal,
+    search: async () => ({ query: 'x', sources }),
+  }), /cancelled/);
+});
