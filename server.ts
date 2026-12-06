@@ -1668,7 +1668,15 @@ async function startServer() {
         return;
       }
       await withSharedExecutionLease(async () => {
-      const next = await updateWorkspaceForUserAtomic(uid, email, (state) => ({
+      const next = await updateWorkspaceForUserAtomic(uid, email, (state) => {
+        const latestAsset = state.walletAssets.find((asset) => asset.id === assetId);
+        if (!latestAsset || latestAsset.symbol !== 'BTC') {
+          throw new Error('Bitcoin wallet asset changed during synchronization; refresh and retry.');
+        }
+        if (!body.address?.trim() && latestAsset.address !== existing.address) {
+          throw new Error('Bitcoin wallet address changed during synchronization; refresh and retry.');
+        }
+        return ({
         ...state,
         lastWalletSyncAt: fetchedAt,
         externalWallets: state.externalWallets.map((wallet) =>
@@ -1694,7 +1702,8 @@ async function startServer() {
           priceSource: priceResp.ok ? 'Coinbase Live Spot API' : (asset.priceSource ?? 'Cached Market Snapshot'),
           lastSyncedAt: fetchedAt,
         }),
-      }));
+      });
+      });
       const authoritativeBtcSatoshis = await getAuthoritativeWalletBtcSatoshis(uid);
       const authoritativeBtc = Number(authoritativeBtcSatoshis) / 100_000_000;
       const authoritativeState = {
