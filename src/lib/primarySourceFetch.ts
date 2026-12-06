@@ -33,6 +33,7 @@ export interface PrimarySourceDocument {
   body: string;
   fetchedAt: string;
   redirects: number;
+  redirectChain: string[];
 }
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -185,7 +186,9 @@ export async function fetchPrimarySource(options: PrimarySourceFetchOptions): Pr
   const timer = setTimeout(() => controller.abort(new Error('Primary source fetch timed out.')), timeoutMs);
   try {
     let current = validateSourceUrl(options.url);
+    const redirectChain: string[] = [];
     for (let redirectCount = 0; ; redirectCount++) {
+      redirectChain.push(current.toString());
       if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Primary source fetch cancelled.');
       const hostname = current.hostname.toLowerCase().replace(/^\[|\]$/g, '');
       const addresses = await resolvePublic(hostname, resolver);
@@ -208,7 +211,7 @@ export async function fetchPrimarySource(options: PrimarySourceFetchOptions): Pr
       if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Primary source fetch cancelled.');
       return {
         finalUrl: current.toString(), status: response.status, contentType,
-        body: response.body, fetchedAt: new Date().toISOString(), redirects: redirectCount,
+        body: response.body, fetchedAt: new Date().toISOString(), redirects: redirectCount, redirectChain,
       };
     }
   } finally {
