@@ -2849,6 +2849,10 @@ async function startServer() {
     const email = req.user!.email ?? 'owner@jerry.workspace';
     let admittedExecutionId: string | undefined;
     try {
+      // A prior server process may have died after durable admission. Reconcile
+      // only executions older than the stale threshold before attempting a
+      // new idempotency key; recent in-flight work remains protected.
+      const recovered = await withSharedExecutionLease(() => recoverStaleTaskExecutions(uid, email));
       const started = await withSharedExecutionLease(() => startTaskExecution(
         uid, email, body.taskId as string, body.idempotencyKey as string,
         typeof body.approvalId === 'string' ? body.approvalId : undefined,
@@ -2858,6 +2862,7 @@ async function startServer() {
       if (started.replayed) {
         res.status(started.status === 'completed' ? 200 : 409).json({
           status: started.status, executionId: started.executionId, replayed: true,
+          recoveredStaleExecutions: recovered.recoveredCount,
           message: 'An existing execution was found; no second adapter dispatch was started.',
         });
         return;
