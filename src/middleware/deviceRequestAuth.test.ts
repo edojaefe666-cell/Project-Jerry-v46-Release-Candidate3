@@ -125,10 +125,13 @@ test('requires a verified Firebase owner identity', async () => {
 test('allows only the fixed session-check, signed JSON probe and UUID revocation routes', () => {
   assert.equal(isAllowedDeviceProofRequest('GET', '/api/security/device-session-check'), true);
   assert.equal(isAllowedDeviceProofRequest('POST', '/api/security/device-request-body-check'), true);
+  assert.equal(isAllowedDeviceProofRequest('POST', '/api/security/approvals/123e4567-e89b-42d3-a456-426614174000/decision'), true);
   assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/devices/123e4567-e89b-42d3-a456-426614174000/revoke'), true);
   assert.equal(isAllowedDeviceProofRequest('GET', '/api/security/device-session-check?x=1'), false);
   assert.equal(isAllowedDeviceProofRequest('POST', '/api/devices/123e4567-e89b-42d3-a456-426614174000/revoke'), false);
   assert.equal(isAllowedDeviceProofRequest('POST', '/api/security/device-request-body-check?x=1'), false);
+  assert.equal(isAllowedDeviceProofRequest('POST', '/api/security/approvals/not-a-uuid/decision'), false);
+  assert.equal(isAllowedDeviceProofRequest('GET', '/api/security/approvals/123e4567-e89b-42d3-a456-426614174000/decision'), false);
   assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/devices/not-a-uuid/revoke'), false);
   assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/storage/files/123e4567-e89b-42d3-a456-426614174000'), false);
 });
