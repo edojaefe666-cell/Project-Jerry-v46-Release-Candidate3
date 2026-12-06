@@ -1744,10 +1744,14 @@ async function startServer() {
         return;
       }
       let price = existing.usdPrice;
+      let priceRefreshed = false;
       if (priceResp.ok) {
-        const json = (await priceResp.json()) as { data?: { amount?: string } };
-        const parsed = Number(json.data?.amount);
-        if (Number.isFinite(parsed) && parsed > 0) price = parsed;
+        const json = await priceResp.json() as { data?: { base?: string; currency?: string; amount?: string } };
+        const quote = createBtcUsdValuation(1, json, fetchedAt);
+        if (quote) {
+          price = quote.btcUsdSpot;
+          priceRefreshed = true;
+        }
       }
       let liveBalance: number | null = null;
       let verified = false;
@@ -1796,7 +1800,8 @@ async function startServer() {
           // workspace/client snapshot or an arbitrary address sync.
           balance: asset.balance,
           usdPrice: price,
-          priceSource: priceResp.ok ? 'Coinbase Live Spot API' : (asset.priceSource ?? 'Cached Market Snapshot'),
+          priceSource: priceRefreshed ? 'Coinbase Live Spot API' : (asset.priceSource ?? 'Unverified stored price'),
+          priceUpdatedAt: priceRefreshed ? fetchedAt : asset.priceUpdatedAt,
           lastSyncedAt: fetchedAt,
         }),
       });
@@ -1813,8 +1818,9 @@ async function startServer() {
       };
       res.json({
         state: authoritativeState,
-        prices: { BTC: price },
-        priceSource: priceResp.ok ? 'Coinbase Live Spot API' : 'Cached Market Snapshot',
+        prices: { BTC: priceRefreshed ? price : null },
+        priceSource: priceRefreshed ? 'Coinbase Live Spot API' : (existing.priceSource ?? 'Unverified stored price'),
+        priceUpdatedAt: priceRefreshed ? fetchedAt : (existing.priceUpdatedAt ?? null),
         fetchedAt,
         onChainBalances: assetId ? { [assetId]: { onChainBalance: liveBalance, rpcSource: 'Blockstream Bitcoin API', verified } } : {},
       });
