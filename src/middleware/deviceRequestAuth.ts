@@ -4,9 +4,14 @@ import { consumeDeviceRequestNonceForUser, getActiveDeviceSigningKeyForUser } fr
 import { sha256Hex, verifyDeviceRequestProof, type DeviceRequestProof } from '../lib/deviceRequestProof.ts';
 
 export function isAllowedDeviceProofRequest(method: string, path: string): boolean {
+  const segments = path.split('/');
+  const revokePath = segments.length === 5 &&
+    segments[1] === 'api' && segments[2] === 'devices' &&
+    segments[4] === 'revoke' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segments[3]);
   return (method === 'GET' && path === '/api/security/device-session-check') ||
     (method === 'POST' && path === '/api/security/device-request-body-check') ||
-    (method === 'DELETE' && /^\\/api\\/devices\\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\/revoke$/i.test(path));
+    (method === 'DELETE' && revokePath);
 }
 
 function decodeProofHeader(value: string): DeviceRequestProof | null {
