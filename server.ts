@@ -30,7 +30,7 @@ import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts
 import { applyEmergencyStopRequest } from './src/db/emergencyStopRequestStore.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
-import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, updateSharedExecutionControlIdempotently, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { getNextWalletJournalCycle } from './src/lib/walletTransactionGenerationPolicy.ts';
 import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
