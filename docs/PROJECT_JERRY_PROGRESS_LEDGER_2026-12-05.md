@@ -1393,3 +1393,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source review only. No Node tests, typecheck, PostgreSQL concurrency integration, build, Android build or device test has run for these commits.
 - PR #52 remains open/draft/unmerged. No deployment or server execution-state change.
 - Next: inspect other long-running routes for the same persist-then-release-then-publish pattern and apply the same lease boundary only where response publication represents a protected execution result.
+
+
+### Milestone 101 CI follow-up
+- PR #52 workflows were created for the updated head but both failed before exposing job steps:
+  - Android run `47635980926`, job `146039158531`: `steps: null`.
+  - Jerry CI run `47635980921`, job `146039161039`: `steps: null`.
+- No workflow command, build, unit test, lint, PostgreSQL test or emulator result is available from these runs. Treat them as runner/job provisioning failures of unknown cause, not code test failures and not passing verification.
+- PR #52 remains open, draft, unmerged and mergeable.
