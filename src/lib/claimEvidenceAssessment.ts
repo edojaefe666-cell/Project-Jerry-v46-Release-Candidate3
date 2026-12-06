@@ -107,8 +107,8 @@ function attributionCue(value: string): string | null {
 function reportingYears(value: string): string[] {
   return [...dateYears(value)].sort();
 }
+function attributionKind(value: string): string | null {
   return value.match(/\b(according to|said|stated|reported|alleged|claimed|estimated|projected|announced|found by|concluded by)\b/i)?.[1]?.toLowerCase() ?? null;
-  return value.match(/\\b(according to|said|stated|reported|alleged|claimed|estimated|projected|announced|found by|concluded by)\\b/i)?.[1]?.toLowerCase() ?? null;
 }
 function attributionReview(claim: string, passage: string): string[] {
   const a = attributionCue(claim), b = attributionCue(passage);
