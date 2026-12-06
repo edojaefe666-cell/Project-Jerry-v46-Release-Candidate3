@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
 
 test('wallet journal review audit enforces owner binding, uniqueness and immutability', {
   skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
@@ -10,8 +11,7 @@ test('wallet journal review audit enforces owner binding, uniqueness and immutab
   assert.notEqual(process.env.NODE_ENV, 'production');
   assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
     'Review integration requires a disposable PostgreSQL database name containing test/tenant.');
-  const { createPool } = await import('../db/index.ts');
-  const pool = createPool();
+  const pool = new Pool({ host: process.env.SQL_HOST, user: process.env.SQL_USER, password: process.env.SQL_PASSWORD, database: process.env.SQL_DB_NAME, max: 2, connectionTimeoutMillis: 10000 });
   const client = await pool.connect();
   const suffix = randomUUID();
   const uidA = 'journal-review-a-' + suffix;
@@ -92,5 +92,6 @@ test('wallet journal review audit enforces owner binding, uniqueness and immutab
   } finally {
     if (transactionOpen) await client.query('ROLLBACK');
     client.release();
+    await pool.end();
   }
 });
