@@ -24,6 +24,14 @@ export function mergeClientWorkspaceState(
     externalWallets: authoritative.externalWallets,
     transactions: authoritative.transactions,
     profitReserveUsd: authoritative.profitReserveUsd,
+    // Revenue, profit and business performance are ledger-derived/server-owned.
+    // Legacy client workspace sync must not manufacture historical results.
+    dailyProfitHistory: authoritative.dailyProfitHistory,
+    dailySummaryReports: authoritative.dailySummaryReports,
+    ventures: authoritative.ventures,
+    salesReports: authoritative.salesReports,
+    incomeStreams: authoritative.incomeStreams,
+    dailyDiscoveries: authoritative.dailyDiscoveries,
     approvals: authoritative.approvals,
     selfUpgrades: authoritative.selfUpgrades,
     lastWalletSyncAt: authoritative.lastWalletSyncAt,
