@@ -38,3 +38,9 @@ Unit tests cover default-running state, stop persistence across controller recre
 - Native RESUME now requests the authenticated server resume with the explicit confirmation phrase. The local latch is released only after the server confirms success. Offline, unauthenticated, rejected, or failed requests leave the device stopped.
 - This bridge is limited to the trusted HTTPS localhost main frame. If WebMessageListener is unavailable, the device remains locally stopped and remote synchronization is not claimed.
 - The implementation is not yet verified by TypeScript, Gradle, instrumentation, API 29 emulator, or physical Android 10 device tests. Cloud autonomous execution remains disabled until background-worker lease fencing and end-to-end race tests are complete.
+
+### Sync acknowledgement binding
+
+- Every stop-sync request carries a native-generated UUID persisted alongside the pending marker. Native code clears the pending marker only when the acknowledgement echoes that exact outstanding request ID.
+- Every native resume attempt uses a fresh in-memory UUID. A success acknowledgement is accepted only for the currently outstanding request, and the native latch remains engaged until that response arrives.
+- These request IDs prevent stale acknowledgements from clearing a newer pending stop or completing a later resume attempt. They are correlation controls, not substitutes for Firebase owner authentication; the backend remains the authority.
