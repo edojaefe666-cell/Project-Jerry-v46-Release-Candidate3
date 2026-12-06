@@ -1327,3 +1327,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only; no Firebase runtime, token refresh, account-switch, tests, typecheck, build, API or Android verification.
 - PR #52 remains draft/open/unmerged. No production deployment or financial operation.
 - Next: review auth observer resubscription behavior and ensure pending native emergency-stop synchronization remains durable and does not duplicate owner-authorized requests when Firebase emits token refresh events.
+
+
+## 97. Native emergency-stop token dispatch deduplication (2026-12-06)
+
+- Audited the interaction between Firebase `onIdTokenChanged`, pending native STOP synchronization, and Android's durable retry events.
+- Found that the auth observer can re-subscribe when pending-stop state changes and also fires on token refresh. Without a request/owner key, it could resend the same pending STOP when only the Firebase token changed.
+- Added `nativeStopDispatchKey` and `shouldDispatchPendingNativeStop` in `src/lib/nativeStopDispatchPolicy.ts`. The auth observer now dispatches a pending STOP only once per authenticated owner + native request ID; token refresh for the same owner/request does not independently trigger another send. A new owner or new request remains eligible.
+- Added an in-flight request-ID set around token acquisition to suppress concurrent duplicate STOP token handoffs. Native-originated retry events still call the sender directly, so Android's own retry mechanism remains available. Sender verifies the Firebase current user still matches the owner that obtained the token before handing it to native.
+- Native STOP completion clears the remembered dispatch key. Pending STOP received while signed out is dispatched after an owner authenticates.
+- Added four policy tests for same owner/request suppression, owner change, new request and empty prior key; registered in standard test command.
+- Source inspection of `updateSharedExecutionControl` confirms repeated STOP with identical stopped state, reason and owner returns the existing shared control row without incrementing the epoch or adding another audit row. This makes the backend's state transition idempotent for identical retries; it is not a general request-ID idempotency ledger.
+- Commits on PR #52: `1528c326a09ff3d76f26a68534ef67b76f5939bd` (in-flight and owner/request dedupe), `2980102298d759fcdf89c8d526961f0622b80929` (policy), `a67895858e4544ce81a2bf1f51c4ed375512d1b2` (integration), `9f0ab1868e8b3b2be1509e928ac851c2b6b4336f` (tests), `08f6e3106f4ccc7380f7e90be02230e7aa2fcb` (test registration).
+- Source inspection only; no Android runtime, Firebase refresh, network retry, tests, typecheck, build, API or PostgreSQL execution.
+- PR #52 remains draft/open/unmerged; no deployment or owner execution-state change.
