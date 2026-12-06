@@ -1,0 +1,27 @@
+package com.projectjerry.android.security
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EmergencyStopServerResponsePolicyTest {
+    @Test fun acceptsOnlyConfirmedStopState() {
+        assertTrue(confirmsEmergencyStopServerState("stop", 200, true, true))
+        assertFalse(confirmsEmergencyStopServerState("stop", 200, false, false))
+        assertFalse(confirmsEmergencyStopServerState("stop", 200, true, false))
+    }
+
+    @Test fun acceptsOnlyConfirmedResumeState() {
+        assertTrue(confirmsEmergencyStopServerState("resume", 200, false, false))
+        assertFalse(confirmsEmergencyStopServerState("resume", 200, true, true))
+        assertFalse(confirmsEmergencyStopServerState("resume", 200, false, true))
+    }
+
+    @Test fun rejectsMissingMalformedOrNonSuccessResponses() {
+        assertFalse(confirmsEmergencyStopServerState("stop", 200, null, true))
+        assertFalse(confirmsEmergencyStopServerState("stop", 200, true, null))
+        assertFalse(confirmsEmergencyStopServerState("stop", 503, true, true))
+        assertFalse(confirmsEmergencyStopServerState("resume", 302, false, false))
+        assertFalse(confirmsEmergencyStopServerState("unknown", 200, true, true))
+    }
+}
