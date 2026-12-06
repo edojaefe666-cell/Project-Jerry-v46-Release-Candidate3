@@ -539,11 +539,19 @@ export function TasksRecovery({
                       <span className="font-mono tabular-nums">
                         ${task.financialImpactUsd.toLocaleString()} cost
                       </span>
-                      {(task.expectedRevenueUsd ?? 0) > 0 && (
+                      {(task.realizedRevenueUsd ?? 0) > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums text-emerald-700 font-medium">
-                            +${(task.realizedRevenueUsd ?? task.expectedRevenueUsd ?? 0).toLocaleString()} revenue
+                            +${task.realizedRevenueUsd!.toLocaleString()} verified realized revenue
+                          </span>
+                        </>
+                      )}
+                      {(task.expectedRevenueUsd ?? 0) > 0 && (task.realizedRevenueUsd ?? 0) <= 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums text-amber-700 font-medium">
+                            ${task.expectedRevenueUsd!.toLocaleString()} forecast only
                           </span>
                         </>
                       )}
@@ -596,7 +604,7 @@ export function TasksRecovery({
                           aria-label={`Approve ${task.title}`}
                           className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          Approve &amp; Run
+                          Approve Task
                         </button>
                         <button
                           type="button"
@@ -609,23 +617,22 @@ export function TasksRecovery({
                       </>
                     )}
 
-                    {(task.status === 'queued' || task.status === 'running') && (
+                    {(task.status === 'queued' || task.status === 'running') && task.category === 'research' && (
                       <button
                         type="button"
                         disabled={isExecuting}
                         onClick={() => void handleRunTask(task)}
-                        aria-label={`Execute ${task.title}`}
+                        aria-label={`Execute research task ${task.title}`}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        {isExecuting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5" />
-                        )}
-                        {(task.expectedRevenueUsd ?? 0) > 0
-                          ? `Execute & Generate $${task.expectedRevenueUsd}`
-                          : 'Execute Task'}
+                        {isExecuting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                        Execute Research
                       </button>
+                    )}
+                    {(task.status === 'queued' || task.status === 'running') && task.category !== 'research' && (
+                      <span className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md whitespace-nowrap">
+                        Adapter not enabled · no execution
+                      </span>
                     )}
 
                     {task.status === 'interrupted' && (
