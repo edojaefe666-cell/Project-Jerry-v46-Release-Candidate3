@@ -149,10 +149,12 @@ export interface BusinessOpportunity {
 }
 
 export interface IncomeStream {
+  /** Planning estimate only; never evidence of collected or settled revenue. */
   id: string;
   name: string;
   channel: string;
   monthlyRevenueUsd: number;
+  /** Planning estimate only; not a posted expense-ledger entry. */
   monthlyExpenseUsd: number;
   automationLevel: 'Automated' | 'Semi-Automated' | 'Manual';
   status: 'active' | 'scaling' | 'pilot';
