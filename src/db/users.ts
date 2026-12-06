@@ -369,8 +369,15 @@ export async function startTaskExecution(
       throw new Error('Task category is not supported by the registered execution adapter.');
     }
     if (task.status === 'completed') throw new Error('Task is already completed.');
-    if (task.status === 'running' || task.status === 'interrupted') {
-      throw new Error('Task execution is already active or interrupted; reconcile the prior external operation before retrying.');
+    if (task.status === 'running') {
+      throw new Error('Task execution is already active; wait for completion or interruption recovery.');
+    }
+    // The research adapter is read-only and idempotent with respect to user
+    // accounts and external commitments. An owner may retry an interrupted
+    // research task with a NEW idempotency key; every other category remains
+    // blocked pending explicit reconciliation.
+    if (task.status === 'interrupted' && !(task.category === 'research' && allowedCategories?.includes('research'))) {
+      throw new Error('Task execution is interrupted; reconcile the prior operation before retrying.');
     }
 
     // Re-check authorization inside the same per-user transaction/lock that
