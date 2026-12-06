@@ -2143,3 +2143,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - This does not yet provide a general API signing bridge: Android cannot yet sign arbitrary request body bytes and submit the same bytes through the API client; web/desktop integration and high-impact route enforcement remain outstanding.
 - No endpoint beyond the dedicated read-only probe was newly protected. No DB migration or deployment.
 - Verification: source review only. Tests, typecheck, lint, build, HTTP integration, Android compile/APK/emulator/device test were not run.
+
+
+## Milestone 159 — Android Keystore signed-body pilot integration (2026-12-06)
+
+- Added `DeviceSigningKeyStore.signDeviceRequestBodyCheck(ownerUid, deviceId)`. Native code fixes method `POST`, path `/api/security/device-request-body-check`, and the exact JSON body `{"probe":"device-proof-body-v1"}`; hashes those UTF-8 bytes and signs the standard device-request canonical fields with the existing non-exportable enrolled P-256 Keystore key.
+- The native method refuses to create an enrollment key and returns the exact body string alongside its proof header. The canonical delimiter is a real newline.
+- Added trusted WebMessage command `signDeviceRequestBodyCheck` in MainActivity. It checks the emergency-stop execution gate before signing and again before returning the signed body to the WebView. JavaScript cannot select the method, path, or body.
+- Added `signNativeDeviceRequestBodyCheck` and a Device Management action that sends the returned body string unchanged to the read-only pilot endpoint. The UI independently hashes the same string and compares byte count and digest with the server response.
+- Added Android instrumentation source test covering fixed body, raw-body digest, and ECDSA signature verification.
+- Scope remains the single fixed read-only probe. No arbitrary method/path/body signing, no mutation endpoint, no general API-client interception, no web/desktop proof client and no sensitive route rollout.
+- Source inspection only. Kotlin/Android instrumentation, TypeScript tests, typecheck, lint, build, HTTP integration, APK, emulator and physical-device verification were not run. No merge, migration or deployment.
