@@ -78,23 +78,25 @@ export async function applyEmergencyStopRequest(input: {
       'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE',
     );
     const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
+    // Every distinct STOP advances the fencing epoch, even if the latch was
+    // already stopped. This invalidates any older in-flight RESUME attempt.
+    if (input.action === 'resume' && !current.stopped) {
+      throw new Error('RESUME rejected because shared execution is already running; a fresh STOP is required.');
+    }
     if (input.action === 'resume') input.beforeResumeCommit?.();
     const stopped = input.action === 'stop';
-    let control = current;
-    if (current.stopped !== stopped || current.reason !== reason || current.updatedBy !== actorUid) {
-      const updated = await client.query(
-        `UPDATE jerry_execution_control
-         SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now()
-         WHERE id=1
-         RETURNING stopped, epoch, reason, updated_by, updated_at`,
-        [stopped, reason, actorUid],
-      );
-      control = mapControl(updated.rows[0] as Record<string, unknown> | undefined);
-      await client.query(
-        'INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES($1,$2,$3,$4)',
-        [control.epoch, control.stopped, actorUid, reason],
-      );
-    }
+    const updated = await client.query(
+      `UPDATE jerry_execution_control
+       SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now()
+       WHERE id=1
+       RETURNING stopped, epoch, reason, updated_by, updated_at`,
+      [stopped, reason, actorUid],
+    );
+    const control = mapControl(updated.rows[0] as Record<string, unknown> | undefined);
+    await client.query(
+      'INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES($1,$2,$3,$4)',
+      [control.epoch, control.stopped, actorUid, reason],
+    );
     await client.query(
       'INSERT INTO jerry_emergency_stop_requests(owner_uid, request_id, action, payload_sha256, resulting_epoch) VALUES($1,$2,$3,$4,$5)',
       [actorUid, requestId, input.action, fingerprint, control.epoch],
