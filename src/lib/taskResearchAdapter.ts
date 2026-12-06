@@ -5,6 +5,7 @@ import { auditResearchSources } from './researchSourceAudit.ts';
 import { fetchPrimarySource, pinnedHttpsSourceTransport, type PrimarySourceDocument } from './primarySourceFetch.ts';
 import { compareLeadWithPrimaryText, extractPrimaryText } from './primaryTextAssessment.ts';
 import { assessClaimsAgainstSources, assessSourceIndependence, extractClaimCandidates } from './claimEvidenceAssessment.ts';
+import { validateClaimEvidenceBindings } from './claimEvidenceIntegrity.ts';
 
 export const RESEARCH_ADAPTER_ID = 'jerry.research';
 export const RESEARCH_ADAPTER_VERSION = 'v1';
@@ -52,6 +53,10 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
     ? [{ url: item.finalUrl, host: new URL(item.finalUrl).hostname.toLowerCase(), text: item.excerpt, title: item.extractedTitle, canonicalUrl: item.canonicalUrl, publishedDate: item.publishedDate, fetchedAt: item.fetchedAt }]
     : []);
   const claimAssessments = assessClaimsAgainstSources(claimCandidates, primaryDocuments);
+  const claimEvidenceIntegrity = validateClaimEvidenceBindings(claimAssessments, primaryDocuments);
+  if (!claimEvidenceIntegrity.valid) {
+    throw new Error('Research claim-evidence integrity validation failed: ' + claimEvidenceIntegrity.errors.slice(0, 8).join('; '));
+  }
   const sourceIndependence = assessSourceIndependence(primaryDocuments);
   const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks, claimAssessments, sourceIndependence);
   const artifactPayload = JSON.stringify({ schemaVersion: 5, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
