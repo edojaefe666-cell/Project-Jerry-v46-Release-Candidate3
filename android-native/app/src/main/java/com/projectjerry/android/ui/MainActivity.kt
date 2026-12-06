@@ -600,8 +600,9 @@ class MainActivity : AppCompatActivity() {
             if (status !in 200..299) return false
             val payload = JSONObject(responseText)
             val shared = payload.optJSONObject("sharedControl") ?: return false
-            val sharedStopped = shared.optBoolean("stopped", ! (action == "resume"))
-            val executionBlocked = payload.optBoolean("executionBlocked", true)
+            if (!shared.has("stopped") || !payload.has("executionBlocked")) return false
+            val sharedStopped = shared.opt("stopped") as? Boolean ?: return false
+            val executionBlocked = payload.opt("executionBlocked") as? Boolean ?: return false
             if (action == "stop") sharedStopped && executionBlocked
             else !sharedStopped && !executionBlocked
         } catch (_: Exception) {
