@@ -10,6 +10,8 @@ import android.net.NetworkRequest
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.view.Gravity
 import android.view.ViewGroup
@@ -68,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private var stopSyncNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var pendingResumeRequestId: String? = null
     private var activeStopSyncRequestId: String? = null
+    private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
+    private var stopSyncRetryAttempt = 0
+    private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
     private var pendingAudioPermission: PermissionRequest? = null
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
@@ -239,9 +244,14 @@ class MainActivity : AppCompatActivity() {
                                 if (serverConfirmed) {
                                     stopSyncPreferences.edit().clear().commit()
                                     activeStopSyncRequestId = null
+                                    stopSyncRetryAttempt = 0
+                                    stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
                                     dispatchNativeStopSyncComplete()
+                                    refreshEmergencyStopButton()
                                     Toast.makeText(this, "Jerry's shared server stop is confirmed.", Toast.LENGTH_LONG).show()
                                 } else {
+                                    scheduleStopSyncRetry()
+                                    refreshEmergencyStopButton()
                                     Toast.makeText(this, "Jerry remains stopped locally; server sync is pending retry.", Toast.LENGTH_LONG).show()
                                 }
                             } else {
@@ -266,9 +276,12 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "emergencyStopSyncUnavailable" -> {
-                    if (message.optString("action") == "resume" && requestId == pendingResumeRequestId) {
-                        pendingResumeRequestId = null
-                        runOnUiThread { Toast.makeText(this, "Owner sign-in is required. Jerry remains stopped.", Toast.LENGTH_LONG).show() }
+                    when (message.optString("action")) {
+                        "stop" -> if (requestId == activeStopSyncRequestId) scheduleStopSyncRetry()
+                        "resume" -> if (requestId == pendingResumeRequestId) {
+                            pendingResumeRequestId = null
+                            runOnUiThread { Toast.makeText(this, "Owner sign-in is required. Jerry remains stopped.", Toast.LENGTH_LONG).show() }
+                        }
                     }
                     true
                 }
@@ -483,7 +496,11 @@ class MainActivity : AppCompatActivity() {
     private fun registerStopSyncNetworkCallback() {
         val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { dispatchPendingStopSync() }
+            override fun onAvailable(network: Network) {
+                stopSyncRetryAttempt = 0
+                stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+                dispatchPendingStopSync()
+            }
         }
         try {
             manager.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
@@ -516,6 +533,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun scheduleStopSyncRetry() {
+        if (isFinishing || isDestroyed || !stopSyncPreferences.getBoolean("pending_stop", false)) return
+        val exponent = stopSyncRetryAttempt.coerceAtMost(6)
+        val delaySeconds = minOf(300L, 5L * (1L shl exponent))
+        stopSyncRetryAttempt += 1
+        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
+        stopSyncRetryHandler.postDelayed(stopSyncRetryRunnable, delaySeconds * 1000L)
+    }
+
+    private fun isStopSyncPending(): Boolean =
+        activeStopSyncRequestId != null || stopSyncPreferences.getBoolean("pending_stop", false)
 
     private fun dispatchPendingStopSync() {
         if (!::webView.isInitialized || isFinishing || isDestroyed || !stopSyncPreferences.getBoolean("pending_stop", false)) return
@@ -600,6 +629,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             EmergencyStopStatus.STOPPED -> {
+                if (isStopSyncPending()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Server stop still syncing")
+                        .setMessage("Jerry is stopped on this phone. The shared server stop has not yet been confirmed. Keep Jerry stopped until synchronization succeeds.")
+                        .setPositiveButton("Keep stopped", null)
+                        .show()
+                    return
+                }
                 AlertDialog.Builder(this)
                     .setTitle("Resume Jerry?")
                     .setMessage("The emergency stop is active. Resume only if you are the owner and intend to re-enable Jerry's app connections and actions.")
@@ -636,10 +673,13 @@ class MainActivity : AppCompatActivity() {
                 emergencyStopButton.contentDescription = "Engage Jerry emergency stop"
             }
             EmergencyStopStatus.STOPPED -> {
-                emergencyStopButton.text = "JERRY STOPPED"
+                val syncPending = isStopSyncPending()
+                emergencyStopButton.text = if (syncPending) "STOPPED • SYNCING" else "JERRY STOPPED"
                 emergencyStopButton.setBackgroundColor(Color.rgb(92, 0, 16))
                 emergencyStopButton.isEnabled = true
-                emergencyStopButton.contentDescription = "Jerry is stopped. Tap for owner-confirmed resume."
+                emergencyStopButton.contentDescription = if (syncPending)
+                    "Jerry is stopped locally; shared server stop synchronization is pending."
+                else "Jerry is stopped. Tap for owner-confirmed resume."
             }
             EmergencyStopStatus.LOCKED -> {
                 emergencyStopButton.text = "JERRY LOCKED"
@@ -653,6 +693,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
+        stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
         try {
             val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             stopSyncNetworkCallback?.let { manager.unregisterNetworkCallback(it) }
