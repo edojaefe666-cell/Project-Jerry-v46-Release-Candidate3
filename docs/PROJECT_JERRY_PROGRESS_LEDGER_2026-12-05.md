@@ -407,3 +407,20 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Build and install the verified APK on the physical Android 10 device, then record first-launch and STOP/RESUME behavior. No physical-device install is claimed.
 
 **Current continuation point:** the Android stop feature is the leaf of a six-PR security stack (#9 → #10 → #11 → #12 → #14 → #52). The native local stop implementation is present, but the full stack is draft, CI is still failing before steps, and native-to-server stop synchronization remains the next P0 integration target. No merge, deployment, permission expansion or production execution was performed.
+
+
+## 26. Native emergency-stop synchronization bridge — implementation committed, verification blocked — 2026-12-06 (WAT)
+
+- [x] Implemented the native-to-web synchronization trigger on PR #52. Native STOP still engages the local Keystore-backed controller first, then persists a pending server-stop intent, reason and native-generated request UUID in app-private preferences.
+- [x] Added a trusted-main-frame event bridge into the existing React/Firebase session. The browser session uses the current Firebase user to call the existing owner-authenticated `POST /api/security/emergency-stop`; bearer tokens are not persisted in native preferences or copied into native logs.
+- [x] Added retry triggers on Android network availability and WebView page completion. Failed/offline requests retain the durable pending marker; successful server responses are acknowledged back to native code and clear only the matching pending UUID.
+- [x] Added UUID correlation checks for stop and resume acknowledgements. A stale acknowledgement cannot clear a newer pending stop or complete a different resume attempt.
+- [x] Changed native RESUME semantics: the explicit owner confirmation now initiates the authenticated server resume first; the local emergency-stop latch is released only after the corresponding success acknowledgement. Offline, unauthenticated or rejected resume requests leave the phone stopped.
+- [x] Added `ACCESS_NETWORK_STATE` permission and documented the bridge, retry limitations and security boundaries in `android-native/EMERGENCY_STOP.md`.
+- [x] Added a best-effort immediate server-stop attempt even if persisting the pending-sync metadata fails. The local controller remains STOPPED/LOCKED; durable retry cannot be claimed if that metadata write fails.
+- [ ] Android WorkManager/background retry is not implemented. Retry currently occurs while the app process is alive (network callback/page load) or on next app launch. Cloud autonomy remains disabled.
+- [ ] No TypeScript, Gradle, instrumentation, API 29 emulator or physical Android 10 test has passed for these changes. Latest CI runs #47594785697 (Android) and #47594785693 (CI) again expose `steps=null`; no build/test commands are evidenced.
+- [ ] Review whether native acknowledgements should be verified by a native-owned HTTPS client rather than the trusted bundled WebView bridge before treating the local release path as a hardened production boundary. Backend Firebase owner authentication remains authoritative, but the current local bridge is not a hardware-backed attestation mechanism.
+- [ ] Add tests for online STOP, offline STOP + reconnect, token refresh/expiry, app process death/restart, repeated stop delivery, stale acknowledgement, server outage, explicit online RESUME, and interrupted resume persistence.
+
+**Current continuation point:** native STOP now has a durable, authenticated, retryable-in-app path to Jerry's existing shared backend stop endpoint; native RESUME waits for the matching server response before releasing the local latch. This is implementation committed on the existing PR #52 branch only. Background retry, end-to-end tests, CI runner execution, APK build and physical Android 10 verification remain outstanding.
