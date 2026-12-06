@@ -4,6 +4,7 @@ import type { AutonomousTask } from './types.ts';
 import { auditResearchSources } from './researchSourceAudit.ts';
 import { fetchPrimarySource, pinnedHttpsSourceTransport, type PrimarySourceDocument } from './primarySourceFetch.ts';
 import { compareLeadWithPrimaryText, extractPrimaryText } from './primaryTextAssessment.ts';
+import { assessClaimsAgainstSources, assessSourceIndependence, extractClaimCandidates } from './claimEvidenceAssessment.ts';
 
 export const RESEARCH_ADAPTER_ID = 'jerry.research';
 export const RESEARCH_ADAPTER_VERSION = 'v1';
@@ -46,8 +47,14 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   if (input.signal?.aborted) throw new Error('Research task was cancelled during primary-source retrieval.');
   const completedAt = new Date().toISOString();
   const audit = auditResearchSources(query, research.sources, completedAt);
-  const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks);
-  const artifactPayload = JSON.stringify({ schemaVersion: 2, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks });
+  const claimCandidates = extractClaimCandidates(research.sources);
+  const primaryDocuments = primarySourceChecks.flatMap((item) => item.status === 'retrieved' && item.finalUrl && item.excerpt
+    ? [{ url: item.finalUrl, host: new URL(item.finalUrl).hostname.toLowerCase(), text: item.excerpt }]
+    : []);
+  const claimAssessments = assessClaimsAgainstSources(claimCandidates, primaryDocuments);
+  const sourceIndependence = assessSourceIndependence(primaryDocuments);
+  const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks, claimAssessments, sourceIndependence);
+  const artifactPayload = JSON.stringify({ schemaVersion: 3, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
   if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -111,6 +118,8 @@ function quoteUntrustedExcerpt(value: string): string {
 function renderResearchArtifact(
   title: string, research: LiveResearchResult, audit: ReturnType<typeof auditResearchSources>,
   primarySourceChecks: PrimarySourceCheck[],
+  claimAssessments: ReturnType<typeof assessClaimsAgainstSources>,
+  sourceIndependence: ReturnType<typeof assessSourceIndependence>,
 ): string {
   const lines = [
     `# Research brief: ${title.trim()}`, '', `Query: ${research.query}`,
@@ -132,6 +141,18 @@ function renderResearchArtifact(
     ...primarySourceChecks.flatMap((item, index) => item.status === 'retrieved'
       ? ['- Source ' + (index + 1) + ': retrieved; final URL ' + item.finalUrl + '; content type ' + item.contentType + '; redirects ' + item.redirects + '; extracted words ' + item.extractedWordCount + '; SHA-256 ' + item.bodySha256, '- Lead-to-page lexical assessment: ' + item.leadAssessment?.status + '; overlap ' + item.leadAssessment?.overlap, '- Assessment caveat: ' + (item.leadAssessment?.caveat ?? 'No assessment available.'), item.excerpt ? quoteUntrustedExcerpt(item.excerpt) : '']
       : ['- Source ' + (index + 1) + ': retrieval failed; ' + (item.error ?? 'No details available.')]),
+    '', '## Claim-level evidence review', '',
+    'Claims below are extracted from provider summaries. Statuses are lexical triage, not semantic verification.',
+    ...claimAssessments.flatMap((assessment, index) => [
+      `### Claim ${index + 1}: ${assessment.status}`,
+      assessment.claim.text,
+      ...assessment.evidence.map((item) => `- ${item.sourceHost}: ${item.status}; overlap ${item.overlap}; passage: ${item.passage ?? 'No passage extracted'}`),
+      `- Caveat: ${assessment.caveat}`,
+    ]),
+    '', '## Source independence',
+    `- Status: ${sourceIndependence.status}; distinct hosts: ${sourceIndependence.distinctHostCount}`,
+    `- Shared-domain groups: ${sourceIndependence.sharedHostGroups.length}; duplicate-content groups: ${sourceIndependence.duplicateContentGroups.length}`,
+    `- Caveat: ${sourceIndependence.caveat}`,
     '', '## Sources', '',
   ];
   for (const [index, source] of research.sources.entries()) {
