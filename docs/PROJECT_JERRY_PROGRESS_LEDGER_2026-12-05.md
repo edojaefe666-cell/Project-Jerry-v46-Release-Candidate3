@@ -1656,3 +1656,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Existing `src/db/journal.integration.test.ts` already includes concurrent same-original reversal attempts and a historical-backfill/live-outbox reorg race. Milestone 118's additional `walletJournalOutbox.test.ts` scenario exercises direct live journaler vs historical backfill. These are opt-in PostgreSQL tests; none were executed here.
 - Source inspection and test authoring only. No TypeScript test, build, PostgreSQL migration/integration, Android build/device test, real wallet operation, signing, broadcast, deployment or merge was performed.
 - Next: inspect client/API consumers of the expanded financial-truth report and add end-to-end response assertions for missing vs ambiguous generation fields; run the unit and disposable-PostgreSQL suites when the runner/database environment is available.
+
+## Milestone 120 — financial truth report surfaced in Jerry Wallet (2026-12-06)
+
+- Traced the authenticated `GET /api/wallet/financial-truth` route in `server.ts`; it serializes the complete `reconcileFinancialTruth(uid)` report. The report includes both `unreversedReorgedTransactions` and `ambiguousReorgGenerationTransactions`, and sets `integrityClean=false` when generation ambiguity exists.
+- Found that `WalletDashboard.tsx` did not consume this endpoint, so the improved generation audit was not visible in the owner-facing wallet UI.
+- Added a typed, read-only financial-truth fetch to the wallet dashboard, with manual refresh, explicit unavailable state, balanced/integrity status, journaled-versus-eligible counts, and separate displays for identified missing reversals and ambiguous reorg generations. It also shows other integrity finding counts and the BTC satoshi reconciliation values.
+- The UI explicitly states that ambiguity is not classified as a confirmed missing reversal and that the audit does not automatically repair or move funds. Failed report retrieval does not imply a clean wallet.
+- Commit on `feature/android-independent-emergency-stop`: `bd8833d217bd32df9851ca1da88add831f5a9669`.
+- Source inspection after commit confirmed the UI consumes the authenticated endpoint and renders both generation categories. The endpoint itself is a direct authenticated serialization route; no separate HTTP route test harness was found in the inspected application structure, so no endpoint-level test was added in this milestone.
+- No test suite, typecheck, build, browser session, PostgreSQL integration, Android build/device test, financial backfill, wallet operation, signing, broadcast, deployment or merge was performed. PR #52 remains open/draft/unmerged; its base is `feature/android-keystore-device-signing-v2`.
+- Next: review the wallet dashboard's data-loading lifecycle and error/retry behavior, then inspect the complete PR diff for unintended scope before selecting the next safe source-only improvement.
