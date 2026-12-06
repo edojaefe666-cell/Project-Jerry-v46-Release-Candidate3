@@ -952,31 +952,9 @@ export default function App() {
   };
 
   const handleRunDailyProfitAutopilot = async (): Promise<string> => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    if (state.lastDailyProfitRunDate === todayIso) {
-      return `Today's daily profit execution plan (${todayIso}) has already been generated.`;
-    }
-    const dailyRevenueUsd = 1125;
-    const response = await apiFetch('/api/jerry/execute-task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: 'Daily Profit Deliverable Bundle',
-        description: 'Prepare the daily B2B, freight audit, workflow monitoring, and API settlement deliverables. Track projected revenue only; do not create financial settlement truth.',
-        category: 'operations',
-        expectedRevenueUsd: 0,
-      }),
-    });
-    const data = (await response.json()) as { deliverableOutput?: string; error?: string };
-    if (!response.ok) throw new Error(data.error || 'Daily profit execution plan could not be generated.');
-    const nowIso = new Date().toISOString();
-    commitState((prev) => ({
-      ...prev,
-      lastDailyProfitRunDate: todayIso,
-      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: dailyRevenueUsd, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Completed ${todayIso}: generated projected $${dailyRevenueUsd.toLocaleString()} opportunity plan; settlement requires separate verified Bitcoin receipt.`, updatedAt: nowIso } : t),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected opportunity: $${dailyRevenueUsd.toLocaleString()}. No wallet or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected $${dailyRevenueUsd.toLocaleString()} opportunity; no financial settlement was recorded.`;
+    // No operations, settlement, or revenue adapter is enabled yet.
+    // Do not fabricate a completed task, projected revenue, or daily-run marker.
+    return 'Daily profit execution is not enabled yet. The current server adapter supports read-only research only; no operations task was dispatched, no task was marked complete, and no revenue or settlement was recorded. Use Daily Opportunity Discovery for advisory research until an owner-approved operations adapter is implemented.';
   };
 
   const handleDiscoverDailyWays = async (focusHint = ''): Promise<string> => {
