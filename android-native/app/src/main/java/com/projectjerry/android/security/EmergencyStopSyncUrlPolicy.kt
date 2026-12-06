@@ -3,11 +3,11 @@ package com.projectjerry.android.security
 import java.net.URI
 
 /**
- * Permit only the owner's exact HTTPS emergency-stop API endpoint through the
- * WebView while the local stop is engaged. Every other remote request remains blocked.
+ * Permit only GET status reads and POST owner updates to the exact configured
+ * HTTPS emergency-stop endpoint. Every other method, host, and path is rejected.
  */
 internal fun isAllowedEmergencyStopSyncRequest(method: String, requestUrl: String, backendOrigin: String): Boolean {
-    if (!method.equals("POST", ignoreCase = true) || backendOrigin.isBlank()) return false
+    if (!(method.equals("POST", ignoreCase = true) || method.equals("GET", ignoreCase = true)) || backendOrigin.isBlank()) return false
     return try {
         val origin = URI(backendOrigin)
         val request = URI(requestUrl)
