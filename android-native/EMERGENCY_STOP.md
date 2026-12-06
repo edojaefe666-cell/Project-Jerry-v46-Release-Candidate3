@@ -12,7 +12,7 @@ The stop state is persisted by `EncryptedEmergencyStopStore`:
 - A genuinely new install (no record and no Keystore key) can initialize. Android Keystore keys are not a guaranteed anti-uninstall anchor: uninstall/reinstall may remove both the app data and its key. This local-only design therefore cannot prove stop-state continuity across uninstall/reinstall or a device reset. Before autonomous/cloud execution is enabled, a server-side owner stop/revocation registry and device re-enrolment policy must independently fail closed.
 - Release requires a native confirmation dialog. App data clearing/reinstallation is not an owner recovery procedure.
 
-The native stop blocks new non-local WebView resource requests, remote navigation, Google sign-in, and device-approval signing. It stops the current WebView load when engaged. Existing local assets remain available so the owner can see the stopped state. Audit, project and memory stores are not deleted.
+The native stop blocks non-local WebView resource requests, remote navigation, Google sign-in, and device-approval signing. The only remote request exception while stopped is a POST to `/api/security/emergency-stop` on the exact configured HTTPS `JERRY_BACKEND_ORIGIN`; the origin is compiled into native `BuildConfig`, and the request URL/method are checked by a small allowlist policy. All other remote requests remain blocked. It stops the current WebView load when engaged. Existing local assets remain available so the owner can see the stopped state. Audit, project and memory stores are not deleted.
 
 ## Bridge command policy
 
@@ -44,3 +44,5 @@ Unit tests cover default-running state, stop persistence across controller recre
 - Every stop-sync request carries a native-generated UUID persisted alongside the pending marker. Native code clears the pending marker only when the acknowledgement echoes that exact outstanding request ID.
 - Every native resume attempt uses a fresh in-memory UUID. A success acknowledgement is accepted only for the currently outstanding request, and the native latch remains engaged until that response arrives.
 - These request IDs prevent stale acknowledgements from clearing a newer pending stop or completing a later resume attempt. They are correlation controls, not substitutes for Firebase owner authentication; the backend remains the authority.
+
+- The stop-time endpoint allowlist is covered by `EmergencyStopSyncUrlPolicyTest` (exact origin/path/method, host lookalikes, HTTP, query/fragment/userinfo and port checks). These are source tests only until Gradle CI actually executes.
