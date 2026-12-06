@@ -940,3 +940,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Previous head runs `47625319188` and `47625319196` showed the same pattern. The latest checks therefore do not provide runtime verification of Milestone 67.
 - PR #52 remains open, draft and unmerged, based on `feature/android-keystore-device-signing-v2`. No deployment or external action was taken.
 - Next: resolve GitHub Actions runner provisioning/account availability, then execute the focused claim-evidence suite, TypeScript check and Android API 29 instrumentation before treating these changes as verified.
+
+
+## 69. Claim assessment parser repair and allegation-attribution hardening (2026-12-06)
+
+- Re-inspected the latest PR #52 source after the previous milestone and found a malformed literal `\\n` embedded in a TypeScript comment/code line in `claimEvidenceAssessment.ts`. This would prevent the module from parsing. Replaced it with a real source newline. The file was re-fetched to confirm the comment and `const claimTerms` now occupy separate valid lines, and no literal escaped-newline sequence remains in that module.
+- Fixed an attribution review edge case: the prior second condition compared full actor-plus-cue strings with bare cue words, so one-sided allegation language could escape the specific warning. Added cue-kind extraction and now flags allegation/claim language present on only one side, while preserving actor/cue differences when both sides are attributed.
+- Added a regression test where a provider summary says a report "alleged" a claim while the primary passage states the claim without qualification. It expects a human-review note, not an automatic contradiction classification.
+- Commits on PR #52 branch: parser repair `329a3e1db9cf038d5e4ee3c0caa6ec8e16ec0218`; attribution review hardening `0f6a255ce1b6f28dc25781f83463caef69985b36`; one-sided allegation regression `aa3b426a8cf1fb515438fe015b6c49e25e60196b`.
+- Source inspection confirms the parser line break is repaired, no literal escaped-newline remains in the assessment module, and the one-sided allegation regression is registered in the claim evidence test file. No automated test, TypeScript check or CI execution is claimed; GitHub Actions runner provisioning remains the verification blocker.
+- Scope remains read-only research. Attribution is heuristic and does not establish who actually made a statement; all allegation flags require human review. PR #52 remains unmerged; no deployment or external action.
+- Next: obtain a real test execution path (GitHub-hosted runner or owner-run Termux Node environment) and run the focused claim-evidence tests plus TypeScript checks before further increasing research autonomy.
