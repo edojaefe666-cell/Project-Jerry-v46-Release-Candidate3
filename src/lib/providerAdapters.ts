@@ -25,7 +25,7 @@ export interface ModelGenerationOptions {
   reserveTokens?: typeof reserveProviderTokens;
   settleTokens?: typeof settleProviderTokens;
   withExecutionLease?: <T>(work: () => Promise<T>) => Promise<T>;
-  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T> }>;
+  dispatchWithExecutionLease?: <T>(dispatch: () => Promise<T>) => Promise<{ epoch: number; completion: Promise<T>; isCurrent?: () => Promise<boolean> }>;
   pricing?: Record<string, ProviderModelPricing>;
   reserveCost?: typeof reserveProviderCost;
   settleCost?: typeof settleProviderCost;
@@ -62,6 +62,10 @@ async function requestJson(
       ? await dispatchWithExecutionLease(request)
       : { completion: request() };
     const response = await dispatched.completion;
+    if (dispatched.isCurrent && !(await dispatched.isCurrent())) {
+      try { await response.body?.cancel(); } catch { /* best-effort response cleanup */ }
+      throw new Error('Provider response rejected because the shared execution epoch changed.');
+    }
     if (controller.signal.aborted) {
       try { await response.body?.cancel(); } catch { /* best-effort response cleanup */ }
       throw controller.signal.reason instanceof Error
