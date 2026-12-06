@@ -17,7 +17,7 @@ const base = {
 
 test('accepts a signed evidence receipt bound to execution and output', () => {
   const receipt = signTaskExecutionEvidence(base, secret);
-  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, output, secret), true);
+  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, output, secret, ['jerry.research']), true);
 });
 
 test('rejects missing or weak server signing secret', () => {
@@ -28,13 +28,13 @@ test('rejects missing or weak server signing secret', () => {
 
 test('rejects receipt replayed against another execution or altered output', () => {
   const receipt = signTaskExecutionEvidence(base, secret);
-  assert.equal(verifyTaskExecutionEvidence(receipt, 'exec-other', output, secret), false);
-  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, 'altered output', secret), false);
+  assert.equal(verifyTaskExecutionEvidence(receipt, 'exec-other', output, secret, ['jerry.research']), false);
+  assert.equal(verifyTaskExecutionEvidence(receipt, base.executionId, 'altered output', secret, ['jerry.research']), false);
 });
 
 test('rejects tampered metadata and invalid time order', () => {
   const receipt = signTaskExecutionEvidence(base, secret);
-  assert.equal(verifyTaskExecutionEvidence({ ...receipt, operationId: 'op-tampered' }, base.executionId, output, secret), false);
+  assert.equal(verifyTaskExecutionEvidence({ ...receipt, operationId: 'op-tampered' }, base.executionId, output, secret, ['jerry.research']), false);
   const reversed = signTaskExecutionEvidence({ ...base, completedAt: '2026-12-05T23:59:00.000Z' }, secret);
-  assert.equal(verifyTaskExecutionEvidence(reversed, base.executionId, output, secret), false);
+  assert.equal(verifyTaskExecutionEvidence(reversed, base.executionId, output, secret, ['jerry.research']), false);
 });
