@@ -708,3 +708,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Next safe implementation step is a server-owned task-state merge boundary: preserve execution-owned fields for existing tasks, validate new task creation separately, and require a durable execution record plus adapter evidence for completion. Add unit/route tests for forged completion, approval-required tasks, replay and STOP/epoch races before enabling any worker.
 - [ ] This section records a source audit only; no task code was modified and no tests, compile, PostgreSQL integration, Android build, APK, emulator or physical Android 10 test has run.
 - [x] PR #52 and PR #54 remain open/unmerged. No merge, deployment, autonomous execution enablement, wallet operation or funds movement.
+
+
+## 49. Legacy workspace task-forgery boundary hardened — 2026-12-06
+
+- [x] Implemented `src/lib/workspaceMergePolicy.ts` and wired it into both legacy workspace write routes through the existing `mergeClientWorkspaceState` call sites.
+- [x] Ordinary client workspace saves now preserve the authoritative server-side task collection. Client-supplied task status, attempts, checkpoints, deliverables, projected/realized revenue and task deletion/insertion cannot overwrite the stored task collection through `PUT /api/state` or `PUT /api/cloudsql/workspace`.
+- [x] The explicitly owner-approved workspace reset path opts into replacing tasks with the reset baseline; it remains behind its separate fresh high-impact approval reservation/finalization flow.
+- [x] Added `src/lib/workspaceMergePolicy.test.ts` covering forged completion/deliverable/revenue, preserving server-owned running tasks, and approved-reset replacement.
+- [!] This deliberately means legacy workspace saves can no longer create/edit/delete tasks. A dedicated authenticated server task-command API is still required for safe task creation and lifecycle changes. Durable `startTaskExecution` / `completeTaskExecution` are not yet wired to a real execution adapter; do not enable autonomous task execution or claim tasks are actually performed.
+- [ ] No compile or tests were run because the GitHub Actions runner issue remains unresolved. Source tests are added but unexecuted; no PostgreSQL, Android build, APK, emulator or physical Android 10 verification is claimed.
+- [x] Source changes are on PR #52 branch `feature/android-independent-emergency-stop`; PR #52 and PR #54 remain open/unmerged. No deployment, external commitment, wallet operation or funds movement.
