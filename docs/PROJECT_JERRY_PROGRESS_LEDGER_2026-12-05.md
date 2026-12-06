@@ -1401,3 +1401,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - Jerry CI run `47635980921`, job `146039161039`: `steps: null`.
 - No workflow command, build, unit test, lint, PostgreSQL test or emulator result is available from these runs. Treat them as runner/job provisioning failures of unknown cause, not code test failures and not passing verification.
 - PR #52 remains open, draft, unmerged and mergeable.
+
+
+## 102. Bind Bitcoin settlement approval to refreshed evidence snapshot (2026-12-06)
+
+- Audited the approval-decision route and found a time-of-check/time-of-use gap: the route refreshed Bitcoin finality for a pending settlement, then later acquired the shared STOP lease and committed the approval without proving the linked transaction was still the exact record that had been refreshed. A concurrent reconciliation could alter the transaction between those two phases.
+- Added src/lib/settlementApprovalSnapshot.ts:
+  - Captures transaction ID, approval ID, normalized transaction hash, verified block height/hash, amount and counterparty.
+  - Requires the latest transaction to remain linked to the same pending approval, same settlement evidence, pending-approval status and verified state.
+- Integrated the snapshot check into the final idempotent approval mutation while holding the shared execution lease. If the linked transaction changed after finality refresh, owner approval is rejected and the settlement must be reconciled again.
+- Added regression tests for changed hash, block height/hash, amount, counterparty, status, verified flag, missing record and mismatched approval; registered in package.json.
+- Source inspection only. No Node test, TypeScript check, build, PostgreSQL concurrency test, live Bitcoin query, Android build or device verification has run.
+- PR #52 remains open/draft/unmerged. No Bitcoin transaction was broadcast, no wallet funds were moved, no approval was applied to a live account and no deployment occurred.
+- Next: inspect settlement recording itself for races between Bitcoin verification, optional USD quote and the final evidence insert; keep external reads read-only and re-check the exact transaction evidence at commit.
