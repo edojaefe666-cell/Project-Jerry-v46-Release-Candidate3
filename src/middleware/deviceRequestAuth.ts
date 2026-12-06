@@ -48,15 +48,22 @@ export async function requireDeviceRequestProof(
     return;
   }
   try {
-    // Only explicitly enumerated bodyless endpoints are accepted here.
-    if (!isAllowedDeviceProofRequest(req.method, req.path) ||
-        (Number(req.headers['content-length'] ?? 0) > 0) ||
-        typeof req.headers['transfer-encoding'] === 'string' ||
-        (req.body && Object.keys(req.body).length > 0)) {
-      res.status(400).json({ error: 'This device-proof route accepts only approved bodyless requests.' });
+    if (!isAllowedDeviceProofRequest(req.method, req.path)) {
+      res.status(400).json({ error: 'This route is not enabled for device-proof authorization.' });
       return;
     }
-    const bodyDigest = await sha256Hex(new Uint8Array());
+    const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
+    const bodyBytes = rawBody ?? new Uint8Array();
+    if (bodyBytes.byteLength > 1_048_576 ||
+        (bodyBytes.byteLength > 0 && !/^application\\/json(?:;|$)/i.test(String(req.headers['content-type'] ?? '')))) {
+      res.status(400).json({ error: 'Device-proof requests require JSON bodies no larger than 1 MiB.' });
+      return;
+    }
+    if ((req.method === 'GET' || req.method === 'DELETE') && bodyBytes.byteLength > 0) {
+      res.status(400).json({ error: 'This device-proof method does not accept a request body.' });
+      return;
+    }
+    const bodyDigest = await sha256Hex(new Uint8Array(bodyBytes));
     if (proof.bodySha256 !== bodyDigest) {
       res.status(401).json({ error: 'Device request body digest is invalid.' });
       return;
