@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hashTaskArtifact, signTaskExecutionEvidence, verifyTaskExecutionEvidence } from './taskExecutionEvidence.ts';
+import { hashTaskArtifact, signTaskExecutionEvidence, verifyTaskExecutionEvidence, verifyTaskArtifactPayload } from './taskExecutionEvidence.ts';
 
 const secret = 'test-only-task-evidence-secret-with-32-plus-characters';
 const output = 'A reproducible task artifact.';
@@ -40,3 +40,17 @@ test('rejects tampered metadata and invalid time order', () => {
   const reversed = signTaskExecutionEvidence({ ...base, completedAt: '2026-12-05T23:59:00.000Z' }, secret);
   assert.equal(verifyTaskExecutionEvidence(reversed, base.executionId, output, secret, ['jerry.research']), false);
 });
+
+test('durable artifact payload must match the signed SHA-256 digest and size bound', () => {
+  const payload = JSON.stringify([{ title: 'Source', url: 'https://example.org' }]);
+  const digest = hashTaskArtifact(payload);
+  const { verifyTaskArtifactPayload } = requireEvidenceHelpers();
+  assert.equal(verifyTaskArtifactPayload(payload, digest), true);
+  assert.equal(verifyTaskArtifactPayload(payload + 'tampered', digest), false);
+  assert.equal(verifyTaskArtifactPayload(payload, digest, 2), false);
+  assert.equal(verifyTaskArtifactPayload('', digest), false);
+});
+
+function requireEvidenceHelpers() {
+  return { verifyTaskArtifactPayload };
+}
