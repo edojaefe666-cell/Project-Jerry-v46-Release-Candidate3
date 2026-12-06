@@ -270,11 +270,14 @@ class MainActivity : AppCompatActivity() {
                                 if (serverConfirmed) {
                                     // Keep the server STOP generation: RESUME must present
                                     // this exact epoch even after pending STOP metadata is cleared.
-                                    val confirmedServerEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
-                                    val cleared = confirmedServerEpoch > 0L && stopSyncPreferences.edit()
+                                    val completionState = EmergencyStopResumePolicy.stopSyncCompletionState(
+                                        stopSyncPreferences.getLong("server_shared_stop_epoch", -1L),
+                                        emergencyStopController.snapshot().sequence
+                                    )
+                                    val cleared = completionState != null && stopSyncPreferences.edit()
                                         .clear()
-                                        .putLong("server_shared_stop_epoch", confirmedServerEpoch)
-                                        .putLong("server_stop_confirmed_sequence", emergencyStopController.snapshot().sequence)
+                                        .putLong("server_shared_stop_epoch", completionState.serverEpoch)
+                                        .putLong("server_stop_confirmed_sequence", completionState.confirmedStopSequence)
                                         .putBoolean("resume_pending", false)
                                         .commit()
                                     if (cleared) {
