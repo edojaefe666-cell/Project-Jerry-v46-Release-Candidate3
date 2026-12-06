@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import express from 'express';
+import { webcrypto } from 'node:crypto';
+import { requireDeviceRequestProof } from '../middleware/deviceRequestAuth.ts';
+import { canonicalDeviceRequest, sha256Hex } from '../lib/deviceRequestProof.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -50,6 +54,14 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
 
   try {
     const user = await getOrCreateUser(uid, email);
+    const signingPair = await webcrypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
+    );
+    const signingJwk = await webcrypto.subtle.exportKey('jwk', signingPair.publicKey);
+    const signingPublicKey = {
+      kty: 'EC', crv: 'P-256', x: signingJwk.x!, y: signingJwk.y!,
+    };
+
     await pool.query(
       `INSERT INTO device_registrations
        (id,user_id,device_id,device_name,platform,exchange_public_key,signing_public_key,status,approved_at)
@@ -57,7 +69,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
        ($1,$2,$3,'Integration requester','android',$4::jsonb,$4::jsonb,'active',now()),
        ($5,$2,$6,'Integration target','android',$4::jsonb,$4::jsonb,'active',now())`,
       [requesterRegistrationId, user.id, requestingDeviceId,
-       JSON.stringify({ kty:'EC',crv:'P-256',x:'A'.repeat(43),y:'B'.repeat(43) }),
+       JSON.stringify(signingPublicKey),
        targetRegistrationId, targetDeviceId],
     );
 
@@ -100,6 +112,68 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       'Exactly one concurrent request may consume a device nonce.');
     assert.equal(replayResults.filter((result) => result === 'replayed').length, 1,
       'The competing request must be classified as replay.');
+
+    // Two independent HTTP listeners exercise the real production proof middleware.
+    // Both share PostgreSQL as their only replay-coordination mechanism.
+    const probeBody = Buffer.from('{"probe":"device-proof-body-v1"}', 'utf8');
+    const httpNonce = Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48);
+    const unsignedProof = {
+      ownerUid: uid,
+      deviceId: targetDeviceId,
+      method: 'POST',
+      path: '/api/security/device-request-body-check',
+      bodySha256: await sha256Hex(probeBody, webcrypto as unknown as Crypto),
+      timestamp: String(Date.now()),
+      nonce: httpNonce,
+    };
+    const signature = await webcrypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      signingPair.privateKey,
+      canonicalDeviceRequest(unsignedProof),
+    );
+    const proofHeader = Buffer.from(JSON.stringify({
+      ...unsignedProof, signature: Buffer.from(signature).toString('base64url'),
+    })).toString('base64url');
+    const startProbeServer = async () => {
+      const app = express();
+      app.use(express.json({
+        verify: (req, _res, bytes) => {
+          (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(bytes);
+        },
+      }));
+      app.use((req, _res, next) => {
+        (req as typeof req & { user?: unknown }).user = { uid, email };
+        next();
+      });
+      app.post('/api/security/device-request-body-check', requireDeviceRequestProof, (_req, res) => {
+        res.status(200).json({ authorized: true });
+      });
+      const server = app.listen(0, '127.0.0.1');
+      await new Promise<void>((resolve, reject) => {
+        server.once('listening', resolve);
+        server.once('error', reject);
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Probe server did not bind a TCP port.');
+      return { server, url: `http://127.0.0.1:${address.port}/api/security/device-request-body-check` };
+    };
+    const httpServers = await Promise.all([startProbeServer(), startProbeServer()]);
+    try {
+      const httpResponses = await Promise.all(httpServers.map(({ url }) => fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-jerry-device-proof': proofHeader,
+        },
+        body: probeBody,
+      })));
+      assert.deepEqual(httpResponses.map((response) => response.status).sort(), [200, 409],
+        'Two HTTP server instances must admit only one request carrying the same signed nonce.');
+    } finally {
+      await Promise.all(httpServers.map(({ server }) =>
+        new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+      ));
+    }
 
     const raceNonce = Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48);
     const [raceConsume, revoke] = await Promise.all([
