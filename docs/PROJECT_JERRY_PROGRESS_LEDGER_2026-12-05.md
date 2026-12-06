@@ -2196,3 +2196,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - The child processes inherit the explicitly configured disposable SQL host/user/password/database, force `NODE_ENV=test`, and use an empty `DATABASE_URL` so the shared pool factory selects the explicit test connection. The parent integration test retains its production guard and test/tenant database-name check.
 - This is an integration test addition only. It has not been executed because no isolated PostgreSQL service/credentials were available. No evidence yet from two live server instances, no TypeScript/test/lint/build result, and no deployment-level claim.
 - Verification: source inspection and GitHub commit only. No migration, merge or deployment.
+
+## Milestone 164 — device-proof HTTP instance concurrency coverage (2026-12-06)
+
+- Extended the disposable-PostgreSQL integration suite to start two independent Express HTTP listeners on separate ephemeral localhost ports. Both listeners use the actual production `requireDeviceRequestProof` middleware and the shared PostgreSQL-backed active-key/nonce stores.
+- The fixture now generates a real P-256 signing key pair and stores only its public JWK in the device registration. The test signs the exact JSON body, owner UID, device ID, method, path, timestamp and nonce, then sends the same signed request concurrently to both HTTP listeners.
+- The assertion requires exactly one HTTP 200 and one HTTP 409. This checks that replay protection is enforced at the HTTP middleware boundary across two server instances, not just by direct store calls. The earlier Milestone 163 child-process test separately exercises the nonce store from two independent Node processes/pools.
+- Scope limitation: the two Express listeners run in one integration-test process and use the shared test database pool in that process; they are separate HTTP server instances, but this test alone is not a full multi-process HTTP deployment simulation. Cross-process nonce-store coverage remains in the child-process test.
+- Database outage behavior remains fail-closed at middleware level (HTTP 503 before route execution) and is covered by dependency-injected middleware tests. A live HTTP/database-disconnect fault injection has not been run or added here.
+- Verification: source edits and GitHub commit only. No PostgreSQL test execution, HTTP test execution, TypeScript, lint, build, Android instrumentation, migration, merge or deployment.
