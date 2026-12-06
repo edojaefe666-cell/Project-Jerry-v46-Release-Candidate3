@@ -51,6 +51,10 @@ object EmergencyStopResumePolicy {
     fun captureConfirmedResumeEpoch(serverEpoch: Long): Long? =
         serverEpoch.takeIf { it in 1 until Long.MAX_VALUE }
 
+    /** A delayed RESUME may release only the same local STOP generation the owner confirmed. */
+    fun matchesCapturedResumeStopSequence(capturedSequence: Long, currentSequence: Long): Boolean =
+        capturedSequence in 1 until Long.MAX_VALUE && currentSequence == capturedSequence
+
     /** Queue a new shared STOP after an interrupted RESUME unless one is already durable. */
     fun shouldQueueServerStopAfterInterruptedResume(
         resumePending: Boolean,
