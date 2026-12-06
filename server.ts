@@ -15,6 +15,7 @@ import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts
 import { validateSettlementFinalityForApproval } from './src/lib/settlementFinalityPolicy.ts';
 import { createSettlementApprovalSnapshot, matchesSettlementApprovalSnapshot, type SettlementApprovalSnapshot } from './src/lib/settlementApprovalSnapshot.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { requireDeviceRequestProof } from './src/middleware/deviceRequestAuth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -256,7 +257,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0021_device_approval_challenges.sql'
+        WHERE migration_name = '0022_device_request_nonces.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
@@ -517,6 +518,18 @@ async function startServer() {
 
   // Device enrollment is owner-scoped. New devices always remain pending until
   // an already-active device proves possession of its separate ECDSA signing key.
+  // Narrow pilot for device-bound authorization. Firebase identity remains
+  // mandatory; the additional proof checks an active enrolled device and
+  // atomically consumes a shared PostgreSQL nonce before this handler runs.
+  app.get('/api/security/device-session-check', requireAuth, requireDeviceRequestProof, (req: AuthRequest, res) => {
+    res.status(200).json({
+      authorized: true,
+      ownerUid: req.user!.uid,
+      deviceBound: true,
+      checkedAt: new Date().toISOString(),
+    });
+  });
+
   app.get('/api/devices', requireAuth, async (req: AuthRequest, res) => {
     try {
       const devices = await listDeviceRegistrationsForUser(
