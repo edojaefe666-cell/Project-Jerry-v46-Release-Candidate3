@@ -548,35 +548,6 @@ test('dispatch lease releases the shared row lock before the provider response s
   assert.equal(await dispatched.completion, 'provider result');
 });
 
-test('dispatch lease releases the shared row lock before the provider response settles', async () => {
-  const calls: string[] = [];
-  let settle!: (value: string) => void;
-  const pending = new Promise<string>((resolve) => { settle = resolve; });
-  const client = {
-    query: async (query: string) => {
-      calls.push(query);
-      if (query.includes('SELECT stopped')) {
-        return { rows: [{ stopped: false, epoch: '19', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
-      }
-      return { rows: [] };
-    },
-    release: () => { calls.push('RELEASE'); },
-  };
-  const { dispatchWithSharedExecutionLease } = await import('./executionControl.ts');
-  let dispatchStarted = false;
-  const dispatched = await dispatchWithSharedExecutionLease(() => {
-    dispatchStarted = true;
-    return pending;
-  }, async () => client as unknown as PoolClient);
-
-  assert.equal(dispatchStarted, true);
-  assert.equal(dispatched.epoch, 19);
-  assert.equal(calls.filter((query) => query === 'COMMIT').length, 1);
-  assert.equal(calls.filter((query) => query === 'RELEASE').length, 1);
-  // The outbound response is still pending after the database lease is released.
-  settle('provider response');
-  assert.equal(await dispatched.completion, 'provider response');
-});
 
 test('dispatch lease releases the shared row lock when request initiation throws', async () => {
   const calls: string[] = [];
