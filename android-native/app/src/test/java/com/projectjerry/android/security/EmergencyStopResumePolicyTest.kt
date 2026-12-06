@@ -28,6 +28,13 @@ class EmergencyStopResumePolicyTest {
     }
 
     @Test
+    fun interruptedResumeQueuesSharedStopUnlessOneIsAlreadyPending() {
+        assertTrue(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(true, false))
+        assertFalse(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(true, true))
+        assertFalse(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(false, false))
+    }
+
+    @Test
     fun interruptedResumeMarkerReengagesLocalStopAfterCrash() {
         assertTrue(EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume(true, false))
         assertFalse(EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume(true, true))
