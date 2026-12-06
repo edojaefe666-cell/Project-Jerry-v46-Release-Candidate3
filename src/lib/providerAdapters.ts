@@ -58,7 +58,7 @@ async function requestJson(
   try {
     if (controller.signal.aborted) throw new Error('Provider request cancelled.');
     const request = () => fetchImpl(url, { ...init, signal: controller.signal });
-    const dispatched = dispatchWithExecutionLease
+    const dispatched: { completion: Promise<Response>; isCurrent?: () => Promise<boolean> } = dispatchWithExecutionLease
       ? await dispatchWithExecutionLease(request)
       : { completion: request() };
     const response = await dispatched.completion;
