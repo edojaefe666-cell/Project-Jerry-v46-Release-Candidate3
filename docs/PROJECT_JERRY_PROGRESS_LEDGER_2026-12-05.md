@@ -719,3 +719,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] This deliberately means legacy workspace saves can no longer create/edit/delete tasks. A dedicated authenticated server task-command API is still required for safe task creation and lifecycle changes. Durable `startTaskExecution` / `completeTaskExecution` are not yet wired to a real execution adapter; do not enable autonomous task execution or claim tasks are actually performed.
 - [ ] No compile or tests were run because the GitHub Actions runner issue remains unresolved. Source tests are added but unexecuted; no PostgreSQL, Android build, APK, emulator or physical Android 10 verification is claimed.
 - [x] Source changes are on PR #52 branch `feature/android-independent-emergency-stop`; PR #52 and PR #54 remain open/unmerged. No deployment, external commitment, wallet operation or funds movement.
+
+## 50. Authenticated task intake API and server-owned task defaults (2026-12-06)
+
+- Added `src/lib/taskCommandPolicy.ts` with strict bounded parsing for task briefs: required goal/title/description/idempotency key, enumerated task category, and finite non-negative bounded money values.
+- Task creation derives approval requirements server-side. Financial category, positive expected revenue, positive financial impact, or an explicit approval request yields `awaiting_approval`; clients cannot turn these conditions off by submitting `requiresApproval:false`.
+- Server constructs the task with deterministic ID derived from authenticated UID + idempotency key, zero attempts, no deliverable, no realized revenue, background execution disabled, and an explicit checkpoint that no execution has occurred.
+- Added authenticated `POST /api/jerry/tasks` in `server.ts`. It uses `requireAuth`, `requireExecutionEnabled`, per-user idempotent workspace command persistence, and requires the referenced goal to exist in the same authenticated workspace. Repeated requests replay the original result.
+- Added `src/lib/taskCommandPolicy.test.ts` for default queued state, forced financial approval, forged execution/evidence field rejection, invalid category/money/key rejection.
+- Source commits on PR #52 branch `feature/android-independent-emergency-stop`: policy `ebc9d26936b180a550fefc3db02bc1e82560ae27`; tests `4da1578af12ddebab3b2d1cf6227f90f1ba0e1e4`; route `a20173b254d11be85b94b8480b37c30cc3dbdd3d`.
+- Verification: files were re-fetched from GitHub and the route/policy/test paths confirmed present. Automated tests, TypeScript check, database integration, CI, and phone tests have NOT run; recent Actions runner provisioning failures remain unresolved.
+- Critical limitation retained: `POST /api/jerry/execute-task` remains fail-closed (501) because no independently verifiable task execution adapter is configured. This intake API only creates a queued/approval-needed record; it does not start work, create execution receipts, mark completion, or establish revenue.
+- PR #52 remains unmerged. No production deployment or external side effects were performed.
