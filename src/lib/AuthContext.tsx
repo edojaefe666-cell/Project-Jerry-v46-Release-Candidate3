@@ -15,6 +15,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
+import { apiJson } from './apiClient';
 
 declare global {
   interface Window {
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [idToken, setIdToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingNativeStopReason, setPendingNativeStopReason] = useState<string | null>(null);
 
   useEffect(() => {
     const handleNativeAuthResult = (event: Event) => {
@@ -78,6 +80,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const postNativeSyncAck = useCallback((type: string, ok: boolean, error?: string) => {
+    try {
+      window.JerryNativeAuth?.postMessage(JSON.stringify({
+        type, requestId: 'sync-' + Date.now(), ok,
+        ...(error ? { error: error.slice(0, 240) } : {}),
+      }));
+    } catch { /* Missing acknowledgement never clears the native stop latch. */ }
+  }, []);
+
+  const synchronizeNativeStop = useCallback(async (reason: string) => {
+    if (!auth.currentUser) { setPendingNativeStopReason(reason); return; }
+    try {
+      await apiJson('/api/security/emergency-stop', { method: 'POST', body: JSON.stringify({ action: 'stop', reason }) });
+      setPendingNativeStopReason(null);
+      postNativeSyncAck('ackEmergencyStopStopSync', true);
+    } catch {
+      // Keep the native durable pending marker; authentication/network events retry.
+      setPendingNativeStopReason(reason);
+    }
+  }, [postNativeSyncAck]);
+
+  const requestNativeResume = useCallback(async () => {
+    if (!auth.currentUser) { postNativeSyncAck('ackEmergencyStopResume', false, 'Owner authentication is required.'); return; }
+    try {
+      await apiJson('/api/security/emergency-stop', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'resume', reason: 'Owner confirmed resume in the native Android emergency-stop dialog', confirmation: 'RESUME_JERRY_EXECUTION' }),
+      });
+      postNativeSyncAck('ackEmergencyStopResume', true);
+    } catch (error) {
+      postNativeSyncAck('ackEmergencyStopResume', false, error instanceof Error ? error.message : 'Server resume was not confirmed.');
+    }
+  }, [postNativeSyncAck]);
+
+  useEffect(() => {
+    const onStopSyncRequest = (event: Event) => {
+      const reason = (event as CustomEvent<{ reason?: string }>).detail?.reason?.trim();
+      if (reason) { setPendingNativeStopReason(reason); void synchronizeNativeStop(reason); }
+    };
+    const onResumeRequest = () => { void requestNativeResume(); };
+    window.addEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
+    window.addEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
+    return () => {
+      window.removeEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
+      window.removeEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
+    };
+  }, [requestNativeResume, synchronizeNativeStop]);
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
@@ -92,9 +141,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIdToken(null);
       }
       setLoading(false);
+      if (nextUser && pendingNativeStopReason) void synchronizeNativeStop(pendingNativeStopReason);
     });
     return () => unsubscribe();
-  }, []);
+  }, [pendingNativeStopReason, synchronizeNativeStop]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
