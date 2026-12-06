@@ -76,7 +76,7 @@ export async function getWalletJournalOutboxHealth(uid: string): Promise<WalletJ
     [uid],
   );
   const latest = await pool.query(
-    `SELECT o.last_error, o.updated_at
+    `SELECT (o.last_error IS NOT NULL) AS has_error, o.updated_at
        FROM wallet_journal_outbox o
        JOIN users u ON u.id = o.user_id
       WHERE u.uid = $1 AND o.status <> 'processed' AND o.last_error IS NOT NULL
@@ -91,7 +91,7 @@ export async function getWalletJournalOutboxHealth(uid: string): Promise<WalletJ
     processingCount: Number(row.processing_count ?? 0),
     repeatedlyFailingCount: Number(row.repeatedly_failing_count ?? 0),
     oldestPendingAt: row.oldest_pending_at ? new Date(row.oldest_pending_at).toISOString() : null,
-    latestError: typeof latestRow?.last_error === 'string' ? latestRow.last_error.slice(0, 240) : null,
+    latestError: latestRow?.has_error === true ? 'A journal event has a recorded processing error. Detailed diagnostics remain in server logs.' : null,
     latestErrorAt: latestRow?.updated_at ? new Date(latestRow.updated_at).toISOString() : null,
   };
 }
