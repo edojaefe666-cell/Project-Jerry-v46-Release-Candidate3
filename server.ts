@@ -56,6 +56,7 @@ import { runRegisteredTaskAdapter } from './src/lib/taskAdapterRegistry.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis, getVerifiedRealizedRevenueForUser } from './src/db/financialReconciliation.ts';
+import { createRealizedRevenueHandler } from './src/lib/realizedRevenueHandler.ts';
 import { sql } from 'drizzle-orm';
 import {
   getWorkspaceForUser,
@@ -1891,16 +1892,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/wallet/realized-revenue', requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const result = await getVerifiedRealizedRevenueForUser(req.user!.uid);
-      res.setHeader('Cache-Control', 'no-store');
-      res.json({ source: 'verified-ledger-and-journal', ...result });
-    } catch (error) {
-      console.error('Verified realized revenue query failed:', error);
-      res.status(500).json({ error: 'Verified realized revenue is temporarily unavailable.' });
-    }
-  });
+  app.get('/api/wallet/realized-revenue', requireAuth, createRealizedRevenueHandler(getVerifiedRealizedRevenueForUser));
 
   app.get('/api/wallet/financial-truth', requireAuth, async (req: AuthRequest, res) => {
     try {
