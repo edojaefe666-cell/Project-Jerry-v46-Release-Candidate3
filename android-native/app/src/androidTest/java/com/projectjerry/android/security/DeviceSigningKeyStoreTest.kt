@@ -160,6 +160,17 @@ class DeviceSigningKeyStoreTest {
         }
     }
 
+    @Test
+    fun deviceSessionSigningDoesNotCreateOrReplaceMissingEnrollmentKey() {
+        val alias = "jerry-test-unenrolled-${System.nanoTime()}"
+        val store = DeviceSigningKeyStore(alias)
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            store.signDeviceSessionCheck("firebase-owner-uid", "registered_device_identifier_123")
+        }
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias(alias))
+    }
+
     private fun rawToDer(raw: ByteArray): ByteArray {
         require(raw.size == 64)
         fun integer(part: ByteArray): ByteArray {
