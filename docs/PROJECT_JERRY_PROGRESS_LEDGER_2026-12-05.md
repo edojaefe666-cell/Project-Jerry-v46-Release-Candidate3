@@ -1414,3 +1414,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. No Node test, TypeScript check, build, PostgreSQL concurrency test, live Bitcoin query, Android build or device verification has run.
 - PR #52 remains open/draft/unmerged. No Bitcoin transaction was broadcast, no wallet funds were moved, no approval was applied to a live account and no deployment occurred.
 - Next: inspect settlement recording itself for races between Bitcoin verification, optional USD quote and the final evidence insert; keep external reads read-only and re-check the exact transaction evidence at commit.
+
+
+
+## 103. Fence wallet journal outbox side effects to the live claim (2026-12-06)
+
+- Audited the durable wallet journal outbox worker and found that the claim token was checked only when finalizing the queue row. A worker whose five-minute claim had been reclaimed could still reach `ensureWalletTransactionJournaled` using its stale payload; journal idempotency limited duplicate entries but did not prevent stale worker side effects from being attempted.
+- Updated `src/db/walletJournalOutbox.ts` on PR #52:
+  - The worker acquires the shared STOP lease before entering the journal side-effect section.
+  - It opens a transaction on the outbox connection, locks the row with `FOR UPDATE`, and requires `status='processing'` plus the exact current claim token before posting.
+  - The journal operation and conditional outbox finalization now complete before the outbox transaction commits and before the shared STOP lease is released.
+  - If STOP aborts the batch before finalization, the outbox transaction rolls back; the existing interruption handler returns the still-owned row to pending. A superseded claim cannot enter the side-effect section.
+- Extended the disposable PostgreSQL integration test to assert that the old claim token cannot lock/enter the posting section while the current token can.
+- Commits: `2025297b1c5d04d90b394809d4b44933a2327a0e` (worker fencing), `66b84e70d97be6857141e5eeef5184a340a8a90d` (regression coverage).
+- Source inspection only. The PostgreSQL integration test is opt-in (`JERRY_JOURNAL_TEST_DATABASE=1`) and was not executed. No Node tests, typecheck, build, database concurrency run, Android build or physical-device verification is claimed.
+- No Bitcoin transaction was broadcast, no wallet funds moved, and no deployment or PR merge occurred. PR #52 remains draft/open/unmerged.
+- Next: inspect the wallet outbox enqueue producer and reorg reversal lifecycle for atomicity between authoritative settlement updates, event creation and journal reversal; verify that stale or reordered reorg events cannot reverse a newer confirmation cycle.
