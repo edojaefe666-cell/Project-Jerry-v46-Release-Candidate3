@@ -389,7 +389,7 @@ export default function App() {
     }));
   };
 
-  const handleCreateTask = (input: {
+  const handleCreateTask = async (input: {
     goalId: string;
     title: string;
     description: string;
@@ -397,7 +397,7 @@ export default function App() {
     financialImpactUsd: number;
     expectedRevenueUsd?: number;
     backgroundEligible: boolean;
-  }) => {
+  }): Promise<{ ok: boolean; error?: string }> => {
     const result = createAutonomousTask(state.tasks, {
       ...input,
       autonomyThresholdUsd: state.owner.autonomyThresholdUsd,
@@ -408,15 +408,45 @@ export default function App() {
         error: 'Duplicate active task prevented by Jerry Task Engine idempotency guard.',
       };
     }
-    const created: AutonomousTask = {
+    const clientTask = {
       ...result.task,
       expectedRevenueUsd: input.expectedRevenueUsd ?? 0,
     };
-    commitState((prev) => ({
-      ...prev,
-      tasks: [created, ...prev.tasks],
-    }));
-    return { ok: true };
+    const stableKey = `jerry-ui-task-${clientTask.idempotencyKey}`;
+    try {
+      const response = await apiFetch('/api/jerry/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          goalId: clientTask.goalId,
+          title: clientTask.title,
+          description: clientTask.description,
+          category: clientTask.category,
+          financialImpactUsd: clientTask.financialImpactUsd,
+          expectedRevenueUsd: clientTask.expectedRevenueUsd ?? 0,
+          requiresApproval: clientTask.requiresApproval,
+          idempotencyKey: stableKey,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.task?.id) {
+        return {
+          ok: false,
+          error: typeof payload?.error === 'string' ? payload.error : `Server task admission failed (${response.status}).`,
+        };
+      }
+      const serverTask = payload.task as AutonomousTask;
+      commitState((prev) => ({
+        ...prev,
+        tasks: [serverTask, ...prev.tasks.filter((task) => task.id !== clientTask.id && task.id !== serverTask.id)],
+        approvals: payload.approval
+          ? [payload.approval, ...(prev.approvals ?? []).filter((item) => item.id !== payload.approval.id)]
+          : prev.approvals,
+      }));
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Task could not be saved to the authenticated server workspace. It was not added locally.' };
+    }
   };
 
   const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, _approvalId?: string) => {
@@ -436,10 +466,10 @@ export default function App() {
           goalId: target.goalId,
           title: target.title,
           description: target.description,
-          category: 'research',
-          expectedRevenueUsd: 0,
-          financialImpactUsd: 0,
-          requiresApproval: false,
+          category: target.category,
+          expectedRevenueUsd: target.expectedRevenueUsd ?? 0,
+          financialImpactUsd: target.financialImpactUsd,
+          requiresApproval: target.requiresApproval,
           idempotencyKey: stableKey,
         }),
       });
