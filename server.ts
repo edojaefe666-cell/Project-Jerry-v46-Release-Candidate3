@@ -523,6 +523,16 @@ async function startServer() {
 
   const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 8, 60_000);
   const deviceRequestRateLimit = createSharedOwnerRateLimiter('device-request', 120, 60_000);
+  // Opt-in rollout preserves existing non-Android clients until the owner enables
+  // device-bound approval enforcement after compatibility testing.
+  const requireDeviceProofForApprovalDecisions =
+    process.env.JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS === '1';
+  const approvalDecisionDeviceProof = requireDeviceProofForApprovalDecisions
+    ? requireDeviceRequestProof
+    : (_req: AuthRequest, _res: express.Response, next: express.NextFunction) => next();
+  const approvalDecisionExecutionGate = requireDeviceProofForApprovalDecisions
+    ? requireExecutionEnabled
+    : (_req: AuthRequest, _res: express.Response, next: express.NextFunction) => next();
 
   // Device enrollment is owner-scoped. New devices always remain pending until
   // an already-active device proves possession of its separate ECDSA signing key.
@@ -856,17 +866,30 @@ async function startServer() {
     }
   });
 
-  app.post('/api/security/approvals/:id/decision', requireAuth, async (req: AuthRequest, res) => {
-    const decision = (req.body as { decision?: string }).decision;
-    if (decision !== 'approved' && decision !== 'rejected') {
-      res.status(400).json({ error: 'Decision must be approved or rejected.' }); return;
-    }
-    const approval = await decideSharedApproval(req.params.id, decision, req.user!.uid);
-    if (!approval) {
-      res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
-    }
-    res.json({ approval });
-  });
+  app.post('/api/security/approvals/:id/decision', requireAuth, approvalDecisionExecutionGate,
+    ...(requireDeviceProofForApprovalDecisions ? [deviceApprovalRateLimit, approvalDecisionDeviceProof] : []),
+    async (req: AuthRequest, res) => {
+      const decision = (req.body as { decision?: string }).decision;
+      if (decision !== 'approved' && decision !== 'rejected') {
+        res.status(400).json({ error: 'Decision must be approved or rejected.' }); return;
+      }
+      try {
+        const decide = () => decideSharedApproval(req.params.id, decision, req.user!.uid);
+        const approval = requireDeviceProofForApprovalDecisions
+          ? await withSharedExecutionLease(decide)
+          : await decide();
+        if (!approval) {
+          res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
+        }
+        res.json({ approval });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Approval decision failed.';
+        if (/emergency stop is engaged/i.test(message)) {
+          res.status(423).json({ error: 'Jerry emergency stop is engaged. Approval was not changed.' }); return;
+        }
+        res.status(503).json({ error: 'Approval decision could not be committed safely.' });
+      }
+    });
 
   app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
     try {
