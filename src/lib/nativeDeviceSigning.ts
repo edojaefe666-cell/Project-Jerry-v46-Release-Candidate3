@@ -128,3 +128,24 @@ export async function signNativeDeviceSessionCheck(
   }
   return reply.proofHeader;
 }
+
+
+/** Requests native owner confirmation and a Keystore proof for one target registration. */
+export async function signNativeDeviceRevocation(
+  ownerUid: string,
+  deviceId: string,
+  registrationId: string,
+): Promise<string> {
+  if (!ownerUid.trim() || !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId) ||
+      !/^[0-9a-f-]{36}$/i.test(registrationId)) {
+    throw new Error('Owner or device registration identity is invalid.');
+  }
+  const reply = await requestNative<NativeBridgeReply>('signDeviceRevocation', {
+    ownerUid, deviceId, registrationId,
+  });
+  if (typeof reply.proofHeader !== 'string' ||
+      !/^[A-Za-z0-9_-]{2,5500}$/.test(reply.proofHeader)) {
+    throw new Error('Android Keystore did not return a valid revocation proof header.');
+  }
+  return reply.proofHeader;
+}
