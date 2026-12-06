@@ -815,6 +815,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             EmergencyStopStatus.STOPPED -> {
+                if (stopSyncPreferences.getBoolean("resume_pending", false) || pendingResumeRequestId != null) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Resume confirmation pending")
+                        .setMessage("Jerry remains stopped while the owner-confirmed server response is checked. Do not submit another Resume request.")
+                        .setPositiveButton("Keep stopped", null)
+                        .show()
+                    return
+                }
                 if (isStopSyncPending()) {
                     AlertDialog.Builder(this)
                         .setTitle("Server stop still syncing")
@@ -859,13 +867,21 @@ class MainActivity : AppCompatActivity() {
                 emergencyStopButton.contentDescription = "Engage Jerry emergency stop"
             }
             EmergencyStopStatus.STOPPED -> {
+                val resumePending = stopSyncPreferences.getBoolean("resume_pending", false) ||
+                    pendingResumeRequestId != null
                 val syncPending = isStopSyncPending()
-                emergencyStopButton.text = if (syncPending) "STOPPED • SYNCING" else "JERRY STOPPED"
+                emergencyStopButton.text = when {
+                    resumePending -> "RESUME PENDING • STOPPED"
+                    syncPending -> "STOPPED • SYNCING"
+                    else -> "JERRY STOPPED"
+                }
                 emergencyStopButton.setBackgroundColor(Color.rgb(92, 0, 16))
                 emergencyStopButton.isEnabled = true
-                emergencyStopButton.contentDescription = if (syncPending)
-                    "Jerry is stopped locally; shared server stop synchronization is pending."
-                else "Jerry is stopped. Tap for owner-confirmed resume."
+                emergencyStopButton.contentDescription = when {
+                    resumePending -> "Jerry remains stopped while owner-confirmed server resume is pending."
+                    syncPending -> "Jerry is stopped locally; shared server stop synchronization is pending."
+                    else -> "Jerry is stopped. Tap for owner-confirmed resume."
+                }
             }
             EmergencyStopStatus.LOCKED -> {
                 emergencyStopButton.text = "JERRY LOCKED"
