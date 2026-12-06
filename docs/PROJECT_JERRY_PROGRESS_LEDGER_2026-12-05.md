@@ -625,3 +625,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] No provider regression test, TypeScript compilation, Node test suite, PostgreSQL integration, Gradle, Kotlin, APK, emulator, or Termux command ran in these jobs. This remains an infrastructure/runner provisioning failure pattern, not a code-test result.
 - [ ] No claim is made that the epoch-race fix compiles or passes tests. A runner-backed verification remains required before merge or release.
 
+## 41. Dispatch-lease test cleanup and remaining self-upgrade STOP contention — 2026-12-06
+
+- [x] Reviewed the current PR #52 source after the latest dispatch-fencing and storage changes.
+- [x] Removed one redundant duplicate test case named `dispatch lease releases the shared row lock before the provider response settles` from `src/db/executionControl.test.ts`. The retained test checks that dispatch begins under the lease, COMMIT and RELEASE happen while the provider promise remains pending, and completion can settle afterward. A separate test covers synchronous dispatch initiation failure and lease release.
+- [x] Source commit removing the redundant duplicate test: `29039659b782188acbcbe627ea1b273157229406`.
+- [!] Found a remaining STOP-latency issue in `POST /api/jerry/self-upgrades/:id/verify`: the route still wraps the complete `runIdempotentWorkspaceCommand` callback in `withSharedExecutionLease`, and that callback awaits `runIsolatedTestsWithStop`. Although the runner helper itself dispatches under a short lease, the outer route transaction continues holding the singleton STOP-row lock during the runner response. Therefore the earlier short-dispatch refactor does not yet make this route prompt-stop safe.
+- [ ] Required follow-up: split self-upgrade verification into (1) short owner-scoped proposal/idempotency preflight, (2) isolated runner dispatch and wait outside the global row lock, and (3) short final persistence that revalidates the exact proposal version and shared execution epoch before recording the result. Preserve idempotency and do not mark verification passed from stale runner output.
+- [ ] No compilation, tests, PostgreSQL integration, Android build, APK, emulator, or physical-device test has run. GitHub Actions runner provisioning remains unresolved; no source test is claimed to have passed.
+- [x] PR #52 remains open/draft/unmerged. No deployment, autonomous execution enablement, wallet operation, or funds movement.
