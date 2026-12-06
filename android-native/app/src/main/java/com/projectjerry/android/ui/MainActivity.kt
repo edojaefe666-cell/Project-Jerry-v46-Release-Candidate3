@@ -216,6 +216,11 @@ class MainActivity : AppCompatActivity() {
                     val deviceId = message.optString("deviceId")
                     val approvalId = message.optString("approvalId")
                     val decision = message.optString("decision")
+                    require(ownerUid.isNotBlank() && ownerUid.length <= 160) { "Owner identity is invalid." }
+                    require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Registered device ID is invalid." }
+                    require(approvalId.matches(Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))) {
+                        "Approval ID is invalid."
+                    }
                     require(decision == "approved" || decision == "rejected") {
                         "Approval decision must be approved or rejected."
                     }
