@@ -1427,18 +1427,21 @@ async function startServer() {
             res.status(409).json({ error: 'Settlement has no valid Bitcoin transaction hash; approval was blocked.', reconcileRequired: true });
             return;
           }
-          let dispatched;
+          let statusResponse: Response;
+          let tipResponse: Response;
+          let dispatchCurrent = false;
           try {
-            dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
+            const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
               fetch(`https://blockstream.info/api/tx/${preflight.transaction.txHash!.toLowerCase()}/status`, { signal: AbortSignal.timeout(5000) }),
               fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
             ]));
+            [statusResponse, tipResponse] = await dispatched.completion;
+            dispatchCurrent = await dispatched.isCurrent();
           } catch {
             res.status(503).json({ error: 'Bitcoin finality could not be refreshed; settlement approval was not accepted.' });
             return;
           }
-          const [statusResponse, tipResponse] = await dispatched.completion;
-          if (!(await dispatched.isCurrent())) {
+          if (!dispatchCurrent) {
             res.status(423).json({ error: 'Jerry emergency stop changed during settlement finality refresh; approval was not accepted.' });
             return;
           }
