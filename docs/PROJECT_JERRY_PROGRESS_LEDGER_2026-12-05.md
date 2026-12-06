@@ -452,3 +452,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Latest Android run #47595165841 and Jerry CI run #47595165886 for commit `b3e83533c9e0f4c86361689c8b63cf4f44db5aa0` again have `steps=null`. No Gradle compile, Kotlin unit test, APK build, emulator, or TypeScript result is available.
 
 **Current continuation point:** the native app now owns the HTTPS request and validates the backend's actual shared-stop response; WebView remote requests remain fully blocked while stopped. Source changes and focused tests are committed to draft PR #52 only. Runtime verification remains blocked by GitHub jobs failing before steps.
+
+## 29. Native stop retry lifecycle and owner-visible pending state — 2026-12-06 (WAT)
+
+- [x] Added bounded in-process exponential retry for native server-stop synchronization (5 seconds, doubling to a 5-minute ceiling) after backend/network/auth failures while the Activity process remains alive.
+- [x] Retry scheduling now also works when the pending-sync metadata write fails but the current process still holds the stop request ID/reason in memory; immediate server stop is attempted and retry continues best-effort.
+- [x] Added native button status `STOPPED • SYNCING` and an accessibility description while shared server confirmation is pending.
+- [x] Prevented owner RESUME from being offered while the shared server stop is still pending, avoiding stop/resume ordering races.
+- [x] Pending retry callbacks are removed when the Activity is destroyed. Durable preferences replay the pending stop on next app launch; there is still no WorkManager guarantee while the app process is dead/offline.
+- [x] Stop marker cleanup is itself checked. If SharedPreferences cannot commit the clear after backend confirmation, the marker remains active and a duplicate idempotent stop request retries cleanup.
+- [x] Hardened server response validation: missing or non-boolean `sharedControl.stopped` / `executionBlocked` fields cannot be interpreted as successful STOP confirmation.
+- [ ] The latest Android Native Verification run #47595346644 for commit `4fefb803c40756c6cdcb9a2917de86369258ae57` failed before exposing steps (`steps=null`). No Kotlin compile/unit test, Gradle build, APK, emulator or physical-device verification has occurred.
+
+**Current continuation point:** local STOP now remains visibly pending and cannot be resumed until the native HTTPS client confirms the shared server stop. Retry is bounded while the app process is alive, with persistent replay on next launch; background execution and end-to-end verification remain outstanding.
