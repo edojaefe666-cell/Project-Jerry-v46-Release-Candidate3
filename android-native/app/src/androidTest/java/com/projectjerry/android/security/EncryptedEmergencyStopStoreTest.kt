@@ -79,6 +79,28 @@ class EncryptedEmergencyStopStoreTest {
         }
     }
 
+
+    @Test
+    fun engagedLatchWinsOverNewerEncryptedRunningRecordDuringInterruptedRelease() {
+        val fixture = newFixture()
+        fixture.store.write(EmergencyStopRecord(true, 3, 300, "Owner stop before interrupted release"))
+        // Model the crash boundary after the encrypted RUNNING record was committed
+        // but before the independent durable STOP latch was cleared.
+        fixture.store.write(EmergencyStopRecord(false, 4, 400, "Owner explicitly resumed Jerry"))
+        context.getSharedPreferences(fixture.latchPreferences, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("engaged", true)
+            .putLong("sequence", 3L)
+            .putLong("changed_at", 300L)
+            .putString("reason", "Owner stop before interrupted release")
+            .commit()
+
+        val restored = fixture.store.read()!!
+        assertTrue("The durable latch must win over an encrypted RUNNING record.", restored.engaged)
+        assertTrue(restored.sequence == 3L)
+        assertTrue(restored.reason.contains("Owner stop before interrupted release"))
+    }
+
     @Test
     fun freshInstallWithoutRecordOrKeystoreKeyCanInitialize() {
         val fixture = newFixture()
