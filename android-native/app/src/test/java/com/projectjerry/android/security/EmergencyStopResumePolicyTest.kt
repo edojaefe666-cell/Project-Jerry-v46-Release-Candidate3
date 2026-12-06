@@ -36,6 +36,14 @@ class EmergencyStopResumePolicyTest {
     }
 
     @Test
+    fun delayedResumeCanReleaseOnlyItsCapturedLocalStopSequence() {
+        assertTrue(EmergencyStopResumePolicy.matchesCapturedResumeStopSequence(7L, 7L))
+        assertFalse(EmergencyStopResumePolicy.matchesCapturedResumeStopSequence(7L, 8L))
+        assertFalse(EmergencyStopResumePolicy.matchesCapturedResumeStopSequence(0L, 0L))
+        assertFalse(EmergencyStopResumePolicy.matchesCapturedResumeStopSequence(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test
     fun interruptedResumeQueuesSharedStopUnlessOneIsAlreadyPending() {
         assertTrue(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(true, false))
         assertFalse(EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume(true, true))
