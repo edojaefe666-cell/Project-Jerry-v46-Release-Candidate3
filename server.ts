@@ -284,7 +284,14 @@ async function startServer() {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({
+    limit: '12mb',
+    verify: (req, _res, buffer) => {
+      // Preserve the exact bytes before JSON parsing so device signatures bind
+      // the transmitted representation, not a re-serialized object.
+      (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    },
+  }));
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
@@ -528,6 +535,23 @@ async function startServer() {
       ownerUid: req.user!.uid,
       deviceBound: true,
       checkedAt: new Date().toISOString(),
+    });
+  });
+
+  // Read-only pilot proving that the server hashes the exact JSON bytes
+  // captured before express.json parses the request.
+  app.post('/api/security/device-request-body-check', requireAuth, deviceRequestRateLimit, requireDeviceRequestProof, (req: AuthRequest, res) => {
+    const body = req.body as { probe?: unknown } | undefined;
+    if (!body || typeof body !== 'object' || body.probe !== 'device-proof-body-v1') {
+      res.status(400).json({ error: 'The signed body-check probe is invalid.' });
+      return;
+    }
+    const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
+    res.status(200).json({
+      authorized: true,
+      deviceBound: true,
+      bodyBytes: rawBody?.byteLength ?? 0,
+      bodySha256: rawBody ? createHash('sha256').update(rawBody).digest('hex') : null,
     });
   });
 
