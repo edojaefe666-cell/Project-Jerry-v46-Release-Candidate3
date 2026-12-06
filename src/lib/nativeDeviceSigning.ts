@@ -63,6 +63,7 @@ function bridge(): NativeBridge {
 function requestNative<T>(
   type: string,
   payload: Record<string, unknown> = {},
+  timeoutMs: number = 15_000,
 ): Promise<T> {
   const native = bridge();
   const requestId = crypto.randomUUID().replace(/-/g, '_');
@@ -70,7 +71,7 @@ function requestNative<T>(
     const timeout = setTimeout(() => {
       pending.delete(requestId);
       reject(new Error('Android Keystore request timed out.'));
-    }, 15_000);
+    }, timeoutMs);
     pending.set(requestId, {
       resolve: (reply) => resolve(reply as T),
       reject,
@@ -194,7 +195,7 @@ export async function signNativeApprovalDecisionRequest(
   }
   const reply = await requestNative<NativeBridgeReply>('signApprovalDecisionRequest', {
     ownerUid, deviceId, approvalId, decision,
-  });
+  }, 120_000);
   const expectedBody = JSON.stringify({ decision });
   if (reply.body !== expectedBody || typeof reply.proofHeader !== 'string' ||
       !/^[A-Za-z0-9_-]{2,5500}$/.test(reply.proofHeader)) {
