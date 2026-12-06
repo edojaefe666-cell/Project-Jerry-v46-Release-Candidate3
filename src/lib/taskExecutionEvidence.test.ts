@@ -44,13 +44,8 @@ test('rejects tampered metadata and invalid time order', () => {
 test('durable artifact payload must match the signed SHA-256 digest and size bound', () => {
   const payload = JSON.stringify([{ title: 'Source', url: 'https://example.org' }]);
   const digest = hashTaskArtifact(payload);
-  const { verifyTaskArtifactPayload } = requireEvidenceHelpers();
   assert.equal(verifyTaskArtifactPayload(payload, digest), true);
   assert.equal(verifyTaskArtifactPayload(payload + 'tampered', digest), false);
   assert.equal(verifyTaskArtifactPayload(payload, digest, 2), false);
   assert.equal(verifyTaskArtifactPayload('', digest), false);
 });
-
-function requireEvidenceHelpers() {
-  return { verifyTaskArtifactPayload };
-}
