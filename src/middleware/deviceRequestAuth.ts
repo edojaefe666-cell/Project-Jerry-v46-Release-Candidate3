@@ -60,9 +60,10 @@ export async function requireDeviceRequestProof(
     }
     const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
     const bodyBytes = rawBody ?? new Uint8Array();
+    const contentType = String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
     if (bodyBytes.byteLength > 1_048_576 ||
-        (bodyBytes.byteLength > 0 && !/^application\\/json(?:;|$)/i.test(String(req.headers['content-type'] ?? '')))) {
-      res.status(400).json({ error: 'Device-proof requests require JSON bodies no larger than 1 MiB.' });
+        (req.method === 'POST' && (!rawBody || contentType !== 'application/json'))) {
+      res.status(400).json({ error: 'Device-proof POST requests require a captured JSON body no larger than 1 MiB.' });
       return;
     }
     if ((req.method === 'GET' || req.method === 'DELETE') && bodyBytes.byteLength > 0) {
