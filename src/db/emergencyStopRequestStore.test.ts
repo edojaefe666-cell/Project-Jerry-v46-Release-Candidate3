@@ -98,3 +98,44 @@ test('a replay does not rerun the local RESUME pre-commit callback', async () =>
   assert.equal(replay.replayed, true);
   assert.equal(callbacks, 0);
 });
+
+
+test('PostgreSQL concurrent retries of one owner request produce one transition and one durable receipt', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Emergency-stop idempotency integration requires a disposable PostgreSQL database.');
+  const { createPool } = await import('./index.ts');
+  const { applyEmergencyStopRequest } = await import('./emergencyStopRequestStore.ts');
+  const { readSharedExecutionControl } = await import('./executionControl.ts');
+  const pool = createPool();
+  const actorUid = 'emergency-stop-idempotency-integration';
+  const requestId = 'integration-stop-' + Date.now().toString(36);
+  let prior: { stopped: boolean; reason: string; updated_by: string } | undefined;
+  try {
+    const snapshot = await pool.query('SELECT stopped, reason, updated_by FROM jerry_execution_control WHERE id=1');
+    assert.equal(snapshot.rowCount, 1);
+    prior = snapshot.rows[0];
+    await pool.query("UPDATE jerry_execution_control SET stopped=false, epoch=epoch+1, reason='idempotency integration fixture enabled', updated_by=$1, updated_at=now() WHERE id=1", [actorUid]);
+    const before = await readSharedExecutionControl();
+    const [first, retry] = await Promise.all([
+      applyEmergencyStopRequest({ requestId, action: 'stop', actorUid, reason: 'integration owner emergency stop' }, () => pool.connect()),
+      applyEmergencyStopRequest({ requestId, action: 'stop', actorUid, reason: 'integration owner emergency stop' }, () => pool.connect()),
+    ]);
+    const after = await readSharedExecutionControl();
+    assert.equal(after.stopped, true);
+    assert.equal(after.epoch, before.epoch + 1);
+    assert.deepEqual([first.replayed, retry.replayed].sort(), [false, true]);
+    assert.equal(first.control.epoch, retry.control.epoch);
+    const receipt = await pool.query('SELECT count(*)::int AS count FROM jerry_emergency_stop_requests WHERE owner_uid=$1 AND request_id=$2', [actorUid, requestId]);
+    assert.equal(Number(receipt.rows[0].count), 1);
+  } finally {
+    if (prior) {
+      await pool.query("UPDATE jerry_execution_control SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now() WHERE id=1 AND updated_by=$4 AND reason IN ('integration owner emergency stop','idempotency integration fixture enabled')", [prior.stopped, prior.reason, prior.updated_by, actorUid]);
+    }
+    await pool.end();
+  }
+});
