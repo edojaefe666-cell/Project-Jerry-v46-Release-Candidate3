@@ -9,9 +9,18 @@ import {
   Plus,
   DollarSign,
   Loader2,
+  FileSearch,
 } from 'lucide-react';
 import { buildDailyProfitPlan } from '../lib/jerryEngine';
 import type { AutonomousTask, Goal, TaskExecutionStatus } from '../lib/types';
+
+interface VerifiedTaskResult {
+  executionId: string;
+  deliverableOutput: string;
+  artifactPayload: string;
+  projectedRevenueUsd: number;
+  verification: { status: string; scope: string; limitation: string };
+}
 
 interface TasksRecoveryProps {
   tasks: AutonomousTask[];
@@ -33,6 +42,7 @@ interface TasksRecoveryProps {
   onRecoverInterrupted: () => number;
   onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => void;
   onExecuteTaskForIncome: (taskId: string, expectedRevenueUsd: number, approvalId?: string) => Promise<string>;
+  onFetchVerifiedTaskResult: (taskId: string) => Promise<VerifiedTaskResult>;
   onRunDailyProfitAutopilot: () => Promise<string>;
 }
 
@@ -77,6 +87,7 @@ export function TasksRecovery({
   onRecoverInterrupted,
   onUpdateTaskStatus,
   onExecuteTaskForIncome,
+  onFetchVerifiedTaskResult,
   onRunDailyProfitAutopilot,
 }: TasksRecoveryProps) {
   const [filter, setFilter] = useState<'all' | TaskExecutionStatus>('all');
@@ -91,6 +102,8 @@ export function TasksRecovery({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [runningDailyRoutine, setRunningDailyRoutine] = useState(false);
+  const [verifyingTaskId, setVerifyingTaskId] = useState<string | null>(null);
+  const [verifiedResults, setVerifiedResults] = useState<Record<string, VerifiedTaskResult>>({});
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -161,6 +174,20 @@ export function TasksRecovery({
       );
     } finally {
       setExecutingId(null);
+    }
+  };
+
+  const handleVerifyStoredResult = async (taskId: string) => {
+    setVerifyingTaskId(taskId);
+    try {
+      const result = await onFetchVerifiedTaskResult(taskId);
+      setVerifiedResults((current) => ({ ...current, [taskId]: result }));
+      setFeedback('Stored research artifact and signed receipt passed integrity verification.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Stored evidence verification failed.');
+      setVerifiedResults((current) => { const next = { ...current }; delete next[taskId]; return next; });
+    } finally {
+      setVerifyingTaskId(null);
     }
   };
 
@@ -521,6 +548,22 @@ export function TasksRecovery({
                       <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1.5">
                         Deliverable: {task.deliverableOutput}
                       </p>
+                    )}
+                    {task.status === 'completed' && (
+                      <div className="space-y-2">
+                        <button type="button" disabled={verifyingTaskId === task.id} onClick={() => void handleVerifyStoredResult(task.id)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-md cursor-pointer">
+                          {verifyingTaskId === task.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSearch className="w-3.5 h-3.5" />}
+                          {verifiedResults[task.id] ? 'Refresh evidence verification' : 'Verify stored research evidence'}
+                        </button>
+                        {verifiedResults[task.id] && (
+                          <div className="max-w-2xl rounded-md border border-emerald-200 bg-emerald-50 p-3 space-y-1.5">
+                            <p className="text-xs font-semibold text-emerald-800">Integrity verified · {verifiedResults[task.id].executionId}</p>
+                            <p className="text-xs text-emerald-900">{verifiedResults[task.id].verification.scope}</p>
+                            <p className="text-[11px] text-slate-600">{verifiedResults[task.id].verification.limitation}</p>
+                            <details className="text-xs"><summary className="cursor-pointer font-medium text-slate-700">View stored research artifact</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-white p-2 text-[10px] text-slate-700">{verifiedResults[task.id].artifactPayload}</pre></details>
+                          </div>
+                        )}
+                      </div>
                     )}
                     {task.approvalReason && task.status === 'awaiting_approval' && (
                       <p className="text-xs text-amber-800 font-medium">
