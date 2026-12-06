@@ -317,6 +317,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    dispatchPendingStopSync()
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
