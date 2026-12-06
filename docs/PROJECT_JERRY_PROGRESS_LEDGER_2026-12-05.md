@@ -634,3 +634,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Required follow-up: split self-upgrade verification into (1) short owner-scoped proposal/idempotency preflight, (2) isolated runner dispatch and wait outside the global row lock, and (3) short final persistence that revalidates the exact proposal version and shared execution epoch before recording the result. Preserve idempotency and do not mark verification passed from stale runner output.
 - [ ] No compilation, tests, PostgreSQL integration, Android build, APK, emulator, or physical-device test has run. GitHub Actions runner provisioning remains unresolved; no source test is claimed to have passed.
 - [x] PR #52 remains open/draft/unmerged. No deployment, autonomous execution enablement, wallet operation, or funds movement.
+
+## 42. Verification attempt after test cleanup and ledger update — 2026-12-06
+
+- [x] Latest workflow runs were checked after commits `29039659b782188acbcbe627ea1b273157229406` and `b87fd2d5fec2513f5f63c9aa69eacbdcd177707c`.
+- [ ] For PR #52 head `29039659b782188acbcbe627ea1b273157229406`, Jerry CI push run `47601733082`, Jerry CI pull-request run `47601738158`, and Android Native Verification run `47601738131` all failed before any job step was created. Job IDs `145931255774`, `145931273307`, and `145931273387` report `steps=null` and `logs_url=null`.
+- [ ] For PR #54 ledger head `b87fd2d5fec2513f5f63c9aa69eacbdcd177707c`, Termux Preflight Script Check run `47601772149` and Release Candidate Build Verification run `47601772148` also failed before steps. Job IDs `145931379404` and `145931379218` report `steps=null` and `logs_url=null`.
+- [ ] No workflow command ran: no shell validation, package install, TypeScript compilation, Node tests, release build, Gradle, Kotlin, APK assembly, emulator, or Termux checks.
+- [ ] The repeated zero-step failure remains an infrastructure/runner provisioning blocker; the exact account-level cause is not established. No quota or billing explanation is asserted without usage evidence.
+- [x] PR #52 remains draft/open/unmerged. PR #54 remains open/unmerged. No deployment or external operation was performed.
