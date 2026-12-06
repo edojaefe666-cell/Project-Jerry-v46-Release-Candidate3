@@ -1288,3 +1288,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. No test execution, typecheck, build, browser run, API request, database, Firebase or Android verification. The dashboard unavailable-state behavior is source-inspected, not runtime-tested.
 - PR #52 remains draft/open/unmerged. No deployment or financial operation.
 - Next: run all three revenue policy/handler/client test files in a real Node/Bun environment; then verify full app build and inspect refresh/retry behavior when the endpoint recovers from unavailable to ready.
+
+
+## 94. Verified-revenue fetch recovery (2026-12-06)
+
+- Extracted the authenticated `loadVerifiedRealizedRevenue` request helper to `src/lib/realizedRevenueClient.ts`; `src/App.tsx` now delegates to it and retains the existing active-effect guard, loading/unavailable/ready states, and clearing of stale totals before each fetch.
+- Helper requires a nonblank Firebase ID token, performs GET to the realized-revenue endpoint with explicit Bearer authorization and `cache: no-store`, rejects non-2xx responses, and returns only the strict parsed server payload. It never substitutes zero totals on errors.
+- Added `src/lib/realizedRevenueClient.test.ts`: verifies request method/path/headers/cache, missing-token no-request behavior, unavailable response rejection, and recovery when a subsequent fresh request succeeds. Registered in standard test script.
+- Commits on PR #52: `f80ce288c34c1617a1bb8689466a57465865aba8` (fetch helper), `88a194fa487e7da61b3f37e58c0bfcda5f8646d8` (App integration), `c21a2ca293c718a0e0284e6e384ea97e53a23252` (recovery tests), `fc4d6be739ef650a262d28ab735f2719b8508338` (test registration).
+- Source inspection only; no runtime test, typecheck, build, browser, API, Firebase, database or Android verification. The recovery test validates the fetch helper's retryability when invoked again; it does not implement an automatic timer/retry loop.
+- A transient helper-file commit was mistakenly created on the repository default branch during tool invocation; it was immediately deleted in a follow-up commit. The intended helper and all functional changes are on PR #52 branch. Default branch has no remaining copy of that file; the create/delete commits remain visible in history.
+- PR #52 remains draft/open/unmerged; no deployment or financial operation.
+- Next: inspect stale-response races when auth token/workspace changes during concurrent fetches; add request-generation fencing if needed, then obtain an actual test/build run.
