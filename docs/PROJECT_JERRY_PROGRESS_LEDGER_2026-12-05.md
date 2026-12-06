@@ -930,3 +930,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Re-fetched module, adapter, live research types and tests. Source inspection confirms exact-claim-only scoring, claim/source ID binding, nullable provider dates, source publication/fetch metadata, schema v5 and regression assertions. No automated tests, TypeScript check, CI, database, live research or Android test was executed.
 - Known limitations: attribution extraction is a small heuristic, not entity resolution; dates can be missing or provider-supplied; publication date does not establish when the claim itself was true; canonical URL metadata is not proof of publisher ownership; lexical overlap remains non-semantic. Source independence remains `unknown`.
 - Next: attempt a focused research-suite execution on a runner that actually provisions; if unavailable, continue source-level hardening and keep research execution disabled from higher-risk autonomy.
+
+
+## 68. Focused verification retry and runner diagnosis (2026-12-06)
+
+- Corrected the attribution/date regression expectation: a reporting-year mismatch is a review note, not automatically an overall `potential_conflict`; numeric and polarity warnings retain the conflict classification. Commit: `ec95b341b07d745acc3ffac29d2d6ced7e797be3`.
+- GitHub Actions created fresh PR checks for head `ec95b341b07d745acc3ffac29d2d6ced7e797be3`: Jerry Android Native Verification run `47625376478` / job `146005551960`; Jerry CI run `47625376480` / job `146005552156`.
+- Both jobs completed with failure before creating any workflow steps. Separate job-step queries returned empty lists for both jobs. No install, test, TypeScript, Gradle, emulator or build command ran. This is a pre-step runner/job-provisioning failure signal, not a code-test failure and not evidence identifying a specific billing/quota cause.
+- Previous head runs `47625319188` and `47625319196` showed the same pattern. The latest checks therefore do not provide runtime verification of Milestone 67.
+- PR #52 remains open, draft and unmerged, based on `feature/android-keystore-device-signing-v2`. No deployment or external action was taken.
+- Next: resolve GitHub Actions runner provisioning/account availability, then execute the focused claim-evidence suite, TypeScript check and Android API 29 instrumentation before treating these changes as verified.
