@@ -74,7 +74,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
         ",new Date(" + JSON.stringify(expiresAt.toISOString()) + "));",
       "  process.stdout.write(result);",
       "} finally { await createPool().end(); }",
-    ].join("\\n");
+    ].join("\n");
     const childEnv = {
       ...process.env,
       NODE_ENV: 'test',
