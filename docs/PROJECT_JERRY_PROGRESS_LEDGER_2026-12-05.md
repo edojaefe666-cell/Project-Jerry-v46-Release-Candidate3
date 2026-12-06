@@ -697,3 +697,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Both jobs completed as failure before creating any steps; both expose `steps=null` and `logs_url=null`. No compiler, test, Gradle, APK or emulator command ran.
 - [ ] The runner/account-level cause remains unconfirmed; no quota or billing cause is inferred.
 - [x] Background-worker audit documentation committed to PR #54 branch as `4f6c631b4e59b2322c7c8a5e431ba811a94da2a5`. PR #54 remains open/unmerged; no PR merged and no deployment or financial action occurred.
+
+
+## 48. Task completion authority and execution-adapter audit — 2026-12-06
+
+- [x] Inspected the current PR #52 server imports and task persistence implementation in `src/db/users.ts`. The server imports `recoverStaleTaskExecutions`, but does not import or call the durable `startTaskExecution` / `completeTaskExecution` functions from the inspected route module.
+- [x] The durable task persistence helpers exist in source: start creates a durable `task_executions` row and consumes fresh approval for tasks classified as approval-required; completion records a deliverable and explicitly keeps revenue projected rather than realized. Stale running executions are marked interrupted and require external-side-effect reconciliation before retry.
+- [!] Critical task-authority gap: the legacy `PUT /api/state` and `PUT /api/cloudsql/workspace` routes accept client workspace state and call `mergeClientWorkspaceState`. That merge protects wallet assets, transactions, approvals and self-upgrades, but currently takes `tasks` from the incoming client object. A modified client can therefore submit task status/deliverable fields without a server-owned execution receipt. This means the UI state is not proof that a task actually ran.
+- [!] No production task adapter/worker was identified in the inspected server module. Do not represent task status as verified execution, do not enable autonomous task execution, and do not treat a client-submitted `completed` state as evidence of work or revenue.
+- [ ] Next safe implementation step is a server-owned task-state merge boundary: preserve execution-owned fields for existing tasks, validate new task creation separately, and require a durable execution record plus adapter evidence for completion. Add unit/route tests for forged completion, approval-required tasks, replay and STOP/epoch races before enabling any worker.
+- [ ] This section records a source audit only; no task code was modified and no tests, compile, PostgreSQL integration, Android build, APK, emulator or physical Android 10 test has run.
+- [x] PR #52 and PR #54 remain open/unmerged. No merge, deployment, autonomous execution enablement, wallet operation or funds movement.
