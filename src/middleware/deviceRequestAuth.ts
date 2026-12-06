@@ -3,6 +3,11 @@ import type { AuthRequest } from './authCore.ts';
 import { consumeDeviceRequestNonceForUser, getActiveDeviceSigningKeyForUser } from '../db/deviceRequestNonceStore.ts';
 import { sha256Hex, verifyDeviceRequestProof, type DeviceRequestProof } from '../lib/deviceRequestProof.ts';
 
+export function isAllowedDeviceProofRequest(method: string, path: string): boolean {
+  return (method === 'GET' && path === '/api/security/device-session-check') ||
+    (method === 'DELETE' && /^\/api\/devices\/[0-9a-f-]{36}\/revoke$/i.test(path));
+}
+
 function decodeProofHeader(value: string): DeviceRequestProof | null {
   try {
     if (!/^[A-Za-z0-9_-]{2,5500}$/.test(value)) return null;
@@ -44,9 +49,7 @@ export async function requireDeviceRequestProof(
   }
   try {
     // Only explicitly enumerated bodyless endpoints are accepted here.
-    const isSessionCheck = req.method === 'GET' && req.path === '/api/security/device-session-check';
-    const isDeviceRevocation = req.method === 'DELETE' && /^\/api\/devices\/[0-9a-f-]{36}\/revoke$/i.test(req.path);
-    if ((!isSessionCheck && !isDeviceRevocation) ||
+    if (!isAllowedDeviceProofRequest(req.method, req.path) ||
         (Number(req.headers['content-length'] ?? 0) > 0) ||
         typeof req.headers['transfer-encoding'] === 'string' ||
         (req.body && Object.keys(req.body).length > 0)) {
