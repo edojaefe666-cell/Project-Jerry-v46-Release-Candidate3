@@ -6,6 +6,7 @@ import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecution
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
 import { verifyTaskExecutionEvidence, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
+import { canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
 export async function getOrCreateUser(uid: string, email: string) {
@@ -376,7 +377,7 @@ export async function startTaskExecution(
     // accounts and external commitments. An owner may retry an interrupted
     // research task with a NEW idempotency key; every other category remains
     // blocked pending explicit reconciliation.
-    if (task.status === 'interrupted' && !(task.category === 'research' && allowedCategories?.includes('research'))) {
+    if (task.status === 'interrupted' && !canRetryInterruptedTask(task.category, allowedCategories)) {
       throw new Error('Task execution is interrupted; reconcile the prior operation before retrying.');
     }
 
