@@ -8,7 +8,7 @@ test('BTC settlement valuation binds a valid USD spot quote and capture timestam
   assert.deepEqual(createBtcUsdValuation(0.01234567, {
     data: { base: 'BTC', currency: 'USD', amount: '91234.56' },
   }, capturedAt), {
-    usdValue: 1126.36,
+    usdValue: 1126.35,
     usdValuationAt: capturedAt,
     usdValuationSource: 'Coinbase BTC-USD spot API',
     btcUsdSpot: 91234.56,
