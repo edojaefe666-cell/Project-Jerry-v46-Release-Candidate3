@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ShieldAlert,
   Play,
-  PauseOctagon,
   Plus,
   DollarSign,
   Loader2,
