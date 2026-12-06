@@ -23,6 +23,17 @@ test('research adapter creates a bounded source-linked artifact and signed recei
   assert.equal(verifyTaskExecutionEvidence(result.evidence, 'exec-research-001', result.deliverableOutput, secret, [RESEARCH_ADAPTER_ID]), true);
 });
 
+test('research adapter refuses artifacts above the durable evidence size limit', async () => {
+  await assert.rejects(() => executeResearchTask({
+    executionId: 'exec-large-artifact', task, startedAt: '2026-12-06T00:00:00.000Z',
+    tavilyApiKey: 'test-key', evidenceSecret: secret,
+    search: async (options) => ({
+      query: options.query,
+      sources: [{ title: 'Large source', url: 'https://example.org', content: 'x'.repeat(65_000) }],
+    }),
+  }), /durable storage limit/);
+});
+
 test('research adapter refuses non-research task categories', async () => {
   await assert.rejects(() => executeResearchTask({
     executionId: 'exec-2', task: { ...task, category: 'financial' }, startedAt: '2026-12-06T00:00:00.000Z',
