@@ -347,6 +347,7 @@ export async function startTaskExecution(
   taskId: string,
   idempotencyKey: string,
   approvalId?: string,
+  allowedCategories?: readonly string[],
 ): Promise<{ replayed: boolean; executionId: string; status: string; result?: unknown; state: JerryState }> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
@@ -364,6 +365,9 @@ export async function startTaskExecution(
     }
     const task = current.tasks.find((item) => item.id === taskId);
     if (!task) throw new Error('Task not found.');
+    if (allowedCategories && !allowedCategories.includes(task.category)) {
+      throw new Error('Task category is not supported by the registered execution adapter.');
+    }
     if (task.status === 'completed') throw new Error('Task is already completed.');
     if (task.status === 'running' || task.status === 'interrupted') {
       throw new Error('Task execution is already active or interrupted; reconcile the prior external operation before retrying.');
