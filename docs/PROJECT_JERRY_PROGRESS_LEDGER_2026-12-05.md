@@ -606,3 +606,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] All three failed before any job step was created. Job IDs `145927272339`, `145927283857`, and `145927283895` report `steps=null` and `logs_url=null`. No compilation, tests, Gradle, APK, emulator or Termux commands executed.
 - [ ] This continues the runner-provisioning failure pattern; exact account-level cause remains unknown and is not attributed to a quota without evidence.
 - [x] PR #52 remains open/draft/unmerged at head `4a0338535839461c75a2f7b9f7917b50d2115fbb`.
+
+## 39. Provider response-body epoch race closed at source level — 2026-12-06
+
+- [x] Continued review of the short-lived provider dispatch lease and identified a narrow race: the adapter checked the shared STOP epoch after receiving HTTP headers but before consuming/parsing the response body. A STOP could commit while a slow body was being read, after the first check.
+- [x] Updated `src/lib/providerAdapters.ts` to recheck the shared execution epoch after response-body parsing and before accepting the provider payload.
+- [x] Added a regression test in `src/lib/providerAdapters.test.ts` that makes the first epoch check pass and the second fail, proving a stop during body parsing rejects the stale result and does not fall back to another provider.
+- [x] Source commit: `6442f1a8bfa1a4b1cf27da810d461227e88ea3f4`; regression-test commit: `025db7ba428cd173a2327f95b8333b2a9cec37e1` on PR #52 branch `feature/android-independent-emergency-stop`.
+- [ ] The new test has not executed. No TypeScript compile, provider test suite, PostgreSQL integration, Android build, APK, emulator, or physical Android 10 test is claimed.
+- [ ] CI runner provisioning remains unresolved: run `47600472876` and the paired Android/PR CI runs failed before job steps (`steps=null`, no logs). The exact account-level cause remains unknown.
+- [x] PR #52 remains draft/open/unmerged; no production deployment, autonomous cloud execution, live wallet operation, or funds movement.
+
