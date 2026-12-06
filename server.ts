@@ -31,7 +31,7 @@ import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
 import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
-import { drainWalletJournalOutbox, getWalletJournalOutboxHealth } from './src/db/walletJournalOutbox.ts';
+import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -1916,6 +1916,21 @@ async function startServer() {
       console.error('Wallet journal health query failed:', error);
       res.status(500).json({ error: 'Wallet journal status is temporarily unavailable.' });
     }
+  });
+
+
+  app.get('/api/wallet/journal-reviews', requireAuth, async (req: AuthRequest, res) => {
+    try { res.json({ items: await listWalletJournalReviewItems(req.user!.uid, 20) }); }
+    catch (error) { console.error('Wallet journal review query failed:', error); res.status(500).json({ error: 'Wallet journal review list is temporarily unavailable.' }); }
+  });
+  app.post('/api/wallet/journal-reviews/:id/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = String(req.params.id ?? '');
+      if (!/^[1-9][0-9]{0,18}$/.test(id)) { res.status(400).json({ error: 'Invalid journal review identifier.' }); return; }
+      const acknowledged = await acknowledgeWalletJournalReview(req.user!.uid, id);
+      if (!acknowledged) { res.status(404).json({ error: 'Review item not found or no longer requires review.' }); return; }
+      res.json({ acknowledged: true });
+    } catch (error) { console.error('Wallet journal acknowledgement failed:', error); res.status(500).json({ error: 'Journal acknowledgement could not be saved.' }); }
   });
 
   app.get('/api/wallet/realized-revenue', requireAuth, createRealizedRevenueHandler(getVerifiedRealizedRevenueForUser));
