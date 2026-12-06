@@ -186,6 +186,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       throw new Error('Shared execution control fixture is missing.');
     }
     const originalStopped = initialControl.rows[0].stopped as boolean;
+    let foreignOwnerUid: string | null = null;
     const approval = await createSharedApproval({
       action: 'high_impact_change',
       summary: 'Device-bound approval HTTP integration test',
@@ -301,6 +302,58 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       });
       assert.deepEqual([firstReplayAttempt.status, duplicateReplayAttempt.status].sort(), [200, 409]);
 
+      // A valid device proof for this owner cannot decide another owner's approval.
+      foreignOwnerUid = `foreign-approval-owner-${randomUUID()}`;
+      const foreignApproval = await createSharedApproval({
+        action: 'high_impact_change', summary: 'Cross-owner decision must be denied', ownerUid: foreignOwnerUid,
+      });
+      const foreignBody = Buffer.from(JSON.stringify({ decision: 'approved' }), 'utf8');
+      const foreignUnsigned = {
+        ownerUid: uid, deviceId: requestingDeviceId, method: 'POST',
+        path: `/api/security/approvals/${foreignApproval.id}/decision`,
+        bodySha256: await sha256Hex(foreignBody, webcrypto as unknown as Crypto),
+        timestamp: String(Date.now()),
+        nonce: Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48),
+      };
+      const foreignSignature = await webcrypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' }, signingPair.privateKey,
+        canonicalDeviceRequest(foreignUnsigned),
+      );
+      const foreignHeader = Buffer.from(JSON.stringify({
+        ...foreignUnsigned, signature: Buffer.from(foreignSignature).toString('base64url'),
+      })).toString('base64url');
+      const foreignResponse = await fetch(
+        `http://127.0.0.1:${approvalAddress.port}/api/security/approvals/${foreignApproval.id}/decision`,
+        { method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': foreignHeader }, body: foreignBody },
+      );
+      assert.equal(foreignResponse.status, 409, 'An owner cannot decide an approval belonging to another owner.');
+      const foreignRow = await pool.query(
+        'SELECT status FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+        [foreignApproval.id, foreignOwnerUid],
+      );
+      assert.equal(foreignRow.rows[0]?.status, 'pending');
+
+      // A proof claiming a different Firebase UID is rejected before key lookup.
+      const identityBody = Buffer.from(JSON.stringify({ decision: 'approved' }), 'utf8');
+      const identityUnsigned = {
+        ownerUid: foreignOwnerUid, deviceId: requestingDeviceId, method: 'POST',
+        path: `/api/security/approvals/${approval.id}/decision`,
+        bodySha256: await sha256Hex(identityBody, webcrypto as unknown as Crypto),
+        timestamp: String(Date.now()),
+        nonce: Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48),
+      };
+      const identitySignature = await webcrypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' }, signingPair.privateKey,
+        canonicalDeviceRequest(identityUnsigned),
+      );
+      const identityHeader = Buffer.from(JSON.stringify({
+        ...identityUnsigned, signature: Buffer.from(identitySignature).toString('base64url'),
+      })).toString('base64url');
+      const identityResponse = await fetch(approvalUrl, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-jerry-device-proof': identityHeader }, body: identityBody,
+      });
+      assert.equal(identityResponse.status, 401, 'The signed owner UID must match the verified Firebase identity.');
+
       const stopApproval = await createSharedApproval({
         action: 'high_impact_change', summary: 'STOP must block approval decision', ownerUid: uid,
       });
@@ -342,6 +395,10 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       );
       await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [uid]).catch(() => undefined);
       await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [uid]).catch(() => undefined);
+      if (foreignOwnerUid) {
+        await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [foreignOwnerUid]).catch(() => undefined);
+        await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [foreignOwnerUid]).catch(() => undefined);
+      }
     }
 
     const raceNonce = Buffer.from(randomUUID() + randomUUID()).toString('base64url').slice(0, 48);
