@@ -129,11 +129,77 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
     journalCycle: 0,
   });
 
+  // A delayed historical backfill after a newer confirmation must preserve
+  // the newer cycle. The ledger and workspace represent the current cycle,
+  // while the journal retains both the old reversed and new posted entries.
+  const generationTxId = `generation-recovery-${suffix}`;
+  const oldGeneration: WalletTransaction = {
+    id: generationTxId, timestamp: new Date().toISOString(), type: 'incoming',
+    asset: 'BTC', network: 'Bitcoin Mainnet', amount: 0.001, fee: 0,
+    counterparty: 'generation-recovery-fixture', status: 'confirmed',
+    note: 'generation zero fixture', isVerifiedOnChain: true,
+    confirmationDepth: 6, verifiedBlockHeight: 900000,
+    verifiedBlockHash: '1'.repeat(64), journalCycle: 0,
+  };
+  const oldPosted = await ensureWalletTransactionJournaled(uid, oldGeneration);
+  assert.equal(oldPosted.action, 'posted');
+  const oldReorg = await ensureWalletTransactionJournaled(uid, {
+    ...oldGeneration, status: 'reorged', isVerifiedOnChain: false,
+  });
+  assert.equal(oldReorg.action, 'reversed');
+  const newGeneration: WalletTransaction = {
+    ...oldGeneration, status: 'confirmed', note: 'generation one fixture',
+    verifiedBlockHeight: 900001, verifiedBlockHash: '2'.repeat(64), journalCycle: 1,
+  };
+  const newPosted = await ensureWalletTransactionJournaled(uid, newGeneration);
+  assert.equal(newPosted.action, 'posted');
+  await pool.query(
+    `INSERT INTO workspaces (user_id, state_json, updated_at)
+     VALUES ($1, $2::jsonb, now())
+     ON CONFLICT (user_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
+    [user.id, JSON.stringify({ transactions: [newGeneration], approvals: [] })],
+  );
+  await pool.query(
+    `INSERT INTO ledger_transactions
+      (user_id, tx_ref, timestamp, tx_type, asset, network, amount, fee,
+       counterparty, status, note, is_verified_on_chain, confirmation_depth,
+       verified_block_height, verified_block_hash)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+     ON CONFLICT (user_id, tx_ref) DO UPDATE SET
+       timestamp=EXCLUDED.timestamp, tx_type=EXCLUDED.tx_type, asset=EXCLUDED.asset,
+       network=EXCLUDED.network, amount=EXCLUDED.amount, fee=EXCLUDED.fee,
+       counterparty=EXCLUDED.counterparty, status=EXCLUDED.status, note=EXCLUDED.note,
+       is_verified_on_chain=EXCLUDED.is_verified_on_chain,
+       confirmation_depth=EXCLUDED.confirmation_depth,
+       verified_block_height=EXCLUDED.verified_block_height,
+       verified_block_hash=EXCLUDED.verified_block_hash`,
+    [user.id, generationTxId, newGeneration.timestamp, newGeneration.type, 'BTC',
+      'Bitcoin Mainnet', newGeneration.amount, newGeneration.fee,
+      newGeneration.counterparty, 'confirmed', newGeneration.note, true, 6,
+      newGeneration.verifiedBlockHeight, newGeneration.verifiedBlockHash],
+  );
+  const delayedBackfill = await backfillHistoricalWalletJournal(uid);
+  assert.equal(delayedBackfill.skipped, 0);
+  const generationEntries = await pool.query(
+    `SELECT id::text, idempotency_key, status, reversal_of::text
+       FROM journal_entries
+      WHERE user_id = $1 AND idempotency_key LIKE $2
+      ORDER BY id`,
+    [user.id, `wallet-tx:${generationTxId}:%`],
+  );
+  const newerKey = `wallet-tx:${generationTxId}:confirmed:cycle-1:block-${'2'.repeat(64)}`;
+  const newerEntry = generationEntries.rows.find((row) => row.idempotency_key === newerKey);
+  assert.ok(newerEntry, 'new generation journal entry must remain present');
+  assert.equal(newerEntry.status, 'posted', 'delayed backfill must not reverse the newer generation');
+  assert.ok(generationEntries.rows.some((row) => row.reversal_of === oldPosted.journalEntryId),
+    'generation zero must retain its original reversal');
+
   const concurrentTx = makeTransaction(`concurrent-${suffix}`, 'a');
   const staleTx = makeTransaction(`stale-${suffix}`, 'b');
   const duplicateDeliveryTx = makeTransaction(`duplicate-delivery-${suffix}`, 'c');
   const crashReplayTx = makeTransaction(`crash-replay-${suffix}`, 'f');
   const { ensureWalletTransactionJournaled } = await import('../db/walletJournal.ts');
+  const { backfillHistoricalWalletJournal } = await import('../db/financialReconciliation.ts');
 
   const { getWalletJournalEventKey } = await import('../lib/walletJournalPolicy.ts');
   const insertOutbox = async (tx: WalletTransaction, status: 'pending' | 'processing') => {
@@ -293,6 +359,7 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
         // Delete only this test's rows. The user fixture is unique per run;
         // remove dependent journal/outbox/ledger rows before the owner row.
         await pool.query('DELETE FROM wallet_journal_outbox WHERE user_id = $1', [fixtureUserId]);
+        await pool.query('DELETE FROM workspaces WHERE user_id = $1', [fixtureUserId]);
         await pool.query('DELETE FROM journal_lines WHERE user_id = $1', [fixtureUserId]);
         await pool.query('DELETE FROM journal_entries WHERE user_id = $1', [fixtureUserId]);
         await pool.query('DELETE FROM journal_accounts WHERE user_id = $1', [fixtureUserId]);
