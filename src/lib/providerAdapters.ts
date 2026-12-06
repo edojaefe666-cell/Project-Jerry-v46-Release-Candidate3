@@ -141,7 +141,7 @@ async function generateFromProvider(
       method: 'POST',
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({ model, max_tokens: 2048, ...(systemInstruction ? { system: systemInstruction } : {}), messages: [{ role: 'user', content: prompt }] }),
-    }, timeoutMs, fetchImpl, signal);
+    }, timeoutMs, fetchImpl, signal, dispatchWithExecutionLease);
     const inputTokens = Number(body.usage?.input_tokens);
     const outputTokens = Number(body.usage?.output_tokens);
     const usage = inputTokens + outputTokens;
