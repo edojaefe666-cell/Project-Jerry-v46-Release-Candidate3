@@ -1558,3 +1558,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `20b0e317354cc3dff4e8834192f95a324abaf3c5` — register deterministic policy tests
 - Source/migration inspection only. Neither deterministic tests nor PostgreSQL integration test were executed; migration was not applied to any database. No typecheck, build, Android build/device check or CI workflow step has run. No funds moved, transaction signed/broadcast, deployment or merge.
 - Next: verify full test/build pipeline when a runner is available; then continue wallet reconciliation correctness and broader Android 10 compatibility work.
+
+
+## Milestone 113 — Bitcoin journal eligibility boundary (2026-12-06)
+
+- Audited the wallet journal writer, Bitcoin settlement finality policy, historical reconciliation and backfill path.
+- Found that `ensureWalletTransactionJournaled` relied on outbox admission/callers to enforce BTC + Bitcoin Mainnet eligibility. Its own reorganisation branch could otherwise attempt a reversal for an ineligible transaction if called directly by a future repair path.
+- Added a final-boundary `isEligibleWalletJournalEvent` guard before journal identity lookup, database access or posting/reversal. Confirmed BTC Mainnet events retain existing behavior; non-BTC and non-mainnet reorg events return `not-eligible`.
+- Added deterministic policy tests for ETH reorg rejection, Bitcoin Testnet reorg rejection and eligible Bitcoin Mainnet reorg acceptance.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `b7e90f04835f825d68f2047325530e57890764db` — enforce eligibility at journal boundary
+  - `c6b61ebfc9e49eafd057da2ff81eeb078cfec992` — add eligibility regression tests
+- Source-level changes only. Tests/typecheck/build, PostgreSQL integration, migration application, live Bitcoin verification, Android build and Android 10 device verification have not run. No funds moved, wallet signed, transaction broadcast, deployment or merge.
+- Next: audit generation-specific reorg reversal selection and settlement approval/reconciliation consistency, then resume executable verification when Actions runner provisioning works.
