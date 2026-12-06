@@ -7,4 +7,7 @@ test('new workspaces never start with fabricated financial balances or history',
   assert.deepEqual(INITIAL_JERRY_STATE.dailyProfitHistory, []);
   assert.deepEqual(INITIAL_JERRY_STATE.walletAssets, []);
   assert.deepEqual(INITIAL_JERRY_STATE.transactions, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.ventures, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.salesReports, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.incomeStreams, []);
 });
