@@ -1,5 +1,5 @@
 import type { WalletTransaction } from '../lib/types.ts';
-import { canUseLegacyWalletJournalFallback, getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
+import { canUseLegacyWalletJournalFallback, getWalletJournalIdentity, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { btcToSatoshis, buildWalletJournalLines } from '../lib/btcUnits.ts';
 import { createPool } from './index.ts';
 import { postJournalEntry, reversePostedJournalEntry } from './journal.ts';
@@ -14,7 +14,7 @@ export async function ensureWalletTransactionJournaled(uid: string, transaction:
   action: 'posted' | 'already-posted' | 'reversed' | 'not-eligible';
   journalEntryId?: string;
 }> {
-  const identity = getWalletJournalIdentity(transaction);
+  // Enforce the asset/network boundary here as well as at outbox admission.\n  // This helper is also called by repair/backfill paths and must never post or\n  // reverse a non-Bitcoin or non-mainnet transaction if a caller is incorrect.\n  if (!isEligibleWalletJournalEvent(transaction)) return { action: 'not-eligible' };\n\n  const identity = getWalletJournalIdentity(transaction);
   const baseKey = `wallet-tx:${transaction.id}:confirmed:${identity}`;
   const client = createPool();
 
