@@ -872,6 +872,9 @@ async function startServer() {
         res.status(409).json({ error: message });
         return;
       }
+      try {
+        securityStore.setEmergencyStop(true, req.user!.uid, 'Emergency-stop update failed; fail-closed recovery');
+      } catch { /* registry latch below remains engaged */ }
       executionRegistry.setStopped(true, 'Emergency-stop update failed; execution remains blocked');
       res.status(503).json({ error: 'Emergency-stop state could not be safely updated. Execution remains blocked on this instance.' });
     }
