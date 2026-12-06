@@ -2850,6 +2850,7 @@ async function startServer() {
       const started = await withSharedExecutionLease(() => startTaskExecution(
         uid, email, body.taskId as string, body.idempotencyKey as string,
         typeof body.approvalId === 'string' ? body.approvalId : undefined,
+        ['research'],
       ));
       if (started.replayed) {
         res.status(started.status === 'completed' ? 200 : 409).json({
