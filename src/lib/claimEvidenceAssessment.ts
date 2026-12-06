@@ -3,8 +3,8 @@ export interface ClaimCandidate {
   text: string;
   originSourceUrl: string;
   originSourceHost: string;
-  contextBefore?: string;
-  contextAfter?: string;
+  contextBefore?: string | null;
+  contextAfter?: string | null;
 }
 export interface ClaimEvidenceDocument { url: string; host: string; text: string; }
 export interface ClaimEvidenceMatch {
@@ -101,7 +101,7 @@ export function extractClaimCandidates(sources: readonly { url: string; content:
       if (terms(text).size < 5 || seen.has(normalized)) continue;
       seen.add(normalized);
       candidates.push({ id: claimId(text, candidates.length), text, originSourceUrl: source.url, originSourceHost: hostOf(source.url),
-        contextBefore: sentences[index - 1] ?? null, contextAfter: sentences[index + 1] ?? null } as ClaimCandidate);
+        contextBefore: sentences[index - 1] ?? null, contextAfter: sentences[index + 1] ?? null });
       if (candidates.length >= Math.min(20, Math.max(1, maxClaims))) return candidates;
     }
   }
