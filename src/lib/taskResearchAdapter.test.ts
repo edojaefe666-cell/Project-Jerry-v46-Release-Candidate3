@@ -26,7 +26,7 @@ test('research adapter creates a bounded source-linked artifact and signed recei
   assert.equal(storedArtifact.provenance.conflicts.length, 0);
   assert.equal(storedArtifact.primarySourceChecks[0].status, 'retrieved');
   assert.equal(storedArtifact.primarySourceChecks[0].leadAssessment.status, 'insufficient_text');
-  assert.equal(storedArtifact.schemaVersion, 4);
+  assert.equal(storedArtifact.schemaVersion, 5);
   assert.equal(storedArtifact.claimAssessments.length, 1);
   assert.equal(storedArtifact.claimAssessments[0].status, 'insufficient_evidence');
   assert.equal(storedArtifact.sourceIndependence.status, 'unknown');
