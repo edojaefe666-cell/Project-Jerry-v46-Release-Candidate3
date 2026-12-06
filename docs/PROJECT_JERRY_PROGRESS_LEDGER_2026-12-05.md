@@ -2028,3 +2028,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] Source inspection and patch review only. No Kotlin compile, unit/instrumentation test, APK build, emulator or physical-device test was run. The UI callback's cancellation and dialog lifecycle behavior remain to be covered by Android tests/device verification.
 - [!] Public-key retrieval remains non-destructive; signing still requires the native owner approval dialog and rechecks the emergency-stop gate. The private key remains non-exportable Android Keystore material.
 - [x] PR #52 remains draft and unmerged; no deployment or external action performed.
+
+
+## 11. Verification update — 2026-12-06 (Milestone 150)
+
+- [x] Audited device enrollment and approval challenge implementation at PR #52 head `e1a14b18a5abceaaf863333f2d53bb9bff24fd9b`: `deviceRegistrationStore.ts`, `deviceApprovalChallengeStore.ts`, `deviceApprovalSigningProof.ts`, schema migration `0021`, related tests, and the `/api/devices` routes in `server.ts`.
+- [x] Confirmed new registrations are pending by default; approval requires an active, separately enrolled approver with a signing public key; approver and target registrations must differ.
+- [x] Confirmed the ECDSA P-256 proof binds purpose, challenge ID, nonce, owner UID, approver device ID, target registration ID and expiry; server fetches the challenge under authenticated owner scope and verifies against the active approver's stored public key.
+- [x] Confirmed 5-minute challenge lifetime at issuance, shared owner rate limiting on enrollment/challenge/complete routes, and transactional challenge consumption + target activation with row locks and conditional updates. A consumed challenge cannot activate a target a second time.
+- [x] Confirmed direct registration activation helper is not imported by `server.ts`; the reviewed HTTP activation path uses the signed challenge flow.
+- [!] No confirmed self-approval or replay bypass found in this source review. No source change justified.
+- [!] Remaining assurance gaps: no runtime route/database concurrency tests or penetration test were run in this milestone; Android signing key is configured with `setUserAuthenticationRequired(false)`, so it relies on the native confirmation UI and app process boundary rather than per-signature biometric/device-credential gating. Consider a future opt-in biometric-bound key design with explicit recovery/re-enrollment behavior; do not silently change it because it materially changes device UX and recovery.
+- [!] Source inspection only. No test/build/database migration/live Firebase/API/emulator/device verification performed.
+- [x] PR #52 remains draft and unmerged; no deployment or external action performed.
