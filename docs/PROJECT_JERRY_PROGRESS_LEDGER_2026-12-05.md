@@ -2302,3 +2302,9 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Latest PR #52 code head before ledger update: `13b6a2fed0bddae68f09052fd6b4f72530dc1648`. PR remains open, draft, unmerged, and GitHub reports mergeable. No merge, deployment, migration, feature-flag enablement, financial action or external commitment occurred.
 - **Verification status:** source-level refactor and GitHub file inspection only. No Node tests, TypeScript check, lint, build, PostgreSQL integration, full Express/Firebase HTTP test, Android instrumentation, APK build, emulator or physical Android 10 test was executed. Previous CI runs failed before runner allocation; no new successful runner-backed test result is claimed. Production feature flag remains OFF.
 - Next gate: obtain runner-backed unit/typecheck/build results; execute the disposable PostgreSQL suite; then add a full-server Firebase Admin HTTP test before considering any device-proof rollout. Do not enable the feature flag until these gates and Android API 29 verification pass.
+
+### Milestone 171 CI allocation check
+
+- GitHub automatically created new push and pull-request workflow runs for the route refactor. The latest paired PR runs were Jerry CI `47700362881` and Jerry Android Native Verification `47700362835`, on code/docs head `cef584770212ed9b6d7b86383b39b6194dc5dfce`.
+- Both jobs completed as failure before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name, and zero steps. No install, tests, TypeScript, build, Gradle, emulator or APK command executed. These are runner-provisioning failures, not source test results. Root account/billing/quota cause remains unconfirmed.
+- Do not keep triggering new runs to probe the same issue. Resume CI verification when GitHub allocates a runner and supplies named steps/logs.
