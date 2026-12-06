@@ -778,3 +778,10 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source files and route were re-fetched from GitHub. PR #52 remains open/unmerged. Automated tests, TypeScript check, live Tavily request, DB integration, CI, and Android phone testing have NOT run.
 - Runtime remains disabled unless all three server settings are configured. No credentials were added, no deployment occurred, and no live research request was made from this session.
 - Residual limitation: provider snippets are not independently verified facts. If a provider call fails after durable start, the task remains running until stale-execution recovery marks it interrupted; retry requires reconciliation rather than blind duplicate dispatch.
+
+## 56. Execution request validation and branch re-verification (2026-12-06)
+
+- Hardened POST /api/jerry/execute-task to treat absent, null, array, and non-object request bodies as an empty invalid request and return the normal 400 validation response rather than dereferencing undefined.
+- Re-fetched the current route, durable start guard, research adapter, adapter registry, package test script, and PR metadata from GitHub. Task safety suites are present in npm test. PR #52 head confirmed at 102ad66362203a5290519d17aeabd8fbbe778b66, still open and unmerged.
+- Commit: 102ad66362203a5290519d17aeabd8fbbe778b66.
+- Re-verification remains source-level only. No test runner, TypeScript compiler, live provider, database, Actions job, or Android phone was run.
