@@ -528,12 +528,6 @@ async function startServer() {
   // device-bound approval enforcement after compatibility testing.
   const requireDeviceProofForApprovalDecisions =
     process.env.JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS === '1';
-  const approvalDecisionDeviceProof = requireDeviceProofForApprovalDecisions
-    ? requireDeviceRequestProof
-    : (_req: AuthRequest, _res: express.Response, next: express.NextFunction) => next();
-  const approvalDecisionExecutionGate = requireDeviceProofForApprovalDecisions
-    ? requireExecutionEnabled
-    : (_req: AuthRequest, _res: express.Response, next: express.NextFunction) => next();
   const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
     deviceProofRequired: requireDeviceProofForApprovalDecisions,
     requireAuth,
@@ -878,7 +872,7 @@ async function startServer() {
     createApprovalDecisionHandler({
       deviceProofRequired: requireDeviceProofForApprovalDecisions,
       decide: decideSharedApproval,
-      runWithExecutionLease: (work) => withSharedExecutionLease(() => work()),
+      runWithExecutionLease: <T>(work: () => Promise<T>) => withSharedExecutionLease(() => work()),
     }));
 
   app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
