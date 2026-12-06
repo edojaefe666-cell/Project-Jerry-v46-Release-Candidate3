@@ -17,6 +17,7 @@ import {
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
 import { isCurrentAuthTokenResult } from './authTokenPolicy';
+import { nativeStopDispatchKey, shouldDispatchPendingNativeStop } from './nativeStopDispatchPolicy';
 
 declare global {
   interface Window {
@@ -128,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const requestId = detail?.requestId?.trim();
       if (reason && requestId) {
         const ownerUid = auth.currentUser?.uid ?? 'signed-out';
-        pendingNativeStopDispatchKeyRef.current = `${ownerUid}:${requestId}`;
+        pendingNativeStopDispatchKeyRef.current = nativeStopDispatchKey(ownerUid, requestId);
         setPendingNativeStopReason(reason);
         setPendingNativeStopRequestId(requestId);
         void sendNativeStopSyncToken('stop', reason, requestId);
@@ -179,9 +180,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (active && generation === observerGeneration) setLoading(false);
       if (active && generation === observerGeneration && nextUser && pendingNativeStopReason && pendingNativeStopRequestId) {
-        const dispatchKey = `${nextUser.uid}:${pendingNativeStopRequestId}`;
-        if (pendingNativeStopDispatchKeyRef.current !== dispatchKey) {
-          pendingNativeStopDispatchKeyRef.current = dispatchKey;
+        if (shouldDispatchPendingNativeStop(pendingNativeStopDispatchKeyRef.current, nextUser.uid, pendingNativeStopRequestId)) {
+          pendingNativeStopDispatchKeyRef.current = nativeStopDispatchKey(nextUser.uid, pendingNativeStopRequestId);
           void sendNativeStopSyncToken('stop', pendingNativeStopReason, pendingNativeStopRequestId);
         }
       }
