@@ -51,6 +51,51 @@ export async function enqueueWalletJournalEvent(
   );
 }
 
+
+export interface WalletJournalOutboxHealth {
+  pendingCount: number;
+  processingCount: number;
+  repeatedlyFailingCount: number;
+  oldestPendingAt: string | null;
+  latestError: string | null;
+  latestErrorAt: string | null;
+}
+
+/** Returns metadata only; never exposes transaction payloads or counterparty details. */
+export async function getWalletJournalOutboxHealth(uid: string): Promise<WalletJournalOutboxHealth> {
+  const pool = createPool();
+  const summary = await pool.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE o.status = 'pending')::int AS pending_count,
+       COUNT(*) FILTER (WHERE o.status = 'processing')::int AS processing_count,
+       COUNT(*) FILTER (WHERE o.status <> 'processed' AND o.attempts >= 5)::int AS repeatedly_failing_count,
+       MIN(o.created_at) FILTER (WHERE o.status = 'pending') AS oldest_pending_at
+     FROM wallet_journal_outbox o
+     JOIN users u ON u.id = o.user_id
+     WHERE u.uid = $1 AND o.status <> 'processed'`,
+    [uid],
+  );
+  const latest = await pool.query(
+    `SELECT o.last_error, o.updated_at
+       FROM wallet_journal_outbox o
+       JOIN users u ON u.id = o.user_id
+      WHERE u.uid = $1 AND o.status <> 'processed' AND o.last_error IS NOT NULL
+      ORDER BY o.updated_at DESC, o.id DESC
+      LIMIT 1`,
+    [uid],
+  );
+  const row = summary.rows[0] ?? {};
+  const latestRow = latest.rows[0];
+  return {
+    pendingCount: Number(row.pending_count ?? 0),
+    processingCount: Number(row.processing_count ?? 0),
+    repeatedlyFailingCount: Number(row.repeatedly_failing_count ?? 0),
+    oldestPendingAt: row.oldest_pending_at ? new Date(row.oldest_pending_at).toISOString() : null,
+    latestError: typeof latestRow?.last_error === 'string' ? latestRow.last_error.slice(0, 240) : null,
+    latestErrorAt: latestRow?.updated_at ? new Date(latestRow.updated_at).toISOString() : null,
+  };
+}
+
 export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?: AbortSignal): Promise<{
   processed: number;
   retried: number;
