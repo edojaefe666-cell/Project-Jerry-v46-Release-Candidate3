@@ -2017,3 +2017,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] No source change was justified by this source review. A RESUME request ID is Activity-local; if the Activity is recreated mid-RESUME, startup deliberately treats the durable `resume_pending` marker as interrupted and reasserts STOP rather than attempting an automatic resume. This is conservative and fail-closed.
 - [!] Source inspection only. No Kotlin compilation, JVM/instrumentation tests, Firebase token exchange, live backend request, emulator, APK installation or physical-device lifecycle test was run. Backend origin remains a deployment prerequisite.
 - [x] PR #52 remains open, draft, unmerged and mergeable at the reviewed head. No merge or deployment performed.
+
+
+## 10. Verification update — 2026-12-06 (Milestone 149)
+
+- [x] Audited the native Android device-signing key lifecycle and WebView bridge commands at PR #52 head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`.
+- [!] Found that the trusted-main-frame bridge exposed `deleteDeviceSigningKey` as a direct destructive operation without a separate native owner confirmation.
+- [x] Patched `MainActivity.kt` on PR #52: key deletion now requires the emergency-stop execution gate to be open, displays an Android-native confirmation dialog, and rechecks the gate immediately before deletion. Cancel/back paths report rejection; web content cannot silently erase the key.
+- [x] Commit: `e1a14b18a5abceaaf863333f2d53bb9bff24fd9b`.
+- [!] Source inspection and patch review only. No Kotlin compile, unit/instrumentation test, APK build, emulator or physical-device test was run. The UI callback's cancellation and dialog lifecycle behavior remain to be covered by Android tests/device verification.
+- [!] Public-key retrieval remains non-destructive; signing still requires the native owner approval dialog and rechecks the emergency-stop gate. The private key remains non-exportable Android Keystore material.
+- [x] PR #52 remains draft and unmerged; no deployment or external action performed.
