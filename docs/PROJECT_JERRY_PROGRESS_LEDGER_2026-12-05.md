@@ -1452,3 +1452,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - The next safe implementation step is a transaction-aware workspace command API that accepts a transaction-scoped outbox insert callback (or a dedicated reconciliation command that writes workspace state, ledger transaction state and outbox event on one PostgreSQL client/transaction), followed by tests that inject failures before commit and after commit.
 - Source inspection only. No unit tests, typecheck, build, PostgreSQL integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction was broadcast, no deployment or merge occurred.
 - PR #52 remains draft/open/unmerged. This milestone records an actionable consistency gap; it does not claim the gap is fixed.
+
+
+## 106. Corrected Bitcoin producer audit — transactional outbox already present (2026-12-06)
+
+- Re-opened the exact feature-branch source after Milestone 105 and traced the persistence implementation rather than relying on the route-level call sequence alone.
+- Correction to Milestone 105: its claim that Bitcoin reconciliation persists workspace/ledger state and outbox in separate transactions was incorrect. `runIdempotentWorkspaceCommand` in `src/db/users.ts` wraps the per-owner advisory lock, workspace JSON upsert, all `ledger_transactions` upserts, eligible wallet-journal outbox inserts, and idempotency-key insert in one Drizzle `db.transaction`. The transaction-scoped `tx` is passed to `enqueueWalletJournalEvent`; PostgreSQL commit/rollback therefore covers all those writes together.
+- The second persistence path, `updateWorkspaceForUserAtomic`, also performs workspace upsert, ledger upserts and eligible outbox inserts inside one transaction. `recordLedgerTransactionsForUser` performs its supplied ledger upserts and matching outbox inserts in one transaction.
+- The Bitcoin reconciliation route's later `ensureWalletTransactionJournaled` call is a synchronous/idempotent fast path after the atomic outbox event is committed; it does not create the original crash gap alleged in Milestone 105. If that fast path fails, the durable outbox event remains available for worker retry.
+- Milestone 105 should therefore be read as a corrected audit trail, not as a confirmed defect. No source-code fix was necessary for the alleged atomicity gap.
+- Remaining audit question: inspect any call sites that use the legacy `saveWorkspaceForUser` or direct `recordLedgerTransactionsForUser` to determine whether wallet transaction mutations can bypass the transactional outbox paths. Do not infer a bypass without tracing actual call sites.
+- Source inspection only; no unit tests, typecheck, build, PostgreSQL integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction broadcast, deployment or merge occurred. PR #52 remains draft/open/unmerged.
