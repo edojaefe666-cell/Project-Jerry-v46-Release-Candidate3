@@ -720,7 +720,9 @@ class MainActivity : AppCompatActivity() {
             connection.setRequestProperty("Accept", "application/json")
             val body = JSONObject().put("action", action).put("reason", reason).put("requestId", requestId)
             if (action == "resume") {
-                val expectedEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
+                // Use the exact STOP generation captured when the owner confirmed
+                // RESUME, never a newer epoch that may arrive while this worker waits.
+                val expectedEpoch = stopSyncPreferences.getLong("resume_expected_epoch", -1L)
                 if (expectedEpoch < 1L) return false
                 body.put("expectedEpoch", expectedEpoch)
                 body.put("confirmation", "RESUME_JERRY_EXECUTION")
@@ -763,13 +765,22 @@ class MainActivity : AppCompatActivity() {
         }
         val localStopSequence = emergencyStopController.snapshot().sequence
         val confirmedStopSequence = stopSyncPreferences.getLong("server_stop_confirmed_sequence", -1L)
+        val confirmedServerEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
         val resumePending = stopSyncPreferences.getBoolean("resume_pending", false)
-        if (!EmergencyStopResumePolicy.canRequestResume(localStopSequence, confirmedStopSequence, resumePending)) {
+        if (!EmergencyStopResumePolicy.canRequestResume(localStopSequence, confirmedStopSequence, resumePending) ||
+            confirmedServerEpoch < 1L || confirmedServerEpoch == Long.MAX_VALUE
+        ) {
             persistAndDispatchStopSync("Reconfirm the shared server STOP generation before owner resume")
             Toast.makeText(this, "Jerry remains stopped. The shared server STOP must be reconfirmed before resume.", Toast.LENGTH_LONG).show()
             return
         }
-        if (!stopSyncPreferences.edit().putBoolean("resume_pending", true).commit()) {
+        // Atomically bind this owner-confirmed RESUME to the exact STOP epoch.
+        // A later STOP response cannot silently broaden the owner's confirmation.
+        if (!stopSyncPreferences.edit()
+                .putBoolean("resume_pending", true)
+                .putLong("resume_expected_epoch", confirmedServerEpoch)
+                .commit()
+        ) {
             Toast.makeText(this, "Jerry remains stopped. Resume was not sent because its recovery marker could not be saved.", Toast.LENGTH_LONG).show()
             return
         }
