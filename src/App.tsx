@@ -52,7 +52,7 @@ import type {
   WorkspaceTab,
 } from './lib/types';
 import { OwnerAvatar } from './components/OwnerAvatar';
-import { parseVerifiedRealizedRevenuePayload } from './lib/realizedRevenueClientPolicy';
+import { loadVerifiedRealizedRevenue } from './lib/realizedRevenueClient';
 import { SecurityApprovals } from './components/SecurityApprovals';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
@@ -154,14 +154,7 @@ export default function App() {
       return () => { active = false; };
     }
     setRealizedRevenueStatus('loading');
-    apiFetch('/api/wallet/realized-revenue', {
-      method: 'GET',
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${idToken}`, Accept: 'application/json' },
-    }).then(async (response) => {
-      if (!response.ok) throw new Error('Verified revenue unavailable');
-      const payload: unknown = await response.json();
-      const verifiedRevenue = parseVerifiedRealizedRevenuePayload(payload);
+    loadVerifiedRealizedRevenue(apiFetch, idToken).then((verifiedRevenue) => {
       if (active) {
         setRealizedRevenue(verifiedRevenue);
         setRealizedRevenueStatus('ready');
