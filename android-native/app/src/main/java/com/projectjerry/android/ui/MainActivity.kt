@@ -248,6 +248,10 @@ class MainActivity : AppCompatActivity() {
                     Thread {
                         val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
                         runOnUiThread {
+                            // The Activity may have been destroyed while the native HTTPS
+                            // request was in flight. Leave durable pending markers untouched;
+                            // the next Activity instance will replay STOP or recover RESUME.
+                            if (isFinishing || isDestroyed) return@runOnUiThread
                             if (action == "stop") {
                                 if (requestId != activeStopSyncRequestId) return@runOnUiThread
                                 if (serverConfirmed) {
