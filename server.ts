@@ -10,6 +10,7 @@ import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
+import { createBtcUsdValuation } from './src/lib/btcUsdValuation.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { validateSettlementFinalityForApproval } from './src/lib/settlementFinalityPolicy.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
@@ -1547,7 +1548,7 @@ async function startServer() {
           .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
           .map((asset) => asset.address!.trim())
           .filter((address) => /^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address));
-        if (receivingAddresses.length > 0) await reserveExternalServiceOperations(uid, 3);
+        if (receivingAddresses.length > 0) await reserveExternalServiceOperations(uid, 4);
         return { error: null, receivingAddresses };
       });
       if (preflight.error) { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
@@ -1588,6 +1589,24 @@ async function startServer() {
         res.status(409).json({ error: `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.` });
         return;
       }
+
+      // USD is a separately captured reference valuation, not proof of receipt.
+      // If Coinbase is unavailable or returns malformed data, retain the BTC
+      // settlement evidence without inventing a USD amount.
+      let valuation: ReturnType<typeof createBtcUsdValuation> = null;
+      try {
+        const quoteDispatch = await dispatchWithSharedExecutionLease(() =>
+          fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: AbortSignal.timeout(4000) })
+        );
+        const quoteResponse = await quoteDispatch.completion;
+        if (await quoteDispatch.isCurrent() && quoteResponse.ok) {
+          const quote = await quoteResponse.json() as { data?: { base?: string; currency?: string; amount?: string } };
+          valuation = createBtcUsdValuation(input.amount, quote, new Date().toISOString());
+        }
+      } catch {
+        // The settlement remains BTC-verifiable; USD valuation stays unavailable.
+      }
+
       const tx: WalletTransaction = {
         id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
         asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
@@ -1595,6 +1614,11 @@ async function startServer() {
         txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
         confirmationDepth: verification.confirmationDepth || undefined,
         verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
+        ...(valuation ? {
+          usdValue: valuation.usdValue,
+          usdValuationAt: valuation.usdValuationAt,
+          usdValuationSource: valuation.usdValuationSource,
+        } : {}),
         settlementMode: 'on_chain', approvalId: approval.id,
       };
       const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
@@ -1687,39 +1711,6 @@ async function startServer() {
       res.status(500).json({ error: 'Internal server error.' });
     }
   });
-
-  // Real Live Bitcoin Market Price & Public On-Chain RPC Sync
-  async function fetchLiveSpotPrices(ownerUid: string): Promise<{
-    prices: { BTC: number };
-    priceSource: string;
-    fetchedAt: string;
-  }> {
-    const fallback = 88400;
-    try {
-      await reserveExternalServiceOperations(ownerUid, 1);
-      const resp = await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', {
-        signal: AbortSignal.timeout(4000),
-      });
-      if (resp.ok) {
-        const json = (await resp.json()) as { data?: { amount?: string } };
-        const parsed = Number(json.data?.amount);
-        if (Number.isFinite(parsed) && parsed > 0) {
-          return {
-            prices: { BTC: Math.round(parsed * 100) / 100 },
-            priceSource: 'Coinbase Live Spot API',
-            fetchedAt: new Date().toISOString(),
-          };
-        }
-      }
-    } catch {
-      // Fall through to cached snapshot.
-    }
-    return {
-      prices: { BTC: fallback },
-      priceSource: 'Cached Market Snapshot',
-      fetchedAt: new Date().toISOString(),
-    };
-  }
 
   app.post('/api/wallet/sync-onchain', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
