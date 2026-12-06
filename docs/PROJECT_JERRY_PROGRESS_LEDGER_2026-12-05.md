@@ -1898,3 +1898,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Successful RESUME behavior is unchanged; failures never release the local controller. Existing release/marker-cleanup failures already re-engaged shared STOP and remain covered by that path.
 - Commit on `feature/android-independent-emergency-stop`: `a64e4e25980f7a8e6eab0ed0dd3084ce5ba44b4a` — reassert shared STOP after uncertain resume.
 - PR #52 remains draft/open/unmerged. Source-only change; no Kotlin/JVM/Gradle test, compile, APK, emulator/device, live backend request, deployment or merge was performed.
+
+
+## Milestone 137 — bind owner RESUME to the exact confirmed STOP epoch (2026-12-06)
+
+- Native concurrency audit found a time-of-check/time-of-use gap: the worker read `server_shared_stop_epoch` when constructing the HTTPS request, after the owner had confirmed RESUME. A newer STOP response arriving between confirmation and worker dispatch could therefore change the epoch sent by the already-confirmed RESUME.
+- RESUME now snapshots the valid server STOP epoch synchronously when the owner confirms, and atomically persists it as `resume_expected_epoch` with the durable `resume_pending` marker. The HTTPS worker reads only this captured epoch; it never substitutes a newer value from the shared-epoch preference.
+- Added `captureConfirmedResumeEpoch` policy and JVM regression coverage for valid, missing, zero and exhausted generations. MainActivity now validates the snapshot through this policy before persisting/sending it.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `b9bc201d42d02c0edceffde8ecd9ed605713740f` — bind owner RESUME request to captured epoch
+  - `bc1b61dcaf4190fdb9ca715f48083ace704dbe0b` — add epoch capture policy
+  - `30be1a4d653a671f4482fc0b59acd3ef83028be5` — add regression tests
+  - `537e8679d2bc99aba445553276bdc46dc7e95c74` — validate and persist captured epoch in MainActivity
+- Source/tests authored only. No Kotlin/JVM/Gradle test execution, compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
