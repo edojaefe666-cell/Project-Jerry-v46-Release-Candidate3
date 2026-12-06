@@ -39,7 +39,7 @@ test('rejects a proof header that is not base64url JSON', async () => {
 });
 
 test('rejects query strings rather than silently signing a different URL', async () => {
-  const x = setup({ originalUrl: '/api/security/device-session-check?mode=admin' });
+  const x = setup({ header: Buffer.from('{}').toString('base64url'), originalUrl: '/api/security/device-session-check?mode=admin' });
   await requireDeviceRequestProof(x.req, x.res, x.next);
   assert.equal(x.res.code, 401);
   assert.equal(x.nextCalls, 0);
