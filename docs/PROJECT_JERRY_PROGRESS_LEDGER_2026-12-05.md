@@ -1850,3 +1850,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `4f5c414c8976a330dd555ce5965c61b910e20528` — add STOP epoch-preservation tests
   - `cc2e07f9a4a43073614c3b42235574e16be4c110` — make test assertions Kotlin-null-safe
 - Source and tests authored only. No Gradle/JVM tests, Kotlin compile, APK build, emulator or physical-device test was run. No server deployment or merge.
+
+
+## Milestone 133 — monotonic Android server STOP epoch persistence (2026-12-06)
+
+- Follow-up concurrency audit identified an out-of-order response race: two distinct STOP requests can be in flight; a delayed response for the older request could arrive after a newer STOP response and overwrite the saved server epoch with a lower value.
+- Added `EmergencyStopResumePolicy.newestConfirmedServerEpoch(currentEpoch, responseEpoch)`, rejecting invalid response generations and selecting the greater valid epoch.
+- Native STOP response persistence now reads/merges/commits the epoch under a shared-preferences synchronization block. This prevents a delayed older STOP response from rolling back the newer server generation. The existing request-ID callback guard still prevents an obsolete response from clearing current pending STOP metadata.
+- Added JVM unit tests for both response orderings and invalid epochs. The policy test file now contains nine test methods.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `49a6bbc4eb21be9629c373ebbdf5d472e8f3ed40` — monotonic epoch policy
+  - `8e6a1a392f6127901872b7cea5bb9aef27f893cd` — synchronized monotonic persistence
+  - `096721f629f131b625f1892b3f6ecab923c9e164` — regression tests
+- Source/tests authored only. No Kotlin compile, JVM/Gradle test execution, APK build, emulator or physical-device verification, backend deployment or merge.
