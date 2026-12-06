@@ -38,7 +38,7 @@ interface TasksRecoveryProps {
     financialImpactUsd: number;
     expectedRevenueUsd?: number;
     backgroundEligible: boolean;
-  }) => { ok: boolean; error?: string };
+  }) => Promise<{ ok: boolean; error?: string }>;
   onRecoverInterrupted: () => number;
   onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => void;
   onExecuteTaskForIncome: (taskId: string, expectedRevenueUsd: number, approvalId?: string) => Promise<string>;
@@ -129,10 +129,10 @@ export function TasksRecovery({
   const filteredTasks = filter === 'all' ? tasks : tasks.filter((t) => t.status === filter);
   const totalTaskRevenue = tasks.reduce((sum, t) => sum + (t.realizedRevenueUsd ?? 0), 0);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const result = onCreateTask({
+    const result = await onCreateTask({
       goalId,
       title: title.trim(),
       description: description.trim() || 'Autonomous operational work unit.',
@@ -145,7 +145,7 @@ export function TasksRecovery({
       setFeedback(result.error ?? 'Duplicate task blocked by idempotency guard.');
       return;
     }
-    setFeedback('Task queued with idempotency lock.');
+    setFeedback('Task saved to the authenticated server workspace. Any required approval remains pending.');
     setTitle('');
     setDescription('');
     setFinancialImpact('0');
@@ -191,8 +191,8 @@ export function TasksRecovery({
     }
   };
 
-  const handleQueuePresetIncomeTask = (preset: (typeof INCOME_PRESETS)[number]) => {
-    const result = onCreateTask({
+  const handleQueuePresetIncomeTask = async (preset: (typeof INCOME_PRESETS)[number]) => {
+    const result = await onCreateTask({
       goalId: goals[0]?.id ?? 'goal-b2b-invoicing',
       title: preset.title,
       description: preset.description,
@@ -206,7 +206,7 @@ export function TasksRecovery({
       return;
     }
     setFeedback(
-      `Queued income task "${preset.title}" ($${preset.expectedRevenueUsd} expected revenue). Click Execute & Generate Income to run it.`
+      `Saved task "${preset.title}" ($${preset.expectedRevenueUsd} expected revenue). Its expected revenue is only a forecast; any required approval remains pending.`
     );
   };
 
@@ -335,7 +335,7 @@ export function TasksRecovery({
               </div>
               <button
                 type="button"
-                onClick={() => handleQueuePresetIncomeTask(preset)}
+                onClick={() => void handleQueuePresetIncomeTask(preset)}
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-md cursor-pointer"
               >
                 <DollarSign className="w-3.5 h-3.5 text-emerald-700" />
@@ -349,7 +349,7 @@ export function TasksRecovery({
       {/* Queue Custom Task Form */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <h2 className="text-sm font-semibold text-slate-900 mb-4">Dispatch Custom Task</h2>
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <form onSubmit={(event) => void handleSubmit(event)} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <div className="md:col-span-4">
             <label htmlFor="task-title-input" className="block text-xs font-medium text-slate-700 mb-1">
               Task Title
