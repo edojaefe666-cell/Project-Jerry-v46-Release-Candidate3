@@ -817,7 +817,7 @@ export default function App() {
   ): Promise<void> => {
     const target = state.tasks.find((task) => task.id === taskId);
     if (!target) return;
-    if (target.requiresApproval && (status === 'running' || status === 'rejected')) {
+    if (target.status === 'awaiting_approval' && (status === 'running' || status === 'rejected')) {
       const pendingApproval = (state.approvals ?? []).find((approval) =>
         approval.kind === 'autonomous_task' &&
         approval.subjectId === taskId &&
