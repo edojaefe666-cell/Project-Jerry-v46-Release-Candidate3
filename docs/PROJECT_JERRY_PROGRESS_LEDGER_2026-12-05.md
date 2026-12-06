@@ -998,3 +998,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Verification status: source changes committed; no runtime test, TypeScript check, PostgreSQL integration test or CI workflow step has executed. The previously observed GitHub Actions jobs failed before step creation; no test success is claimed.
 - Security boundary: HMAC and digest verification establish server-key-backed record integrity and identity binding, not that an external real-world operation occurred, that a source is independent, or that research claims are true. No HMAC secret is exposed to clients. PR #52 remains open and unmerged; no deployment or external action.
 - Next: run the focused task-evidence/task-lifecycle tests and TypeScript check in a functioning runner, then inspect the task-result read APIs to ensure they do not independently present unverified evidence as verified.
+
+
+## 74. Owner-authenticated verified task-result retrieval (2026-12-06)
+
+- Inspected task-result surfaces after Milestone 73. The execution POST returns the newly generated deliverable; legacy workspace reads expose cached task status/deliverable fields but do not expose the stored HMAC receipt or evidence payload. The durable result itself is stored in `task_executions.result_json`.
+- Added `getVerifiedTaskExecutionResult(uid, email, taskId)` in `src/db/users.ts`. It scopes the query to the authenticated owner's user row and exact task ID, selects a completed execution, and reruns the stored-result verifier before returning any result bytes.
+- Added owner-authenticated `GET /api/jerry/tasks/:taskId/result`. It returns the deliverable and bounded research artifact only after receipt, digest and identity checks succeed. On integrity failure it returns a generic 503 and does not return the artifact or describe it as verified; absent results return 404.
+- Response labels the scope as integrity verification and explicitly states that this is not proof of external real-world action or research truth. The HMAC signature itself is not returned to the client.
+- Commits on PR #52 branch: database retrieval helper `1bd7a8dc2c722a1a5692a428b775b0377c2982ea`; owner-only route `bea2b03fe44eb808780d3e03076d9625773c8a46`; import correction `16b10c1a904fbb05998c4bcaca0035ab71821ccb`.
+- Re-fetched the modified database helper and route and confirmed the query is owner-scoped, the stored-result verifier is called before response, and the route does not return a result on verification failure. No route-level integration test, TypeScript check, PostgreSQL test or runtime test has run.
+- Remaining limitation: existing legacy workspace-state reads still contain cached task status/deliverable fields; this new endpoint is the authoritative integrity-verified read-back path. A subsequent UI integration should use this endpoint before presenting stored research evidence as freshly verified.
+- PR #52 remains open and unmerged; no deployment or external action. Next: integrate the verified-result endpoint into the task detail UI and run focused tests/typecheck in a working runner.
