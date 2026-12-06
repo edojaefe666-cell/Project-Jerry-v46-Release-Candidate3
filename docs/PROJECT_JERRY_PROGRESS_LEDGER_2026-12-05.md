@@ -389,3 +389,21 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Keep autonomous cloud execution disabled until native-to-server synchronization and worker-side pre-side-effect checks are verified end to end.
 
 **Updated continuation point:** Jerry already has a shared backend emergency-stop foundation on the owner-auth source branch, and a local native emergency-stop foundation on the Android branch. The missing link is their authenticated, durable, offline-tolerant synchronization. This is now the next P0 Android/security integration target.
+
+
+
+## 25. Android owner-device security dependency chain and fresh CI evidence — 2026-12-06 (WAT)
+
+- [x] Re-traced the complete native owner-device security stack from live GitHub PR metadata. PR #52 (local native emergency stop) is stacked on PR #14 (Android Keystore signing); PR #14 is stacked on PR #12 (single-use approval challenge persistence); PR #12 is stacked on PR #11 (cryptographic device approval signing proofs); PR #11 is stacked on PR #10 (owner-scoped device enrollment registry); PR #10 is stacked on PR #9 (device-bound encrypted memory key envelopes).
+- [x] Confirmed each of PRs #9, #10, #11, #12, #14 and #52 remains open and draft. GitHub currently reports the immediate parent/child comparisons as mergeable, but this does not make any child independently mergeable into `main`; their declared base branches and owner-auth/security prerequisites must be preserved.
+- [x] Confirmed PR #15 (ciphertext-only memory records) is a separate sibling feature stacked on PR #14, not a prerequisite parent of PR #52.
+- [x] Reviewed the current native stop controller, encrypted store, instrumentation tests and MainActivity bridge on PR #52. The local controller fails closed on unreadable state and failed persistence; encrypted stop state uses AES-GCM/Android Keystore, with the separate latch written before the encrypted stop record and cleared only after a persisted RUNNING record.
+- [x] Confirmed the new instrumentation test covers a missing encrypted record while its Keystore alias remains, and a fresh install with neither record nor alias. The tests are present in source but remain unexecuted.
+- [x] Rechecked the latest CI attempts for PR #54 and PR #52. Runs #47593982237, #47593982224, #47593869305 and #47593869276 all have a job object but `steps=null`; GitHub job-log retrieval returns BlobNotFound. No runner command, checkout, dependency installation, build, test, APK assembly or emulator command is evidenced by these runs.
+- [x] Distinguished the current failure evidence from the earlier artifact-upload quota incident. These latest failures are before any visible job step; their exact cause is not exposed by the available GitHub job/log endpoints. No claim is made that quota, billing, runner allocation or repository settings are the cause.
+- [ ] Resolve the Android security stack in dependency order on its existing source lineage, without merging a child directly to `main` or force-merging unrelated histories.
+- [ ] Implement authenticated native-to-server emergency-stop synchronization and offline durable retry, then test owner/device binding, duplicate delivery, stale epoch and stop/resume races against the existing shared backend control.
+- [ ] Obtain a runner-backed CI attempt with actual named steps/logs. Only then treat source checks, Gradle build, instrumentation and Android 10 emulator results as verified.
+- [ ] Build and install the verified APK on the physical Android 10 device, then record first-launch and STOP/RESUME behavior. No physical-device install is claimed.
+
+**Current continuation point:** the Android stop feature is the leaf of a six-PR security stack (#9 → #10 → #11 → #12 → #14 → #52). The native local stop implementation is present, but the full stack is draft, CI is still failing before steps, and native-to-server stop synchronization remains the next P0 integration target. No merge, deployment, permission expansion or production execution was performed.
