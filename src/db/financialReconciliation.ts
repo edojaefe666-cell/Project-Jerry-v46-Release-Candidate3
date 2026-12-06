@@ -321,7 +321,7 @@ export async function reconcileFinancialTruth(uid: string): Promise<FinancialTru
        LEFT JOIN workspaces w ON w.user_id = lt.user_id
        LEFT JOIN LATERAL (
          SELECT tx->>'journalCycle' AS journal_cycle_text
-           FROM jsonb_array_elements(COALESCE(w.state_json->'transactions', '[]'::jsonb)) tx
+           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.state_json->'transactions') = 'array' THEN w.state_json->'transactions' ELSE '[]'::jsonb END) tx
           WHERE tx->>'id' = lt.tx_ref
           LIMIT 1
        ) tx ON true
