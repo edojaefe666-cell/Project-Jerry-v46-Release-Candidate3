@@ -11,6 +11,7 @@ type NativeBridgeReply = {
   publicKey?: DeviceSigningPublicKey;
   proof?: DeviceApprovalProof;
   proofHeader?: string;
+  body?: string;
 };
 
 type NativeBridge = {
@@ -127,6 +128,29 @@ export async function signNativeDeviceSessionCheck(
     throw new Error('Android Keystore did not return a valid device proof header.');
   }
   return reply.proofHeader;
+}
+
+
+/**
+ * Native-only fixed body probe: returns the exact JSON string that Android
+ * hashed and signed, plus its device-proof header.
+ */
+export async function signNativeDeviceRequestBodyCheck(
+  ownerUid: string,
+  deviceId: string,
+): Promise<{ body: string; proofHeader: string }> {
+  if (!ownerUid.trim() || !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId)) {
+    throw new Error('Owner or registered device identity is invalid.');
+  }
+  const reply = await requestNative<NativeBridgeReply>('signDeviceRequestBodyCheck', {
+    ownerUid, deviceId,
+  });
+  if (reply.body !== '{"probe":"device-proof-body-v1"}' ||
+      typeof reply.proofHeader !== 'string' ||
+      !/^[A-Za-z0-9_-]{2,5500}$/.test(reply.proofHeader)) {
+    throw new Error('Android Keystore did not return the expected signed request body.');
+  }
+  return { body: reply.body, proofHeader: reply.proofHeader };
 }
 
 
