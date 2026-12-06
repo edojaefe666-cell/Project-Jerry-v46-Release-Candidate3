@@ -20,6 +20,9 @@ test('research adapter creates a bounded source-linked artifact and signed recei
   const storedArtifact = JSON.parse(result.artifactPayload);
   assert.equal(storedArtifact.sources.length, 1);
   assert.equal(storedArtifact.audit.overallStatus, 'lead_only');
+  assert.equal(storedArtifact.provenance.claimVerification, 'not_performed');
+  assert.equal(storedArtifact.provenance.sources[0].status, 'provider_summary_unverified');
+  assert.equal(storedArtifact.provenance.conflicts.length, 0);
   assert.match(result.deliverableOutput, /not verified facts/);
   assert.equal(result.evidence.artifactSha256, (await import('./taskExecutionEvidence.ts')).hashTaskArtifact(result.artifactPayload));
   assert.match(result.deliverableOutput, /https:\/\/example\.org\/report/);
