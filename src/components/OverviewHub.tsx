@@ -34,6 +34,8 @@ import { OwnerAvatar } from './OwnerAvatar';
 
 interface OverviewHubProps {
   state: JerryState;
+  realizedRevenue: { allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number; transactionCount: number; excludedCount: number } | null;
+  realizedRevenueStatus: 'loading' | 'ready' | 'unavailable';
   onNavigate: (tab: WorkspaceTab) => void;
   onSelectCycleStage: (stageId: CycleStageId) => void;
   onRespondDiscussion: (id: string, status: 'adopted' | 'dismissed' | 'discussed') => void;
@@ -46,6 +48,8 @@ interface OverviewHubProps {
 
 export function OverviewHub({
   state,
+  realizedRevenue,
+  realizedRevenueStatus,
   onNavigate,
   onSelectCycleStage,
   onRespondDiscussion,
@@ -336,6 +340,39 @@ export function OverviewHub({
             Daily playbook amounts are planning estimates only. Jerry cannot claim customer payments, completed settlements or reserve credits until the dedicated server-side financial workflow verifies and records them.
           </p>
         </div>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">Verified Realized Revenue</h2>
+          <span className="text-xs text-slate-500">Server ledger + owner approval + posted journal</span>
+        </div>
+        {realizedRevenueStatus === 'loading' ? (
+          <p className="text-sm text-slate-500">Loading verified revenue…</p>
+        ) : realizedRevenueStatus !== 'ready' || !realizedRevenue ? (
+          <p role="status" className="text-sm text-amber-800">Verified revenue unavailable. No realized-revenue total is displayed; forecasts remain separate.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                ['Today', realizedRevenue.todayUsd],
+                ['Last 7 days', realizedRevenue.weekUsd],
+                ['This month', realizedRevenue.monthUsd],
+                ['All time', realizedRevenue.allTimeUsd],
+              ].map(([label, value]) => (
+                <div key={String(label)}>
+                  <p className="text-xs text-slate-500">{label}</p>
+                  <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                    ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">
+              {realizedRevenue.transactionCount} verified settlement(s) · {realizedRevenue.excludedCount} excluded record(s). Forecasts are not included.
+            </p>
+          </>
+        )}
       </section>
 
       {/* Automated Daily Summary Report & Notification System */}
