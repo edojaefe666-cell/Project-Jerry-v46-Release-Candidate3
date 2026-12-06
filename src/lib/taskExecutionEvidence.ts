@@ -41,9 +41,10 @@ export function verifyTaskExecutionEvidence(
   expectedExecutionId: string,
   deliverableOutput: string,
   secret: string | undefined,
+  allowedAdapterIds: readonly string[] = [],
 ): boolean {
-  if (!secret || secret.length < 32) return false;
-  if (!evidence || evidence.executionId !== expectedExecutionId) return false;
+  if (!secret || secret.length < 32 || allowedAdapterIds.length === 0) return false;
+  if (!evidence || evidence.executionId !== expectedExecutionId || !allowedAdapterIds.includes(evidence.adapterId)) return false;
   if (!TOKEN.test(evidence.adapterId) || !TOKEN.test(evidence.adapterVersion) || !TOKEN.test(evidence.operationId)) return false;
   if (!SHA256.test(evidence.artifactSha256) || !SHA256.test(evidence.outputSha256) || !SHA256.test(evidence.signature)) return false;
   if (evidence.outputSha256 !== hashTaskArtifact(deliverableOutput)) return false;
