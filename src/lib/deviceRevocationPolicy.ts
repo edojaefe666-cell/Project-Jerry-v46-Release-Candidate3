@@ -12,9 +12,9 @@ export function assessDeviceRevocation(
   targetRegistrationId: string,
   requestingDeviceId: string,
 ): DeviceRevocationDecision {
-  if (activeDevices.length <= 1) return 'last_active_device';
   const requester = activeDevices.find((device) => device.deviceId === requestingDeviceId);
   if (!requester) return 'requester_not_active';
+  if (activeDevices.length <= 1) return 'last_active_device';
   const target = activeDevices.find((device) => device.id === targetRegistrationId);
   if (!target) return 'target_not_active';
   if (target.deviceId === requestingDeviceId) return 'self_revocation';
