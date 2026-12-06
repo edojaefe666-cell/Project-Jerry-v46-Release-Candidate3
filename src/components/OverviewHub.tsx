@@ -43,7 +43,6 @@ interface OverviewHubProps {
   onApproveTask: (taskId: string) => void;
   onRunDailyProfitAutopilot: () => Promise<string>;
   onDiscoverDailyWays: (focusHint?: string) => Promise<string>;
-  onExecuteDifferentDailyMix: () => Promise<string>;
   onCompileDailySummary: (force?: boolean) => Promise<string>;
   onMarkSummaryRead: (id: string) => void;
 }
@@ -56,14 +55,12 @@ export function OverviewHub({
   onApproveTask,
   onRunDailyProfitAutopilot,
   onDiscoverDailyWays,
-  onExecuteDifferentDailyMix,
   onCompileDailySummary,
   onMarkSummaryRead,
 }: OverviewHubProps) {
   const [runningDaily, setRunningDaily] = useState(false);
   const [dailyStatusMsg, setDailyStatusMsg] = useState<string | null>(null);
   const [discoveringWays, setDiscoveringWays] = useState(false);
-  const [executingVariedMix, setExecutingVariedMix] = useState(false);
   const [compilingSummary, setCompilingSummary] = useState(false);
   const [summaryNotice, setSummaryNotice] = useState<string | null>(null);
   const [learningNotice, setLearningNotice] = useState<string | null>(null);
