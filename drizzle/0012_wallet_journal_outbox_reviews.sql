@@ -15,3 +15,15 @@ CREATE TABLE IF NOT EXISTS wallet_journal_outbox_reviews (
 );
 CREATE INDEX IF NOT EXISTS wallet_journal_outbox_reviews_owner_event_idx
   ON wallet_journal_outbox_reviews(user_id, outbox_id, reviewed_at DESC, id DESC);
+
+-- Acknowledgement history is immutable at the database layer.
+CREATE OR REPLACE FUNCTION reject_wallet_journal_review_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'Wallet journal review audit records are append-only.';
+END;
+$$;
+DROP TRIGGER IF EXISTS wallet_journal_outbox_reviews_immutable ON wallet_journal_outbox_reviews;
+CREATE TRIGGER wallet_journal_outbox_reviews_immutable
+  BEFORE UPDATE OR DELETE ON wallet_journal_outbox_reviews
+  FOR EACH ROW EXECUTE FUNCTION reject_wallet_journal_review_mutation();
