@@ -165,7 +165,7 @@ export default function App() {
         setRealizedRevenueStatus('unavailable');
       }
     });
-    return () => { active = false; };
+    return () => { realizedRevenueRequestGuardRef.current.invalidate(); };
   }, [idToken, backendReady, state.transactions, state.approvals]);
 
   useEffect(() => {
