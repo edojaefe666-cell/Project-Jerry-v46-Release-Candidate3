@@ -1734,3 +1734,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `7ff4320c3e8cc89d4e0988a807d846ef2a63db27` — corrected test class scope
   - `8630ff2a9495dfb7d40bfa47f20f483d9130031a` — preserve LOCKED state during recovery
 - Source review only. No Kotlin/JVM tests, Gradle build, APK build, emulator/device test, backend request, deployment or merge was performed. PR #52 remains open/draft/unmerged.
+
+
+## Milestone 127 — encrypted STOP latch crash-boundary regression (2026-12-06)
+
+- Audited the Android Keystore AES-GCM record and separate synchronous latch write ordering.
+- Confirmed the intended release sequence is encrypted RUNNING record first, then clear the independent STOP latch. Reads prioritize an engaged latch over the encrypted record. Thus a crash after the encrypted RUNNING write but before latch-clear persistence must still restore STOP.
+- Added an Android instrumentation regression test, `engagedLatchWinsOverNewerEncryptedRunningRecordDuringInterruptedRelease`, which simulates that exact persisted-state combination and asserts the latch wins, including its STOP sequence and reason.
+- Commit on `feature/android-independent-emergency-stop`: `09054e11f6dea8b31f8e2b4af378fa51d2bf07ec`.
+- Existing tests also cover a missing encrypted record while the latch remains engaged, a missing record with a surviving Keystore key, fresh initialization, and corrupted ciphertext.
+- Source/test authored only. Instrumentation test has not run; no Gradle/APK/emulator/physical-device verification, backend request, deployment or merge.
