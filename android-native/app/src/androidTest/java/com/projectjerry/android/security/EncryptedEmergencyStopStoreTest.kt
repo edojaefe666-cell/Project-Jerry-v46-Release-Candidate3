@@ -62,6 +62,29 @@ class EncryptedEmergencyStopStoreTest {
         assertTrue(restored.reason.contains("Stop before interrupted write"))
     }
 
+
+    @Test
+    fun missingRecordWithExistingKeystoreKeyFailsClosed() {
+        val fixture = newFixture()
+        // Provision a Keystore key by writing a valid RUNNING record.
+        fixture.store.write(EmergencyStopRecord(false, 2, 200, "Owner explicitly resumed Jerry"))
+        context.getSharedPreferences(fixture.encryptedPreferences, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        context.getSharedPreferences(fixture.latchPreferences, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        // Keep the Keystore key: a lost record must not be mistaken for first launch.
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            fixture.store.read()
+        }
+    }
+
+    @Test
+    fun freshInstallWithoutRecordOrKeystoreKeyCanInitialize() {
+        val fixture = newFixture()
+        assertTrue(fixture.store.read() == null)
+    }
+
     @Test
     fun corruptedEncryptedRecordFailsClosedWhenLatchIsNotEngaged() {
         val fixture = newFixture()
