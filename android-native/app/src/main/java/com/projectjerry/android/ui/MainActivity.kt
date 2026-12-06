@@ -718,8 +718,13 @@ class MainActivity : AppCompatActivity() {
             val sharedEpoch = if (shared.has("epoch")) shared.optLong("epoch", -1L) else -1L
             val confirmed = confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
             if (action == "stop" && confirmed) {
-                if (sharedEpoch < 1L) return false
-                if (!stopSyncPreferences.edit().putLong("server_shared_stop_epoch", sharedEpoch).commit()) return false
+                val epochSaved = synchronized(stopSyncPreferences) {
+                    val currentEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
+                    val newestEpoch = EmergencyStopResumePolicy.newestConfirmedServerEpoch(currentEpoch, sharedEpoch)
+                        ?: return@synchronized false
+                    stopSyncPreferences.edit().putLong("server_shared_stop_epoch", newestEpoch).commit()
+                }
+                if (!epochSaved) return false
             }
             confirmed
         } catch (_: Exception) {
