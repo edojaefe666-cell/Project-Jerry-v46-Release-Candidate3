@@ -1997,3 +1997,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Encrypted persistence ordering remains conservative: STOP commits the independent latch before the encrypted record; RESUME commits encrypted RUNNING state before clearing the latch. A failed persistence operation leaves the controller blocked/LOCKED or the durable latch engaged.
 - RESUME captures the owner-confirmed server epoch and local STOP sequence before dispatch. Interrupted/uncertain resume paths reassert shared STOP. The native worker's Thread.start RuntimeException path removes its in-flight key and routes to retry/reassertion; this previously identified edge is already handled.
 - No new code change was justified by this audit. PR #52 remains draft/open/unmerged. No Kotlin/JVM tests, Gradle compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 147 — Android network and app-boundary audit (2026-12-06)
+
+- Reviewed native emergency-stop URL allowlisting, its unit tests, AndroidManifest.xml, and android-native/app/build.gradle.kts at PR #52 head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`.
+- Native sync allowlist permits only GET/POST to the exact configured HTTPS emergency-stop origin/path and rejects alternate/lookalike hosts, extra paths, query/fragment, user-info credentials, HTTP, and mismatched ports.
+- Manifest disables Android backup and cleartext traffic. App minSdk is 29 (Android 10), targetSdk 35, compileSdk 35; backend origin build configuration rejects non-HTTPS or path/query/user-info-bearing origins.
+- No concrete defect identified; no code change warranted. Source review only; no Kotlin/JVM tests, Gradle compile, APK build, emulator/device test, live backend request, deployment or merge performed.
