@@ -58,7 +58,7 @@ test('request ID reuse with a different action or reason is rejected', async () 
     requestId: 'native-stop-0002', action: 'stop', actorUid: 'owner-a', reason: 'Owner emergency stop',
   }, connect);
   await assert.rejects(applyEmergencyStopRequest({
-    requestId: 'native-stop-0002', action: 'resume', actorUid: 'owner-a', reason: 'Owner approved resume',
+    requestId: 'native-stop-0002', action: 'resume', actorUid: 'owner-a', reason: 'Owner approved resume', expectedEpoch: 1,
   }, connect), /different payload/);
   assert.equal(db.state().stopped, true);
   assert.equal(db.state().epoch, '2');
@@ -88,7 +88,7 @@ test('a replay does not rerun the local RESUME pre-commit callback', async () =>
   const connect = async () => db.client as unknown as PoolClient;
   const input = {
     requestId: 'native-resume-0002', action: 'resume' as const, actorUid: 'owner-a',
-    reason: 'Owner approved resume',
+    reason: 'Owner approved resume', expectedEpoch: 1,
   };
   await applyEmergencyStopRequest(input, connect);
   let callbacks = 0;
@@ -158,12 +158,12 @@ test('RESUME is rejected when shared execution is already running', async () => 
   const db = fakeDatabase();
   const connect = async () => db.client as unknown as PoolClient;
   await applyEmergencyStopRequest({
-    requestId: 'native-stop-running-1', action: 'resume', actorUid: 'owner-a', reason: 'Owner approved resume',
+    requestId: 'native-stop-running-1', action: 'resume', actorUid: 'owner-a', reason: 'Owner approved resume', expectedEpoch: 1,
   }, connect);
   let callbacks = 0;
   await assert.rejects(applyEmergencyStopRequest({
     requestId: 'native-resume-running-1', action: 'resume', actorUid: 'owner-a',
-    reason: 'Owner approved duplicate resume', beforeResumeCommit: () => { callbacks += 1; },
+    reason: 'Owner approved duplicate resume', expectedEpoch: 2, beforeResumeCommit: () => { callbacks += 1; },
   }, connect), /already running/);
   assert.equal(callbacks, 0);
 });
@@ -189,12 +189,13 @@ test('PostgreSQL concurrent distinct STOP and stale RESUME cannot finish running
     assert.equal(snapshot.rowCount, 1);
     prior = snapshot.rows[0];
     await pool.query("UPDATE jerry_execution_control SET stopped=true, epoch=epoch+1, reason='race integration fixture stopped', updated_by=$1, updated_at=now() WHERE id=1", [actorUid]);
+    const confirmedStop = await readSharedExecutionControl();
     const outcomes = await Promise.allSettled([
       applyEmergencyStopRequest({
         requestId: `race-stop-${suffix}`, action: 'stop', actorUid, reason: 'concurrent fresh owner STOP',
       }, () => pool.connect()),
       applyEmergencyStopRequest({
-        requestId: `race-resume-${suffix}`, action: 'resume', actorUid, reason: 'concurrent stale owner RESUME',
+        requestId: `race-resume-${suffix}`, action: 'resume', actorUid, reason: 'concurrent stale owner RESUME', expectedEpoch: confirmedStop.epoch,
       }, () => pool.connect()),
     ]);
     const after = await readSharedExecutionControl();
