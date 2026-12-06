@@ -2,6 +2,11 @@ package com.projectjerry.android.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
@@ -55,6 +60,8 @@ class MainActivity : AppCompatActivity() {
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val authRequestInProgress = AtomicBoolean(false)
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
+    private val stopSyncPreferences by lazy { getSharedPreferences("jerry_stop_sync_v1", Context.MODE_PRIVATE) }
+    private var stopSyncNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var pendingAudioPermission: PermissionRequest? = null
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
@@ -194,6 +201,26 @@ class MainActivity : AppCompatActivity() {
                             )
                         }
                         .show()
+                    true
+                }
+                "ackEmergencyStopStopSync" -> {
+                    if (message.optBoolean("ok") && emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED) {
+                        stopSyncPreferences.edit().clear().commit()
+                    }
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).toString())
+                    true
+                }
+                "ackEmergencyStopResume" -> {
+                    if (message.optBoolean("ok") && emergencyStopController.snapshot().status == EmergencyStopStatus.STOPPED) {
+                        emergencyStopController.release(ownerConfirmed = true)
+                        runOnUiThread {
+                            Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
+                            refreshEmergencyStopButton()
+                        }
+                    } else {
+                        runOnUiThread { Toast.makeText(this, "Jerry remains stopped. Server resume was not confirmed.", Toast.LENGTH_LONG).show() }
+                    }
+                    replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId).toString())
                     true
                 }
                 "deleteDeviceSigningKey" -> {
@@ -394,8 +421,41 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(emergencyStopButton, stopButtonLayout)
         setContentView(root)
+        registerStopSyncNetworkCallback()
         refreshEmergencyStopButton()
         webView.loadUrl("https://localhost/public/index.html")
+    }
+
+    private fun registerStopSyncNetworkCallback() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { dispatchPendingStopSync() }
+        }
+        try {
+            manager.registerNetworkCallback(NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), callback)
+            stopSyncNetworkCallback = callback
+        } catch (_: Exception) { /* pending intent retries on the next Activity launch */ }
+    }
+
+    private fun persistAndDispatchStopSync(reason: String) {
+        val saved = stopSyncPreferences.edit().putBoolean("pending_stop", true).putString("reason", reason).commit()
+        if (saved) dispatchPendingStopSync()
+        else Toast.makeText(this, "Jerry is stopped locally; remote stop sync could not be saved.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun dispatchPendingStopSync() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed || !stopSyncPreferences.getBoolean("pending_stop", false)) return
+        val reason = stopSyncPreferences.getString("reason", "Owner activated native emergency stop") ?: "Owner activated native emergency stop"
+        val quoted = JSONObject.quote(reason)
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quoted}}))", null) }
+    }
+
+    private fun dispatchNativeResumeRequest() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) {
+            Toast.makeText(this, "Open Jerry while online to confirm server resume. Jerry remains stopped.", Toast.LENGTH_LONG).show()
+            return
+        }
+        webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-resume-request'))", null) }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -406,7 +466,8 @@ class MainActivity : AppCompatActivity() {
             EmergencyStopStatus.RUNNING -> {
                 try {
                     emergencyStopController.engage("Owner pressed the native STOP JERRY control")
-                    Toast.makeText(this, "Jerry stopped. External app requests are blocked.", Toast.LENGTH_LONG).show()
+                    persistAndDispatchStopSync("Owner pressed the native STOP JERRY control")
+                    Toast.makeText(this, "Jerry stopped locally. Server synchronization is pending.", Toast.LENGTH_LONG).show()
                 } catch (_: Exception) {
                     Toast.makeText(this, "Jerry is locked. Stop persistence could not be verified.", Toast.LENGTH_LONG).show()
                 } finally {
@@ -422,8 +483,8 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("Resume Jerry") { dialog, _ ->
                         dialog.dismiss()
                         try {
-                            emergencyStopController.release(ownerConfirmed = true)
-                            Toast.makeText(this, "Jerry resumed by owner confirmation.", Toast.LENGTH_LONG).show()
+                            dispatchNativeResumeRequest()
+                            Toast.makeText(this, "Requesting authenticated server resume. Jerry remains stopped until confirmed.", Toast.LENGTH_LONG).show()
                         } catch (_: Exception) {
                             Toast.makeText(this, "Jerry remains locked. Stop state could not be safely released.", Toast.LENGTH_LONG).show()
                         }
@@ -468,6 +529,11 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
+        try {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            stopSyncNetworkCallback?.let { manager.unregisterNetworkCallback(it) }
+        } catch (_: Exception) { /* callback may already be unregistered */ }
+        stopSyncNetworkCallback = null
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
