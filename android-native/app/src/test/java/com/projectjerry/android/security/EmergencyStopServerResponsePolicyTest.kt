@@ -36,12 +36,21 @@ class EmergencyStopServerResponsePolicyTest {
         assertFalse(confirmsEmergencyStopServerState("resume", 302, false, false))
         assertFalse(confirmsEmergencyStopServerState("unknown", 200, true, true))
     }
-}
-
-
     @Test fun acceptsOnlyTheMatchingNativeRequestId() {
         assertTrue(matchesEmergencyStopRequestId("native-stop-0001", "native-stop-0001"))
         assertFalse(matchesEmergencyStopRequestId("native-stop-0001", null))
         assertFalse(matchesEmergencyStopRequestId("native-stop-0001", "native-stop-0002"))
         assertFalse(matchesEmergencyStopRequestId("bad id", "bad id"))
     }
+
+    @Test fun resumeRequiresFreshReadbackOfTheExactRunningEpoch() {
+        assertTrue(confirmsEmergencyStopResumeReadback(200, false, false, 8L, 7L))
+        assertFalse(confirmsEmergencyStopResumeReadback(200, true, true, 8L, 7L))
+        assertFalse(confirmsEmergencyStopResumeReadback(200, false, false, 9L, 7L))
+        assertFalse(confirmsEmergencyStopResumeReadback(200, false, false, 8L, 8L))
+        assertFalse(confirmsEmergencyStopResumeReadback(503, false, false, 8L, 7L))
+        assertFalse(confirmsEmergencyStopResumeReadback(200, false, null, 8L, 7L))
+        assertFalse(confirmsEmergencyStopResumeReadback(200, false, false, null, 7L))
+        assertFalse(confirmsEmergencyStopResumeReadback(200, false, false, 8L, Long.MAX_VALUE - 1L))
+    }
+}
