@@ -541,3 +541,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] All three runs completed as failure before any step was created. Job IDs `145919109313`, `145919108914`, and `145919096559` each report `steps=null` and `logs_url=null`. No install, lint, Node tests, Gradle, Kotlin, APK or emulator command executed. This is not a source-code test failure and does not validate or invalidate the new implementation.
 - [x] Final PR #52 remains open/draft/unmerged; current branch head is `7b5ea52be71e6b700c599826dfe1c2d5d5ad640f`.
 - [ ] The new source tests and TypeScript compilation remain unverified until a GitHub-hosted runner actually starts steps or an equivalent controlled test runner is available.
+
+
+## 34. Bitcoin read-only verification no longer holds the global STOP lock across network latency — 2026-12-06
+
+- Reviewed remaining `withSharedExecutionLease` call sites in `server.ts`, distinguishing remote reads, durable financial mutations, security restore, and destructive object deletion.
+- Updated `POST /api/wallet/verify-tx` on the emergency-stop feature branch:
+  - External-service operation quota reservation remains protected by a short shared lease.
+  - Blockstream transaction-status and chain-tip requests are dispatched under `dispatchWithSharedExecutionLease`.
+  - The shared STOP-row lock is released immediately after dispatch; network response waiting and parsing happen outside the lock.
+  - The handler checks the admitted execution epoch after responses and again before accepting the parsed verification result; a stop/epoch change returns HTTP 423 and no positive verification result.
+  - No wallet balance, journal, settlement, or transfer state is mutated by this read-only endpoint.
+- Current implementation commit: `28752e3b9145b7be68ef1da857101822e70d756a` on `feature/android-independent-emergency-stop`.
+- Review decision: keep the lock across private object deletion for now because the external DELETE is an irreversible destructive side effect and must not race a newly committed STOP; redesign requires an explicit cancellation/compensation policy, not simply releasing the lock.
+- Financial settlement and reconciliation routes still require a careful split between remote chain observation and short, epoch-checked transactional journal mutation. Do not weaken approval, idempotency, or journal-generation checks while doing this.
+- Verification status: source change committed through GitHub API; no TypeScript build, unit tests, PostgreSQL integration, Android build, APK, or phone execution verified. GitHub Actions runner provisioning has previously failed before job steps; this commit has not yet been proven by CI.
+- No PR merged, no production deployment, no live wallet operation, and no funds moved.
