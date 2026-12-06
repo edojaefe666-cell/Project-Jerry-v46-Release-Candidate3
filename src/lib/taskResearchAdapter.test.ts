@@ -12,7 +12,7 @@ const sources = [{
 
 test('research adapter creates a bounded source-linked artifact and signed receipt', async () => {
   const result = await executeResearchTask({
-    executionId: 'exec-research-001', task, startedAt: '2026-12-06T00:00:00.000Z',
+    ownerUid: 'owner-123', executionId: 'exec-research-001', task, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'test-key', evidenceSecret: secret,
     search: async (options) => ({ query: options.query, sources }),
   });
@@ -20,12 +20,12 @@ test('research adapter creates a bounded source-linked artifact and signed recei
   assert.match(result.deliverableOutput, /https:\/\/example\.org\/report/);
   assert.match(result.deliverableOutput, /not independently verified facts/);
   assert.equal(result.projectedRevenueUsd, 0);
-  assert.equal(verifyTaskExecutionEvidence(result.evidence, 'exec-research-001', result.deliverableOutput, secret, [RESEARCH_ADAPTER_ID]), true);
+  assert.equal(verifyTaskExecutionEvidence(result.evidence, 'exec-research-001', 'owner-123', task.id, result.deliverableOutput, secret, [RESEARCH_ADAPTER_ID]), true);
 });
 
 test('research adapter refuses artifacts above the durable evidence size limit', async () => {
   await assert.rejects(() => executeResearchTask({
-    executionId: 'exec-large-artifact', task, startedAt: '2026-12-06T00:00:00.000Z',
+    ownerUid: 'owner-123', executionId: 'exec-large-artifact', task, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'test-key', evidenceSecret: secret,
     search: async (options) => ({
       query: options.query,
@@ -36,19 +36,19 @@ test('research adapter refuses artifacts above the durable evidence size limit',
 
 test('research adapter refuses non-research task categories', async () => {
   await assert.rejects(() => executeResearchTask({
-    executionId: 'exec-2', task: { ...task, category: 'financial' }, startedAt: '2026-12-06T00:00:00.000Z',
+    ownerUid: 'owner-123', executionId: 'exec-2', task: { ...task, category: 'financial' }, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'key', evidenceSecret: secret, search: async () => ({ query: '', sources }),
   }), /research tasks only/);
 });
 
 test('research adapter refuses empty source results and cancellation', async () => {
   await assert.rejects(() => executeResearchTask({
-    executionId: 'exec-3', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
+    ownerUid: 'owner-123', executionId: 'exec-3', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
     evidenceSecret: secret, search: async () => ({ query: 'x', sources: [] }),
   }), /no usable sources/);
   const controller = new AbortController(); controller.abort();
   await assert.rejects(() => executeResearchTask({
-    executionId: 'exec-4', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
+    ownerUid: 'owner-123', executionId: 'exec-4', task, startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'key',
     evidenceSecret: secret, signal: controller.signal,
     search: async () => ({ query: 'x', sources }),
   }), /cancelled/);
@@ -57,7 +57,7 @@ test('research adapter refuses empty source results and cancellation', async () 
 test('research adapter passes stop cancellation through to the provider and refuses completion', async () => {
   const controller = new AbortController();
   await assert.rejects(() => executeResearchTask({
-    executionId: 'exec-research-abort', task, startedAt: '2026-12-06T00:00:00.000Z',
+    ownerUid: 'owner-123', executionId: 'exec-research-abort', task, startedAt: '2026-12-06T00:00:00.000Z',
     tavilyApiKey: 'test-key', evidenceSecret: secret, signal: controller.signal,
     search: async (options) => {
       assert.equal(options.signal, controller.signal);
