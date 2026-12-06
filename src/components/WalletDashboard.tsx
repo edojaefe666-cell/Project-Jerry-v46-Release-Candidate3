@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ShieldCheck,
   Send,
@@ -46,6 +46,22 @@ type FinancialTruthReport = {
   integrityClean: boolean;
   balanced: boolean;
 };
+
+function isFinancialTruthReport(value: unknown): value is FinancialTruthReport {
+  if (!value || typeof value !== 'object') return false;
+  const report = value as Record<string, unknown>;
+  const stringFields = ['legacyWalletSatoshis', 'journalWalletSatoshis', 'deltaSatoshis'];
+  const countFields = ['eligibleHistoricalTransactions', 'journaledTransactions', 'outboxUnprocessedEvents', 'orphanOutboxEvents'];
+  const listFields = [
+    'unjournaledConfirmedTransactions', 'unreversedReorgedTransactions',
+    'ambiguousReorgGenerationTransactions', 'duplicateConfirmedGenerations',
+    'unmatchedReversalEntries', 'duplicateReversalTargets', 'ineligibleJournaledTransactions',
+  ];
+  return stringFields.every((key) => typeof report[key] === 'string') &&
+    countFields.every((key) => Number.isSafeInteger(report[key]) && (report[key] as number) >= 0) &&
+    listFields.every((key) => Array.isArray(report[key]) && (report[key] as unknown[]).every((item) => typeof item === 'string')) &&
+    typeof report.integrityClean === 'boolean' && typeof report.balanced === 'boolean';
+}
 
 interface WalletDashboardProps {
   assets: WalletAsset[];
@@ -148,18 +164,37 @@ export function WalletDashboard({
   const [financialTruth, setFinancialTruth] = useState<FinancialTruthReport | null>(null);
   const [financialTruthUnavailable, setFinancialTruthUnavailable] = useState(false);
   const [financialTruthLoading, setFinancialTruthLoading] = useState(false);
+  const financialTruthRequestRef = useRef(0);
+  const financialTruthAbortRef = useRef<AbortController | null>(null);
   const refreshFinancialTruth = async () => {
+    const requestId = ++financialTruthRequestRef.current;
+    financialTruthAbortRef.current?.abort();
+    const controller = new AbortController();
+    financialTruthAbortRef.current = controller;
     setFinancialTruthLoading(true);
     try {
-      const response = await apiFetch('/api/wallet/financial-truth');
+      const response = await apiFetch('/api/wallet/financial-truth', {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
       if (!response.ok) throw new Error('financial truth unavailable');
-      const data = await response.json() as FinancialTruthReport;
-      setFinancialTruth(data);
+      const payload: unknown = await response.json();
+      if (!isFinancialTruthReport(payload)) throw new Error('financial truth response was incomplete or malformed');
+      if (requestId !== financialTruthRequestRef.current || controller.signal.aborted) return;
+      setFinancialTruth(payload);
       setFinancialTruthUnavailable(false);
     } catch {
-      setFinancialTruthUnavailable(true);
+      if (requestId === financialTruthRequestRef.current && !controller.signal.aborted) {
+        setFinancialTruth(null);
+        setFinancialTruthUnavailable(true);
+      }
     } finally {
-      setFinancialTruthLoading(false);
+      if (requestId === financialTruthRequestRef.current) {
+        financialTruthAbortRef.current = null;
+        setFinancialTruthLoading(false);
+      }
     }
   };
 
@@ -190,7 +225,16 @@ export function WalletDashboard({
     try { const response = await apiFetch('/api/wallet/journal-reviews'); if (!response.ok) throw new Error('unavailable'); const data = await response.json(); setJournalReviewItems(Array.isArray(data.items) ? data.items : []); setJournalReviewUnavailable(false); }
     catch { setJournalReviewUnavailable(true); }
   };
-  useEffect(() => { void refreshJournalHealth(); void refreshJournalReviews(); void refreshFinancialTruth(); }, []);
+  useEffect(() => {
+    void refreshJournalHealth();
+    void refreshJournalReviews();
+    void refreshFinancialTruth();
+    return () => {
+      financialTruthRequestRef.current += 1;
+      financialTruthAbortRef.current?.abort();
+      financialTruthAbortRef.current = null;
+    };
+  }, []);
   const acknowledgeJournalReview = async (id: string) => {
     setJournalReviewBusy(id);
     try { const response = await apiFetch('/api/wallet/journal-reviews/' + encodeURIComponent(id) + '/acknowledge', { method: 'POST' }); if (!response.ok) throw new Error('acknowledgement failed'); await refreshJournalReviews(); }
