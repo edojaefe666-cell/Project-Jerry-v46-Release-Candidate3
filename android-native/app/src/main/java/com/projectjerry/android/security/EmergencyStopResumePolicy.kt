@@ -7,6 +7,22 @@ object EmergencyStopResumePolicy {
         val confirmedStopSequence: Long
     )
 
+    /** Accept only an actual integral JSON number in the supported positive epoch range. */
+    fun parsePositiveServerEpoch(value: Any?): Long? {
+        val parsed = when (value) {
+            is Byte, is Short, is Int, is Long -> (value as Number).toLong()
+            is Float, is Double -> {
+                val number = (value as Number).toDouble()
+                if (!number.isFinite() || number < 1.0 || number >= Long.MAX_VALUE.toDouble() ||
+                    number % 1.0 != 0.0
+                ) return null
+                number.toLong()
+            }
+            else -> return null
+        }
+        return parsed.takeIf { it in 1 until Long.MAX_VALUE }
+    }
+
     /** Prevents a delayed response for an older STOP from rolling back a newer epoch. */
     fun newestConfirmedServerEpoch(currentEpoch: Long, responseEpoch: Long): Long? {
         if (currentEpoch < 0L || responseEpoch !in 1 until Long.MAX_VALUE) return null
