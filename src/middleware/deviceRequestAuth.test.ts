@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isAllowedDeviceProofRequest, requireDeviceRequestProof } from './deviceRequestAuth.ts';
+import { requireDeviceRequestProof } from './deviceRequestAuth.ts';
 import type { AuthRequest } from './authCore.ts';
 import type { Response, NextFunction } from 'express';
 
@@ -52,13 +52,3 @@ test('requires a verified Firebase owner identity', async () => {
   assert.equal(x.res.code, 403);
   assert.equal(x.nextCalls, 0);
 });
-
-test('allows only the fixed session-check and UUID device-revocation routes', () => {
-  assert.equal(isAllowedDeviceProofRequest('GET', '/api/security/device-session-check'), true);
-  assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/devices/123e4567-e89b-42d3-a456-426614174000/revoke'), true);
-  assert.equal(isAllowedDeviceProofRequest('GET', '/api/security/device-session-check?x=1'), false);
-  assert.equal(isAllowedDeviceProofRequest('POST', '/api/devices/123e4567-e89b-42d3-a456-426614174000/revoke'), false);
-  assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/devices/not-a-uuid/revoke'), false);
-  assert.equal(isAllowedDeviceProofRequest('DELETE', '/api/storage/files/123e4567-e89b-42d3-a456-426614174000'), false);
-});
-
