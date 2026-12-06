@@ -2165,3 +2165,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - The concurrent nonce test uses a deterministic in-memory fake. It does not replace a PostgreSQL concurrency/integration test. Production row-lock + unique-index behaviour remains source-inspected only.
 - Test file is already registered in `package.json`; no package script change required.
 - Verification: source inspection only. Node test suite, TypeScript, lint, build, PostgreSQL integration, HTTP server integration, Android instrumentation, APK, emulator and physical-device tests were not run. No migration, merge or deployment.
+
+
+## Milestone 161 — PostgreSQL device nonce integration suite (2026-12-06)
+
+- Added `src/db/deviceRequestNonceStore.integration.test.ts`, gated by `JERRY_DEVICE_NONCE_TEST_DATABASE=1`, non-production `NODE_ENV`, and `SQL_HOST` / `SQL_USER` / a database name containing `test` or `tenant`.
+- Against a disposable PostgreSQL database, the suite:
+  - races two independent nonce-consumption calls using the same device+nonce and asserts exactly one is consumed and one is replayed;
+  - races target-device nonce consumption against owner-authorized revocation while retaining a separate requesting/recovery device; accepts only the valid serialized outcomes and verifies later requests fail as inactive;
+  - installs a uniquely named, narrowly scoped temporary trigger to force a real insert failure inside the transaction, verifies expired-nonce cleanup rolls back, removes the trigger/function, then retries the same nonce successfully.
+- Trigger/function names are UUID-derived and cleanup is in `finally`; the test is explicitly blocked from production. It mutates only its disposable test database schema temporarily. The suite must only be run against an isolated throwaway PostgreSQL database.
+- Registered the suite in the `package.json` test script.
+- Verification: source inspection only. The integration test has NOT been executed; PostgreSQL service and disposable database credentials were not available in this work session. No tests/typecheck/lint/build, migration, merge or deployment.
