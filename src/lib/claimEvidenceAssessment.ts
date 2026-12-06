@@ -97,7 +97,15 @@ function comparableMismatch(claim: string, passage: string): string[] {
 }
 function attributionCue(value: string): string | null {
   const match = value.match(/\b(according to|said|stated|reported|alleged|claimed|estimated|projected|announced|found by|concluded by)\b/i);
-  return match?.[1]?.toLowerCase() ?? null;
+  if (!match) return null;
+  const cue = match[1].toLowerCase();
+  const before = value.slice(0, match.index).trim();
+  const after = value.slice((match.index ?? 0) + match[0].length).trim();
+  const actor = cue === 'according to' ? after.split(/[,.]/)[0] : before.split(/[,.]/).slice(-1)[0];
+  return [actor, cue].filter(Boolean).join(' ').slice(0, 180);
+}
+function reportingYears(value: string): string[] {
+  return [...dateYears(value)].sort();
 }
 function attributionReview(claim: string, passage: string): string[] {
   const a = attributionCue(claim), b = attributionCue(passage);
