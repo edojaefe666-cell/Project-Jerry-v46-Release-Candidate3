@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canUseLegacyWalletJournalFallback, getWalletJournalEventKey, getWalletJournalIdentity, getWalletJournalRetryDelayMs, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import type { WalletTransaction } from '../lib/types.ts';
+import { getNextWalletJournalCycle } from '../lib/walletTransactionGenerationPolicy.ts';
 
 const transaction = (overrides: Partial<WalletTransaction> = {}): WalletTransaction => ({
   id: 'tx-1',
@@ -614,4 +615,16 @@ test('wallet journal retries use bounded exponential backoff', () => {
   assert.equal(getWalletJournalRetryDelayMs(Number.MAX_SAFE_INTEGER), 3_600_000);
   assert.equal(getWalletJournalRetryDelayMs(0), 15_000);
   assert.equal(getWalletJournalRetryDelayMs(-5), 15_000);
+});
+
+
+test('journal generation advances only after approved re-confirmation', () => {
+  assert.equal(getNextWalletJournalCycle('reorged', 0, true, true), 1);
+  assert.equal(getNextWalletJournalCycle('reorged', 4, true, true), 5);
+  assert.equal(getNextWalletJournalCycle('reorged', 4, false, true), 4);
+  assert.equal(getNextWalletJournalCycle('reorged', 4, true, false), 4);
+  assert.equal(getNextWalletJournalCycle('confirmed', 4, true, true), 4);
+  assert.equal(getNextWalletJournalCycle('pending_approval', undefined, true, true), 0);
+  assert.throws(() => getNextWalletJournalCycle('reorged', -1, true, true), /generation is invalid/i);
+  assert.throws(() => getNextWalletJournalCycle('reorged', Number.MAX_SAFE_INTEGER, true, true), /generation exhausted/i);
 });
