@@ -92,6 +92,8 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
   const { createPool } = await import('../db/index.ts');
   const { getOrCreateUser } = await import('../db/users.ts');
   const { drainWalletJournalOutbox } = await import('../db/walletJournalOutbox.ts');
+  const { ensureWalletTransactionJournaled } = await import('../db/walletJournal.ts');
+  const { backfillHistoricalWalletJournal } = await import('../db/financialReconciliation.ts');
   const { randomUUID } = await import('node:crypto');
   const pool = createPool();
   const suffix = randomUUID();
@@ -194,12 +196,56 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
   assert.ok(generationEntries.rows.some((row) => row.reversal_of === oldPosted.journalEntryId),
     'generation zero must retain its original reversal');
 
+  // Race the live reorg journaler against historical backfill. Both paths
+  // may discover the same original before either reversal wins; the original
+  // entry lock must make the second caller replay the first reversal.
+  const raceTxId = `reversal-race-${suffix}`;
+  const raceConfirmed: WalletTransaction = {
+    id: raceTxId, timestamp: new Date().toISOString(), type: 'incoming',
+    asset: 'BTC', network: 'Bitcoin Mainnet', amount: 0.001, fee: 0,
+    counterparty: 'reversal-race-fixture', status: 'confirmed',
+    note: 'concurrent reversal fixture', isVerifiedOnChain: true,
+    confirmationDepth: 6, verifiedBlockHeight: 900010,
+    verifiedBlockHash: '3'.repeat(64), journalCycle: 0,
+  };
+  const raceOriginal = await ensureWalletTransactionJournaled(uid, raceConfirmed);
+  assert.equal(raceOriginal.action, 'posted');
+  const raceReorg: WalletTransaction = { ...raceConfirmed, status: 'reorged', isVerifiedOnChain: false };
+  await pool.query(
+    `INSERT INTO workspaces (user_id, state_json, updated_at)
+     VALUES ($1, $2::jsonb, now())
+     ON CONFLICT (user_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
+    [user.id, JSON.stringify({ transactions: [newGeneration, raceReorg], approvals: [] })],
+  );
+  await pool.query(
+    `INSERT INTO ledger_transactions
+      (user_id, tx_ref, timestamp, tx_type, asset, network, amount, fee,
+       counterparty, status, note, is_verified_on_chain, confirmation_depth,
+       verified_block_height, verified_block_hash)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'reorged',$10,false,$11,$12,$13)`,
+    [user.id, raceTxId, raceReorg.timestamp, raceReorg.type, 'BTC',
+      'Bitcoin Mainnet', raceReorg.amount, raceReorg.fee,
+      raceReorg.counterparty, raceReorg.note, raceReorg.confirmationDepth,
+      raceReorg.verifiedBlockHeight, raceReorg.verifiedBlockHash],
+  );
+  const concurrentReversals = await Promise.all([
+    ensureWalletTransactionJournaled(uid, raceReorg),
+    backfillHistoricalWalletJournal(uid),
+  ]);
+  assert.equal(concurrentReversals[0].action, 'reversed');
+  const raceReversalRows = await pool.query(
+    `SELECT id::text, idempotency_key, reversal_of::text, status
+       FROM journal_entries
+      WHERE user_id = $1 AND reversal_of = $2 AND status = 'posted'`,
+    [user.id, raceOriginal.journalEntryId],
+  );
+  assert.equal(raceReversalRows.rowCount, 1,
+    'live reorg and historical backfill must create exactly one posted reversal for the original entry');
+
   const concurrentTx = makeTransaction(`concurrent-${suffix}`, 'a');
   const staleTx = makeTransaction(`stale-${suffix}`, 'b');
   const duplicateDeliveryTx = makeTransaction(`duplicate-delivery-${suffix}`, 'c');
   const crashReplayTx = makeTransaction(`crash-replay-${suffix}`, 'f');
-  const { ensureWalletTransactionJournaled } = await import('../db/walletJournal.ts');
-  const { backfillHistoricalWalletJournal } = await import('../db/financialReconciliation.ts');
 
   const { getWalletJournalEventKey } = await import('../lib/walletJournalPolicy.ts');
   const insertOutbox = async (tx: WalletTransaction, status: 'pending' | 'processing') => {
