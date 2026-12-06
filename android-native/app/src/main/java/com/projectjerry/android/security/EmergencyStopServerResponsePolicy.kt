@@ -14,3 +14,20 @@ internal fun confirmsEmergencyStopServerState(
         else -> false
     }
 }
+
+
+/** Require the exact resulting server epoch for an owner-confirmed RESUME. */
+internal fun confirmsEmergencyStopServerEpoch(
+    action: String,
+    responseEpoch: Long?,
+    expectedResumeEpoch: Long? = null,
+): Boolean {
+    if (responseEpoch == null || responseEpoch < 1L || responseEpoch == Long.MAX_VALUE) return false
+    return when (action) {
+        "stop" -> true
+        "resume" -> expectedResumeEpoch != null &&
+            expectedResumeEpoch in 1 until Long.MAX_VALUE &&
+            responseEpoch == expectedResumeEpoch + 1L
+        else -> false
+    }
+}
