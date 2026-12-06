@@ -1,6 +1,7 @@
 import { searchLiveResearch, type LiveResearchResult } from './liveResearch.ts';
 import { hashTaskArtifact, signTaskExecutionEvidence, type TaskExecutionEvidence } from './taskExecutionEvidence.ts';
 import type { AutonomousTask } from './types.ts';
+import { auditResearchSources } from './researchSourceAudit.ts';
 
 export const RESEARCH_ADAPTER_ID = 'jerry.research';
 export const RESEARCH_ADAPTER_VERSION = 'v1';
@@ -38,9 +39,10 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   });
   if (input.signal?.aborted) throw new Error('Research task was cancelled before artifact creation.');
   if (research.sources.length === 0) throw new Error('Research provider returned no usable sources; task remains incomplete.');
-  const output = renderResearchArtifact(input.task.title, research);
   const completedAt = new Date().toISOString();
-  const artifactPayload = JSON.stringify(research.sources);
+  const audit = auditResearchSources(query, research.sources, completedAt);
+  const output = renderResearchArtifact(input.task.title, research, audit);
+  const artifactPayload = JSON.stringify({ schemaVersion: 1, sources: research.sources, audit });
   if (artifactPayload.length > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -57,11 +59,18 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   return { deliverableOutput: output, artifactPayload, projectedRevenueUsd: 0, evidence, sourceCount: research.sources.length };
 }
 
-function renderResearchArtifact(title: string, research: LiveResearchResult): string {
+function renderResearchArtifact(title: string, research: LiveResearchResult, audit: ReturnType<typeof auditResearchSources>): string {
   const lines = [
     `# Research brief: ${title.trim()}`, '', `Query: ${research.query}`,
     `Collected: ${new Date().toISOString()}`, '',
     '> Evidence note: These are search-provider summaries and source references. They are leads for review, not independently verified facts or professional advice.',
+    '', `## Source review: ${audit.overallStatus}`,
+    `Distinct source hosts: ${audit.distinctHosts}`,
+    '',
+    ...audit.sources.flatMap((item, index) => [
+      `- Source ${index + 1}: ${item.host} — ${item.status}; query overlap ${item.queryTermOverlap}; age days ${item.ageDays ?? 'unknown'}`,
+      ...item.warnings.map((warning) => `  - Warning: ${warning}`),
+    ]),
     '', '## Sources', '',
   ];
   for (const [index, source] of research.sources.entries()) {
@@ -69,6 +78,7 @@ function renderResearchArtifact(title: string, research: LiveResearchResult): st
       `- Published: ${source.publishedDate ?? 'Not provided'}`, '', source.content, '');
   }
   lines.push('## Verification required', '',
+    ...audit.limitations.map((limitation) => `- ${limitation}`),
     '- Open and inspect primary sources before relying on any claim.',
     '- Check publication dates and whether the source directly supports each statement.',
     '- No financial transaction, outreach, account change, or external commitment was performed.');
