@@ -1687,3 +1687,18 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Repository hygiene correction: an intermediate contents-API write omitted the feature-branch argument and briefly added a duplicate MainActivity file on the default branch (commit `852b88a97c62f3be9f918f4a5ec7cd84d28efa01`). This was immediately removed in commit `812217c92e679c90bd91f988fae53e9a3bad72ff`. The intended changes are now on the feature branch; no merge, release or deployment occurred.
 - Source review only. No Android/Kotlin tests, Gradle build, APK build, emulator/device run, backend integration or server request was executed. PR #52 remains open/draft/unmerged.
 - Next: inspect native STOP/RESUME event delivery and retry callback behavior for duplicate or lost WebView bridge events, then re-check the full PR state and CI runner provisioning.
+
+## Milestone 123 — native emergency-stop bridge-ready replay (2026-12-06)
+
+- Reviewed the native-to-React event delivery path. MainActivity previously replayed pending STOP after a fixed 500 ms page-finished delay, but there was no acknowledgement that React had installed its AuthContext STOP/RESUME event listeners. If the event arrived before listener registration, it could be lost without a retry being scheduled.
+- AuthContext now posts a small `emergencyStopBridgeReady` message after registering the native STOP/RESUME listeners. The existing trusted HTTPS localhost main-frame WebMessageListener handles that message and asks MainActivity to replay any durable pending STOP request.
+- The readiness message carries no credential or authorization. Native origin and main-frame restrictions remain in force, and request-ID validation still applies.
+- Retained the page-finished delayed replay as a secondary recovery path. Duplicate STOP event delivery remains idempotently coalesced by the React request-ID in-flight guard and the native active request ID.
+- Updated `android-native/EMERGENCY_STOP.md` with the generation-bound RESUME and bridge-ready recovery behavior.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `37c91078c8c7f154aa891660e473c21521453bc7` — AuthContext bridge-ready signal
+  - `7fc6bdd1e167944c7341a812214d2de2041914ed` — native trusted bridge-ready handler
+  - `0505dfcd255a02d25f62b48c51b8ef4cfc12ea7c` — emergency-stop documentation
+- Re-fetched source and confirmed both sides of the handshake and the documentation are present. PR #52 remains open/draft/unmerged and mergeable at the time of inspection.
+- No TypeScript tests, Gradle/JVM tests, APK build, emulator/device test, backend request, database operation, deployment or merge was performed. CI was not triggered by the final documentation-only commit; prior runner failures remain unresolved.
+- Next: inspect whether the native bridge-ready signal can race the native WebView initialization or be replayed before pending state is restored, then perform a final branch/PR safety check.
