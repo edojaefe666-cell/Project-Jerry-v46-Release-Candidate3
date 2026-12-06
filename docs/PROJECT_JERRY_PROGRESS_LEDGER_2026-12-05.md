@@ -1876,3 +1876,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `588c59e7ce3ec60b2dc0e8fbe5e3f945a20b31a0` — require strict parsing in native response handling
   - `9d59a61bcde572d91df17cbf9781897e78f40322` — parser regression tests
 - Source/tests authored only. No Kotlin compile, JVM/Gradle test execution, APK build, emulator or physical-device verification, backend deployment or merge.
+
+
+## Milestone 135 — interrupted RESUME restores the shared STOP (2026-12-06)
+
+- Lifecycle audit found a cross-device recovery gap: after the backend committed RESUME, Android could crash before local release/recovery-marker cleanup. Startup restored the phone's local STOP, but did not necessarily re-engage the shared server STOP, potentially leaving cloud execution enabled while the phone appeared stopped.
+- Startup now checks the durable `resume_pending` marker and, unless a durable `pending_stop` already exists, creates a fresh owner-authenticated STOP request with a new idempotency request ID before WebView construction. The existing trusted bridge-ready flow replays it after authentication becomes available.
+- The existing interrupted-resume marker is preserved until the fresh STOP is server-confirmed. If preference persistence fails, the marker remains the recovery anchor for the next launch; local STOP remains engaged.
+- Added `EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume` and JVM unit coverage for queueing when needed, preserving an already-pending STOP, and ignoring absent interrupted-resume markers.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `57571eca262468ad92421a4cdcf18be043177931` — add shared STOP recovery policy
+  - `15c4c01af03a3d641097761850aab410f43ea8ef` — add regression tests
+  - `72f844bb1430ee32fb26c048b2e6db683d22d082` — queue shared STOP during interrupted-resume startup recovery
+- PR #52 remains open, draft and unmerged. Source and tests authored only. No JVM/Gradle test, Kotlin compile, APK build, emulator or physical-device test, live backend request, deployment or merge was performed.
