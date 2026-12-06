@@ -17,7 +17,7 @@ import {
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
 import { isCurrentAuthTokenResult } from './authTokenPolicy';
-import { nativeStopDispatchKey, shouldDispatchPendingNativeStop } from './nativeStopDispatchPolicy';
+import { nativeStopDispatchKey, shouldDispatchNativeStopDelivery, shouldDispatchPendingNativeStop } from './nativeStopDispatchPolicy';
 
 declare global {
   interface Window {
@@ -56,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const observedAuthUidRef = useRef<string | null>(null);
   const pendingNativeStopDispatchKeyRef = useRef<string | null>(null);
   const nativeStopTokenDispatchInFlightRef = useRef(new Set<string>());
+  const nativeStopLastDeliveryAtRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     const handleNativeAuthResult = (event: Event) => {
@@ -88,8 +89,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sendNativeStopSyncToken = useCallback(async (action: 'stop' | 'resume', reason: string, requestId: string) => {
     if (action === 'stop') {
-      if (nativeStopTokenDispatchInFlightRef.current.has(requestId)) return;
-      nativeStopTokenDispatchInFlightRef.current.add(requestId);
+      const ownerUid = auth.currentUser?.uid ?? 'signed-out';
+      const dispatchKey = nativeStopDispatchKey(ownerUid, requestId);
+      if (nativeStopTokenDispatchInFlightRef.current.has(dispatchKey)) return;
+      const now = Date.now();
+      const lastAttemptAt = nativeStopLastDeliveryAtRef.current.get(dispatchKey) ?? null;
+      if (!shouldDispatchNativeStopDelivery(lastAttemptAt, now)) return;
+      nativeStopLastDeliveryAtRef.current.set(dispatchKey, now);
+      nativeStopTokenDispatchInFlightRef.current.add(dispatchKey);
     }
     try {
       const owner = auth.currentUser;
@@ -118,7 +125,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
       }
     } finally {
-      if (action === 'stop') nativeStopTokenDispatchInFlightRef.current.delete(requestId);
+      if (action === 'stop') {
+        const ownerUid = auth.currentUser?.uid ?? 'signed-out';
+        nativeStopTokenDispatchInFlightRef.current.delete(nativeStopDispatchKey(ownerUid, requestId));
+      }
     }
   }, []);
 
