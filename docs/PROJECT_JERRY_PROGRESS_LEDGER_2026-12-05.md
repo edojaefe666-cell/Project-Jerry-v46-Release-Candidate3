@@ -436,3 +436,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] End-to-end test the exact built APK with the configured backend origin to prove STOP can post the one allowed endpoint while all other remote requests stay blocked. Verify Firebase owner auth, offline retry, and owner-confirmed server/local RESUME ordering.
 
 **Current continuation point:** native stop synchronization now has a narrowly scoped WebView network exception for the owner-authenticated stop endpoint, rather than accidentally blocking its own synchronization request. This is a code-level correction with focused unit tests added but not run. No APK build, emulator, or physical Android 10 verification is claimed.
+
+## 28. Hardened stop sync: native-owned HTTPS request and WebView deny-all retained — 2026-12-06 (WAT)
+
+- [x] A second security review identified that relying on a WebView-side success acknowledgement to release the native stop would trust a JavaScript message rather than a native-observed backend response. Replaced that path before verification.
+- [x] React/Firebase now obtains a freshly refreshed Firebase ID token and passes it through the trusted main-frame WebMessage bridge to native code. The ID token is held only in memory and is never persisted or logged.
+- [x] Native Android now sends the authenticated HTTPS request directly to the exact Gradle-validated `BuildConfig.BACKEND_ORIGIN/api/security/emergency-stop`, with redirects disabled and connect/read timeouts. Native code parses the server response and checks `sharedControl.stopped` plus `executionBlocked` before treating STOP or RESUME as confirmed.
+- [x] Restored the WebView's strict deny-all behavior for every non-local request while STOPPED. The server stop call is no longer a WebView network exception; it is a narrowly constructed native HTTPS request validated by `EmergencyStopSyncUrlPolicy`.
+- [x] Native STOP pending markers are cleared only after the native HTTP client confirms the shared backend is stopped and blocked. Native RESUME releases the local latch only after the native HTTP client confirms shared backend recovery. If local release persistence fails after remote resume, the controller fails closed and attempts to re-engage the shared stop.
+- [x] The native bridge accepts Firebase tokens only when the request UUID matches the currently pending native STOP or owner-confirmed RESUME operation. Stale or unsolicited requests cannot complete another transition.
+- [x] Retained the exact-origin endpoint URL policy and its five focused Kotlin unit tests. Gradle CI has not executed them.
+- [ ] Review native HTTP failure/timeout behavior and run online/offline STOP, auth expiry, duplicate request, stale UUID, server resume, local release failure and process restart tests on API 29.
+- [ ] Add an explicit owner-facing retry status if native sync remains pending; current toast is transient and the persisted marker is the durable local indicator.
+- [ ] Android WorkManager background execution is still absent. Sync retries on network availability, WebView load and next app launch; no guaranteed remote stop delivery exists if the process is killed while offline.
+- [ ] Latest Android run #47595165841 and Jerry CI run #47595165886 for commit `b3e83533c9e0f4c86361689c8b63cf4f44db5aa0` again have `steps=null`. No Gradle compile, Kotlin unit test, APK build, emulator, or TypeScript result is available.
+
+**Current continuation point:** the native app now owns the HTTPS request and validates the backend's actual shared-stop response; WebView remote requests remain fully blocked while stopped. Source changes and focused tests are committed to draft PR #52 only. Runtime verification remains blocked by GitHub jobs failing before steps.
