@@ -249,12 +249,15 @@ export function calculateAuthoritativeRevenueUsd(
 }
 
 export interface PortfolioSummary {
+  /** Current wallet asset valuation plus the separate saved reserve ledger bucket. */
   totalBalanceUsd: number;
   builtInBalanceUsd: number;
   externalBalanceUsd: number;
   savedProfitReserveUsd: number;
   investedPrincipalUsd: number;
+  /** Projection from configured IncomeStream estimates; not realized ledger revenue. */
   monthlyGrossRevenueUsd: number;
+  /** Projected monthly net from configured stream estimates; not verified profit. */
   monthlyNetProfitUsd: number;
 }
 
