@@ -1830,3 +1830,5 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `d4f550f4dd73232d463f439dac16dd6777f3cf2f` — fail closed when STOP response omits shared epoch
 - PR #52 remains open, draft and unmerged. No merge, deployment or production database migration was performed.
 - Source/tests authored only. No TypeScript/JVM tests, typecheck, build, PostgreSQL race test, Gradle/APK build, emulator or physical-device test, or live backend request was executed.
+
+- Follow-up regression: `bf4f3a603884046ab7d523ca0ed85cab9fcc402a` adds a deterministic test proving that a newer STOP invalidates a waiting RESUME even while the shared latch remains stopped; the local-release callback must not run.
