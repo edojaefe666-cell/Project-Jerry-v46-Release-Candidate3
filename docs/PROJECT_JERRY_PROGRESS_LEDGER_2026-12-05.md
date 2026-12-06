@@ -2005,3 +2005,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Native sync allowlist permits only GET/POST to the exact configured HTTPS emergency-stop origin/path and rejects alternate/lookalike hosts, extra paths, query/fragment, user-info credentials, HTTP, and mismatched ports.
 - Manifest disables Android backup and cleartext traffic. App minSdk is 29 (Android 10), targetSdk 35, compileSdk 35; backend origin build configuration rejects non-HTTPS or path/query/user-info-bearing origins.
 - No concrete defect identified; no code change warranted. Source review only; no Kotlin/JVM tests, Gradle compile, APK build, emulator/device test, live backend request, deployment or merge performed.
+
+
+## 9. Verification update — 2026-12-06 (Milestone 148)
+
+- [x] Audited Android native Activity startup and lifecycle recovery at PR #52 head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`: startup restores an interrupted local RESUME to STOP before WebView construction and queues a fresh shared STOP when a prior RESUME may have reached the server.
+- [x] Confirmed pending STOP metadata is persisted before dispatch; bridge-ready and page-finished callbacks replay pending delivery after the web bridge is available. Network callbacks and retry handlers are unregistered/removed on Activity destruction.
+- [x] Confirmed an HTTPS worker completing after Activity destruction leaves durable markers untouched; a later Activity can recover. Duplicate native submissions are suppressed per Activity/request/action, while backend idempotency remains the cross-instance safety boundary.
+- [x] Audited Firebase token delivery: token retrieval is followed by a current-UID check; token-observer results are generation/UID guarded; pending STOP is retried after sign-in; listeners are removed on provider teardown.
+- [x] Confirmed the WebMessageListener accepts only the trusted `https://localhost` main frame, STOP synchronization remains available while stopped, and device-approval signing rechecks the local execution gate at confirmation time.
+- [!] No source change was justified by this source review. A RESUME request ID is Activity-local; if the Activity is recreated mid-RESUME, startup deliberately treats the durable `resume_pending` marker as interrupted and reasserts STOP rather than attempting an automatic resume. This is conservative and fail-closed.
+- [!] Source inspection only. No Kotlin compilation, JVM/instrumentation tests, Firebase token exchange, live backend request, emulator, APK installation or physical-device lifecycle test was run. Backend origin remains a deployment prerequisite.
+- [x] PR #52 remains open, draft, unmerged and mergeable at the reviewed head. No merge or deployment performed.
