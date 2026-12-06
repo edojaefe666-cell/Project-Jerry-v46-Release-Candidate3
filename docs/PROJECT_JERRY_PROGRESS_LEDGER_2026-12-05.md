@@ -1312,3 +1312,6 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. No Node/Bun test execution, typecheck, build, browser, Firebase, API, database or Android verification. The guard tests are authored but unexecuted.
 - PR #52 remains draft/open/unmerged; no deployment or financial operation.
 - Next: audit Firebase ID-token refresh behaviour and determine whether the realized-revenue fetch can obtain a fresh token without changing broader application authentication semantics.
+
+
+- Integration follow-up: a source review caught that the initial App integration commit had updated the cleanup path but left the original local `active` flag in place, so the new generation guard was not yet consulted by the response handlers. Corrected in commit `e5799461cbcf3af9be8c2378aa5ab19d68544c69`: the realized-revenue effect now begins a generation and checks it before both success and failure state updates; cleanup invalidates that generation. Re-fetched source confirms the import, ref, generation check and cleanup are present.
