@@ -52,7 +52,7 @@ import type {
   WorkspaceTab,
 } from './lib/types';
 import { OwnerAvatar } from './components/OwnerAvatar';
-import { loadVerifiedRealizedRevenue } from './lib/realizedRevenueClient';
+import { createLatestRevenueRequestGuard, loadVerifiedRealizedRevenue } from './lib/realizedRevenueClient';
 import { SecurityApprovals } from './components/SecurityApprovals';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
@@ -93,6 +93,7 @@ export default function App() {
   } | null>(null);
   const [realizedRevenueStatus, setRealizedRevenueStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const autoSummaryTriggeredRef = useRef(false);
+  const realizedRevenueRequestGuardRef = useRef(createLatestRevenueRequestGuard());
 
   useEffect(() => {
     let active = true;
@@ -147,20 +148,20 @@ export default function App() {
   }, [idToken, backendReady]);
 
   useEffect(() => {
-    let active = true;
+    const isCurrentRequest = realizedRevenueRequestGuardRef.current.begin();
     setRealizedRevenue(null);
     if (!idToken || backendReady !== true) {
       setRealizedRevenueStatus('unavailable');
-      return () => { active = false; };
+      return () => { realizedRevenueRequestGuardRef.current.invalidate(); };
     }
     setRealizedRevenueStatus('loading');
     loadVerifiedRealizedRevenue(apiFetch, idToken).then((verifiedRevenue) => {
-      if (active) {
+      if (isCurrentRequest()) {
         setRealizedRevenue(verifiedRevenue);
         setRealizedRevenueStatus('ready');
       }
     }).catch(() => {
-      if (active) {
+      if (isCurrentRequest()) {
         setRealizedRevenue(null);
         setRealizedRevenueStatus('unavailable');
       }
