@@ -734,6 +734,7 @@ class MainActivity : AppCompatActivity() {
             val responseText = responseStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
             if (status !in 200..299) return false
             val payload = JSONObject(responseText)
+            if (!matchesEmergencyStopRequestId(requestId, payload.optString("requestId", null))) return false
             val shared = payload.optJSONObject("sharedControl") ?: return false
             val sharedStopped = if (shared.has("stopped")) shared.opt("stopped") as? Boolean else null
             val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
