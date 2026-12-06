@@ -1617,33 +1617,35 @@ async function startServer() {
 
   app.post('/api/wallet/sync-onchain', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
-      await withSharedExecutionLease(async () => {
       const uid = req.user!.uid;
       const email = req.user!.email ?? 'owner@jerry.workspace';
       const body = req.body as { assetId?: string; address?: string; useLiveOnChain?: boolean };
-      const current = await getWorkspaceForUser(uid, email);
-      if (!current) {
-        res.status(404).json({ error: 'Workspace not initialized.' });
-        return;
-      }
       const assetId = body.assetId;
-      const existing = assetId ? current.walletAssets.find((asset) => asset.id === assetId) : undefined;
-      const address = (body.address?.trim() || existing?.address || '').trim();
-      if (!existing || existing.symbol !== 'BTC') {
-        res.status(400).json({ error: 'Only an existing BTC wallet asset can be synchronized.' });
-        return;
-      }
-      if (!/^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address)) {
-        res.status(400).json({ error: 'Invalid Bitcoin public address.' });
-        return;
-      }
-
+      const preflight = await withSharedExecutionLease(async () => {
+        const current = await getWorkspaceForUser(uid, email);
+        if (!current) return { error: 'missing' as const, existing: null, address: '' };
+        const existing = assetId ? current.walletAssets.find((asset) => asset.id === assetId) : undefined;
+        const address = (body.address?.trim() || existing?.address || '').trim();
+        if (!existing || existing.symbol !== 'BTC') return { error: 'asset' as const, existing: null, address };
+        if (!/^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address)) return { error: 'address' as const, existing, address };
+        await reserveExternalServiceOperations(uid, 2);
+        return { error: null, existing, address };
+      });
+      if (preflight.error === 'missing') { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
+      if (preflight.error === 'asset') { res.status(400).json({ error: 'Only an existing BTC wallet asset can be synchronized.' }); return; }
+      if (preflight.error === 'address') { res.status(400).json({ error: 'Invalid Bitcoin public address.' }); return; }
+      const existing = preflight.existing!;
+      const address = preflight.address;
       const fetchedAt = new Date().toISOString();
-      await reserveExternalServiceOperations(uid, 2);
-      const [priceResp, addressResp] = await Promise.all([
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: AbortSignal.timeout(4000) }),
         fetch(`https://blockstream.info/api/address/${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [priceResp, addressResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during on-chain synchronization; no result was persisted.' });
+        return;
+      }
       let price = existing.usdPrice;
       if (priceResp.ok) {
         const json = (await priceResp.json()) as { data?: { amount?: string } };
@@ -1661,6 +1663,11 @@ async function startServer() {
           verified = true;
         }
       }
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during on-chain synchronization; no result was persisted.' });
+        return;
+      }
+      await withSharedExecutionLease(async () => {
       const next = await updateWorkspaceForUserAtomic(uid, email, (state) => ({
         ...state,
         lastWalletSyncAt: fetchedAt,
@@ -1704,6 +1711,7 @@ async function startServer() {
         priceSource: priceResp.ok ? 'Coinbase Live Spot API' : 'Cached Market Snapshot',
         fetchedAt,
         onChainBalances: assetId ? { [assetId]: { onChainBalance: liveBalance, rpcSource: 'Blockstream Bitcoin API', verified } } : {},
+      });
       });
       });
     } catch (error) {
