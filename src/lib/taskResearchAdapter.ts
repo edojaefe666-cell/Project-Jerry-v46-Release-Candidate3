@@ -59,7 +59,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   }
   const sourceIndependence = assessSourceIndependence(primaryDocuments);
   const output = renderResearchArtifact(input.task.title, research, audit, primarySourceChecks, claimAssessments, sourceIndependence);
-  const artifactPayload = JSON.stringify({ schemaVersion: 5, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
+  const artifactPayload = JSON.stringify({ schemaVersion: 6, sources: research.sources, audit, provenance: audit.provenance, primarySourceChecks, claimAssessments, sourceIndependence });
   if (Buffer.byteLength(artifactPayload, 'utf8') > 64_000) throw new Error('Research evidence artifact exceeds the durable storage limit.');
   const evidence = signTaskExecutionEvidence({
     ownerUid: input.ownerUid,
@@ -84,7 +84,11 @@ interface PrimarySourceCheck {
   publishedDate?: string;
   contentType?: string;
   bodySha256?: string;
+  providerTitleSha256?: string;
+  providerSummarySha256?: string;
+  extractedTextSha256?: string;
   excerpt?: string;
+  redirectChain?: string[];
   redirects?: number;
   extractedTitle?: string | null;
   canonicalUrl?: string | null;
@@ -105,9 +109,12 @@ async function fetchPrimarySources(
       });
       const extracted = extractPrimaryText(document.body, document.finalUrl, 8_000);
       const leadAssessment = compareLeadWithPrimaryText(source.content, extracted.text);
+      const excerpt = extracted.text.slice(0, 8_000);
       return { requestedUrl: source.url, status: 'retrieved', finalUrl: document.finalUrl,
         fetchedAt: document.fetchedAt, publishedDate: source.publishedDate ?? undefined, contentType: document.contentType,
-        bodySha256: hashTaskArtifact(document.body), excerpt: extracted.text.slice(0, 8_000), redirects: document.redirects,
+        bodySha256: hashTaskArtifact(document.body), providerTitleSha256: hashTaskArtifact(source.title),
+        providerSummarySha256: hashTaskArtifact(source.content), extractedTextSha256: hashTaskArtifact(excerpt),
+        excerpt, redirects: document.redirects, redirectChain: document.redirectChain,
         extractedTitle: extracted.title, canonicalUrl: extracted.canonicalUrl,
         extractedWordCount: extracted.wordCount, extractionTruncated: extracted.truncated, leadAssessment };
     } catch (error) {
