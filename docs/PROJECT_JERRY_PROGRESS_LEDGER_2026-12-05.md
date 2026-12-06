@@ -474,3 +474,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Native Android compile, Kotlin unit tests, Android 10 emulator and physical device install remain unverified. No production or cloud autonomy enablement.
 
 **Current continuation point:** pending STOP synchronization has request-ID recovery for legacy records and a bounded retry path in the live process. The next gate is runner-backed Gradle/TypeScript verification; repeated no-step CI failures remain an infrastructure blocker, not evidence of source test failure.
+
+## 31. Latest runner recheck after retry recovery — 2026-12-06 (WAT)
+
+- [x] Confirmed PR #52 head is `97ebfa09120b0b2843e1cb9542b0e6ce6c284155`, still open/draft, based on `feature/android-keystore-device-signing-v2`; no merge performed.
+- [x] Confirmed PR #54 head is `90909302eaefd77ed04c15401fc50f551503a007`, still open and non-draft, targeting `main`; it contains the permanent ledger updates only. No merge performed.
+- [x] Latest Android Native Verification run #47595434900 and Jerry CI run #47595434905 for PR #52 head both terminate with `steps=null`; direct job-step retrieval returns an empty list and no logs URL is provided.
+- [x] Latest PR #54 Termux Preflight run #47595480558 and Release Candidate Build Verification run #47595480552 also fail before steps. This remains consistent with the previously observed pre-step runner/job-start failure.
+- [ ] Do not classify source changes as passed or failed by these runs. No checkout, install, TypeScript, Gradle, Kotlin test, APK, emulator or Termux execution occurred in these CI jobs.
+
+**Current continuation point:** native stop-sync code and tests are committed but unverified. The immediate external blocker is GitHub Actions job execution; no further source changes can substitute for a real runner-backed build.
