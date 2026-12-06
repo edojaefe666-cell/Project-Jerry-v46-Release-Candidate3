@@ -55,7 +55,7 @@ import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPoli
 import { runRegisteredTaskAdapter } from './src/lib/taskAdapterRegistry.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
-import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
+import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis, getVerifiedRealizedRevenueForUser } from './src/db/financialReconciliation.ts';
 import { sql } from 'drizzle-orm';
 import {
   getWorkspaceForUser,
@@ -1888,6 +1888,17 @@ async function startServer() {
         return;
       }
       res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
+    }
+  });
+
+  app.get('/api/wallet/realized-revenue', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await getVerifiedRealizedRevenueForUser(req.user!.uid);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ source: 'verified-ledger-and-journal', ...result });
+    } catch (error) {
+      console.error('Verified realized revenue query failed:', error);
+      res.status(500).json({ error: 'Verified realized revenue is temporarily unavailable.' });
     }
   });
 
