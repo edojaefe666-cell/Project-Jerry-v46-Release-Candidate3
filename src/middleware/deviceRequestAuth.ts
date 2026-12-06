@@ -9,8 +9,13 @@ export function isAllowedDeviceProofRequest(method: string, path: string): boole
     segments[1] === 'api' && segments[2] === 'devices' &&
     segments[4] === 'revoke' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segments[3]);
+  const approvalDecisionPath = segments.length === 6 &&
+    segments[1] === 'api' && segments[2] === 'security' &&
+    segments[3] === 'approvals' && segments[5] === 'decision' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segments[4]);
   return (method === 'GET' && path === '/api/security/device-session-check') ||
     (method === 'POST' && path === '/api/security/device-request-body-check') ||
+    (method === 'POST' && approvalDecisionPath) ||
     (method === 'DELETE' && revokePath);
 }
 
