@@ -246,7 +246,11 @@ class MainActivity : AppCompatActivity() {
                             if (action == "stop") {
                                 if (requestId != activeStopSyncRequestId) return@runOnUiThread
                                 if (serverConfirmed) {
-                                    val cleared = stopSyncPreferences.edit().clear().commit()
+                                    val cleared = stopSyncPreferences.edit()
+                                        .clear()
+                                        .putLong("server_stop_confirmed_sequence", emergencyStopController.snapshot().sequence)
+                                        .putBoolean("resume_pending", false)
+                                        .commit()
                                     if (cleared) {
                                         activeStopSyncRequestId = null
                                         activeStopSyncReason = null
@@ -271,6 +275,9 @@ class MainActivity : AppCompatActivity() {
                                 if (serverConfirmed) {
                                     try {
                                         emergencyStopController.release(ownerConfirmed = true)
+                                        // The local STOP generation advances on release, so its prior
+                                        // server-confirmed sequence can no longer authorize another resume.
+                                        stopSyncPreferences.edit().putBoolean("resume_pending", false).commit()
                                         Toast.makeText(this, "Jerry resumed after server owner confirmation.", Toast.LENGTH_LONG).show()
                                     } catch (_: Exception) {
                                         Toast.makeText(this, "Local resume failed. Jerry is locked; re-engaging the shared server stop.", Toast.LENGTH_LONG).show()
@@ -535,6 +542,8 @@ class MainActivity : AppCompatActivity() {
             .putBoolean("pending_stop", true)
             .putString("reason", reason)
             .putString("request_id", requestId)
+            .putLong("stop_sequence", emergencyStopController.snapshot().sequence)
+            .putBoolean("resume_pending", false)
             .putInt("retry_attempt", 0)
             .commit()
         if (saved) stopSyncRetryAttempt = 0
@@ -645,6 +654,18 @@ class MainActivity : AppCompatActivity() {
     private fun dispatchNativeResumeRequest() {
         if (!::webView.isInitialized || isFinishing || isDestroyed) {
             Toast.makeText(this, "Open Jerry while online to confirm server resume. Jerry remains stopped.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val localStopSequence = emergencyStopController.snapshot().sequence
+        val confirmedStopSequence = stopSyncPreferences.getLong("server_stop_confirmed_sequence", -1L)
+        val resumePending = stopSyncPreferences.getBoolean("resume_pending", false)
+        if (!EmergencyStopResumePolicy.canRequestResume(localStopSequence, confirmedStopSequence, resumePending)) {
+            persistAndDispatchStopSync("Reconfirm the shared server STOP generation before owner resume")
+            Toast.makeText(this, "Jerry remains stopped. The shared server STOP must be reconfirmed before resume.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!stopSyncPreferences.edit().putBoolean("resume_pending", true).commit()) {
+            Toast.makeText(this, "Jerry remains stopped. Resume was not sent because its recovery marker could not be saved.", Toast.LENGTH_LONG).show()
             return
         }
         val requestId = UUID.randomUUID().toString()
