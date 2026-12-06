@@ -29,7 +29,7 @@ import {
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
-import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, updateSharedExecutionControlIdempotently, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { getNextWalletJournalCycle } from './src/lib/walletTransactionGenerationPolicy.ts';
 import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
@@ -814,12 +814,14 @@ async function startServer() {
   });
 
   app.post('/api/security/emergency-stop', requireAuth, async (req: AuthRequest, res) => {
-    const body = req.body as { action?: string; reason?: string; confirmation?: string };
+    const body = req.body as { action?: string; reason?: string; confirmation?: string; requestId?: string };
     const reason = String(body.reason ?? '').trim();
     if (body.action !== 'stop' && body.action !== 'resume') {
       res.status(400).json({ error: 'Action must be stop or resume.' });
       return;
     }
+    const requestId = String(body.requestId ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId)) { res.status(400).json({ error: 'A valid emergency-stop requestId is required.' }); return; }
     if (reason.length < 5 || reason.length > 1000) {
       res.status(400).json({ error: 'A meaningful reason of 5–1000 characters is required.' });
       return;
@@ -840,13 +842,13 @@ async function startServer() {
       if (body.action === 'stop') {
         // Commit the shared stop first so every instance observes the stop
         // before this instance performs local cancellation and audit updates.
-        sharedControl = await updateSharedExecutionControl({ stopped: true, actorUid: req.user!.uid, reason });
+        sharedControl = await updateSharedExecutionControlIdempotently({ stopped: true, actorUid: req.user!.uid, reason, requestId });
         control = securityStore.setEmergencyStop(true, req.user!.uid, reason, sharedControl.epoch);
       } else {
         // Resume local state first; the shared latch is cleared last. If the
         // shared write fails, other instances remain stopped (fail-safe).
         control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
-        sharedControl = await updateSharedExecutionControl({ stopped: false, actorUid: req.user!.uid, reason });
+        sharedControl = await updateSharedExecutionControlIdempotently({ stopped: false, actorUid: req.user!.uid, reason, requestId });
       }
       executionRegistry.setStopped(
         body.action === 'stop' || isEmergencyStopActive() || sharedControl.stopped,
