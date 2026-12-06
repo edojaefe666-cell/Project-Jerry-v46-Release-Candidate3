@@ -28,6 +28,25 @@ import type {
   WalletTransaction,
 } from '../lib/types';
 
+type FinancialTruthReport = {
+  legacyWalletSatoshis: string;
+  journalWalletSatoshis: string;
+  deltaSatoshis: string;
+  eligibleHistoricalTransactions: number;
+  journaledTransactions: number;
+  unjournaledConfirmedTransactions: string[];
+  unreversedReorgedTransactions: string[];
+  ambiguousReorgGenerationTransactions: string[];
+  duplicateConfirmedGenerations: string[];
+  unmatchedReversalEntries: string[];
+  duplicateReversalTargets: string[];
+  ineligibleJournaledTransactions: string[];
+  outboxUnprocessedEvents: number;
+  orphanOutboxEvents: number;
+  integrityClean: boolean;
+  balanced: boolean;
+};
+
 interface WalletDashboardProps {
   assets: WalletAsset[];
   externalWallets: ExternalWalletConnection[];
@@ -126,6 +145,24 @@ export function WalletDashboard({
   const [verifyingSettlement, setVerifyingSettlement] = useState(false);
 
 
+  const [financialTruth, setFinancialTruth] = useState<FinancialTruthReport | null>(null);
+  const [financialTruthUnavailable, setFinancialTruthUnavailable] = useState(false);
+  const [financialTruthLoading, setFinancialTruthLoading] = useState(false);
+  const refreshFinancialTruth = async () => {
+    setFinancialTruthLoading(true);
+    try {
+      const response = await apiFetch('/api/wallet/financial-truth');
+      if (!response.ok) throw new Error('financial truth unavailable');
+      const data = await response.json() as FinancialTruthReport;
+      setFinancialTruth(data);
+      setFinancialTruthUnavailable(false);
+    } catch {
+      setFinancialTruthUnavailable(true);
+    } finally {
+      setFinancialTruthLoading(false);
+    }
+  };
+
   const [journalHealth, setJournalHealth] = useState<{
     pendingCount: number; processingCount: number; repeatedlyFailingCount: number;
     oldestPendingAt: string | null; latestError: string | null; latestErrorAt: string | null;
@@ -153,7 +190,7 @@ export function WalletDashboard({
     try { const response = await apiFetch('/api/wallet/journal-reviews'); if (!response.ok) throw new Error('unavailable'); const data = await response.json(); setJournalReviewItems(Array.isArray(data.items) ? data.items : []); setJournalReviewUnavailable(false); }
     catch { setJournalReviewUnavailable(true); }
   };
-  useEffect(() => { void refreshJournalHealth(); void refreshJournalReviews(); }, []);
+  useEffect(() => { void refreshJournalHealth(); void refreshJournalReviews(); void refreshFinancialTruth(); }, []);
   const acknowledgeJournalReview = async (id: string) => {
     setJournalReviewBusy(id);
     try { const response = await apiFetch('/api/wallet/journal-reviews/' + encodeURIComponent(id) + '/acknowledge', { method: 'POST' }); if (!response.ok) throw new Error('acknowledgement failed'); await refreshJournalReviews(); }
@@ -422,6 +459,46 @@ export function WalletDashboard({
           ) : <p className="text-xs text-slate-500">Loading journal status…</p>}
         </section>
 
+
+        <section aria-label="Financial truth reconciliation" className="rounded-lg border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">Financial truth reconciliation</h3>
+            <button type="button" onClick={() => void refreshFinancialTruth()} disabled={financialTruthLoading}
+              className="text-xs text-blue-700 underline disabled:opacity-50">
+              {financialTruthLoading ? 'Refreshing…' : 'Refresh audit'}
+            </button>
+          </div>
+          {financialTruthUnavailable ? (
+            <p role="alert" className="text-sm text-amber-800">Financial truth audit is unavailable. Do not treat the wallet as reconciled.</p>
+          ) : financialTruth ? (
+            <>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-700">
+                <span>Journal balance: <strong>{financialTruth.balanced ? 'Balanced' : 'Mismatch'}</strong></span>
+                <span>Integrity: <strong>{financialTruth.integrityClean ? 'Clean' : 'Review required'}</strong></span>
+                <span>Journaled: <strong>{financialTruth.journaledTransactions}/{financialTruth.eligibleHistoricalTransactions}</strong></span>
+              </div>
+              {!financialTruth.integrityClean && <p role="alert" className="text-sm text-rose-800">Financial integrity checks found issues. Review the exact categories below; no automatic repair or financial movement is performed by this audit.</p>}
+              {financialTruth.ambiguousReorgGenerationTransactions.length > 0 && (
+                <div className="rounded-md border border-amber-300 p-3 space-y-1">
+                  <p className="text-xs font-semibold text-amber-900">Ambiguous Bitcoin reorganisation generations ({financialTruth.ambiguousReorgGenerationTransactions.length})</p>
+                  <p className="text-xs text-amber-800">The audit cannot safely identify the exact transaction generation to reverse. These are not classified as confirmed missing reversals.</p>
+                  <ul className="list-disc pl-5 text-xs text-slate-700">{financialTruth.ambiguousReorgGenerationTransactions.map((id) => <li key={id} className="break-all">{id}</li>)}</ul>
+                </div>
+              )}
+              {financialTruth.unreversedReorgedTransactions.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-rose-800">Identified reorged transactions missing reversal ({financialTruth.unreversedReorgedTransactions.length})</p>
+                  <ul className="list-disc pl-5 text-xs text-slate-700">{financialTruth.unreversedReorgedTransactions.map((id) => <li key={id} className="break-all">{id}</li>)}</ul>
+                </div>
+              )}
+              {financialTruth.unjournaledConfirmedTransactions.length > 0 && <p className="text-xs text-amber-800">Confirmed but not journaled: {financialTruth.unjournaledConfirmedTransactions.length}</p>}
+              {financialTruth.duplicateConfirmedGenerations.length + financialTruth.unmatchedReversalEntries.length + financialTruth.duplicateReversalTargets.length + financialTruth.ineligibleJournaledTransactions.length + financialTruth.orphanOutboxEvents > 0 && (
+                <p className="text-xs text-amber-800">Additional audit findings — duplicate confirmations: {financialTruth.duplicateConfirmedGenerations.length}; unmatched reversals: {financialTruth.unmatchedReversalEntries.length}; duplicate reversal targets: {financialTruth.duplicateReversalTargets.length}; ineligible journal entries: {financialTruth.ineligibleJournaledTransactions.length}; orphan outbox events: {financialTruth.orphanOutboxEvents}.</p>
+              )}
+              <p className="text-xs text-slate-500">BTC satoshis — legacy: {financialTruth.legacyWalletSatoshis}; journal: {financialTruth.journalWalletSatoshis}; delta: {financialTruth.deltaSatoshis}. Audit is read-only.</p>
+            </>
+          ) : <p className="text-xs text-slate-500">Loading financial truth audit…</p>}
+        </section>
 
         <section aria-label="Repeatedly failing journal events for owner review" className="rounded-lg border border-amber-300 p-4 space-y-3">
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold text-slate-900">Owner review queue</h3><button type="button" onClick={() => void refreshJournalReviews()} className="text-xs text-blue-700 underline">Refresh reviews</button></div>
