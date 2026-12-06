@@ -45,6 +45,7 @@ import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
+import com.projectjerry.android.security.EmergencyStopRetryPolicy
 import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
 import com.projectjerry.android.security.confirmsEmergencyStopServerState
 import org.json.JSONObject
@@ -73,7 +74,7 @@ class MainActivity : AppCompatActivity() {
     private var activeStopSyncRequestId: String? = null
     private var activeStopSyncReason: String? = null
     private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
-    private var stopSyncRetryAttempt = 0
+    private var stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
     private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
     private var pendingAudioPermission: PermissionRequest? = null
 
@@ -249,6 +250,7 @@ class MainActivity : AppCompatActivity() {
                                         activeStopSyncRequestId = null
                                         activeStopSyncReason = null
                                         stopSyncRetryAttempt = 0
+                                        stopSyncPreferences.edit().remove("retry_attempt").commit()
                                         stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
                                         dispatchNativeStopSyncComplete()
                                         refreshEmergencyStopButton()
@@ -506,6 +508,7 @@ class MainActivity : AppCompatActivity() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 stopSyncRetryAttempt = 0
+                stopSyncPreferences.edit().remove("retry_attempt").commit()
                 stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
                 dispatchPendingStopSync()
             }
@@ -519,6 +522,7 @@ class MainActivity : AppCompatActivity() {
     private fun persistAndDispatchStopSync(reason: String) {
         val requestId = UUID.randomUUID().toString()
         stopSyncRetryAttempt = 0
+        stopSyncPreferences.edit().remove("retry_attempt").commit()
         stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
         activeStopSyncRequestId = requestId
         activeStopSyncReason = reason
@@ -547,11 +551,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleStopSyncRetry() {
         if (isFinishing || isDestroyed || !isStopSyncPending()) return
-        val exponent = stopSyncRetryAttempt.coerceAtMost(6)
-        val delaySeconds = minOf(300L, 5L * (1L shl exponent))
-        stopSyncRetryAttempt += 1
+        val delayMillis = EmergencyStopRetryPolicy.delayMillis(stopSyncRetryAttempt)
+        stopSyncRetryAttempt = EmergencyStopRetryPolicy.nextAttempt(stopSyncRetryAttempt)
+        // Preserve backoff progression across Activity/process recreation without persisting credentials.
+        stopSyncPreferences.edit().putInt("retry_attempt", stopSyncRetryAttempt).commit()
         stopSyncRetryHandler.removeCallbacks(stopSyncRetryRunnable)
-        stopSyncRetryHandler.postDelayed(stopSyncRetryRunnable, delaySeconds * 1000L)
+        stopSyncRetryHandler.postDelayed(stopSyncRetryRunnable, delayMillis)
     }
 
     private fun isStopSyncPending(): Boolean =
