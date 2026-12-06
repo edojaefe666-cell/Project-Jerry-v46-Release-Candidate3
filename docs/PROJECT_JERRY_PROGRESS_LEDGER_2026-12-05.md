@@ -2335,3 +2335,8 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - **Verification limitation:** Firebase Auth Emulator was not running; test has NOT been executed. No claim of Firebase Admin live verification, token revocation verification, PostgreSQL integration, Node tests, TypeScript, lint, build, Android instrumentation, APK, emulator or physical Android 10 validation.
 - Latest PR #52 code head before ledger update: `b1d9de4f5104cdb9d19303ee382132236671675e`. PR remains open, draft and unmerged. Device-bound approval feature flag remains OFF.
 - Next gates: first run the focused auth unit suite and emulator integration against a disposable local Firebase Auth Emulator; then run the disposable PostgreSQL proof/approval suite; then Android API 29 signing/confirmation instrumentation. Do not enable the production flag until every gate passes.
+
+### Milestone 173 CI allocation check
+
+- Latest paired PR workflows for head `68c4c2fdd92195b05dacb9a798c138bb1a8ef7d1`: Jerry CI `47700794371` and Jerry Android Native Verification `47700794375`.
+- Both jobs failed before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name and zero steps. No tests, emulator integration, lint, typecheck, build, Gradle or APK commands executed. The Firebase Auth Emulator test remains opt-in and unexecuted; no Firebase emulator is running here. Root GitHub runner/account cause remains unconfirmed.
