@@ -48,3 +48,6 @@ Unit tests cover default-running state, stop persistence across controller recre
 - Every stop-sync request carries a native-generated UUID persisted with the pending marker. Native code accepts a Firebase token only for that currently pending stop request.
 - Every resume attempt uses a fresh in-memory UUID. Native code accepts the token only for the currently owner-confirmed resume request. Stale requests cannot complete a newer stop or resume.
 - `EmergencyStopSyncUrlPolicyTest` covers exact HTTPS origin/path/method, host lookalikes, HTTP, query/fragment/user-info and port mismatch. These tests are source-only until Gradle CI executes.
+
+
+- Native backend response acceptance is isolated in `EmergencyStopServerResponsePolicy.kt`. It requires a 2xx HTTP status and explicit Boolean values for both `sharedControl.stopped` and `executionBlocked`; STOP is confirmed only for `true/true`, RESUME only for `false/false`. Missing, malformed, contradictory or non-success responses do not change native stop state. Focused JVM tests are in `EmergencyStopServerResponsePolicyTest.kt` and remain unexecuted until Gradle CI runs.
