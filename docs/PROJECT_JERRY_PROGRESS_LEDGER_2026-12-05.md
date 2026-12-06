@@ -1754,3 +1754,16 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Added a lifecycle guard at the start of the UI response callback. If the Activity is finishing/destroyed, it leaves durable STOP/RESUME recovery markers untouched. The next Activity instance replays pending STOP; an interrupted RESUME marker causes startup to re-engage local STOP before WebView creation.
 - Commit on `feature/android-independent-emergency-stop`: `c65a0996597e4e66de7c2c86966ca57f59e05526`.
 - Source inspection and edit only. No Kotlin/Gradle tests, APK build, emulator/physical-device test, backend request, deployment or merge.
+
+
+## Milestone 129 — deduplicate overlapping native STOP/RESUME submissions (2026-12-06)
+
+- Reviewed repeated dispatch sources: bridge-ready replay, page-finished replay, network-availability callbacks, and bounded retry scheduling can all request delivery of the same persisted STOP request.
+- React-side retry-window suppression reduces duplicate token delivery, but the native bridge previously had no final in-flight guard for an identical action/request ID. A repeated message could start a second HTTPS call while the first was still running or its UI result was queued.
+- Added an Activity-local concurrent request-key set keyed by action plus request ID. Only the first matching native submission starts HTTPS; overlapping duplicates receive an accepted/duplicate acknowledgement without starting another request. The key remains claimed through the UI result/state-commit callback and is released in its finally block.
+- This is an in-process duplicate guard only. A new Activity/process can replay the durable request, so backend STOP/RESUME endpoints must remain idempotent; this change does not create cross-process exactly-once delivery.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `82af5bd42345e19d6abe11d42a35c65b48286e14` — add native in-flight deduplication
+  - `c7446149a7e5c0929856ee7d207221cabdcc2da0` — hold deduplication through UI state handling
+  - `85aa48226e76901519027f93b2a1d67f38220269` — correct worker lifecycle block
+- Source review/edit only. No Kotlin compile, tests, Gradle build, APK, emulator/device test, backend request, deployment or merge.
