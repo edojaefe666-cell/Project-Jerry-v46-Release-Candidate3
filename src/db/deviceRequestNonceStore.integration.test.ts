@@ -214,7 +214,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       createApprovalDecisionHandler({
         deviceProofRequired: true,
         decide: decideSharedApproval,
-        runWithExecutionLease: (work) => withSharedExecutionLease(() => work()),
+        runWithExecutionLease: <T>(work: () => Promise<T>) => withSharedExecutionLease(() => work()),
       }));
     const approvalServer = approvalApp.listen(0, '127.0.0.1');
     try {
