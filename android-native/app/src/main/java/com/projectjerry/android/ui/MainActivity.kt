@@ -330,7 +330,7 @@ class MainActivity : AppCompatActivity() {
                                             persistAndDispatchStopSync("Resume recovery-marker cleanup failed; shared STOP re-engagement required")
                                         }
                                     } catch (_: Exception) {
-                                        Toast.makeText(this, "Local resume failed. Jerry is locked; re-engaging the shared server stop.", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(this, "Local resume was not safely completed. Jerry remains stopped or locked; re-engaging the shared server stop.", Toast.LENGTH_LONG).show()
                                         persistAndDispatchStopSync("Local emergency-stop release failed; shared stop re-engagement required")
                                     }
                                 } else {
