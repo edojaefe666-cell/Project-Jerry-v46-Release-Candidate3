@@ -1379,3 +1379,17 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - This is source inspection, not an HTTP integration or live multi-instance test. Development mode does not enforce the single-owner UID unless `requireOwner` is enabled; production configuration is the security boundary and must be set correctly.
 - No source change in this review. PR #52 remains draft/open/unmerged; no deployment or server execution-state change.
 - Next: inspect the shared STOP lease/epoch behavior against in-flight side effects and ensure route tests cover owner rejection, production misconfiguration and STOP/RESUME ordering.
+
+
+## 101. Hold cloud STOP lease through task-result response handoff (2026-12-06)
+
+- Audited the restricted research task completion path and found a publication race: the route persisted a verified task result under `withSharedExecutionLease` but released the PostgreSQL shared STOP row lock before calling `res.json`. An owner STOP could commit in that gap, followed by a success response being handed to Express after STOP.
+- Updated `server.ts` on PR #52 commit `9c253b9e54187a513a20dbdb3cf934b1db9c21`:
+  - The final lease epoch must match the provider dispatch epoch.
+  - The execution abort signal and response state are checked before publication.
+  - Durable task completion and the HTTP success-response handoff now occur inside the same shared execution lease. STOP must wait until this handoff finishes, or if STOP committed first, the lease is denied and no success response is sent.
+- Added `executionControl.test.ts` coverage in commit `6616898f978f47ff6e7ad893eba955cca7ae391b` asserting persistence and response handoff occur before lease COMMIT/release.
+- Scope: this linearizes server-side response handoff, not when bytes physically arrive at a remote client. A network may deliver already-buffered bytes later. This route only publishes read-only research results; it does not authorize financial or other external commitments.
+- Source review only. No Node tests, typecheck, PostgreSQL concurrency integration, build, Android build or device test has run for these commits.
+- PR #52 remains open/draft/unmerged. No deployment or server execution-state change.
+- Next: inspect other long-running routes for the same persist-then-release-then-publish pattern and apply the same lease boundary only where response publication represents a protected execution result.
