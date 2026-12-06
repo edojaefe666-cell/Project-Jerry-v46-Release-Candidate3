@@ -1516,3 +1516,24 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `97b0b8c749a5ca4bb17f51a8659401a3689f778a` — keep raw internal diagnostics out of API response
 - Verification remains source-only. No typecheck, build, tests, live API/DB query, Android build or device check ran. No financial operation, funds movement, transaction broadcast, deployment or merge.
 - Next: add a bounded owner review workflow for repeated failures that preserves immutable event payloads and audit history, with no discard or silent mutation path.
+
+
+## 111. Owner review and immutable acknowledgement for repeated wallet journal failures (2026-12-06)
+
+- Added a bounded `GET /api/wallet/journal-reviews` endpoint. It returns at most 20 current unprocessed events for the authenticated Firebase UID with at least five attempts. The response is limited to an opaque outbox reference, attempt count, pending/processing status, timestamps, error-presence flag and latest review timestamp. It never returns financial payloads, transaction references, counterparties, event keys or raw exception text.
+- Added `POST /api/wallet/journal-reviews/:id/acknowledge`. It accepts only a numeric outbox reference and inserts a review audit record only when that event belongs to the authenticated UID, remains unprocessed, and meets the repeated-failure threshold.
+- Added migration `drizzle/0012_wallet_journal_outbox_reviews.sql`. The audit table uses a composite owner/event foreign key; database trigger rejects UPDATE and DELETE so review history is append-only.
+- Jerry Wallet now shows a bounded owner review queue and an acknowledgement control. The UI explicitly says acknowledgement is not approval, does not alter financial records, and does not stop normal retries. Failed status retrieval/acknowledgement is surfaced as unavailable.
+- Acknowledgement does not retry, pause, delete, settle, reverse or modify the original outbox event. No dead-letter state or automated discard was introduced.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `b9cb5ce0fc615b66ccc42ff0d6e63d87ec6dc240` — owner review query and acknowledgement persistence
+  - `d5042be5a69533b257e6ec5239f9e0f805a84ffd` — authenticated review endpoints
+  - `f04297f7d378690ec0077e41933762728111e740` — wallet owner review queue UI
+  - `2c8d55416bb46605f732ae0ce76c8550d4f91f6d` — initial audit migration
+  - `78666392bc98963ab16169b8c3c1ccba0108ebcc` — idempotent acknowledgement guard
+  - `8054464d6e486a9215ac2a489016d2e3f0e460cf` — composite owner/event foreign key
+  - `246dab67b1c0123f7277c4af06c1b17056d7ec84` — callback ordering correction
+  - `babefa2dadd67202b0b6c9f369ea12c2597bd0f7` — immutable audit trigger
+  - `f6601440d49ae149fe82e13d1688fc45a68f127e` — visible UI failure handling
+- Verification is source inspection only. No migration applied, TypeScript check, build, tests, live DB/API, Android build or device verification ran. CI runner provisioning previously failed before steps. No funds moved, wallet signing, transaction broadcast, deployment or merge.
+- Next: verify migration compatibility/idempotency and add integration tests for cross-owner rejection, append-only audit behavior, bounded list and acknowledgement semantics; then resume the broader Jerry milestone plan.
