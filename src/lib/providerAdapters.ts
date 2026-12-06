@@ -260,7 +260,9 @@ export async function generateWithModelFallback(options: ModelGenerationOptions)
       // server's final epoch-fenced delivery gate reject stale results.
       return await executeAttempt();
     } catch (error) {
-      if (options.signal?.aborted) throw new Error('Jerry Brain request cancelled by emergency stop or client disconnect.');
+      if (options.signal?.aborted || (error instanceof Error && /shared execution epoch changed/i.test(error.message))) {
+        throw new Error('Jerry Brain request cancelled by emergency-stop transition or client disconnect.');
+      }
       failures.push(`${route.provider}: ${error instanceof Error ? error.message : 'request failed'}`);
     }
   }
