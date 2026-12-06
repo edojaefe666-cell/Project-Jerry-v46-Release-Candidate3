@@ -44,6 +44,9 @@ export function DeviceManagement() {
     try { return getOrCreateJerryDeviceId(); } catch { return null; }
   }, []);
   const nativeAvailable = isAndroidNativeBridgeAvailable();
+  const currentRecord = devices.find((device) => device.deviceId === currentDeviceId);
+  const pendingDevices = devices.filter((device) => device.status === 'pending' && device.deviceId !== currentDeviceId);
+
 
   const loadDevices = useCallback(async () => {
     setLoading(true);
@@ -143,9 +146,6 @@ export function DeviceManagement() {
       setBusy(false);
     }
   };
-
-  const currentRecord = devices.find((device) => device.deviceId === currentDeviceId);
-  const pendingDevices = devices.filter((device) => device.status === 'pending' && device.deviceId !== currentDeviceId);
 
   return (
     <section className="space-y-5">
