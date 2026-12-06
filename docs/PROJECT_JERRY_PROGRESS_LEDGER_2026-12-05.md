@@ -1924,3 +1924,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `36f995202edadd38a943e24b0290f8ce90927952` — regression tests
   - `5c731002479d43b3ebf108fe2490a648b4dad7d0` — MainActivity integration
 - Source/tests authored only. No JVM/Gradle test execution, Kotlin compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 138 — prevent duplicate owner RESUME submissions (2026-12-06)
+
+- Native lifecycle review found the STOPPED button remained visually available as a fresh RESUME action while `resume_pending` or an in-memory pending resume request was already active. A second tap could enter the generic invalid-resume path and unnecessarily create a new shared STOP request.
+- STOPPED UI now explicitly shows `RESUME PENDING • STOPPED` while server confirmation is in progress. Repeated taps show a keep-stopped explanation and do not create another request. Jerry remains stopped until the original server response is validated and local recovery completes.
+- Commit on `feature/android-independent-emergency-stop`: `fb6000c0512e22af8b1f70d298344c4aa7392697` — prevent duplicate owner resume while confirmation pending.
+- PR #52 remains draft/open/unmerged. Source-only UI/lifecycle change; no Kotlin compile, tests, Gradle, APK, emulator/physical-device test, backend request, deployment or merge.
