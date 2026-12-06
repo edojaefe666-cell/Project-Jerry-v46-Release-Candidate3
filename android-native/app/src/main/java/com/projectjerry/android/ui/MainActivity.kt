@@ -765,7 +765,9 @@ class MainActivity : AppCompatActivity() {
         }
         val localStopSequence = emergencyStopController.snapshot().sequence
         val confirmedStopSequence = stopSyncPreferences.getLong("server_stop_confirmed_sequence", -1L)
-        val confirmedServerEpoch = stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
+        val confirmedServerEpoch = EmergencyStopResumePolicy.captureConfirmedResumeEpoch(
+            stopSyncPreferences.getLong("server_shared_stop_epoch", -1L)
+        ) ?: -1L
         val resumePending = stopSyncPreferences.getBoolean("resume_pending", false)
         if (!EmergencyStopResumePolicy.canRequestResume(localStopSequence, confirmedStopSequence, resumePending) ||
             confirmedServerEpoch < 1L || confirmedServerEpoch == Long.MAX_VALUE
