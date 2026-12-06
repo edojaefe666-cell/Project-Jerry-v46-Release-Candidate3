@@ -1962,3 +1962,13 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Commit on feature/android-independent-emergency-stop: 9056cae63e25ab2949278bd698594459db72b5bc.
 - Backend review confirmed GET /api/security/emergency-stop is owner-authenticated, reads PostgreSQL shared execution control, synchronizes the local SQLite mirror by shared epoch, and returns sharedControl plus executionBlocked. The fresh GET readback therefore uses the intended canonical state and fails closed on store/synchronization errors.
 - Source-only review/change. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 143 — atomic local STOP compare-and-release (2026-12-06)
+
+- Follow-up concurrency review found that Milestone 142's Activity-level sequence comparison and subsequent controller release were two separate synchronized operations. A concurrent native STOP could theoretically engage between the comparison and release.
+- Added `EmergencyStopController.releaseIfSequence(ownerConfirmed, expectedSequence)`. It checks the exact positive, non-exhausted local STOP generation and performs the durable release under the controller's single lock. If a newer STOP acquired the lock first, the method returns null and leaves STOP engaged; if the release acquires the lock first, a later STOP runs after it and re-engages STOP. This closes the local check/release TOCTOU window.
+- MainActivity now uses the atomic controller API and routes a superseded/failed release through the existing fail-closed shared STOP reassertion path. Updated feedback no longer claims every failure necessarily means LOCKED.
+- Added controller tests for stale-generation rejection, exact-generation success and required owner confirmation.
+- Commits on `feature/android-independent-emergency-stop`: `7e765b1dfd0292c3c5b7a91608aeb63f2c967d08`; `cdb8b455a253da37bc3fb5bbf9389399de38d93f`; `78eaa2568d2a2ec622833b1b67af5b08119073f6`; `471dae5b4d270e91df25b95890cf6b966ae59b06`.
+- Source/tests authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
