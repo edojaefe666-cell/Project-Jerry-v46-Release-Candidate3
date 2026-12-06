@@ -1,0 +1,84 @@
+# Device-Bound Authorization Rollout Plan
+
+Status: staged design; no broad enforcement enabled.
+Owner boundary: Firebase owner identity remains necessary, but it is not a substitute for an enrolled-device proof on sensitive operations.
+
+## Security invariant
+
+A sensitive request is authorized only when all applicable conditions are true at the point of the protected side effect:
+
+1. Firebase ID token is valid and belongs to the configured Jerry owner.
+2. The signing device is active for that owner.
+3. The P-256 proof binds the exact HTTP method, canonical path, raw-body SHA-256, timestamp and one-time nonce.
+4. The nonce is consumed transactionally while the device registration is still active.
+5. The operation's own owner approval is valid, unused, unexpired and bound to the exact operation scope.
+6. Shared emergency STOP is clear and the execution epoch remains current at the durable side-effect boundary.
+7. Idempotency and tenant/workspace ownership checks pass.
+
+A proof accepted at request admission is not a permanent authorization lease. Operations with meaningful side effects must repeat the relevant device/revocation, approval and STOP checks inside their final transaction or execution lease.
+
+## Existing coverage (do not overstate)
+
+The current device-proof middleware allowlist covers only:
+- GET /api/security/device-session-check
+- POST /api/security/device-request-body-check
+- DELETE /api/devices/:registrationId/revoke (UUID registration ID)
+
+The native Android client has signing flows and UI for the fixed session-check and body-check probes. Do not assume it can yet sign every application route.
+
+## Rollout tiers
+
+### Tier 0 — preserve recovery and observation
+Keep Firebase owner-authenticated read-only security status, device listing, audit and emergency STOP controls available according to their existing explicit policy. Device revocation remains a recovery/security control and must continue to require an active enrolled signing device. Never make RESUME less strict.
+
+### Tier 1 — first real operation candidate
+Before enabling proof on any business route, add a native signing bridge that accepts only a server-defined operation descriptor and signs exact method/path/body bytes. It must not accept arbitrary JavaScript-supplied paths, headers or body digests. Keep STOP checks native-side and server-side.
+
+Candidate: owner approval decision. It is high impact and must require exact approval ID + decision body, active device proof, owner identity, unused approval, and final shared STOP lease. Settlement approval additionally retains the existing fresh Bitcoin-finality and transaction-snapshot checks.
+
+### Tier 2 — financial and execution mutations
+After Tier 1 compatibility and instrumentation tests pass, stage device proof for:
+- wallet transfer staging and settlement recording;
+- task execution and task recovery;
+- self-upgrade verification/approval;
+- provider dispatch and other billable external calls;
+- private storage upload and deletion;
+- security backup restore and broad workspace replacement/reset.
+
+Each route must preserve operation-specific owner approval and idempotency. Device proof does not itself approve spending or authorize a transfer. No live wallet broadcast is enabled by this rollout.
+
+### Tier 3 — remaining state-changing APIs
+Inventory and classify memory writes, state updates, goal/plan mutations, business/project changes, voice/vision submissions, provider configuration and account/session controls. Apply proof only after a compatible client flow and explicit recovery strategy exist.
+
+## Compatibility and lockout safeguards
+
+- Do not turn on a global device-proof middleware or blanket deny-by-default flag until every supported client can sign all required routes and recovery is tested.
+- Keep the current fixed probe endpoints as compatibility tests, not as a claim of global device coverage.
+- Use route-specific middleware and a server-owned allowlist; no client-controlled route exceptions.
+- Do not accept a Firebase-only fallback for a route after it is declared device-proof-required.
+- A revoked device must fail at nonce consumption and again at the final protected operation if revocation can race with admission.
+- STOP must block execution mutations but must not block the owner's ability to inspect status or perform explicitly designed recovery actions.
+- Never store Firebase bearer tokens or private signing keys in WebView local storage. Android private keys remain non-exportable in Android Keystore.
+- Before each tier: unit tests, raw-body HTTP tests, replay/concurrency tests, revocation races, STOP/epoch races, owner mismatch, stale/expired approval, idempotency replay, Android instrumentation, and a rollback test.
+- Roll out to a test owner/workspace first. Production enforcement requires a separately reviewed owner authorization decision; do not silently change production policy.
+
+## Explicitly deferred
+
+- Global middleware enforcement.
+- Device-proof requirements on all Firebase-authenticated routes.
+- Automatic authorization fallback when the device service or PostgreSQL is unavailable.
+- Any client ability to choose arbitrary signed paths.
+- Automatic approval, wallet spending, external commitments or production deployment.
+
+## Acceptance gate for the first protected business route
+
+A route is eligible only when:
+1. Native Android can create the exact signed request without exposing key material.
+2. Server verifies owner UID, active device, exact raw body, canonical route and one-time nonce.
+3. Owner approval is bound to the exact operation and checked again at commit.
+4. STOP epoch is checked at the final side effect.
+5. Integration tests prove replay, revocation and STOP races fail closed.
+6. Existing recovery and device re-enrollment remain usable.
+7. Tests and Android instrumentation actually execute successfully.
+
+Until these gates pass, existing Firebase-authenticated business routes remain as currently implemented; this is a documented coverage gap, not a claim that they are device-bound.
