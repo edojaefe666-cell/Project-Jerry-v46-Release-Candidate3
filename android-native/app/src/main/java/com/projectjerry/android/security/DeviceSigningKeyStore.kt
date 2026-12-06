@@ -83,7 +83,14 @@ class DeviceSigningKeyStore(
         val normalizedExpiry = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC).format(expiry)
         val canonical = """{"purpose":"jerry-device-approval-v1","challengeId":${JSONObject.quote(challengeId)},"nonce":${JSONObject.quote(nonce)},"ownerUid":${JSONObject.quote(ownerUid)},"approverDeviceId":${JSONObject.quote(approverDeviceId)},"targetRegistrationId":${JSONObject.quote(targetRegistrationId)},"expiresAt":${JSONObject.quote(normalizedExpiry)}}"""
-        val publicKey = createOrGetPublicKey()
+        val store = keyStore()
+        require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
+        val publicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
+            ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
+        val publicJwk = PublicJwk(
+            x = encodeCoordinate(publicKey.w.affineX),
+            y = encodeCoordinate(publicKey.w.affineY),
+        )
         val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
         return JSONObject()
             .put("challengeId", challengeId)
@@ -138,10 +145,10 @@ class DeviceSigningKeyStore(
             .put("proof", proof)
             .put("proofHeader", encodedProof)
             .put("publicKey", JSONObject()
-                .put("kty", publicKey.kty)
-                .put("crv", publicKey.crv)
-                .put("x", publicKey.x)
-                .put("y", publicKey.y))
+                .put("kty", publicJwk.kty)
+                .put("crv", publicJwk.crv)
+                .put("x", publicJwk.x)
+                .put("y", publicJwk.y))
     }
 
     /** Signs the exact UTF-8 canonical challenge bytes; returns WebCrypto-compatible r||s. */
