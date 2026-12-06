@@ -1,6 +1,7 @@
 import { createPool } from './index.ts';
 import { reversePostedJournalEntry, getJournalAccountBalances } from './journal.ts';
 import { ensureWalletTransactionJournaled } from './walletJournal.ts';
+import { canUseLegacyWalletJournalFallback, getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
 import { calculateLegacyWalletSatoshis, mapLegacyWalletTransactionRows } from '../lib/financialReconciliationMath.ts';
 import type { WalletTransaction } from '../lib/types.ts';
 import { calculateVerifiedRealizedRevenue, type RealizedRevenueCandidate } from '../lib/realizedRevenuePolicy.ts';
@@ -330,8 +331,12 @@ export async function backfillHistoricalWalletJournal(uid: string): Promise<{ po
   const result = await pool.query(
     `SELECT lt.tx_ref, lt.timestamp, lt.tx_type, lt.asset, lt.network, lt.amount, lt.fee,
             lt.counterparty, lt.status, lt.note, lt.tx_hash, lt.is_verified_on_chain,
-            lt.confirmation_depth, lt.verified_block_height, lt.verified_block_hash
+            lt.confirmation_depth, lt.verified_block_height, lt.verified_block_hash,
+            COALESCE(NULLIF(tx->>'journalCycle', '')::integer, 0) AS journal_cycle
        FROM ledger_transactions lt JOIN users u ON u.id = lt.user_id
+       JOIN workspaces w ON w.user_id = lt.user_id
+       LEFT JOIN LATERAL jsonb_array_elements(COALESCE(w.state_json->'transactions', '[]'::jsonb)) tx
+         ON tx->>'id' = lt.tx_ref
       WHERE u.uid = $1 AND lt.asset = 'BTC' AND lt.network = 'Bitcoin Mainnet'
       ORDER BY lt.id`,
     [uid],
@@ -339,14 +344,36 @@ export async function backfillHistoricalWalletJournal(uid: string): Promise<{ po
   let posted = 0; let replayed = 0; let reversed = 0; let skipped = 0;
   for (const row of result.rows) {
     if (row.status === 'reorged') {
+      const generation = {
+        id: String(row.tx_ref),
+        timestamp: row.timestamp,
+        type: row.tx_type,
+        asset: 'BTC' as const,
+        network: 'Bitcoin Mainnet',
+        amount: row.amount,
+        fee: row.fee,
+        counterparty: row.counterparty,
+        status: 'reorged' as const,
+        note: row.note,
+        isVerifiedOnChain: false,
+        journalCycle: Number(row.journal_cycle ?? 0),
+        verifiedBlockHeight: row.verified_block_height ?? undefined,
+        verifiedBlockHash: row.verified_block_hash ?? undefined,
+      } satisfies WalletTransaction;
+      const identity = getWalletJournalIdentity(generation);
+      const exactGenerationKey = `wallet-tx:${row.tx_ref}:confirmed:${identity}`;
+      const legacyOnly = canUseLegacyWalletJournalFallback(generation);
       const originals = await pool.query(
         `SELECT je.id::text
            FROM journal_entries je JOIN users u ON u.id = je.user_id
           WHERE u.uid = $1 AND je.status = 'posted'
-            AND (je.idempotency_key = $2 OR left(je.idempotency_key, length($3)) = $3)
+            AND (je.idempotency_key = $2 OR ($3::boolean AND je.idempotency_key = $4))
           ORDER BY je.id`,
-        [uid, `wallet-tx:${row.tx_ref}:confirmed`, `wallet-tx:${row.tx_ref}:confirmed:`],
+        [uid, exactGenerationKey, legacyOnly, `wallet-tx:${row.tx_ref}:confirmed`],
       );
+      // Never reverse every generation for a transaction reference. If the
+      // reorg snapshot lacks generation evidence, only an exact legacy key
+      // may be reversed; otherwise fail closed and leave it for review.
       if (!originals.rowCount) { skipped++; continue; }
       for (const original of originals.rows as Array<{ id: string }>) {
         const reversal = await reversePostedJournalEntry({
