@@ -846,6 +846,9 @@ async function startServer() {
         action: body.action,
         actorUid: req.user!.uid,
         reason,
+        beforeResumeCommit: body.action === 'resume'
+          ? () => securityStore.setEmergencyStop(false, req.user!.uid, reason)
+          : undefined,
       });
       // Never reapply an old receipt: a replay must not clear a newer STOP.
       const sharedControl = result.replayed ? await readSharedExecutionControl() : result.control;
