@@ -1240,3 +1240,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - This is test source only. The PostgreSQL suite has **not** been executed; no disposable DB credentials or runtime are available in this session. No Node test run, TypeScript check, build, SQL query, API request, or CI runner execution is claimed. The integration test must be run against a dedicated disposable PostgreSQL database before relying on it.
 - PR #52 remains open, draft and unmerged. No deployment, financial transaction, wallet credit or Profit Reserve allocation occurred.
 - Next: review the SQL integration fixture against the actual disposable database/migration schema, run the full Node/TypeScript/build suites when a runner starts, then add API-level response tests for the authenticated realized-revenue endpoint and malformed workspace/approval data.
+
+
+## 90. Fail-closed malformed financial evidence regression (2026-12-06)
+
+- Extended the opt-in PostgreSQL realized-revenue integration suite to replace the fixture owner's workspace transaction collection with a malformed JSON object and assert the authoritative query rejects; restored the valid fixture, then repeated for a malformed approval collection.
+- The route's existing catch path maps database/read failures to HTTP 500 with a generic unavailable message, rather than returning a fabricated zero or accepting malformed approval/workspace evidence. This is a source-level control-flow observation, not an executed HTTP test.
+- Commit on PR #52: `4b44d4aa672c18bf008e7ea606776cd9a35a2afc`.
+- No HTTP server/auth integration harness was introduced: the repository does not currently expose a route factory or HTTP test dependency, and importing the monolithic server would start application infrastructure. API authentication/status behavior therefore remains untested at runtime.
+- PostgreSQL suite remains opt-in and unexecuted; no database credentials, Node test, typecheck, build, API request or Android verification are claimed. CI runner jobs must expose actual steps before their result can be interpreted.
+- PR #52 remains draft/open/unmerged. No deployment, financial transaction, reserve credit or wallet transfer.
+- Next: isolate the realized-revenue route behind a testable handler factory with injected auth/data dependencies, then exercise 401/500/200 response behavior without starting the full production server. Execute the PostgreSQL suite on a disposable database when available.
