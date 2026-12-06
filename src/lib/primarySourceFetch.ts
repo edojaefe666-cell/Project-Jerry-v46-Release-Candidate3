@@ -58,7 +58,7 @@ function ipv6Public(address: string): boolean {
   // Restrict to global-unicast 2000::/3; reject documentation, 6to4 and special-use allocations.
   if (!/^2[0-9a-f]{3}:/.test(value)) return false;
   const firstTwo = value.split(':').slice(0, 2).map((part) => Number.parseInt(part || '0', 16));
-  if ((firstTwo[0] === 0x2001 && firstTwo[1] <= 0x01ff) || value.startsWith('2002:') || value.startsWith('3fff:')) return false;
+  if ((firstTwo[0] === 0x2001 && firstTwo[1] <= 0x01ff) || value.startsWith('2001:db8:') || value.startsWith('2002:') || value.startsWith('3fff:')) return false;
   return true;
 }
 
