@@ -164,7 +164,11 @@ export function auditReorgedWalletTransactionGenerations(
       continue;
     }
     if (candidates.length === 1 && !audit.reversedOriginalEntryIds.has(String(candidates[0].id))) {
-      missingReversalTransactions.push(item.txRef);
+      const hasUnmatchedReversal = journalRows.some((row) =>
+        row.status === 'posted' && row.reversal_of === String(candidates[0].id),
+      );
+      if (hasUnmatchedReversal) ambiguousGenerationTransactions.push(item.txRef);
+      else missingReversalTransactions.push(item.txRef);
     }
   }
 
