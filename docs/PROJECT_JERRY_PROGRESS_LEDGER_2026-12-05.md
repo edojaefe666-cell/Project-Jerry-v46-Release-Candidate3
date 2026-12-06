@@ -2041,3 +2041,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [!] Remaining assurance gaps: no runtime route/database concurrency tests or penetration test were run in this milestone; Android signing key is configured with `setUserAuthenticationRequired(false)`, so it relies on the native confirmation UI and app process boundary rather than per-signature biometric/device-credential gating. Consider a future opt-in biometric-bound key design with explicit recovery/re-enrollment behavior; do not silently change it because it materially changes device UX and recovery.
 - [!] Source inspection only. No test/build/database migration/live Firebase/API/emulator/device verification performed.
 - [x] PR #52 remains draft and unmerged; no deployment or external action performed.
+
+
+## 12. Verification update — 2026-12-06 (Milestone 151)
+
+- [x] Audited device revocation and recovery at PR #52 head `e1a14b18a5abceaaf863333f2d53bb9bff24fd9b`: device registration schema/store, challenge store, server routes, Firebase auth middleware, Android Keystore signing store and instrumentation test sources.
+- [x] Confirmed registration status supports `pending`, `active`, and `revoked`; `revokeDeviceRegistrationForUser` updates active registration to revoked, owner-scoped in SQL.
+- [!] Confirmed the reviewed `server.ts` exposes list/register/approval-challenge/approval-complete routes, but no device revocation route. The store-level revoke helper is not imported by the server.
+- [!] Confirmed `requireAuth` verifies Firebase ID tokens (and production owner UID), but does not bind requests to an active device registration or check registry revocation. Therefore registry status alone does not immediately revoke a Firebase session or block that device's other authenticated API requests. Device registry is not yet an access-revocation enforcement layer.
+- [!] No complete lost-device recovery or signing-key rotation workflow found in the reviewed files. Android Keystore signing key is non-exportable and has a delete operation, but deleting a local key is not server-side session/device revocation.
+- [!] No code change made: adding a superficial revoke endpoint would not solve API access while the API authenticates bearer Firebase tokens without device binding. Correct remediation requires an explicit device-bound session/request authorization design, revocation checks on protected routes, secure owner recovery, and tests for existing sessions/in-flight requests. This changes the security architecture and must be implemented coherently rather than by adding an isolated endpoint.
+- [!] Source inspection only. No runtime tests, build, database migration, live Firebase/API, emulator or device test performed.
+- [x] PR #52 remains draft and unmerged; no deployment or external action performed.
