@@ -336,3 +336,18 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] Keep PR #54 open and unmerged until its CI checks can execute; keep PR #49, #52 and #55 on their dependency branches until lineage and verification gates are resolved.
 
 **Current continuation point:** Termux's dependency-free source smoke remains the only fresh physical-phone execution proof. The native Android code exists in feature branches, but no current Android APK build/install or emulator test is verified. Do not mark Android delivery complete.
+
+
+## 23. Native emergency-stop missing-record fail-closed correction — 2026-12-06 (WAT)
+
+- [x] Re-read the actual PR #52 Android Keystore emergency-stop store and its instrumentation tests.
+- [x] Found a fail-open edge case: when both app-private preference records were absent, `read()` returned `null` even if the Android Keystore key for a previously provisioned stop record still existed. The controller interpreted `null` as a clean RUNNING first launch.
+- [x] Corrected `EncryptedEmergencyStopStore.read()` on PR #52 branch `feature/android-independent-emergency-stop`: if the encrypted record is missing while the configured Keystore alias exists, it now throws and the controller locks execution. A fresh installation with neither record nor key can initialize.
+- [x] Added Android instrumentation coverage for missing-record/retained-key fail-closed behavior and fresh-install initialization.
+- [x] Updated `android-native/EMERGENCY_STOP.md` to state the remaining limit: uninstall/reinstall or device reset may remove both local preferences and the Keystore key. Local-only storage cannot guarantee emergency-stop continuity across those events. Server-side owner stop/revocation and device re-enrolment gates remain mandatory before cloud/autonomous execution.
+- [x] Recorded the code and test changes in PR #52 with commits `c8ed25308c01f851ca9857787ca48b35129e4feb`, `23e82721dafeadb90f3b8472238cc7b0aa9ea2ba`, and `c038ce3b2635eba3a23c691b8deae0f132ad2b83`.
+- [ ] The new Android instrumentation tests have not executed. Runs #47593859827, #47593859799, #47593855556 and #47593848150 again failed before exposing any job steps/logs. No compile, test, APK or emulator result can be inferred.
+- [ ] PR #52 remains draft and unmerged; its base is `feature/android-keystore-device-signing-v2`. No change was made to `main` or production.
+- [ ] This local correction does not solve uninstall/reinstall rollback. Before enabling cloud or autonomous execution, implement server-side owner stop/revocation state, short-lived device-bound execution leases, dequeue and pre-side-effect rechecks, and fail-closed device re-enrolment.
+
+**Current continuation point:** native emergency-stop state now fails closed when a provisioned Keystore key survives but its encrypted record disappears. This is a code-level correction only; build and Android instrumentation remain unverified because GitHub jobs are not executing steps.
