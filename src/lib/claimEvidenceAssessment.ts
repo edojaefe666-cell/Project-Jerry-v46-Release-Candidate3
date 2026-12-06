@@ -114,7 +114,7 @@ function attributionReview(claim: string, passage: string): string[] {
   return [];
 }
 /** Extracts candidate factual sentences with adjacent snippet context; candidates remain unverified. */
-export function extractClaimCandidates(sources: readonly { url: string; content: string; title?: string; publishedDate?: string }[], maxClaims = 12): ClaimCandidate[] {
+export function extractClaimCandidates(sources: readonly { url: string; content: string; title?: string; publishedDate?: string | null }[], maxClaims = 12): ClaimCandidate[] {
   const candidates: ClaimCandidate[] = [], seen = new Set<string>();
   for (const source of sources) {
     const sentences = sentenceList(source.content);
