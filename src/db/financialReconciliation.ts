@@ -403,6 +403,7 @@ export async function backfillHistoricalWalletJournal(uid: string): Promise<{ po
       confirmationDepth: row.confirmation_depth ?? undefined,
       verifiedBlockHeight: row.verified_block_height ?? undefined,
       verifiedBlockHash: row.verified_block_hash ?? undefined,
+      journalCycle: Number(row.journal_cycle ?? 0),
     };
     // Reuse the live event journaler so historical repair shares the exact
     // generation identity and legacy-key compatibility rules with the outbox.
