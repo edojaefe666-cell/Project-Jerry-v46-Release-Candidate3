@@ -515,13 +515,14 @@ async function startServer() {
   );
 
   const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 8, 60_000);
+  const deviceRequestRateLimit = createSharedOwnerRateLimiter('device-request', 120, 60_000);
 
   // Device enrollment is owner-scoped. New devices always remain pending until
   // an already-active device proves possession of its separate ECDSA signing key.
   // Narrow pilot for device-bound authorization. Firebase identity remains
   // mandatory; the additional proof checks an active enrolled device and
   // atomically consumes a shared PostgreSQL nonce before this handler runs.
-  app.get('/api/security/device-session-check', requireAuth, requireDeviceRequestProof, (req: AuthRequest, res) => {
+  app.get('/api/security/device-session-check', requireAuth, deviceRequestRateLimit, requireDeviceRequestProof, (req: AuthRequest, res) => {
     res.status(200).json({
       authorized: true,
       ownerUid: req.user!.uid,
