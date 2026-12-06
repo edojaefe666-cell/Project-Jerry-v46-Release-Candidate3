@@ -50,10 +50,15 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   const blockB = 'b'.repeat(64);
   const approvedTxRef = `approved-${suffix}`;
   const pendingTxRef = `pending-${suffix}`;
+  const staleTxRef = `stale-generation-${suffix}`;
   const approvedHash = 'c'.repeat(64);
   const pendingHash = 'd'.repeat(64);
+  const staleHash = 'e'.repeat(64);
+  const staleCurrentBlock = 'f'.repeat(64);
+  const staleJournalBlock = '9'.repeat(64);
   const approvedId = `approval-approved-${suffix}`;
   const pendingId = `approval-pending-${suffix}`;
+  const staleId = `approval-stale-${suffix}`;
 
   const makeTransaction = (id: string, txHash: string, blockHash: string, approvalId: string) => ({
     id,
@@ -81,12 +86,14 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
 
   const approvedTx = makeTransaction(approvedTxRef, approvedHash, blockA, approvedId);
   const pendingTx = makeTransaction(pendingTxRef, pendingHash, blockB, pendingId);
+  const staleTx = makeTransaction(staleTxRef, staleHash, staleCurrentBlock, staleId);
   const state = {
     ...structuredClone(INITIAL_JERRY_STATE),
-    transactions: [approvedTx, pendingTx],
+    transactions: [approvedTx, pendingTx, staleTx],
     approvals: [
       { id: approvedId, kind: 'wallet_income', subjectId: approvedTxRef, title: 'Approved fixture', reason: 'Integration test', requestedAt: timestamp, decision: 'approved' },
       { id: pendingId, kind: 'wallet_income', subjectId: pendingTxRef, title: 'Pending fixture', reason: 'Integration test', requestedAt: timestamp, decision: 'pending' },
+      { id: staleId, kind: 'wallet_income', subjectId: staleTxRef, title: 'Stale generation fixture', reason: 'Integration test', requestedAt: timestamp, decision: 'approved' },
     ],
   };
   await saveWorkspaceForUser(uid, email, state as typeof INITIAL_JERRY_STATE);
@@ -94,6 +101,7 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   for (const [txRef, txHash, blockHash, approvalId] of [
     [approvedTxRef, approvedHash, blockA, approvedId],
     [pendingTxRef, pendingHash, blockB, pendingId],
+    [staleTxRef, staleHash, staleCurrentBlock, staleId],
   ]) {
     await pool.query(
       `INSERT INTO ledger_transactions
@@ -107,9 +115,10 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
          900000, $6)`,
       [owner.id, txRef, timestamp, valuationAt, txHash, blockHash],
     );
+    const journalBlockHash = txRef === staleTxRef ? staleJournalBlock : blockHash;
     await postJournalEntry({
       uid,
-      idempotencyKey: `wallet-tx:${txRef}:confirmed:cycle-0:block-${blockHash}`,
+      idempotencyKey: `wallet-tx:${txRef}:confirmed:cycle-0:block-${journalBlockHash}`,
       description: 'Disposable verified BTC settlement journal',
       lines: [
         { accountCode: 'asset:btc:wallet', asset: 'BTC', debitUnits: '1000000', creditUnits: '0' },
@@ -122,8 +131,8 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   assert.equal(initial.allTimeUsd, 950,
     'Only the owner-approved settlement may contribute to realized revenue.');
   assert.equal(initial.transactionCount, 1);
-  assert.equal(initial.excludedCount, 1,
-    'The otherwise valid settlement with pending owner approval must be excluded.');
+  assert.equal(initial.excludedCount, 2,
+    'Pending approval and a journal entry for the wrong block generation must be excluded.');
 
   const otherTenant = await getVerifiedRealizedRevenueForUser(otherUid, timestamp);
   assert.equal(otherTenant.allTimeUsd, 0);
@@ -150,5 +159,5 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   assert.equal(afterReversal.allTimeUsd, 0,
     'A posted reversal must remove the settlement from realized revenue.');
   assert.equal(afterReversal.transactionCount, 0);
-  assert.equal(afterReversal.excludedCount, 2);
+  assert.equal(afterReversal.excludedCount, 3);
 });
