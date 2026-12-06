@@ -355,11 +355,12 @@ test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day 
     today
   );
 
-  assert.equal(boosted.todaySettledUsd, 900);
-  assert.equal(boosted.currentDailyProfitUsd, 1057.7);
-  assert.equal(boosted.achieved, true);
-  assert.equal(boosted.progressPct, 100);
-  assert.equal(boosted.remainingUsd, 0);
+  // A completed task is not realized revenue without verified settlement evidence.
+  assert.equal(boosted.todaySettledUsd, 0);
+  assert.equal(boosted.currentDailyProfitUsd, 157.7);
+  assert.equal(boosted.achieved, false);
+  assert.equal(boosted.progressPct, 15.8);
+  assert.equal(boosted.remainingUsd, 842.3);
 });
 
 test('profit goals use authoritative usdValue for BTC settlements instead of BTC amount', () => {
