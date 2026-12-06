@@ -11,6 +11,7 @@ import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
+import { validateSettlementFinalityForApproval } from './src/lib/settlementFinalityPolicy.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
@@ -1397,6 +1398,71 @@ async function startServer() {
       }
       const key = String(req.header('Idempotency-Key') ?? '').trim();
       if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
+
+      // A settlement may wait in the approval queue for hours or days. Never
+      // trust the admission-time six-confirmation snapshot as current finality.
+      // Re-check the exact same block immediately before accepting owner approval.
+      if (decision === 'approved') {
+        const preflight = await withSharedExecutionLease(async () => {
+          const current = await getWorkspaceForUser(uid, email);
+          const target = current?.approvals?.find((item) => item.id === approvalId);
+          if (!target || target.kind !== 'settlement' || target.decision !== 'pending') {
+            return { needsRefresh: false as const };
+          }
+          const transaction = (current?.transactions ?? []).find((item) =>
+            item.id === target.subjectId && item.approvalId === approvalId
+          );
+          if (!transaction) {
+            return { needsRefresh: true as const, error: 'Pending settlement is missing its linked transaction; approval was blocked.' };
+          }
+          await reserveExternalServiceOperations(uid, 2);
+          return { needsRefresh: true as const, transaction };
+        });
+        if (preflight.needsRefresh) {
+          if ('error' in preflight) {
+            res.status(409).json({ error: preflight.error, reconcileRequired: true });
+            return;
+          }
+          if (!/^[0-9a-f]{64}$/i.test(preflight.transaction.txHash ?? '')) {
+            res.status(409).json({ error: 'Settlement has no valid Bitcoin transaction hash; approval was blocked.', reconcileRequired: true });
+            return;
+          }
+          let dispatched;
+          try {
+            dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
+              fetch(`https://blockstream.info/api/tx/${preflight.transaction.txHash!.toLowerCase()}/status`, { signal: AbortSignal.timeout(5000) }),
+              fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
+            ]));
+          } catch {
+            res.status(503).json({ error: 'Bitcoin finality could not be refreshed; settlement approval was not accepted.' });
+            return;
+          }
+          const [statusResponse, tipResponse] = await dispatched.completion;
+          if (!(await dispatched.isCurrent())) {
+            res.status(423).json({ error: 'Jerry emergency stop changed during settlement finality refresh; approval was not accepted.' });
+            return;
+          }
+          if (!statusResponse.ok || !tipResponse.ok) {
+            res.status(503).json({ error: 'Bitcoin finality service is unavailable; settlement approval was not accepted.' });
+            return;
+          }
+          let chainStatus: { confirmed?: boolean; block_height?: number; block_hash?: string };
+          let tipHeight: number;
+          try {
+            chainStatus = await statusResponse.json() as { confirmed?: boolean; block_height?: number; block_hash?: string };
+            tipHeight = Number((await tipResponse.text()).trim());
+          } catch {
+            res.status(503).json({ error: 'Bitcoin finality response was invalid; settlement approval was not accepted.' });
+            return;
+          }
+          const finality = validateSettlementFinalityForApproval(preflight.transaction, approvalId, chainStatus, tipHeight);
+          if (!finality.valid) {
+            res.status(409).json({ error: finality.reason, reconcileRequired: true });
+            return;
+          }
+        }
+      }
+
       const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, `approval-decision:${approvalId}:${decision}`, async (current) => {
         const approvals = current.approvals ?? [];
         const target = approvals.find((item) => item.id === approvalId);
@@ -1428,7 +1494,9 @@ async function startServer() {
       res.json({ ...result.response, replayed: result.replayed });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to resolve approval.';
-      res.status(/not found|already resolved/i.test(message) ? 409 : 500).json({ error: message });
+      if (/not found|already resolved/i.test(message)) { res.status(409).json({ error: message }); return; }
+      if (/emergency stop is engaged/i.test(message)) { res.status(423).json({ error: 'Jerry emergency stop is engaged. Approval was not changed.' }); return; }
+      res.status(500).json({ error: message });
     }
   });
 
