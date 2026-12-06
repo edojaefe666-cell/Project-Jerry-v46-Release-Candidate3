@@ -36,3 +36,11 @@ export function canUseLegacyWalletJournalFallback(transaction: WalletTransaction
     !transaction.verifiedBlockHash &&
     !(Number.isSafeInteger(transaction.verifiedBlockHeight) && (transaction.verifiedBlockHeight ?? 0) > 0);
 }
+
+
+/** Exponential retry delay for journal outbox failures; capped to avoid hot-looping poison events. */
+export function getWalletJournalRetryDelayMs(attempts: number): number {
+  const normalized = Number.isSafeInteger(attempts) && attempts > 0 ? attempts : 1;
+  const exponent = Math.min(normalized - 1, 8);
+  return Math.min(15_000 * (2 ** exponent), 60 * 60 * 1000);
+}
