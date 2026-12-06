@@ -1501,3 +1501,18 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `a91766894067f639160361335f3fc6cb5c67edd5` — regression tests
 - Important remaining gap: retries remain indefinite and there is no verified owner-facing alert, dead-letter review/repair workflow, or alert acknowledgement. Do not describe a failed event as resolved merely because it backs off.
 - Source inspection only. Tests/typecheck/build/PostgreSQL integration not run; Actions runner has previously failed before steps. No financial operation, funds movement, transaction broadcast, deployment or merge.
+
+
+## 110. Owner-visible wallet journal health (2026-12-06)
+
+- Added authenticated `GET /api/wallet/journal-health`, scoped by the verified Firebase UID. It returns only that owner's queue metadata: pending count, processing count, count of unprocessed events at five or more attempts, oldest pending timestamp, and whether a latest processing error exists.
+- The query does not return transaction payloads, tx references, counterparties, event keys, or raw internal exception text. Detailed diagnostics remain in server logs.
+- Added a Financial journal processing panel to Jerry Wallet with manual refresh, pending/processing counts, repeated-failure warning, oldest-pending timestamp, and explicit unavailable-state warning. It does not claim that wallet transaction state is equivalent to journal posting.
+- Repeated failures are visible but not yet individually reviewable/retriable from the UI. No dead-letter state, owner acknowledgement, or repair action was added; avoiding a manual retry control prevents bypassing the normal retry/backoff and authorization path before a safe design exists.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `1203591816ad3945c24e8aaab5a4f0c962d0b136` — owner-scoped health query
+  - `97b0e7bbd7ba3b6b040115c613556a8bab5e51a5` — authenticated endpoint
+  - `6fe6d3f2c0e38d765390d5ac01bf20e43ab7f718` — wallet status panel
+  - `97b0b8c749a5ca4bb17f51a8659401a3689f778a` — keep raw internal diagnostics out of API response
+- Verification remains source-only. No typecheck, build, tests, live API/DB query, Android build or device check ran. No financial operation, funds movement, transaction broadcast, deployment or merge.
+- Next: add a bounded owner review workflow for repeated failures that preserves immutable event payloads and audit history, with no discard or silent mutation path.
