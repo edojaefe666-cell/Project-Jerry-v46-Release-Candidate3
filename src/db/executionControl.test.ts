@@ -570,3 +570,27 @@ test('dispatch lease releases the shared row lock when request initiation throws
   assert.equal(calls.filter((query) => query === 'RELEASE').length, 1);
 });
 
+
+
+test('shared execution lease keeps result persistence and response handoff before STOP can commit', async () => {
+  const events: string[] = [];
+  const client = {
+    query: async (query: string) => {
+      events.push(query);
+      if (query.includes('SELECT stopped')) {
+        return { rows: [{ stopped: false, epoch: '21', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
+      }
+      return { rows: [] };
+    },
+    release: () => { events.push('RELEASE'); },
+  };
+  const { withSharedExecutionLease } = await import('./executionControl.ts');
+  await withSharedExecutionLease(async (lease) => {
+    assert.equal(lease.epoch, 21);
+    events.push('PERSIST_RESULT');
+    events.push('HAND_OFF_RESPONSE');
+  }, async () => client as unknown as PoolClient);
+  assert.ok(events.indexOf('PERSIST_RESULT') < events.indexOf('COMMIT'));
+  assert.ok(events.indexOf('HAND_OFF_RESPONSE') < events.indexOf('COMMIT'));
+  assert.ok(events.indexOf('COMMIT') < events.indexOf('RELEASE'));
+});
