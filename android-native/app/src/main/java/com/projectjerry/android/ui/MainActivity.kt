@@ -697,7 +697,8 @@ class MainActivity : AppCompatActivity() {
             val executionBlocked = if (payload.has("executionBlocked")) payload.opt("executionBlocked") as? Boolean else null
             val sharedEpoch = if (shared.has("epoch")) shared.optLong("epoch", -1L) else -1L
             val confirmed = confirmsEmergencyStopServerState(action, status, sharedStopped, executionBlocked)
-            if (action == "stop" && confirmed && sharedEpoch > 0L) {
+            if (action == "stop" && confirmed) {
+                if (sharedEpoch < 1L) return false
                 if (!stopSyncPreferences.edit().putLong("server_shared_stop_epoch", sharedEpoch).commit()) return false
             }
             confirmed
