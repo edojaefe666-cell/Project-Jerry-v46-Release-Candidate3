@@ -31,7 +31,7 @@ import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
 import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
-import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
+import { drainWalletJournalOutbox, getWalletJournalOutboxHealth } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
@@ -1903,6 +1903,18 @@ async function startServer() {
         return;
       }
       res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
+    }
+  });
+
+
+  app.get('/api/wallet/journal-health', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      // Scope the aggregate strictly to the authenticated Firebase UID. Only
+      // queue metadata is returned; transaction payloads remain private.
+      res.json(await getWalletJournalOutboxHealth(req.user!.uid));
+    } catch (error) {
+      console.error('Wallet journal health query failed:', error);
+      res.status(500).json({ error: 'Wallet journal status is temporarily unavailable.' });
     }
   });
 
