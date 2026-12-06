@@ -173,3 +173,32 @@ export async function signNativeDeviceRevocation(
   }
   return reply.proofHeader;
 }
+
+
+/**
+ * Requests native owner confirmation and signs exactly one approval decision
+ * route/body. The native host fixes the HTTP method and path and creates the
+ * body; callers cannot ask it to sign an arbitrary URL or payload.
+ */
+export async function signNativeApprovalDecisionRequest(
+  ownerUid: string,
+  deviceId: string,
+  approvalId: string,
+  decision: 'approved' | 'rejected',
+): Promise<{ body: string; proofHeader: string }> {
+  if (!ownerUid.trim() || ownerUid.length > 160 ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(approvalId) ||
+      (decision !== 'approved' && decision !== 'rejected')) {
+    throw new Error('Owner, device or approval decision identity is invalid.');
+  }
+  const reply = await requestNative<NativeBridgeReply>('signApprovalDecisionRequest', {
+    ownerUid, deviceId, approvalId, decision,
+  });
+  const expectedBody = JSON.stringify({ decision });
+  if (reply.body !== expectedBody || typeof reply.proofHeader !== 'string' ||
+      !/^[A-Za-z0-9_-]{2,5500}$/.test(reply.proofHeader)) {
+    throw new Error('Android Keystore did not return the expected signed approval request.');
+  }
+  return { body: reply.body, proofHeader: reply.proofHeader };
+}
