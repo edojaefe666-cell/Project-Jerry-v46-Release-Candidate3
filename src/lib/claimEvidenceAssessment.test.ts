@@ -118,3 +118,16 @@ test('does not let adjacent context inflate exact-claim lexical overlap', () => 
   assert.equal(result[0].evidence[0].overlap, 0);
   assert.equal(result[0].status, 'no_matching_passage');
 });
+
+test('flags one-sided allegation language when the matching source passage is unqualified', () => {
+  const claims = extractClaimCandidates([{
+    url: 'https://summary.example/report',
+    content: 'The report alleged that solar output increased by 12 percent during 2025.',
+  }]);
+  const result = assessClaimsAgainstSources(claims, [{
+    url: 'https://primary.example/report', host: 'primary.example',
+    text: 'Solar output increased by 12 percent during 2025.',
+  }]);
+  assert.ok(result[0].evidence[0].reviewNotes.some((note) => note.includes('allegation/claim language')));
+  assert.equal(result[0].status, 'text_overlap_only');
+});
