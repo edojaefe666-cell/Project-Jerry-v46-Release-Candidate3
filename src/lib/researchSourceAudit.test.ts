@@ -30,3 +30,19 @@ test('rejects unsafe URLs and invalid audit timestamp', () => {
   assert.throws(() => auditResearchSources('q', [{ ...sources[0], url: 'javascript:alert(1)' }]));
   assert.throws(() => auditResearchSources('q', sources, 'not-a-date'));
 });
+
+test('same canonical URL with different source content is marked as conflicting evidence', () => {
+  const result = auditResearchSources('solar energy market', [
+    { ...sources[0], content: 'Solar energy forecast is increasing.' },
+    { ...sources[0], url: 'https://energy.example/report#section', content: 'Solar energy forecast is decreasing.' },
+  ], '2026-12-01T00:00:00.000Z');
+  assert.equal(result.overallStatus, 'conflicting_evidence');
+  assert.equal(result.provenance.conflicts.length, 1);
+  assert.equal(result.provenance.sources.every((item) => item.status === 'conflicting_evidence'), true);
+});
+
+test('source audit rejects HTTP, localhost and literal IP source URLs', () => {
+  for (const url of ['http://energy.example/report', 'https://localhost/report', 'https://127.0.0.1/report']) {
+    assert.throws(() => auditResearchSources('solar energy market', [{ ...sources[0], url }]));
+  }
+});
