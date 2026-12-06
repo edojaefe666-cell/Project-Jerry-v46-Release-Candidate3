@@ -31,6 +31,7 @@ import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
 import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
+import { getNextWalletJournalCycle } from './src/lib/walletTransactionGenerationPolicy.ts';
 import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
@@ -2044,9 +2045,7 @@ async function startServer() {
             verifiedBlockHash: finalityLost ? item.verifiedBlockHash : chainTx.block_hash,
             // A fresh journal cycle is created only when a previously reorged
             // transaction is independently confirmed again.
-            journalCycle: item.status === 'reorged' && final && latestApproved
-              ? (item.journalCycle ?? 0) + 1
-              : (item.journalCycle ?? 0),
+            journalCycle: getNextWalletJournalCycle(item.status, item.journalCycle, final, latestApproved),
             note: finalityLost
               ? `${item.note} Bitcoin chain reconciliation detected loss of finality or a possible reorg; prior finality evidence is retained for audit history.`
               : item.note,
