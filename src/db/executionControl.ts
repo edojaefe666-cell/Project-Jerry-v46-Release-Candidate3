@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
 
@@ -173,33 +172,3 @@ export async function withSharedExecutionLease<T>(
   }
 }
 
-export async function updateSharedExecutionControlIdempotently(input: { requestId: string; stopped: boolean; actorUid: string; reason: string }, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<SharedExecutionControl> {
-  const requestId = input.requestId.trim(); const actorUid = input.actorUid.trim(); const reason = input.reason.trim();
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId)) throw new Error('A valid emergency-stop request ID is required.');
-  if (!actorUid || reason.length < 5 || reason.length > 1000) throw new Error('A valid owner UID and reason are required for shared execution control.');
-  const action = input.stopped ? 'stop' : 'resume';
-  const fingerprint = createHash('sha256').update(JSON.stringify({ action, actorUid, reason })).digest('hex');
-  const client = await connect();
-  try {
-    await client.query('BEGIN');
-    const locked = await client.query('SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE');
-    const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
-    const prior = await client.query('SELECT action, payload_fingerprint, result FROM jerry_execution_control_requests WHERE owner_uid=$1 AND request_id=$2', [actorUid, requestId]);
-    if (prior.rows[0]) {
-      const record = prior.rows[0] as Record<string, unknown>;
-      if (record.action !== action || record.payload_fingerprint !== fingerprint) throw new Error('Emergency-stop request ID was already used with a different action or payload.');
-      const stored = record.result as SharedExecutionControl;
-      await client.query('COMMIT');
-      return { stopped: stored.stopped, epoch: stored.epoch, reason: stored.reason, updatedBy: stored.updatedBy, updatedAt: stored.updatedAt };
-    }
-    let result = current;
-    if (current.stopped !== input.stopped || current.reason !== reason || current.updatedBy !== actorUid) {
-      const updated = await client.query('UPDATE jerry_execution_control SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now() WHERE id=1 RETURNING stopped, epoch, reason, updated_by, updated_at', [input.stopped, reason, actorUid]);
-      result = mapControl(updated.rows[0] as Record<string, unknown> | undefined);
-      await client.query('INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES($1,$2,$3,$4)', [result.epoch, result.stopped, actorUid, reason]);
-    }
-    await client.query('INSERT INTO jerry_execution_control_requests(owner_uid, request_id, action, payload_fingerprint, result) VALUES($1,$2,$3,$4,$5::jsonb)', [actorUid, requestId, action, fingerprint, JSON.stringify(result)]);
-    await client.query('COMMIT'); return result;
-  } catch (error) { try { await client.query('ROLLBACK'); } catch { /* preserve original error */ } throw error; }
-  finally { client.release(); }
-}
