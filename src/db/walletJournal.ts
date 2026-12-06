@@ -1,5 +1,5 @@
 import type { WalletTransaction } from '../lib/types.ts';
-import { getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
+import { canUseLegacyWalletJournalFallback, getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
 import { btcToSatoshis, buildWalletJournalLines } from '../lib/btcUnits.ts';
 import { createPool } from './index.ts';
 import { postJournalEntry, reversePostedJournalEntry } from './journal.ts';
@@ -26,7 +26,7 @@ export async function ensureWalletTransactionJournaled(uid: string, transaction:
     );
     let originalEntryId: string | undefined = original.rows[0]?.id;
     // Preserve compatibility with journal entries posted before cycle-aware keys.
-    if (!originalEntryId) {
+    if (!originalEntryId && canUseLegacyWalletJournalFallback(transaction)) {
       const legacy = await client.query(
         `SELECT id::text FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1)
          AND idempotency_key = $2 AND status = 'posted'`,
