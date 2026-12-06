@@ -558,56 +558,12 @@ export default function App() {
     };
   };
 
-  const handleExecuteLearnedDiscovery = async (discoveryId: string): Promise<string> => {
-    const target = (state.dailyDiscoveries ?? []).find((d) => d.id === discoveryId);
-    if (!target) return 'Discovery method not found.';
-    const { updatedDiscovery, earnedUsd } = executeLearnedDiscovery(target);
-    const nowIso = new Date().toISOString();
-    commitState((prev) => ({
-      ...prev,
-      dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => d.id === discoveryId ? updatedDiscovery : d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed Learned Way: ${target.title}`, content: `${target.whyEasierAndFaster} Shortcut executed: ${target.executionShortcut} Estimated daily profit potential: +$${earnedUsd.toLocaleString()} USD. No wallet settlement was recorded.`, outcome: 'success', tags: ['new-way-execution', 'estimated-profit', 'daily-learning'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `Executed "${target.title}" (estimated +$${earnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
+  const handleExecuteLearnedDiscovery = async (_discoveryId: string): Promise<string> => {
+    return 'This opportunity is advisory only. Jerry has no enabled operations adapter to carry it out. No task was executed and no earnings were recorded; create a server-admitted task for review instead.';
   };
 
   const handleExecuteDifferentDailyMix = async (): Promise<string> => {
-    const nowIso = new Date().toISOString();
-    const todayIso = nowIso.slice(0, 10);
-    const currentDiscoveries = state.dailyDiscoveries ?? [];
-    const growth = evaluateDailyGrowthProgression(
-      state.transactions,
-      state.dailyProfitHistory ?? [],
-      state.owner.dailyProfitThresholdUsd,
-      nowIso
-    );
-    const dynamicMixTargetUsd = Math.max(
-      state.owner.dailyProfitThresholdUsd,
-      growth.targetToBeatPreviousDayUsd
-    );
-    const chosen = pickRotatingDailyWays(
-      currentDiscoveries,
-      dynamicMixTargetUsd,
-      todayIso
-    );
-
-    if (chosen.length === 0) {
-      return 'No learned ways available yet. Run "Discover New Ways Today" first.';
-    }
-
-    const results = chosen.map((item) => executeLearnedDiscovery(item, nowIso));
-    const totalEarnedUsd = results.reduce((sum, r) => sum + r.earnedUsd, 0);
-    const updatedMap = new Map(results.map((r) => [r.updatedDiscovery.id, r.updatedDiscovery]));
-    const combinedTodayUsd = Math.round((growth.todayProfitUsd + totalEarnedUsd) * 100) / 100;
-    const beatByUsd = Math.round((combinedTodayUsd - growth.previousDayProfitUsd) * 100) / 100;
-
-    commitState((prev) => ({
-      ...prev,
-      lastDailyProfitRunDate: todayIso,
-      dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => updatedMap.get(d.id) ?? d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+$${totalEarnedUsd.toLocaleString()} estimated)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +$${totalEarnedUsd.toLocaleString()} USD (${beatByUsd >= 0 ? `+$${beatByUsd.toLocaleString()} above previous-day benchmark` : 'progressing toward daily growth target'}). No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `Executed ${chosen.length} learned ways (estimated +$${totalEarnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
+    return 'Daily opportunity execution is not enabled. The current adapter supports read-only research only; no opportunities were marked executed and no earnings were recorded.';
   };
 
   const handleQueueDiscoveryTask = (discovery: DailyMoneyDiscovery): { ok: boolean; error?: string } => {
