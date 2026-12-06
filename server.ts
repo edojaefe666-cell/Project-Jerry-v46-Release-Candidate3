@@ -1401,9 +1401,15 @@ async function startServer() {
       const key = String(req.header('Idempotency-Key') ?? '').trim();
       if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
 
-      // A settlement may wait in the approval queue for hours or days. Never
-      // trust the admission-time six-confirmation snapshot as current finality.
-      // Re-check the exact same block immediately before accepting owner approval.
+      // Bind the off-lock Bitcoin finality refresh to the exact settlement
+      // record later committed under the shared STOP lease. Otherwise a
+      // concurrent reconciliation could replace the transaction between
+      // network verification and owner approval.
+      let settlementSnapshot: {
+        transactionId: string; approvalId: string; txHash: string;
+        verifiedBlockHeight: number; verifiedBlockHash: string;
+        amount: number; counterparty: string;
+      } | null = null;
       if (decision === 'approved') {
         const preflight = await withSharedExecutionLease(async () => {
           const current = await getWorkspaceForUser(uid, email);
@@ -1470,6 +1476,15 @@ async function startServer() {
             res.status(409).json({ error: finality.reason, reconcileRequired: true });
             return;
           }
+          settlementSnapshot = {
+            transactionId: preflight.transaction.id,
+            approvalId: preflight.transaction.approvalId!,
+            txHash: preflight.transaction.txHash!.toLowerCase(),
+            verifiedBlockHeight: preflight.transaction.verifiedBlockHeight!,
+            verifiedBlockHash: preflight.transaction.verifiedBlockHash!.toLowerCase(),
+            amount: preflight.transaction.amount,
+            counterparty: preflight.transaction.counterparty,
+          };
         }
       }
 
@@ -1478,6 +1493,23 @@ async function startServer() {
         const target = approvals.find((item) => item.id === approvalId);
         if (!target) throw new Error('Approval request not found.');
         if (target.decision !== 'pending') throw new Error(`Approval already resolved as ${target.decision}.`);
+        if (decision === 'approved' && target.kind === 'settlement') {
+          const snapshot = settlementSnapshot;
+          const latest = (current.transactions ?? []).find((item) =>
+            item.id === target.subjectId && item.approvalId === approvalId
+          );
+          if (!snapshot || snapshot.transactionId !== target.subjectId ||
+              !latest || latest.id !== snapshot.transactionId ||
+              latest.approvalId !== snapshot.approvalId ||
+              latest.txHash?.toLowerCase() !== snapshot.txHash ||
+              latest.verifiedBlockHeight !== snapshot.verifiedBlockHeight ||
+              latest.verifiedBlockHash?.toLowerCase() !== snapshot.verifiedBlockHash ||
+              latest.amount !== snapshot.amount ||
+              latest.counterparty !== snapshot.counterparty ||
+              latest.status !== 'pending_approval' || latest.isVerifiedOnChain !== true) {
+            throw new Error('Settlement changed after Bitcoin finality refresh; approval was blocked. Reconcile and retry.');
+          }
+        }
         const decidedAt = new Date().toISOString();
         const updatedApprovals = approvals.map((item) => item.id === approvalId ? { ...item, decision: decision as 'approved' | 'rejected', decidedAt } : item);
         const transactions = (current.transactions ?? []).map((tx) =>
