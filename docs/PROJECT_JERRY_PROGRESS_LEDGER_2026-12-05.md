@@ -2093,3 +2093,18 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [x] PR #52 remains open/draft/unmerged. No merge, deployment, external account changes, or destructive actions performed.
 
 - [x] Additional fail-closed hardening after review: request signing now requires the already-enrolled Android Keystore alias and reads its existing certificate; it does not call the enrollment key-creation path. If the key is missing after reinstall/reset, signing fails rather than silently generating a replacement that cannot match the server registry. Added an instrumentation regression test asserting no alias is created.
+
+
+## 16. Implementation update — 2026-12-06 (Milestone 155, signed device revocation pilot)
+
+- [x] Added owner-scoped transactional `revokeOtherDeviceRegistrationForUser`. It locks the active device rows in stable order, allows revoking only a different active device, and refuses to revoke the final active recovery device. The state change and deletion of that device's outstanding request nonces commit in one transaction.
+- [x] Added pure `deviceRevocationPolicy.ts` and tests for eligible revocation, final-device protection, inactive/missing target, and self-revocation rejection; registered the suite in `package.json`.
+- [x] Extended device request proof allowlist to one narrowly scoped bodyless `DELETE /api/devices/{registration UUID}/revoke` operation, in addition to the existing read-only session-check. UUID path is canonical; query strings, arbitrary methods/routes and request bodies remain rejected. Verified proof's Firebase UID, active device public key, signature, timestamp and shared one-time nonce before the route handler.
+- [x] Added rate-limited `DELETE /api/devices/:registrationId/revoke` route. It requires Firebase auth plus a valid proof from another active registered device. The route does not require the execution gate, so owner security revocation remains available during emergency STOP.
+- [x] Added Android Keystore signing for the exact DELETE path with a fresh nonce/timestamp and empty-body digest. Native bridge shows an explicit confirmation dialog and rechecks emergency STOP before and after signing. Existing enrolled key is required; it does not silently create a replacement.
+- [x] Added TypeScript bridge helper and Device Management action. The UI can revoke another active device from the current active Android device and refreshes the registry after server confirmation.
+- [x] Added Android instrumentation test for canonical DELETE proof and ECDSA signature verification; added route allowlist and revocation policy tests.
+- [!] Revocation is effective for routes that enforce device-bound proof (currently session-check and this revocation route). It does NOT yet invalidate Firebase ID tokens or automatically block the revoked device from the rest of the Firebase-only API routes. Extending device proof across all API operations requires explicit client integration for Android, web and desktop; no blanket lockout was introduced.
+- [!] The final active device cannot be revoked through this route. A separately designed owner recovery/rotation process is still required for lost-device scenarios where no other active device remains.
+- [!] No tests, TypeScript build, Android compilation, instrumentation, database migration or emulator/device execution performed. Termux Bun remains unavailable and previous hosted Actions failures occurred before steps. Changes are source-reviewed only.
+- [x] PR #52 remains open/draft/unmerged; no deployment or production action performed.
