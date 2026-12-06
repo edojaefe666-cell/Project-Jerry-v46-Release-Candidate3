@@ -655,3 +655,12 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - [ ] No route integration test, TypeScript compilation, unit test, PostgreSQL test, Android build, APK, emulator or phone verification has run.
 - [ ] Latest CI run `47602055282` (job `145932276233`) and Android run `47602055283` (job `145932276121`) failed before any steps; both report `steps=null` and `logs_url=null`. No test command ran.
 - [x] PR #52 remains draft/open/unmerged; no deployment or autonomous execution was enabled.
+
+## 44. Follow-up source review after STOP-safe self-upgrade refactor — 2026-12-06
+
+- [x] Re-read the updated self-upgrade route and confirmed the only remote isolated test call now occurs between the short preflight and final persistence leases, not inside either lease.
+- [x] The final persistence lease compares its epoch to the preflight epoch; a STOP or RESUME transition during testing causes stale output rejection. Proposal fingerprint comparison also rejects stale output after code/test/approval/verification changes.
+- [x] Removed a duplicated, unreachable identical `execution.signal.aborted` guard in `runIsolatedTestsWithStop`; retained one clear pre-dispatch abort check. Commit: `5aa8a5ed2144c677815769c99017955e405d4081`.
+- [ ] Workflow for this latest PR #52 head `5aa8a5ed2144c677815769c99017955e405d4081` is queued as run `47602113952`; no conclusion or job steps yet. Earlier CI/Android/Termux/release runs on adjacent commits failed before steps with no logs.
+- [ ] No compile, test, database integration, Android build, APK, emulator or physical phone test has been verified.
+- [x] PR #52 remains draft/open/unmerged. No production deployment or autonomous execution enablement.
