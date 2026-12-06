@@ -195,6 +195,21 @@ class MainActivity : AppCompatActivity() {
                     )
                     true
                 }
+                "signDeviceRequestBodyCheck" -> {
+                    emergencyStopController.requireExecutionAllowed()
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val result = deviceSigningKeyStore.signDeviceRequestBodyCheck(ownerUid, deviceId)
+                    // Recheck immediately before returning the exact signed body to the WebView.
+                    emergencyStopController.requireExecutionAllowed()
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId)
+                            .put("body", result.getString("body"))
+                            .put("proofHeader", result.getString("proofHeader"))
+                            .toString()
+                    )
+                    true
+                }
                 "signDeviceRevocation" -> {
                     emergencyStopController.requireExecutionAllowed()
                     val ownerUid = message.optString("ownerUid")
