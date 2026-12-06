@@ -187,12 +187,12 @@ test('reserves a shared operation slot before every provider fallback attempt', 
   assert.deepEqual(events, [
     'lease:acquire',
     'reserve:owner-123',
-    'fetch:google',
     'lease:release',
+    'fetch:google',
     'lease:acquire',
     'reserve:owner-123',
-    'fetch:openai',
     'lease:release',
+    'fetch:openai',
   ]);
 });
 
@@ -327,4 +327,42 @@ test('reserves a USD cost ceiling independently for each failed and fallback pro
     if (previousLimit === undefined) delete process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD;
     else process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD = previousLimit;
   }
+});
+
+
+test('owner-scoped provider dispatch lock is released before a pending HTTP response settles', async () => {
+  const events: string[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  let dispatched!: Promise<Response>;
+  const result = generateWithModelFallback({
+    task: 'chat',
+    prompt: 'prompt',
+    ownerUid: 'owner-dispatch-test',
+    configuration: { openai: { apiKey: 'test-key', model: 'gpt-test' } },
+    reserveTokens: async (input) => ({
+      reservationId: 'dispatch-token-reservation', ownerUid: input.ownerUid,
+      day: '2026-12-06', reservedTokens: input.reserveTokens, dailyLimitTokens: input.dailyLimitTokens,
+    }),
+    settleTokens: async () => {},
+    reserveOperation: async () => {},
+    withExecutionLease: async (work) => {
+      events.push('budget-lock:acquire');
+      try { return await work(); } finally { events.push('budget-lock:release'); }
+    },
+    dispatchWithExecutionLease: async (dispatch) => {
+      events.push('dispatch-lock:acquire');
+      dispatched = dispatch();
+      events.push('dispatch-lock:release');
+      return { epoch: 9, completion: dispatched };
+    },
+    fetchImpl: async () => { events.push('http-started'); return pending; },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, [
+    'budget-lock:acquire', 'budget-lock:release',
+    'dispatch-lock:acquire', 'http-started', 'dispatch-lock:release',
+  ]);
+  finish(jsonResponse({ choices: [{ message: { content: 'done' } }] }));
+  assert.equal((await result).text, 'done');
 });
