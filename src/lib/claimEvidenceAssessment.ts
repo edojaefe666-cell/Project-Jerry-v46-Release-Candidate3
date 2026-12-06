@@ -3,23 +3,23 @@ export interface ClaimCandidate {
   text: string;
   originSourceUrl: string;
   originSourceHost: string;
+  contextBefore?: string;
+  contextAfter?: string;
 }
-export interface ClaimEvidenceDocument {
-  url: string;
-  host: string;
-  text: string;
-}
+export interface ClaimEvidenceDocument { url: string; host: string; text: string; }
 export interface ClaimEvidenceMatch {
   sourceUrl: string;
   sourceHost: string;
   status: 'text_overlap_only' | 'no_matching_passage' | 'insufficient_text' | 'potential_conflict';
   overlap: number;
   passage: string | null;
+  contextPassage: string | null;
   matchedTerms: string[];
   missingTerms: string[];
+  reviewNotes: string[];
 }
 export interface StructuredClaimAssessment {
-  schemaVersion: 1;
+  schemaVersion: 2;
   claim: ClaimCandidate;
   status: 'text_overlap_only' | 'no_matching_passage' | 'insufficient_evidence' | 'potential_conflict';
   evidence: ClaimEvidenceMatch[];
@@ -40,101 +40,120 @@ function hostOf(value: string): string {
   try { return new URL(value).hostname.toLowerCase().replace(/^www\./, ''); } catch { return 'unknown'; }
 }
 function sentenceList(value: string): string[] {
-  return value.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map((part) => part.trim()).filter((part) => part.length >= 35 && part.length <= 700);
+  return value.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map((part) => part.trim()).filter((part) => part.length >= 20 && part.length <= 700);
 }
 function claimId(text: string, index: number): string {
   let hash = 2166136261;
   for (const char of text.toLowerCase()) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   return 'claim-' + index + '-' + (hash >>> 0).toString(16);
 }
-function isPotentialPolarityConflict(claim: string, passage: string): boolean {
-  const negative = /\b(no|not|never|none|neither|without|declined|decreased|fell|rejected|failed)\b/i;
-  const positive = /\b(is|are|was|were|has|have|will|increased|rose|approved|accepted|succeeded)\b/i;
-  const claimNegative = negative.test(claim);
-  const passageNegative = negative.test(passage);
-  return claimNegative !== passageNegative && positive.test(claim) && positive.test(passage);
+function polarity(value: string): 'negative' | 'positive' | 'unclear' {
+  if (/\b(no|not|never|none|neither|without|declined|decreased|fell|rejected|failed|didn't|doesn't|wasn't|weren't)\b/i.test(value)) return 'negative';
+  if (/\b(increased|rose|approved|accepted|succeeded|grew|reached|recorded|reported)\b/i.test(value)) return 'positive';
+  return 'unclear';
 }
-function numberTokens(value: string): Set<string> {
-  return new Set(value.match(/\b\d+(?:[.,]\d+)?\s?(?:%|percent|million|billion|thousand|usd|eur|gbp)?\b/gi)?.map((item) => item.toLowerCase().replace(/\s+/g, ' ')) ?? []);
+function measurementTokens(value: string): Map<string, Set<string>> {
+  const result = new Map<string, Set<string>>();
+  const pattern = /\b(\d+(?:[.,]\d+)?)\s*(%|percent|million|billion|thousand|usd|eur|gbp|dollars?|euros?|pounds?|mw|gw|kw|km|miles?|kg|tonnes?|tons?|years?)\b/gi;
+  for (const match of value.matchAll(pattern)) {
+    const rawUnit = match[2].toLowerCase();
+    const unit = ({ percent: '%', dollars: 'dollar', euros: 'euro', pounds: 'pound', miles: 'mile', tonnes: 'tonne', tons: 'ton', years: 'year' } as Record<string,string>)[rawUnit] ?? rawUnit;
+    const values = result.get(unit) ?? new Set<string>();
+    values.add(match[1].replace(',', '.'));
+    result.set(unit, values);
+  }
+  return result;
 }
-
-/** Extracts candidate factual sentences from provider snippets; candidates are not endorsed as facts. */
-export function extractClaimCandidates(
-  sources: readonly { url: string; content: string }[],
-  maxClaims = 12,
-): ClaimCandidate[] {
-  const candidates: ClaimCandidate[] = [];
-  const seen = new Set<string>();
+function dateYears(value: string): Set<string> {
+  const hasDateContext = /\b(in|during|by|since|as of|for the year|fiscal year|calendar year|on)\b/i.test(value);
+  return hasDateContext ? new Set(value.match(/\b(?:19|20)\d{2}\b/g) ?? []) : new Set();
+}
+function comparableMismatch(claim: string, passage: string): string[] {
+  const notes: string[] = [];
+  const left = measurementTokens(claim), right = measurementTokens(passage);
+  for (const [unit, values] of left) {
+    const other = right.get(unit);
+    if (other && [...values].some((value) => !other.has(value))) notes.push('Different numeric value for comparable unit: ' + unit);
+  }
+  const claimYears = dateYears(claim), passageYears = dateYears(passage);
+  if (claimYears.size && passageYears.size && [...claimYears].some((year) => !passageYears.has(year))) notes.push('Date or reporting-period year differs; confirm that both statements refer to the same period');
+  const claimPolarity = polarity(claim), passagePolarity = polarity(passage);
+  if (claimPolarity !== 'unclear' && passagePolarity !== 'unclear' && claimPolarity !== passagePolarity) notes.push('Possible polarity or negation difference; review sentence context');
+  return notes;
+}
+function attributionCue(value: string): string | null {
+  const match = value.match(/\b(according to|said|stated|reported|alleged|claimed|estimated|projected|announced|found by|concluded by)\b/i);
+  return match?.[1]?.toLowerCase() ?? null;
+}
+function attributionReview(claim: string, passage: string): string[] {
+  const a = attributionCue(claim), b = attributionCue(passage);
+  if (a && b && a !== b) return ['Attribution wording differs (' + a + ' vs ' + b + '); preserve who made the statement and whether it is an allegation, estimate, or finding'];
+  if ((a === 'alleged' || b === 'alleged' || a === 'claimed' || b === 'claimed') && a !== b) return ['One passage uses allegation/claim language; do not convert it into an established fact'];
+  return [];
+}
+/** Extracts candidate factual sentences with adjacent snippet context; candidates remain unverified. */
+export function extractClaimCandidates(sources: readonly { url: string; content: string }[], maxClaims = 12): ClaimCandidate[] {
+  const candidates: ClaimCandidate[] = [], seen = new Set<string>();
   for (const source of sources) {
-    for (const text of sentenceList(source.content)) {
-      const normalized = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-      const words = terms(text);
-      if (words.size < 5 || seen.has(normalized)) continue;
+    const sentences = sentenceList(source.content);
+    for (let index = 0; index < sentences.length; index++) {
+      const text = sentences[index], normalized = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (terms(text).size < 5 || seen.has(normalized)) continue;
       seen.add(normalized);
-      candidates.push({ id: claimId(text, candidates.length), text, originSourceUrl: source.url, originSourceHost: hostOf(source.url) });
+      candidates.push({ id: claimId(text, candidates.length), text, originSourceUrl: source.url, originSourceHost: hostOf(source.url),
+        contextBefore: sentences[index - 1] ?? null, contextAfter: sentences[index + 1] ?? null } as ClaimCandidate);
       if (candidates.length >= Math.min(20, Math.max(1, maxClaims))) return candidates;
     }
   }
   return candidates;
 }
-
-/** Claim-to-passage lexical triage. No semantic entailment, truth, or falsity is inferred. */
-export function assessClaimsAgainstSources(
-  claims: readonly ClaimCandidate[],
-  documents: readonly ClaimEvidenceDocument[],
-): StructuredClaimAssessment[] {
+/** Context-window lexical triage only. It does not determine semantic entailment, truth, or falsity. */
+export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], documents: readonly ClaimEvidenceDocument[]): StructuredClaimAssessment[] {
   return claims.map((claim): StructuredClaimAssessment => {
-    const claimTerms = terms(claim.text);
-    const claimNumbers = numberTokens(claim.text);
+    const claimTerms = terms([claim.contextBefore, claim.text, claim.contextAfter].filter(Boolean).join(' '));
     const evidence: ClaimEvidenceMatch[] = documents.map((document) => {
       const passages = sentenceList(document.text);
-      if (claimTerms.size < 5 || passages.length === 0) {
-        return { sourceUrl: document.url, sourceHost: document.host, status: 'insufficient_text', overlap: 0, passage: null, matchedTerms: [], missingTerms: [...claimTerms].slice(0, 30) };
-      }
-      let best: { passage: string; overlap: number; matched: string[] } | null = null;
-      for (const passage of passages) {
-        const passageTerms = terms(passage);
+      if (claimTerms.size < 5 || passages.length === 0) return {
+        sourceUrl: document.url, sourceHost: document.host, status: 'insufficient_text', overlap: 0, passage: null, contextPassage: null,
+        matchedTerms: [], missingTerms: [...claimTerms].slice(0, 30), reviewNotes: [],
+      };
+      let best: { index: number; passage: string; overlap: number; matched: string[] } | null = null;
+      for (let index = 0; index < passages.length; index++) {
+        const passageTerms = terms(passages[index]);
         const matched = [...claimTerms].filter((term) => passageTerms.has(term));
         const overlap = matched.length / claimTerms.size;
-        if (!best || overlap > best.overlap) best = { passage, overlap, matched };
+        if (!best || overlap > best.overlap) best = { index, passage: passages[index], overlap, matched };
       }
-      if (!best || best.overlap < 0.2) {
-        return { sourceUrl: document.url, sourceHost: document.host, status: 'no_matching_passage', overlap: Number((best?.overlap ?? 0).toFixed(3)), passage: best?.passage.slice(0, 500) ?? null, matchedTerms: best?.matched.slice(0, 30) ?? [], missingTerms: [...claimTerms].filter((term) => !best?.matched.includes(term)).slice(0, 30) };
-      }
-      const passageNumbers = numberTokens(best.passage);
-      const numberMismatch = claimNumbers.size > 0 && passageNumbers.size > 0 && [...claimNumbers].some((number) => !passageNumbers.has(number));
-      const polarityConflict = isPotentialPolarityConflict(claim.text, best.passage);
-      const status = numberMismatch || polarityConflict ? 'potential_conflict' : 'text_overlap_only';
-      return { sourceUrl: document.url, sourceHost: document.host, status, overlap: Number(best.overlap.toFixed(3)), passage: best.passage.slice(0, 500), matchedTerms: best.matched.slice(0, 30), missingTerms: [...claimTerms].filter((term) => !best!.matched.includes(term)).slice(0, 30) };
+      if (!best || best.overlap < 0.2) return {
+        sourceUrl: document.url, sourceHost: document.host, status: 'no_matching_passage', overlap: Number((best?.overlap ?? 0).toFixed(3)),
+        passage: best?.passage.slice(0, 500) ?? null, contextPassage: best ? passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ').slice(0,1200) : null,
+        matchedTerms: best?.matched.slice(0,30) ?? [], missingTerms: [...claimTerms].filter((term) => !best?.matched.includes(term)).slice(0,30), reviewNotes: [],
+      };
+      const contextPassage = passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ');
+      const reviewNotes = [...comparableMismatch(claim.text, contextPassage), ...attributionReview(claim.text, contextPassage)];
+      const status = reviewNotes.some((note) => /Different numeric value|Possible polarity/.test(note)) ? 'potential_conflict' : 'text_overlap_only';
+      return { sourceUrl: document.url, sourceHost: document.host, status, overlap: Number(best.overlap.toFixed(3)),
+        passage: best.passage.slice(0,500), contextPassage: contextPassage.slice(0,1200), matchedTerms: best.matched.slice(0,30),
+        missingTerms: [...claimTerms].filter((term) => !best!.matched.includes(term)).slice(0,30), reviewNotes };
     });
     const hasConflict = evidence.some((item) => item.status === 'potential_conflict');
     const hasOverlap = evidence.some((item) => item.status === 'text_overlap_only');
     const status = hasConflict ? 'potential_conflict' : hasOverlap ? 'text_overlap_only' : evidence.some((item) => item.status === 'no_matching_passage') ? 'no_matching_passage' : 'insufficient_evidence';
-    return { schemaVersion: 1, claim, status, evidence,
-      caveat: 'This is sentence-level lexical triage only. A matching passage may not entail the claim; a missing passage does not disprove it; potential conflicts require human review. Source independence and authenticity are not established.' };
+    return { schemaVersion: 2, claim, status, evidence,
+      caveat: 'Context-window lexical triage only. Adjacent sentences may clarify references but do not establish entailment. Comparable numeric/date signals and polarity differences are review flags, not proof of contradiction. Attribution must be preserved; missing passages do not disprove claims. Source independence and authenticity are not established.' };
   });
 }
-
-/** Domain similarity is a warning signal only; registrable-domain independence is deliberately not asserted. */
-export function assessSourceIndependence(
-  documents: readonly { url: string; text: string }[],
-): SourceIndependenceAssessment {
+/** Domain similarity is a warning signal only; source independence remains unknown. */
+export function assessSourceIndependence(documents: readonly { url: string; text: string }[]): SourceIndependenceAssessment {
   const hosts = documents.map((item) => hostOf(item.url));
-  const shared = new Map<string, number[]>();
-  const duplicate = new Map<string, number[]>();
-  documents.forEach((item, index) => {
-    const host = hosts[index];
-    const hostParts = host.split('.');
-    const domainHint = hostParts.length >= 2 ? hostParts.slice(-2).join('.') : host;
-    shared.set(domainHint, [...(shared.get(domainHint) ?? []), index]);
+  const shared = new Map<string, number[]>(), duplicate = new Map<string, number[]>();
+  documents.forEach((item,index) => {
+    const parts = hosts[index].split('.'), hint = parts.length >= 2 ? parts.slice(-2).join('.') : hosts[index];
+    shared.set(hint,[...(shared.get(hint) ?? []),index]);
     const fingerprint = [...terms(item.text)].sort().join(' ');
-    if (fingerprint) duplicate.set(fingerprint, [...(duplicate.get(fingerprint) ?? []), index]);
+    if (fingerprint) duplicate.set(fingerprint,[...(duplicate.get(fingerprint) ?? []),index]);
   });
-  return {
-    status: 'unknown',
-    distinctHostCount: new Set(hosts).size,
-    sharedHostGroups: [...shared.values()].filter((group) => group.length > 1),
-    duplicateContentGroups: [...duplicate.values()].filter((group) => group.length > 1),
-    caveat: 'Different hostnames do not prove independent ownership. Domain suffix grouping is heuristic, and syndicated or copied material may originate elsewhere. Independence remains unknown without publisher/ownership research.',
-  };
+  return { status:'unknown', distinctHostCount:new Set(hosts).size,
+    sharedHostGroups:[...shared.values()].filter((group)=>group.length>1), duplicateContentGroups:[...duplicate.values()].filter((group)=>group.length>1),
+    caveat:'Different hostnames do not prove independent ownership. Domain suffix grouping is heuristic, and syndicated or copied material may originate elsewhere. Independence remains unknown without publisher/ownership research.' };
 }
