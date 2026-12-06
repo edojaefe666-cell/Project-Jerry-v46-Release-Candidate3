@@ -1441,3 +1441,14 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source inspection only. No unit tests, typecheck, build, PostgreSQL reorg integration, live Bitcoin query, Android build or device verification ran. Existing database reconciliation still needs a disposable PostgreSQL test that exercises old reorg delivery after a later confirmation.
 - No transaction was broadcast, no wallet funds moved, and no deployment or merge occurred. PR #52 remains draft/open/unmerged.
 - Next: inspect all producers that enqueue confirmation/reorg events to ensure authoritative transaction state mutation and outbox insertion are committed atomically, and stale event payloads are not generated from pre-update snapshots.
+
+
+## 105. Audit Bitcoin settlement producers — atomicity gap identified (2026-12-06)
+
+- Traced `POST /api/wallet/commands/reconcile-tx` in `server.ts` from Bitcoin provider dispatch through finality evaluation and durable mutation.
+- The route fetches Blockstream status/tip outside the database lease, checks the dispatch epoch, then enters a shared execution lease and uses `runIdempotentWorkspaceCommand` to persist the updated transaction snapshot. It subsequently calls `ensureWalletTransactionJournaled` directly.
+- Finding: this is not a transactional outbox handoff. The authoritative workspace transaction update and journal posting are separate persistence operations. A process crash between them can leave a confirmed/reorged workspace state without its matching journal effect until another reconciliation/backfill repairs it. Conversely, journal posting failure can return an error after the workspace command has already committed. The current worker outbox does not make this producer atomic because this route does not enqueue its event in the same database transaction as the workspace mutation.
+- No unsafe patch was made: `runIdempotentWorkspaceCommand` owns the workspace command transaction internally and the current route does not expose its transaction/client to an outbox insert. Calling the existing enqueue helper afterward would still leave the same crash window and would create a false atomicity claim.
+- The next safe implementation step is a transaction-aware workspace command API that accepts a transaction-scoped outbox insert callback (or a dedicated reconciliation command that writes workspace state, ledger transaction state and outbox event on one PostgreSQL client/transaction), followed by tests that inject failures before commit and after commit.
+- Source inspection only. No unit tests, typecheck, build, PostgreSQL integration, live Bitcoin query, Android build or device verification ran. No funds moved, no transaction was broadcast, no deployment or merge occurred.
+- PR #52 remains draft/open/unmerged. This milestone records an actionable consistency gap; it does not claim the gap is fixed.
