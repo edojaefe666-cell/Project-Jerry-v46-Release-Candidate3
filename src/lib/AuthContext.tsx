@@ -86,9 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (action === 'stop') {
         setPendingNativeStopReason(reason);
         setPendingNativeStopRequestId(requestId);
-      } else {
-        window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
       }
+      window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
       return;
     }
     try {
@@ -100,9 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (action === 'stop') {
         setPendingNativeStopReason(reason);
         setPendingNativeStopRequestId(requestId);
-      } else {
-        window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
       }
+      window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
     }
   }, []);
 
