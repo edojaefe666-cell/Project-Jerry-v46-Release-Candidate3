@@ -100,3 +100,28 @@ test('research adapter passes stop cancellation through to the provider and refu
     },
   }), /Provider request aborted/);
 });
+
+test('validates provenance for the bounded primary-source retrieval subset', async () => {
+  const providerSources = [0, 1, 2].map((index) => ({
+    title: 'Provider source ' + index,
+    url: 'https://example.org/report-' + index,
+    publishedDate: null,
+    content: 'Provider summary content for source ' + index + ' with enough words for claim extraction.',
+  }));
+  const result = await executeResearchTask({
+    ownerUid: 'owner-123', executionId: 'exec-provenance-subset', task,
+    startedAt: '2026-12-06T00:00:00.000Z', tavilyApiKey: 'test-key', evidenceSecret: secret,
+    fetchSource: async (options) => ({
+      finalUrl: options.url, status: 200, contentType: 'text/html',
+      body: '<html><body>Original source evidence for the provider record.</body></html>',
+      fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url],
+    }),
+    search: async (options) => ({ query: options.query, sources: providerSources }),
+  });
+  const artifact = JSON.parse(result.artifactPayload);
+  assert.equal(result.sourceCount, 3);
+  assert.equal(artifact.sources.length, 3);
+  assert.equal(artifact.primarySourceChecks.length, 2);
+  assert.equal(artifact.primarySourceChecks[0].requestedUrl, providerSources[0].url);
+  assert.equal(artifact.primarySourceChecks[1].requestedUrl, providerSources[1].url);
+});
