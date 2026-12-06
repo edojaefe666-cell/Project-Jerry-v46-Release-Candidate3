@@ -49,6 +49,7 @@ import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { mergeClientWorkspaceState } from './src/lib/workspaceMergePolicy.ts';
+import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
@@ -2770,6 +2771,43 @@ async function startServer() {
         return;
       }
       res.status(502).json({ error: 'Isolated upgrade verification failed. No deployment was performed.' });
+    }
+  });
+
+  // Owner-authenticated task intake. This creates a durable queued/awaiting-
+  // approval record only; it does not start execution or accept client evidence.
+  app.post('/api/jerry/tasks', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const parsed = parseCreateTaskInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    const { idempotencyKey } = parsed.value;
+    const taskId = `task-${createHash('sha256').update(`${uid}:${idempotencyKey}`).digest('hex').slice(0, 32)}`;
+    try {
+      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+        uid,
+        email,
+        idempotencyKey,
+        'task-create:v1',
+        async (current) => {
+          if (!current.goals.some((goal) => goal.id === parsed.value.goalId)) {
+            throw new Error('The referenced goal does not exist in this authenticated workspace.');
+          }
+          if (current.tasks.some((task) => task.id === taskId)) {
+            throw new Error('Task identifier already exists; use a new idempotency key.');
+          }
+          const task = buildQueuedTask(parsed.value, taskId);
+          return { state: { ...current, tasks: [...current.tasks, task] }, response: { task } };
+        },
+      ));
+      res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task creation failed.';
+      const status = /does not exist|already exists|already bound/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task creation failed.' : message });
     }
   });
 
