@@ -1718,3 +1718,19 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `a32d9a8eee8add9510e85327f594b0d60b321818` — stable in-flight key across auth changes
 - No native origin restrictions, owner authorization, server endpoint, STOP persistence, or RESUME rules were weakened.
 - Source changes only. No TypeScript tests, typecheck, Gradle/JVM tests, APK build, emulator/device test, backend request, deployment, or merge was performed. PR #52 remains draft/open/unmerged pending final status recheck.
+
+
+## Milestone 126 — interrupted RESUME crash recovery (2026-12-06)
+
+- Audited the durable `resume_pending` lifecycle and found a crash window: after the server accepted RESUME and the local encrypted STOP record was released, the app ignored the Boolean result of clearing `resume_pending`. If the process crashed in this window, startup did not consult the marker, so the local controller could restore RUNNING while the durable marker still said an owner resume was interrupted.
+- Added `EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume`. On app startup, before WebView construction/navigation, a durable interrupted-resume marker now restores local STOP when the encrypted controller otherwise restores RUNNING. Existing STOPPED or LOCKED states are preserved; recovery does not overwrite an unverified LOCKED state.
+- After server-confirmed RESUME, MainActivity now checks the commit result when clearing `resume_pending`. If cleanup fails or the controller is not RUNNING, it restores STOP when safely possible and requests shared STOP re-engagement. A LOCKED controller remains LOCKED while shared STOP re-engagement is attempted.
+- Added a JVM policy regression test for interrupted-resume recovery after process recreation.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `f413e6bba52d074481f13c36437c99defec76049` — initial recovery policy (subsequently corrected for Kotlin object scope)
+  - `d639350b18826b85c0da5948d2e3d2fc7b7d53d2` — initial test placement (subsequently corrected for test class scope)
+  - `9e6bf3aac818c7e3c9273f84fba0c0009ead98b1` — MainActivity startup and resume cleanup recovery
+  - `15ae33d57a36b0ad371ecdd92765579b1b326415` — corrected policy object scope
+  - `7ff4320c3e8cc89d4e0988a807d846ef2a63db27` — corrected test class scope
+  - `8630ff2a9495dfb7d40bfa47f20f483d9130031a` — preserve LOCKED state during recovery
+- Source review only. No Kotlin/JVM tests, Gradle build, APK build, emulator/device test, backend request, deployment or merge was performed. PR #52 remains open/draft/unmerged.
