@@ -6,6 +6,7 @@ import {
   sha256Hex,
   verifyDeviceRequestProof,
   type DeviceRequestProof,
+  type DeviceRequestPublicKey,
 } from './deviceRequestProof.ts';
 
 function base64url(bytes: Uint8Array): string {
@@ -16,7 +17,7 @@ async function fixture(now = 1_800_000_000_000) {
   const pair = await webcrypto.subtle.generateKey(
     { name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'],
   ) as CryptoKeyPair;
-  const publicKey = await webcrypto.subtle.exportKey('jwk', pair.publicKey);
+  const publicKey = await webcrypto.subtle.exportKey('jwk', pair.publicKey) as DeviceRequestPublicKey;
   const unsigned = {
     ownerUid: 'owner-firebase-uid',
     deviceId: 'device_identifier_12345',
