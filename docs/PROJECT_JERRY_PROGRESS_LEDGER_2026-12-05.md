@@ -1620,3 +1620,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
   - `f27b54d4425a8163e6f97e258968be9e3479b0ca` — PostgreSQL regression scenario
 - Source and test code committed; integration test is opt-in and has NOT been executed. Requires `JERRY_JOURNAL_TEST_DATABASE=1` and a disposable PostgreSQL database name containing `test` or `tenant`. No database was connected/changed during this work, no funds moved, no transaction signed/broadcast, deployment or merge.
 - Next: run this test and the TypeScript/build suite once a working disposable PostgreSQL environment and GitHub Actions runner are available; inspect SQL/runtime behavior before marking verified.
+
+
+
+## Milestone 118 — historical backfill and live reorg concurrency audit (2026-12-06)
+
+- Traced historical reorg backfill through `backfillHistoricalWalletJournal`, live event processing through `ensureWalletTransactionJournaled`, and the common reversal writer in `src/db/journal.ts`.
+- Confirmed both historical and live paths converge on `reversePostedJournalEntry`. That writer holds the shared execution STOP lease for its complete PostgreSQL transaction, takes a per-owner/per-original-entry transaction advisory lock, locks the original posted journal row with `FOR UPDATE`, then checks for an existing posted reversal before inserting another.
+- Therefore two concurrent callers using different reversal idempotency keys for the same original entry serialize on the original-entry lock; the later caller returns the already-posted reversal rather than posting a second reversal. This also makes the historical entry-ID reversal key and live generation-key reversal converge on one reversal relationship.
+- The live outbox worker additionally holds its claim row lock and shared execution lease while posting/finalizing. The backfill's initial candidate read can be stale, but the reversal writer revalidates the original entry under lock and is idempotent. Exact-generation selection from Milestones 115–117 prevents a stale reorg snapshot from selecting a later confirmation generation.
+- No code change was justified: the reviewed supported paths already serialize and converge. No database-level unique constraint on `reversal_of` was established by this audit; the application transaction lock is the concurrency control for these writers. Direct SQL writers bypassing this API remain outside this guarantee.
+- Source inspection only. No concurrency test, TypeScript test, build, PostgreSQL integration, migration, Android build or device verification was executed. No database was connected/changed, no funds moved, no wallet transaction signed/broadcast, deployment or merge.
+- Next: audit whether all wallet journal reversal call sites use this shared writer and whether historical reconciliation reports distinguish a missing reversal from ambiguous generation evidence; then add an opt-in concurrent reversal integration test if the existing disposable PostgreSQL fixture can exercise two distinct caller keys safely.
