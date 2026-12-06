@@ -1143,3 +1143,15 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Next: verify the finality approval flow with mocked HTTP/DB integration tests and then design timestamped BTC/USD valuation using a documented trusted source. Do not credit Profit Reserve until the owner approves a reserve-allocation policy.
 
 - Follow-up hardening: transport/dispatch exceptions during the finality refresh now preserve the emergency-stop response (HTTP 423) instead of being mislabeled as provider unavailability (HTTP 503). Commit: `c49395436fc33b97ec16f9852e5179bf3ef0c8bd`.
+
+
+## 83. Protect legacy financial history from client workspace sync (2026-12-06)
+
+- Continued the legacy financial-data migration audit. The existing merge policy already preserved server-owned wallet balances/assets, external wallet links, transactions, Profit Reserve, approvals and wallet sync metadata, but it still accepted client-provided `dailyProfitHistory`, `dailySummaryReports`, `ventures`, `salesReports`, `incomeStreams` and `dailyDiscoveries`.
+- This meant a legacy workspace PUT could repopulate removed demo records or submit fabricated profit/sales figures, even though the core wallet ledger was protected.
+- Updated `mergeClientWorkspaceState` to preserve all six collections from authoritative server state during ordinary client sync. Approved reset continues to use the dedicated reset baseline; ordinary UI sync cannot author financial history. New business/revenue records require a future dedicated server command.
+- Added a regression test that attempts to inject a $50,000 daily profit, summary, venture, sale, income stream and discovery earnings, and verifies the authoritative empty collections and $0 reserve remain unchanged.
+- Commits on PR #52: `cb860cff972ac46b17da37494e50cbdb5797e485` (server-owned merge boundary), `387d9f2d39d1434beb4229c5ddf74dc907c366fe` (forged financial history regression test).
+- Existing persisted records are preserved as-is, not silently erased or rewritten. This blocks further client fabrication but does not automatically distinguish old demo data from genuine historical owner records. A migration must classify records by trusted provenance and require owner review before any legacy record is archived or relabelled.
+- Source inspection only. No tests, typecheck, build, DB integration or Android verification has run; CI jobs continue failing before workflow steps. PR #52 remains draft/open/unmerged. No production data migration or deployment was performed.
+- Next: add explicit provenance/read-model separation for legacy sample records, then implement a trusted, timestamped BTC/USD valuation source bound to the verified settlement identity. Reserve credits remain blocked pending owner policy approval.
