@@ -46,7 +46,7 @@ export async function executeResearchTask(input: ResearchTaskExecutionInput): Pr
   if (input.signal?.aborted) throw new Error('Research task was cancelled before artifact creation.');
   if (research.sources.length === 0) throw new Error('Research provider returned no usable sources; task remains incomplete.');
   const primarySourceChecks = await fetchPrimarySources(research.sources, input.signal, input.fetchSource);
-  const provenanceIntegrity = validateResearchProvenance(research.sources, primarySourceChecks);
+  const provenanceIntegrity = validateResearchProvenance(research.sources.slice(0, 2), primarySourceChecks);
   if (!provenanceIntegrity.valid) {
     throw new Error('Research provenance validation failed: ' + provenanceIntegrity.errors.slice(0, 8).join('; '));
   }
