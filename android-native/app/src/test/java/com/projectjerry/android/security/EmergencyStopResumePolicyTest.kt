@@ -1,0 +1,28 @@
+package com.projectjerry.android.security
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EmergencyStopResumePolicyTest {
+    @Test
+    fun matchingConfirmedStopGenerationAllowsResume() {
+        assertTrue(EmergencyStopResumePolicy.canRequestResume(7L, 7L, false))
+    }
+
+    @Test
+    fun missingOrStaleServerConfirmationBlocksResume() {
+        assertFalse(EmergencyStopResumePolicy.canRequestResume(7L, -1L, false))
+        assertFalse(EmergencyStopResumePolicy.canRequestResume(7L, 6L, false))
+    }
+
+    @Test
+    fun interruptedResumeMustBeReconciledBeforeAnotherResume() {
+        assertFalse(EmergencyStopResumePolicy.canRequestResume(7L, 7L, true))
+    }
+
+    @Test
+    fun uninitializedStopGenerationCannotResume() {
+        assertFalse(EmergencyStopResumePolicy.canRequestResume(0L, 0L, false))
+    }
+}
