@@ -46,6 +46,7 @@ import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
 import com.projectjerry.android.security.EmergencyStopRetryPolicy
+import com.projectjerry.android.security.EmergencyStopResumePolicy
 import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
 import com.projectjerry.android.security.confirmsEmergencyStopServerState
 import org.json.JSONObject
