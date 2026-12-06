@@ -2262,3 +2262,11 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Source commits on PR #52 branch include: `a5c4f5111e83697e3938c75132e05e5fad9e5618`, `8e851333d924c0c73ef34abb6d9fbee06792fc4c`, `484ef8f8bf11a93fa0b77404040c89842e9f4f8e`, `779af31577313e0f2dddfd9d97a8744724db0488`, `33ffca7eefdca09903586dddfacb0b0689ef7942`, `720bf4a764006d5f1b2b1c491fdd47b9a65bd16e`, `c7f3c0fd465821440449773e06eff63d26201efc`, `e24246b62049754813a66fc44cfbef388518871d`, `436ac43a4d9158b36c28567f3bb506d193ad154e`, `c1512514d023767eda400a414bce0d7ef32e43c9`, `7df9c166605237eecaaada1674750216e256dae4`, `258a2f8db21e387ed13af322ed040b8f164b5a20`.
 - Important limitation: this is an opt-in pilot implementation, not global device-bound enforcement. The feature flag remains disabled by default. Do not enable it in production until Android instrumentation, TypeScript typecheck, lint, build, HTTP + PostgreSQL integration and Android 10 APK installation tests pass.
 - No tests, typecheck, lint, build, migrations, APK packaging, emulator/physical-device run, production flag change, merge or deployment were executed in this milestone.
+
+
+### Milestone 169 follow-up verification note
+
+- Added native pre-dialog validation for owner UID, device ID, UUID approval ID and allowed decision; increased the bridge timeout for explicit owner confirmation to 120 seconds so a normal human confirmation pause does not discard the request.
+- Added middleware-level valid-signature admission test for exact UUID-scoped approval route; instrumentation test canonical newline encoding was aligned with the server's LF-delimited protocol.
+- Final code head observed on PR #52: `bb19c9216391f705cf4db017a936e66aad264da3`. PR #52 remains open/draft/unmerged and currently reports mergeable. No workflow run is associated with this latest head at time of check. The previous observed runs for head `0d58716768f852dd806d2404c0fbf2aa226a7c00` failed before steps were created (`steps: null`); no build/test commands executed.
+- No production feature flag was enabled. No tests, typecheck, lint, build, APK, emulator or Android 10 physical-device verification has run.
