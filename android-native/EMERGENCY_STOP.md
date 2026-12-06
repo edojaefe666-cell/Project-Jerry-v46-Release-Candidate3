@@ -53,6 +53,16 @@ Unit tests cover default-running state, stop persistence across controller recre
 - Native backend response acceptance is isolated in `EmergencyStopServerResponsePolicy.kt`. It requires a 2xx HTTP status and explicit Boolean values for both `sharedControl.stopped` and `executionBlocked`; STOP is confirmed only for `true/true`, RESUME only for `false/false`. Missing, malformed, contradictory or non-success responses do not change native stop state. Focused JVM tests are in `EmergencyStopServerResponsePolicyTest.kt` and remain unexecuted until Gradle CI runs.
 
 
+### Generation-bound resume and bridge readiness — source added, verification pending
+
+- Successful server STOP synchronization persists the exact local emergency-stop sequence confirmed by the server. A later local STOP generation cannot reuse an older confirmation.
+- Native RESUME requires the persisted server-confirmed sequence to equal the current local STOP sequence. Zero, stale, missing or exhausted sequence state fails closed.
+- Before dispatching RESUME, the app synchronously persists a `resume_pending` recovery marker. If the process is recreated while the outcome is uncertain, the next resume attempt first re-synchronizes STOP; it does not assume that the server is still stopped or running.
+- The interrupted-resume marker is retained until a fresh server STOP response confirms the shared stop. A failed or unavailable RESUME therefore cannot silently become eligible for another attempt.
+- React's AuthContext sends an `emergencyStopBridgeReady` message only after installing the native STOP/RESUME event listeners. The trusted native WebMessageListener then replays a persisted pending STOP. This closes the timing gap where a one-shot native event could arrive before React registered its listeners. The existing page-finished retry remains as a secondary path.
+- `EmergencyStopResumePolicyTest` covers matching/mismatched generations, interrupted resume, and zero/exhausted sequence values. These tests have not been executed.
+
+
 ## Cloud execution dispatch fencing — implementation added, verification pending
 
 - Provider adapters now keep the shared execution-control row lock only for short owner budget reservations and the initial HTTP dispatch. They release it before awaiting Google, OpenAI or Anthropic provider responses, so a long model response no longer holds the singleton STOP row lock.
