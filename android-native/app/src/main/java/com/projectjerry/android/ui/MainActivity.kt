@@ -257,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     Thread {
-                        val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, token)
+                        val serverConfirmed = postEmergencyStopToOwnerBackend(action, reason, requestId, token)
                             runOnUiThread {
                                 try {
                             // The Activity may have been destroyed while the native HTTPS
@@ -664,7 +664,7 @@ class MainActivity : AppCompatActivity() {
         webView.post { webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-complete'))", null) }
     }
 
-    private fun postEmergencyStopToOwnerBackend(action: String, reason: String, idToken: String): Boolean {
+    private fun postEmergencyStopToOwnerBackend(action: String, reason: String, requestId: String, idToken: String): Boolean {
         val origin = com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
         val endpoint = "$origin/api/security/emergency-stop"
         if (!isAllowedEmergencyStopSyncRequest("POST", endpoint, origin)) return false
@@ -679,7 +679,7 @@ class MainActivity : AppCompatActivity() {
             connection.setRequestProperty("Authorization", "Bearer $idToken")
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Accept", "application/json")
-            val body = JSONObject().put("action", action).put("reason", reason)
+            val body = JSONObject().put("action", action).put("reason", reason).put("requestId", requestId)
             if (action == "resume") body.put("confirmation", "RESUME_JERRY_EXECUTION")
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
