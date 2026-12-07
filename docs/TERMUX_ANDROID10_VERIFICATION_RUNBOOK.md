@@ -116,7 +116,13 @@ Share only:
 
 Never share Firebase ID tokens, service-account JSON, private keys, passwords, `.env` contents, wallet secrets, or database connection strings.
 
-## 9. PostgreSQL and Android gates remain separate
+## 9. Native Android verification route
+
+The supported native verification route is the repository's GitHub Actions workflow `.github/workflows/android-native.yml`, which provisions Java 17, Android SDK platform/build tools 35, Gradle 8.9, and an API 29 x86_64 emulator. It builds debug/release APK candidates, runs JVM tests and Android instrumentation, then launches Jerry in the emulator. Previous workflow attempts failed before runner allocation, so none of these steps has yet been proven to run successfully.
+
+When a successful workflow produces a `jerry-android-candidates-<commit>` artifact, download the debug APK only from that exact successful run. Verify its published SHA-256 checksum before installing it on the Android 10 phone. Do not install a stale candidate or an APK from a failed/incomplete run. The physical-phone test should then separately confirm install, launch, bundled UI load, local STOP/LOCKED behavior and device Keystore signing. The API 29 emulator does not replace this physical-device test.
+
+## 10. PostgreSQL and Android gates remain separate
 
 The PostgreSQL nonce/approval integration suite requires a disposable non-production PostgreSQL database and explicit test-only environment settings. Do not point it at a production database. No credentials are included in this runbook.
 
