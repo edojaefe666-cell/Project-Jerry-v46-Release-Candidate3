@@ -19,7 +19,10 @@ test('Firebase Auth Emulator verifies real bearer tokens at the approval HTTP bo
 
   const [{ adminAuth }] = await Promise.all([import('../lib/firebase-admin.ts')]);
   const projectId = adminAuth.app.options.projectId;
-  assert.ok(projectId, 'Firebase Admin must have a configured project ID.');
+  const expectedProjectId = process.env.JERRY_FIREBASE_TEST_PROJECT_ID?.trim();
+  assert.ok(expectedProjectId, 'Set JERRY_FIREBASE_TEST_PROJECT_ID explicitly; emulator tests must never infer the Firebase project.');
+  assert.equal(projectId, expectedProjectId,
+    'Firebase Admin project ID must exactly match the explicitly approved emulator project ID.');
 
   const createEmulatorUser = async () => {
     const email = `jerry-auth-${randomUUID()}@example.invalid`;
