@@ -2351,3 +2351,8 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - Commits on PR #52: `4cd8fe3c154e57e88703cd5cd1517fc5df5cd7a2` (explicit project identity), `bf2d533bf94da0ddb9a4d0e62612d971b143fe13` and `32ef9c41ac26c22a610f28269a031d77462e5627` (test-only Admin project isolation), `6196e7c7930ccd8bfcc3550674fa12e3a066a058` (emulator config), `1092a859d0e2d8926a2f8cdfa87c1f06cbc3c20f` (package command), `3b90a6328f09204be5f7cb6067270173d7c6d6a3` (setup docs).
 - **Verification status:** no emulator was started; no test, lint, typecheck, build, PostgreSQL suite, APK build, Android instrumentation or device test executed. The setup is prepared, not passed. No production project was contacted, no feature flag enabled, no merge or deployment.
 - Next: run the local Auth Emulator test and focused route/auth tests; then provision a disposable PostgreSQL database and execute nonce/approval integration tests. Keep the production device-proof flag OFF until these plus Android API 29 tests pass.
+
+### Milestone 174 CI allocation check
+
+- Latest paired PR workflows for head `32ef9c41ac26c22a610f28269a031d77462e5627`: Jerry CI `47796154595` and Jerry Android Native Verification `47796154600`.
+- Both failed before runner allocation. Jobs `verify` and `android` report `runner_id=0`, empty runner name and zero steps. No dependency install, tests, TypeScript, lint, build, emulator or Android Gradle commands ran. This is not a source-test failure; root account/runner cause remains unknown. No further reruns until allocation is restored.
