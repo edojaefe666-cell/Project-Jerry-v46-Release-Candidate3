@@ -65,10 +65,10 @@ This installs local project dependencies. It is not a production deployment. If 
 
 ```bash
 bun run lint
-bun run test -- src/middleware/approvalDecisionRoute.test.ts src/middleware/auth.test.ts src/lib/deviceRequestProof.test.ts src/lib/deviceRequestProtocol.test.ts
+bun run test:auth:focused
 ```
 
-The test command uses Node's test runner through the `tsx` loader. If Bun's argument forwarding causes the full test script to run instead of the selected files, stop and report it; do not interpret unrelated database integration failures as focused-test results.
+The test command uses Node's test runner through the `tsx` loader. The dedicated script runs only the four named authentication/device-proof test files; it does not append file arguments to the much larger full test suite.
 
 ## 6. Start the local Firebase Auth Emulator
 
