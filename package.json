@@ -15,6 +15,7 @@
     "verify:release": "bun run check:release-lock && bun run lint && bun run build && bun run test",
     "test:firebase": "node --import tsx --test src/lib/firebase.integration.test.ts",
     "test:firebase:emulator": "node --import tsx --test src/middleware/firebaseAuthEmulator.integration.test.ts",
+    "test:auth:focused": "node --import tsx --test --test-concurrency=1 src/middleware/approvalDecisionRoute.test.ts src/middleware/auth.test.ts src/lib/deviceRequestProof.test.ts src/lib/deviceRequestProtocol.test.ts",
     "test:tenant": "node --import tsx --test src/db/tenant-isolation.integration.test.ts",
     "db:migrate": "node --import tsx scripts/apply-sql-migrations.ts",
     "check:release-lock": "node scripts/check-release-lock-consistency.mjs"
