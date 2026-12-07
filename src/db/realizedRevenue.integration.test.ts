@@ -147,7 +147,7 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   } as unknown as typeof INITIAL_JERRY_STATE);
   await assert.rejects(
     getVerifiedRealizedRevenueForUser(uid, timestamp),
-    'Malformed transaction collection must make the endpoint's data read fail closed.',
+    "Malformed transaction collection must make the endpoint's data read fail closed.",
   );
   await saveWorkspaceForUser(uid, email, state as typeof INITIAL_JERRY_STATE);
   await saveWorkspaceForUser(uid, email, {
@@ -156,7 +156,7 @@ test('PostgreSQL verified realized revenue binds owner approval, journal generat
   } as unknown as typeof INITIAL_JERRY_STATE);
   await assert.rejects(
     getVerifiedRealizedRevenueForUser(uid, timestamp),
-    'Malformed approval collection must make the endpoint's data read fail closed.',
+    "Malformed approval collection must make the endpoint's data read fail closed.",
   );
   await saveWorkspaceForUser(uid, email, state as typeof INITIAL_JERRY_STATE);
 
