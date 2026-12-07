@@ -18,7 +18,7 @@ if (!getApps().length) {
   initializeApp({
     // Only the opt-in, NODE_ENV=test + loopback-emulator process may override
     // the repository app config. Production always uses firebase-applet-config.
-    projectId: emulatorTestEnabled ? emulatorProjectId : firebaseConfig.projectId,
+    projectId: emulatorTestEnabled ? emulatorProjectId! : firebaseConfig.projectId,
   });
 }
 
