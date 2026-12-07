@@ -42,6 +42,7 @@ done
 
 if [ -f package.json ]; then
   if grep -q '"test:firebase:emulator"' package.json; then report "emulator_test_script" "registered"; else report "emulator_test_script" "MISSING"; failures=$((failures+1)); fi
+  if grep -q '"test:auth:focused"' package.json; then report "focused_auth_test_script" "registered"; else report "focused_auth_test_script" "MISSING"; failures=$((failures+1)); fi
 fi
 
 if [ -f bun.lock ]; then
