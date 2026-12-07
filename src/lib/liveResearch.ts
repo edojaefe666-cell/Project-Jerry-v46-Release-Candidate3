@@ -1,3 +1,5 @@
+import { normalizeAdmissibleSourceUrl } from './sourceEvidenceAssessment.ts';
+
 export interface ResearchSource {
   title: string;
   url: string;
@@ -17,18 +19,6 @@ export interface LiveResearchOptions {
   timeoutMs?: number;
   maxResults?: number;
   signal?: AbortSignal;
-}
-
-function normalizeSourceUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length > 2048) return null;
-  try {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-    url.hash = '';
-    return url.toString();
-  } catch {
-    return null;
-  }
 }
 
 function normalizeDate(value: unknown): string | null {
@@ -79,7 +69,7 @@ export async function searchLiveResearch(options: LiveResearchOptions): Promise<
     for (const item of raw) {
       if (!item || typeof item !== 'object') continue;
       const record = item as Record<string, unknown>;
-      const url = normalizeSourceUrl(record.url);
+      const url = normalizeAdmissibleSourceUrl(record.url);
       if (!url || seen.has(url)) continue;
       const title = typeof record.title === 'string' ? record.title.trim().slice(0, 240) : '';
       const content = typeof record.content === 'string' ? record.content.trim().slice(0, 6000) : '';

@@ -5,8 +5,6 @@ import {
   AlertTriangle,
   RefreshCw,
   MessageSquare,
-  Play,
-  Loader2,
   Bell,
   FileBarChart2,
 } from 'lucide-react';
@@ -20,7 +18,6 @@ import {
   Tooltip,
 } from 'recharts';
 import {
-  buildDailyProfitPlan,
   computeGoalProgress,
   calculateUnifiedPortfolio,
   evaluateDailyGrowthProgression,
@@ -37,33 +34,31 @@ import { OwnerAvatar } from './OwnerAvatar';
 
 interface OverviewHubProps {
   state: JerryState;
+  realizedRevenue: { allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number; transactionCount: number; excludedCount: number } | null;
+  realizedRevenueStatus: 'loading' | 'ready' | 'unavailable';
   onNavigate: (tab: WorkspaceTab) => void;
   onSelectCycleStage: (stageId: CycleStageId) => void;
   onRespondDiscussion: (id: string, status: 'adopted' | 'dismissed' | 'discussed') => void;
   onApproveTask: (taskId: string) => void;
   onRunDailyProfitAutopilot: () => Promise<string>;
   onDiscoverDailyWays: (focusHint?: string) => Promise<string>;
-  onExecuteDifferentDailyMix: () => Promise<string>;
   onCompileDailySummary: (force?: boolean) => Promise<string>;
   onMarkSummaryRead: (id: string) => void;
 }
 
 export function OverviewHub({
   state,
+  realizedRevenue,
+  realizedRevenueStatus,
   onNavigate,
   onSelectCycleStage,
   onRespondDiscussion,
   onApproveTask,
-  onRunDailyProfitAutopilot,
   onDiscoverDailyWays,
-  onExecuteDifferentDailyMix,
   onCompileDailySummary,
   onMarkSummaryRead,
 }: OverviewHubProps) {
-  const [runningDaily, setRunningDaily] = useState(false);
-  const [dailyStatusMsg, setDailyStatusMsg] = useState<string | null>(null);
   const [discoveringWays, setDiscoveringWays] = useState(false);
-  const [executingVariedMix, setExecutingVariedMix] = useState(false);
   const [compilingSummary, setCompilingSummary] = useState(false);
   const [summaryNotice, setSummaryNotice] = useState<string | null>(null);
   const [learningNotice, setLearningNotice] = useState<string | null>(null);
@@ -100,24 +95,6 @@ export function OverviewHub({
     state.transactions,
     state.owner.dailyProfitThresholdUsd
   );
-  const dailyPlan = buildDailyProfitPlan(
-    state.owner.dailyProfitThresholdUsd,
-    portfolio.monthlyNetProfitUsd,
-    state.lastDailyProfitRunDate
-  );
-
-  const handleTriggerDailyRoutine = async () => {
-    setRunningDaily(true);
-    try {
-      const msg = await onRunDailyProfitAutopilot();
-      setDailyStatusMsg(msg);
-    } catch (err) {
-      setDailyStatusMsg(err instanceof Error ? err.message : 'Unable to execute daily routine.');
-    } finally {
-      setRunningDaily(false);
-    }
-  };
-
   const handleManualCompileSummary = async () => {
     setCompilingSummary(true);
     try {
@@ -205,17 +182,17 @@ export function OverviewHub({
               ${portfolio.totalBalanceUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
-              Invested ${portfolio.investedPrincipalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Saved Reserve ${portfolio.savedProfitReserveUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              Wallet assets ${portfolio.investedPrincipalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Saved Reserve ${portfolio.savedProfitReserveUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
           </div>
 
           <div>
-            <p className="text-xs font-medium text-slate-500">Monthly Net Profit</p>
+            <p className="text-xs font-medium text-slate-500">Projected Monthly Net Profit</p>
             <p className="text-2xl font-semibold text-emerald-700 font-mono tabular-nums mt-1">
               ${portfolio.monthlyNetProfitUsd.toLocaleString()}
             </p>
             <p className="text-xs text-slate-500 mt-1">
-              Gross ${portfolio.monthlyGrossRevenueUsd.toLocaleString()} across {state.incomeStreams.length} streams
+              Projected gross ${portfolio.monthlyGrossRevenueUsd.toLocaleString()} across {state.incomeStreams.length} streams
             </p>
           </div>
 
@@ -240,12 +217,12 @@ export function OverviewHub({
           </div>
         </div>
 
-        {/* Top Priority Profit Minimums ($20k/mo, $5k/wk) & Daily Goal ($1k/day) */}
+        {/* Planning indicators · projected run-rate plus verified settlements */}
         <div className="mt-6 pt-5 border-t border-slate-200 grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Monthly Minimum
+                Monthly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${monthlyProfitGoal.currentMonthlyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} / $
@@ -262,7 +239,7 @@ export function OverviewHub({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Run-rate ${monthlyProfitGoal.monthlyRunRateUsd.toLocaleString()}/mo
+                Projected run-rate ${monthlyProfitGoal.monthlyRunRateUsd.toLocaleString()}/mo
                 {monthlyProfitGoal.monthSettledUsd > 0
                   ? ` + $${monthlyProfitGoal.monthSettledUsd.toLocaleString()}`
                   : ''}
@@ -273,7 +250,7 @@ export function OverviewHub({
                 }`}
               >
                 {monthlyProfitGoal.achieved
-                  ? 'Monthly Minimum Met'
+                  ? 'Planning threshold reached'
                   : `${monthlyProfitGoal.progressPct}% ($${monthlyProfitGoal.remainingUsd.toLocaleString()} left)`}
               </span>
             </div>
@@ -282,7 +259,7 @@ export function OverviewHub({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Weekly Minimum
+                Weekly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${weeklyProfitGoal.currentWeeklyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -299,7 +276,7 @@ export function OverviewHub({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Run-rate ${weeklyProfitGoal.weeklyRunRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/wk
+                Projected run-rate ${weeklyProfitGoal.weeklyRunRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/wk
                 {weeklyProfitGoal.weekSettledUsd > 0
                   ? ` + $${weeklyProfitGoal.weekSettledUsd.toLocaleString()}`
                   : ''}
@@ -310,7 +287,7 @@ export function OverviewHub({
                 }`}
               >
                 {weeklyProfitGoal.achieved
-                  ? 'Weekly Minimum Met'
+                  ? 'Planning threshold reached'
                   : `${weeklyProfitGoal.progressPct}% ($${weeklyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} left)`}
               </span>
             </div>
@@ -319,7 +296,7 @@ export function OverviewHub({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Daily Portfolio Profit Goal
+                Forecast + Verified Revenue Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${dailyProfitGoal.currentDailyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -336,7 +313,7 @@ export function OverviewHub({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Run-rate ${dailyProfitGoal.dailyRunRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day
+                Projected run-rate ${dailyProfitGoal.dailyRunRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day · excludes authoritative ledger totals
                 {dailyProfitGoal.todaySettledUsd > 0
                   ? ` + $${dailyProfitGoal.todaySettledUsd.toLocaleString()}`
                   : ''}
@@ -347,54 +324,55 @@ export function OverviewHub({
                 }`}
               >
                 {dailyProfitGoal.achieved
-                  ? 'Threshold Met'
+                  ? 'Planning threshold reached'
                   : `${dailyProfitGoal.progressPct}% ($${dailyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} to go)`}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Daily $1,000+ Non-Investment Profit Autopilot Strip */}
-        <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-slate-900">
-              Top-Most Priority Daily Routine · Generate &amp; Save ${dailyPlan.playbookTotalUsd.toLocaleString()}/Day Outside Investment Capital
-            </p>
-            <p className="text-xs text-slate-600">
-              Zero investment drawdown ($0 capital risk): executes 4 recurring B2B retainer, freight audit, workflow &amp; API settlements (+${dailyPlan.playbookTotalUsd.toLocaleString()}) and saves net profit straight into your Bitcoin Profit Reserve.
-            </p>
-            {dailyStatusMsg && (
-              <p className="text-xs font-medium text-emerald-700">{dailyStatusMsg}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={runningDaily || dailyPlan.executedToday}
-            onClick={() => void handleTriggerDailyRoutine()}
-            className={`inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-              dailyPlan.executedToday
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-default'
-                : 'bg-emerald-700 hover:bg-emerald-800 text-white'
-            }`}
-          >
-            {runningDaily ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Executing Daily Routine...
-              </>
-            ) : dailyPlan.executedToday ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Saved +${dailyPlan.playbookTotalUsd.toLocaleString()} Profit Today
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5" />
-                Run Today&apos;s $1,000+ Profit Routine
-              </>
-            )}
-          </button>
+        {/* Financial operations remain disabled until verified settlement and reserve rules are implemented. */}
+        <div className="mt-5 pt-4 border-t border-slate-200 space-y-1">
+          <p className="text-xs font-semibold text-slate-900">
+            Revenue execution and Profit Reserve allocation are not enabled
+          </p>
+          <p className="text-xs text-slate-600">
+            Daily playbook amounts are planning estimates only. Jerry cannot claim customer payments, completed settlements or reserve credits until the dedicated server-side financial workflow verifies and records them.
+          </p>
         </div>
+      </section>
+
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-900">Verified Realized Revenue</h2>
+          <span className="text-xs text-slate-500">Server ledger + owner approval + posted journal</span>
+        </div>
+        {realizedRevenueStatus === 'loading' ? (
+          <p className="text-sm text-slate-500">Loading verified revenue…</p>
+        ) : realizedRevenueStatus !== 'ready' || !realizedRevenue ? (
+          <p role="status" className="text-sm text-amber-800">Verified revenue unavailable. No realized-revenue total is displayed; forecasts remain separate.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                ['Today', realizedRevenue.todayUsd],
+                ['Last 7 days', realizedRevenue.weekUsd],
+                ['This month', realizedRevenue.monthUsd],
+                ['All time', realizedRevenue.allTimeUsd],
+              ].map(([label, value]) => (
+                <div key={String(label)}>
+                  <p className="text-xs text-slate-500">{label}</p>
+                  <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                    ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">
+              {realizedRevenue.transactionCount} verified settlement(s) · {realizedRevenue.excludedCount} excluded record(s). Forecasts are not included.
+            </p>
+          </>
+        )}
       </section>
 
       {/* Automated Daily Summary Report & Notification System */}
@@ -421,7 +399,7 @@ export function OverviewHub({
               )}
             </div>
             <p className="text-xs text-slate-500">
-              Compiled automatically each day using Gemini from live daily profit, active tasks, learned revenue insights, and Internet distribution growth.
+              Compiled automatically each day using Gemini. Financial figures are shown only when supported by the verified ledger; estimates and opportunity projections are labelled separately.
             </p>
           </div>
 
@@ -601,20 +579,12 @@ export function OverviewHub({
             </button>
             <button
               type="button"
-              disabled={executingVariedMix}
-              onClick={async () => {
-                setExecutingVariedMix(true);
-                try {
-                  const msg = await onExecuteDifferentDailyMix();
-                  setLearningNotice(msg);
-                } finally {
-                  setExecutingVariedMix(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap cursor-pointer"
+              disabled
+              title="Execution is unavailable until an owner-approved operations adapter is implemented."
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap cursor-not-allowed"
             >
               <Play className="w-3.5 h-3.5" />
-              {executingVariedMix ? 'Executing Mix...' : 'Execute New Ways Today'}
+              Execution Adapter Not Enabled
             </button>
             <button
               type="button"

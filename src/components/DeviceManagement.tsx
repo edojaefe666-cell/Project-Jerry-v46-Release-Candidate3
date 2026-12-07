@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
-import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge } from '../lib/nativeDeviceSigning';
+import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
+import { useAuth } from '../lib/AuthContext';
 import { getOrCreateJerryDeviceId, getOrCreatePersistentExchangeKeyPair } from '../lib/deviceIdentity';
 
 interface DeviceRecord {
@@ -36,11 +37,17 @@ export function DeviceManagement() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [deviceName, setDeviceName] = useState('Jerry Android phone');
+  const [sessionCheck, setSessionCheck] = useState<string | null>(null);
+  const [signedBodyCheck, setSignedBodyCheck] = useState<string | null>(null);
+  const { user } = useAuth();
 
   const currentDeviceId = useMemo(() => {
     try { return getOrCreateJerryDeviceId(); } catch { return null; }
   }, []);
   const nativeAvailable = isAndroidNativeBridgeAvailable();
+  const currentRecord = devices.find((device) => device.deviceId === currentDeviceId);
+  const pendingDevices = devices.filter((device) => device.status === 'pending' && device.deviceId !== currentDeviceId);
+
 
   const loadDevices = useCallback(async () => {
     setLoading(true);
@@ -89,6 +96,91 @@ export function DeviceManagement() {
     }
   };
 
+  const verifyThisDeviceSession = async () => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable || currentRecord?.status !== 'active') {
+      setError('Session verification requires an authenticated owner and an active enrolled Android device.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSessionCheck(null);
+    try {
+      const proofHeader = await signNativeDeviceSessionCheck(user.uid, currentDeviceId);
+      const result = await apiJson<{ authorized: boolean; ownerUid: string; deviceBound: boolean; checkedAt: string }>(
+        '/api/security/device-session-check',
+        { method: 'GET', headers: { 'X-Jerry-Device-Proof': proofHeader } },
+      );
+      if (result.authorized !== true || result.ownerUid !== user.uid || result.deviceBound !== true) {
+        throw new Error('Server did not confirm the expected owner-bound device session.');
+      }
+      setSessionCheck(`Verified by server at ${new Date(result.checkedAt).toLocaleString()}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Device session verification failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifySignedBodyRequest = async () => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable || currentRecord?.status !== 'active') {
+      setError('Signed-body verification requires an authenticated owner and an active enrolled Android device.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSignedBodyCheck(null);
+    try {
+      const signed = await signNativeDeviceRequestBodyCheck(user.uid, currentDeviceId);
+      const result = await apiJson<{ authorized: boolean; deviceBound: boolean; bodyBytes: number; bodySha256: string }>(
+        '/api/security/device-request-body-check',
+        {
+          method: 'POST',
+          headers: { 'X-Jerry-Device-Proof': signed.proofHeader, 'Content-Type': 'application/json' },
+          body: signed.body,
+        },
+      );
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(signed.body));
+      const expectedDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (result.authorized !== true || result.deviceBound !== true ||
+          result.bodyBytes !== new TextEncoder().encode(signed.body).byteLength ||
+          result.bodySha256 !== expectedDigest) {
+        throw new Error('Server response did not match the exact signed request bytes.');
+      }
+      setSignedBodyCheck('Server verified the exact JSON bytes signed by Android Keystore.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Signed-body verification failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revokeDevice = async (target: DeviceRecord) => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable ||
+        currentRecord?.status !== 'active' || target.deviceId === currentDeviceId) {
+      setError('Revocation requires a different active device to confirm the operation.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const proofHeader = await signNativeDeviceRevocation(user.uid, currentDeviceId, target.id);
+      const result = await apiJson<{ revoked: boolean; status: string; deviceId: string }>(
+        `/api/devices/${encodeURIComponent(target.id)}/revoke`,
+        { method: 'DELETE', headers: { 'X-Jerry-Device-Proof': proofHeader } },
+      );
+      if (result.revoked !== true || result.status !== 'revoked') {
+        throw new Error('Server did not confirm device revocation.');
+      }
+      setMessage(`${target.deviceName} was revoked. Its future device-bound requests will be rejected.`);
+      await loadDevices();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Device revocation failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const approveDevice = async (target: DeviceRecord) => {
     if (!currentDeviceId || !nativeAvailable) {
       setError('Approval requires an already-active Jerry Android device with its Keystore signing key.');
@@ -116,9 +208,6 @@ export function DeviceManagement() {
     }
   };
 
-  const currentRecord = devices.find((device) => device.deviceId === currentDeviceId);
-  const pendingDevices = devices.filter((device) => device.status === 'pending' && device.deviceId !== currentDeviceId);
-
   return (
     <section className="space-y-5">
       <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-5">
@@ -131,6 +220,12 @@ export function DeviceManagement() {
         </div>
         {!nativeAvailable && <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">The Android Keystore bridge is not available here. View existing registrations, but enroll and approve only from the Jerry Android app.</p>}
         {currentRecord && <p className="mt-4 rounded-lg border border-slate-700 p-3 text-xs text-slate-300">This phone: <strong>{currentRecord.status}</strong> · Device ID <span className="font-mono">{currentRecord.deviceId}</span></p>}
+        {currentRecord?.status === 'active' && <div className="mt-3 space-y-2">
+          <button type="button" onClick={() => void verifyThisDeviceSession()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify this device session'}</button>
+          {sessionCheck && <p role="status" className="text-xs text-emerald-300">{sessionCheck}</p>}
+          <button type="button" onClick={() => void verifySignedBodyRequest()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-sky-500/40 px-4 py-2 text-xs font-semibold text-sky-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify signed request body'}</button>
+          {signedBodyCheck && <p role="status" className="text-xs text-sky-300">{signedBodyCheck}</p>}
+        </div>}
         {!currentRecord && currentDeviceId && <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
           <input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={80} aria-label="Device name" placeholder="Device name" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100" />
           <button type="button" onClick={() => void registerThisDevice()} disabled={busy || !nativeAvailable} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Working…' : 'Enroll this phone'}</button>
@@ -152,11 +247,12 @@ export function DeviceManagement() {
             {device.status === 'pending' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void approveDevice(device)} disabled={busy || !nativeAvailable || !currentRecord || currentRecord.status !== 'active'} className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> Approve from this active device</button>}
             {device.status === 'pending' && device.deviceId === currentDeviceId && <p className="mt-3 flex items-center gap-2 text-xs text-amber-200"><Clock3 className="h-3.5 w-3.5" /> Waiting for approval from another active device.</p>}
             {device.status === 'active' && <p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><CheckCircle2 className="h-3.5 w-3.5" /> Owner-approved device</p>}
+            {device.status === 'active' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void revokeDevice(device)} disabled={busy || !nativeAvailable || currentRecord?.status !== 'active'} className="mt-3 rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-40">Revoke from this active device</button>}
           </article>
         ))}
       </div>
       {pendingDevices.length > 0 && !devices.some((device) => device.status === 'active' && device.deviceId === currentDeviceId) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">An already-active device is required to approve pending devices. This phone cannot approve itself.</p>}
-      <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation, recovery, and signing-key rotation are separate protected operations and are not enabled by this enrollment screen.</div>
+      <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation requires a native confirmation on another active enrolled Android device. Jerry prevents revoking the final active recovery device.</div>
     </section>
   );
 }

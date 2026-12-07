@@ -1,10 +1,12 @@
-import { eq, desc, sql } from 'drizzle-orm';
+import { and, eq, desc, lt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
+import { verifyTaskArtifactPayload, verifyTaskExecutionEvidence, verifyStoredTaskExecutionResult, type TaskExecutionEvidence } from '../lib/taskExecutionEvidence.ts';
+import { canCompleteTaskExecution, canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
 export async function getOrCreateUser(uid: string, email: string) {
@@ -346,6 +348,7 @@ export async function startTaskExecution(
   taskId: string,
   idempotencyKey: string,
   approvalId?: string,
+  allowedCategories?: readonly string[],
 ): Promise<{ replayed: boolean; executionId: string; status: string; result?: unknown; state: JerryState }> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
@@ -363,9 +366,19 @@ export async function startTaskExecution(
     }
     const task = current.tasks.find((item) => item.id === taskId);
     if (!task) throw new Error('Task not found.');
+    if (allowedCategories && !allowedCategories.includes(task.category)) {
+      throw new Error('Task category is not supported by the registered execution adapter.');
+    }
     if (task.status === 'completed') throw new Error('Task is already completed.');
-    if (task.status === 'running' || task.status === 'interrupted') {
-      throw new Error('Task execution is already active or interrupted; reconcile the prior external operation before retrying.');
+    if (task.status === 'running') {
+      throw new Error('Task execution is already active; wait for completion or interruption recovery.');
+    }
+    // The research adapter is read-only and idempotent with respect to user
+    // accounts and external commitments. An owner may retry an interrupted
+    // research task with a NEW idempotency key; every other category remains
+    // blocked pending explicit reconciliation.
+    if (task.status === 'interrupted' && !canRetryInterruptedTask(task.category, allowedCategories)) {
+      throw new Error('Task execution is interrupted; reconcile the prior operation before retrying.');
     }
 
     // Re-check authorization inside the same per-user transaction/lock that
@@ -415,8 +428,20 @@ export async function completeTaskExecution(
   uid: string,
   email: string,
   executionId: string,
-  result: { deliverableOutput: string; projectedRevenueUsd: number },
+  result: { deliverableOutput: string; artifactPayload: string; projectedRevenueUsd: number; evidence: TaskExecutionEvidence },
 ): Promise<JerryState> {
+  if (typeof result.deliverableOutput !== 'string' || result.deliverableOutput.trim().length === 0 || result.deliverableOutput.length > 100_000) {
+    throw new Error('A bounded non-empty task deliverable is required.');
+  }
+  if (typeof result.artifactPayload !== 'string' || result.artifactPayload.length === 0 || result.artifactPayload.length > 64_000) {
+    throw new Error('A bounded durable research artifact payload is required.');
+  }
+  if (!verifyTaskArtifactPayload(result.artifactPayload, result.evidence.artifactSha256)) {
+    throw new Error('Task completion rejected: persisted artifact bytes do not match the signed artifact digest.');
+  }
+  if (!Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0 || result.projectedRevenueUsd > 1_000_000_000) {
+    throw new Error('Projected revenue must be a finite non-negative amount.');
+  }
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
     const userRows = await tx.insert(users).values({ uid, email })
@@ -426,13 +451,30 @@ export async function completeTaskExecution(
       .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.executionId} = ${executionId}`).limit(1);
     const execution = executionRows[0];
     if (!execution) throw new Error('Task execution record not found.');
+    if (!verifyTaskExecutionEvidence(result.evidence, executionId, uid, execution.taskId, result.deliverableOutput, process.env.JERRY_TASK_EVIDENCE_SECRET, (process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).filter(Boolean))) {
+      throw new Error('Task completion rejected: a valid server-signed adapter evidence receipt is required.');
+    }
+    if (execution.status !== 'running' && execution.status !== 'completed') {
+      throw new Error('Task completion rejected: execution is not in a completable state.');
+    }
     if (execution.status === 'completed') {
+      if (!verifyStoredTaskExecutionResult(
+        execution.resultJson, executionId, uid, execution.taskId,
+        process.env.JERRY_TASK_EVIDENCE_SECRET,
+        (process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).filter(Boolean),
+      )) {
+        throw new Error('Task replay rejected: stored execution evidence failed integrity verification.');
+      }
       const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
       return rows[0]?.stateJson as JerryState;
     }
     const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = rows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
+    const currentTask = current.tasks.find((item) => item.id === execution.taskId);
+    if (!canCompleteTaskExecution(currentTask, result.evidence.adapterId, result.projectedRevenueUsd)) {
+      throw new Error('Task completion rejected: task state, category, adapter identity, or revenue policy does not match this execution.');
+    }
     const now = new Date();
     const next: JerryState = {
       ...current,
@@ -457,6 +499,97 @@ export async function completeTaskExecution(
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return next;
   });
+}
+
+export async function getVerifiedTaskExecutionResult(
+  uid: string,
+  email: string,
+  taskId: string,
+): Promise<{ deliverableOutput: string; artifactPayload: string; projectedRevenueUsd: number; executionId: string } | null> {
+  if (typeof taskId !== 'string' || taskId.length < 1 || taskId.length > 160) return null;
+  const user = await getOrCreateUser(uid, email);
+  const rows = await db.select().from(taskExecutions)
+    .where(and(eq(taskExecutions.userId, user.id), eq(taskExecutions.taskId, taskId), eq(taskExecutions.status, 'completed')))
+    .orderBy(desc(taskExecutions.completedAt))
+    .limit(1);
+  const execution = rows[0];
+  if (!execution) return null;
+  const allowedAdapterIds = (process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+  if (!verifyStoredTaskExecutionResult(
+    execution.resultJson, execution.executionId, uid, taskId,
+    process.env.JERRY_TASK_EVIDENCE_SECRET, allowedAdapterIds,
+  )) {
+    throw new Error('Stored task evidence failed integrity verification.');
+  }
+  return {
+    executionId: execution.executionId,
+    deliverableOutput: execution.resultJson.deliverableOutput,
+    artifactPayload: execution.resultJson.artifactPayload,
+    projectedRevenueUsd: execution.resultJson.projectedRevenueUsd,
+  };
+}
+
+export async function interruptTaskExecution(
+  uid: string,
+  email: string,
+  executionId: string,
+  reason = 'Execution did not complete; manual reconciliation is required before retry.',
+): Promise<{ interrupted: boolean; state: JerryState }> {
+  const safeReason = typeof reason === 'string'
+    ? reason.replace(/[\\r\\n\\t]+/g, ' ').trim().slice(0, 240)
+    : 'Execution did not complete; manual reconciliation is required before retry.';
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
+    const userRows = await tx.insert(users).values({ uid, email })
+      .onConflictDoUpdate({ target: users.uid, set: { email } }).returning();
+    const user = userRows[0];
+    const executionRows = await tx.select().from(taskExecutions)
+      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.executionId} = ${executionId}`).limit(1);
+    const execution = executionRows[0];
+    const workspaceRows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
+    const current = workspaceRows[0]?.stateJson as JerryState | undefined;
+    if (!current) throw new Error('Workspace does not exist.');
+    if (!execution || execution.status !== 'running') return { interrupted: false, state: current };
+    const now = new Date();
+    const checkpoint = `Execution ${executionId} interrupted: ${safeReason || 'manual reconciliation required'}`;
+    const next: JerryState = {
+      ...current,
+      tasks: current.tasks.map((task) => task.id === execution.taskId && task.status === 'running' ? {
+        ...task,
+        status: 'interrupted',
+        lastCheckpoint: checkpoint,
+        updatedAt: now.toISOString(),
+      } : task),
+    };
+    await tx.update(taskExecutions).set({
+      status: 'interrupted',
+      checkpoint,
+      updatedAt: now,
+    }).where(eq(taskExecutions.id, execution.id));
+    await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
+      .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
+    return { interrupted: true, state: next };
+  });
+}
+
+export async function recoverAllStaleTaskExecutions(
+  staleAfterMs = 10 * 60 * 1000,
+  ownerLimit = 20,
+): Promise<{ recoveredCount: number; ownersChecked: number }> {
+  if (!Number.isSafeInteger(ownerLimit) || ownerLimit < 1 || ownerLimit > 100) throw new Error('Recovery owner batch limit is invalid.');
+  const cutoff = new Date(Date.now() - staleAfterMs);
+  const owners = await db.select({ uid: users.uid, email: users.email })
+    .from(users)
+    .innerJoin(taskExecutions, eq(taskExecutions.userId, users.id))
+    .where(and(eq(taskExecutions.status, 'running'), lt(taskExecutions.updatedAt, cutoff)))
+    .groupBy(users.uid, users.email)
+    .limit(ownerLimit);
+  let recoveredCount = 0;
+  for (const owner of owners) {
+    const result = await recoverStaleTaskExecutions(owner.uid, owner.email, staleAfterMs);
+    recoveredCount += result.recoveredCount;
+  }
+  return { recoveredCount, ownersChecked: owners.length };
 }
 
 export async function recoverStaleTaskExecutions(

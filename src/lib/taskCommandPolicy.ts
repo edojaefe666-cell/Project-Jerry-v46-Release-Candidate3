@@ -1,0 +1,97 @@
+import type { AutonomousTask } from './types.ts';
+
+export interface CreateTaskInput {
+  goalId: string;
+  title: string;
+  description: string;
+  category: AutonomousTask['category'];
+  expectedRevenueUsd: number;
+  financialImpactUsd: number;
+  requiresApproval: boolean;
+  idempotencyKey: string;
+}
+
+export type CreateTaskParseResult =
+  | { ok: true; value: CreateTaskInput }
+  | { ok: false; error: string };
+
+const categories = new Set<AutonomousTask['category']>([
+  'research', 'operations', 'financial', 'outreach', 'engineering',
+]);
+
+function boundedText(value: unknown, min: number, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  return normalized.length >= min && normalized.length <= max ? normalized : null;
+}
+
+function nonNegativeMoney(value: unknown): number | null {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1_000_000_000) return null;
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Accepts only a bounded task brief. Execution status, attempts, evidence,
+ * deliverables, realized revenue and background eligibility are server-owned.
+ */
+export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { ok: false, error: 'A task object is required.' };
+  }
+  const input = body as Record<string, unknown>;
+  const goalId = boundedText(input.goalId, 1, 160);
+  const title = boundedText(input.title, 1, 160);
+  const description = boundedText(input.description, 1, 4000);
+  const idempotencyKey = boundedText(input.idempotencyKey, 8, 200);
+  if (!goalId || !title || !description || !idempotencyKey) {
+    return { ok: false, error: 'goalId, title, description and an 8-200 character idempotencyKey are required.' };
+  }
+  if (typeof input.category !== 'string' || !categories.has(input.category as AutonomousTask['category'])) {
+    return { ok: false, error: 'category must be research, operations, financial, outreach or engineering.' };
+  }
+  const expectedRevenueUsd = nonNegativeMoney(input.expectedRevenueUsd);
+  const financialImpactUsd = nonNegativeMoney(input.financialImpactUsd);
+  if (expectedRevenueUsd === null || financialImpactUsd === null) {
+    return { ok: false, error: 'Revenue and financial impact must be finite non-negative amounts.' };
+  }
+  if (input.requiresApproval !== undefined && typeof input.requiresApproval !== 'boolean') {
+    return { ok: false, error: 'requiresApproval must be a boolean when supplied.' };
+  }
+  const requiresApproval =
+    input.requiresApproval === true ||
+    input.category === 'financial' ||
+    expectedRevenueUsd > 0 ||
+    financialImpactUsd > 0;
+  return {
+    ok: true,
+    value: {
+      goalId, title, description,
+      category: input.category as AutonomousTask['category'],
+      expectedRevenueUsd,
+      financialImpactUsd,
+      requiresApproval,
+      idempotencyKey,
+    },
+  };
+}
+
+export function buildQueuedTask(input: CreateTaskInput, id: string, now = new Date()): AutonomousTask {
+  return {
+    id,
+    goalId: input.goalId,
+    title: input.title,
+    description: input.description,
+    category: input.category,
+    status: input.requiresApproval ? 'awaiting_approval' : 'queued',
+    idempotencyKey: input.idempotencyKey,
+    attempts: 0,
+    lastCheckpoint: 'Created through the authenticated task command API; no execution has occurred.',
+    requiresApproval: input.requiresApproval,
+    ...(input.requiresApproval ? { approvalReason: 'Owner approval is required before execution.' } : {}),
+    financialImpactUsd: input.financialImpactUsd,
+    ...(input.expectedRevenueUsd > 0 ? { expectedRevenueUsd: input.expectedRevenueUsd } : {}),
+    backgroundEligible: false,
+    updatedAt: now.toISOString(),
+  };
+}

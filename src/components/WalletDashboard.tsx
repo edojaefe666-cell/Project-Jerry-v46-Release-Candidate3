@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ShieldCheck,
   Send,
@@ -28,6 +28,41 @@ import type {
   WalletTransaction,
 } from '../lib/types';
 
+type FinancialTruthReport = {
+  legacyWalletSatoshis: string;
+  journalWalletSatoshis: string;
+  deltaSatoshis: string;
+  eligibleHistoricalTransactions: number;
+  journaledTransactions: number;
+  unjournaledConfirmedTransactions: string[];
+  unreversedReorgedTransactions: string[];
+  ambiguousReorgGenerationTransactions: string[];
+  duplicateConfirmedGenerations: string[];
+  unmatchedReversalEntries: string[];
+  duplicateReversalTargets: string[];
+  ineligibleJournaledTransactions: string[];
+  outboxUnprocessedEvents: number;
+  orphanOutboxEvents: number;
+  integrityClean: boolean;
+  balanced: boolean;
+};
+
+function isFinancialTruthReport(value: unknown): value is FinancialTruthReport {
+  if (!value || typeof value !== 'object') return false;
+  const report = value as Record<string, unknown>;
+  const stringFields = ['legacyWalletSatoshis', 'journalWalletSatoshis', 'deltaSatoshis'];
+  const countFields = ['eligibleHistoricalTransactions', 'journaledTransactions', 'outboxUnprocessedEvents', 'orphanOutboxEvents'];
+  const listFields = [
+    'unjournaledConfirmedTransactions', 'unreversedReorgedTransactions',
+    'ambiguousReorgGenerationTransactions', 'duplicateConfirmedGenerations',
+    'unmatchedReversalEntries', 'duplicateReversalTargets', 'ineligibleJournaledTransactions',
+  ];
+  return stringFields.every((key) => typeof report[key] === 'string') &&
+    countFields.every((key) => Number.isSafeInteger(report[key]) && (report[key] as number) >= 0) &&
+    listFields.every((key) => Array.isArray(report[key]) && (report[key] as unknown[]).every((item) => typeof item === 'string')) &&
+    typeof report.integrityClean === 'boolean' && typeof report.balanced === 'boolean';
+}
+
 interface WalletDashboardProps {
   assets: WalletAsset[];
   externalWallets: ExternalWalletConnection[];
@@ -37,6 +72,8 @@ interface WalletDashboardProps {
   weeklyProfitMinimumUsd?: number;
   monthlyProfitMinimumUsd?: number;
   profitReserveUsd?: number;
+  realizedRevenue: { allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number; transactionCount: number; excludedCount: number } | null;
+  realizedRevenueStatus: 'loading' | 'ready' | 'unavailable';
   lastWalletSyncAt?: string;
   onSubmitTransaction: (tx: WalletTransaction, approvalId: string) => Promise<string>;
   onResolveTransaction: (txId: string, decision: 'confirmed' | 'rejected') => Promise<void>;
@@ -65,7 +102,9 @@ export function WalletDashboard({
   dailyProfitThresholdUsd,
   weeklyProfitMinimumUsd = 5000,
   monthlyProfitMinimumUsd = 20000,
-  profitReserveUsd = 1450,
+  profitReserveUsd = 0,
+  realizedRevenue,
+  realizedRevenueStatus,
   lastWalletSyncAt,
   onSubmitTransaction,
   onResolveTransaction,
@@ -120,6 +159,89 @@ export function WalletDashboard({
   const [incomeTxHash, setIncomeTxHash] = useState('');
   const [incomeNote, setIncomeNote] = useState('');
   const [verifyingSettlement, setVerifyingSettlement] = useState(false);
+
+
+  const [financialTruth, setFinancialTruth] = useState<FinancialTruthReport | null>(null);
+  const [financialTruthUnavailable, setFinancialTruthUnavailable] = useState(false);
+  const [financialTruthLoading, setFinancialTruthLoading] = useState(false);
+  const financialTruthRequestRef = useRef(0);
+  const financialTruthAbortRef = useRef<AbortController | null>(null);
+  const refreshFinancialTruth = async () => {
+    const requestId = ++financialTruthRequestRef.current;
+    financialTruthAbortRef.current?.abort();
+    const controller = new AbortController();
+    financialTruthAbortRef.current = controller;
+    setFinancialTruthLoading(true);
+    try {
+      const response = await apiFetch('/api/wallet/financial-truth', {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('financial truth unavailable');
+      const payload: unknown = await response.json();
+      if (!isFinancialTruthReport(payload)) throw new Error('financial truth response was incomplete or malformed');
+      if (requestId !== financialTruthRequestRef.current || controller.signal.aborted) return;
+      setFinancialTruth(payload);
+      setFinancialTruthUnavailable(false);
+    } catch {
+      if (requestId === financialTruthRequestRef.current && !controller.signal.aborted) {
+        setFinancialTruth(null);
+        setFinancialTruthUnavailable(true);
+      }
+    } finally {
+      if (requestId === financialTruthRequestRef.current) {
+        financialTruthAbortRef.current = null;
+        setFinancialTruthLoading(false);
+      }
+    }
+  };
+
+  const [journalHealth, setJournalHealth] = useState<{
+    pendingCount: number; processingCount: number; repeatedlyFailingCount: number;
+    oldestPendingAt: string | null; latestError: string | null; latestErrorAt: string | null;
+  } | null>(null);
+  const [journalHealthUnavailable, setJournalHealthUnavailable] = useState(false);
+  const [journalHealthLoading, setJournalHealthLoading] = useState(false);
+  const [journalReviewItems, setJournalReviewItems] = useState<Array<{id:string; attempts:number; status:'pending'|'processing'; createdAt:string; updatedAt:string; availableAt:string; hasError:boolean; acknowledgedAt:string|null}>>([]);
+  const [journalReviewUnavailable, setJournalReviewUnavailable] = useState(false);
+  const [journalReviewBusy, setJournalReviewBusy] = useState<string | null>(null);
+  const refreshJournalHealth = async () => {
+    setJournalHealthLoading(true);
+    try {
+      const response = await apiFetch('/api/wallet/journal-health');
+      if (!response.ok) throw new Error('status unavailable');
+      const data = await response.json();
+      setJournalHealth(data);
+      setJournalHealthUnavailable(false);
+    } catch {
+      setJournalHealthUnavailable(true);
+    } finally {
+      setJournalHealthLoading(false);
+    }
+  };
+  const refreshJournalReviews = async () => {
+    try { const response = await apiFetch('/api/wallet/journal-reviews'); if (!response.ok) throw new Error('unavailable'); const data = await response.json(); setJournalReviewItems(Array.isArray(data.items) ? data.items : []); setJournalReviewUnavailable(false); }
+    catch { setJournalReviewUnavailable(true); }
+  };
+  useEffect(() => {
+    void refreshJournalHealth();
+    void refreshJournalReviews();
+    void refreshFinancialTruth();
+    return () => {
+      financialTruthRequestRef.current += 1;
+      financialTruthAbortRef.current?.abort();
+      financialTruthAbortRef.current = null;
+    };
+  }, []);
+  const acknowledgeJournalReview = async (id: string) => {
+    setJournalReviewBusy(id);
+    try { const response = await apiFetch('/api/wallet/journal-reviews/' + encodeURIComponent(id) + '/acknowledge', { method: 'POST' }); if (!response.ok) throw new Error('acknowledgement failed'); await refreshJournalReviews(); }
+    catch { setJournalReviewUnavailable(true); }
+    finally { setJournalReviewBusy(null); }
+  };
+
 
   const selectedAsset = assets.find((a) => a.id === selectedAssetId) ?? assets[0];
   const bitcoinAsset = assets.find((a) => a.symbol === 'BTC') ?? assets[0];
@@ -350,6 +472,120 @@ export function WalletDashboard({
           </div>
         )}
 
+
+        <section aria-label="Wallet journal processing status" className="rounded-lg border border-slate-200 p-4 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">Financial journal processing</h3>
+            <button type="button" onClick={() => void refreshJournalHealth()} disabled={journalHealthLoading}
+              className="text-xs text-blue-700 underline disabled:opacity-50">
+              {journalHealthLoading ? 'Refreshing…' : 'Refresh status'}
+            </button>
+          </div>
+          {journalHealthUnavailable ? (
+            <p role="alert" className="text-sm text-amber-800">Journal processing status could not be loaded. Do not assume pending entries have been posted.</p>
+          ) : journalHealth ? (
+            <>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-700">
+                <span>Pending: <strong>{journalHealth.pendingCount}</strong></span>
+                <span>Processing: <strong>{journalHealth.processingCount}</strong></span>
+                <span>5+ attempts: <strong>{journalHealth.repeatedlyFailingCount}</strong></span>
+              </div>
+              {journalHealth.repeatedlyFailingCount > 0 ? (
+                <p role="alert" className="text-sm text-rose-800">Some financial journal events have failed repeatedly. They remain queued for retry and require owner review.</p>
+              ) : journalHealth.pendingCount + journalHealth.processingCount > 0 ? (
+                <p role="status" className="text-xs text-amber-800">Journal entries are awaiting processing. Wallet transaction records are not proof that journal posting has completed.</p>
+              ) : (
+                <p role="status" className="text-xs text-emerald-800">No unprocessed wallet journal events are currently reported.</p>
+              )}
+              {journalHealth.oldestPendingAt && <p className="text-xs text-slate-500">Oldest pending event: {journalHealth.oldestPendingAt}</p>}
+              {journalHealth.latestError && <p className="text-xs text-rose-700 break-words">Latest processing error: {journalHealth.latestError}</p>}
+            </>
+          ) : <p className="text-xs text-slate-500">Loading journal status…</p>}
+        </section>
+
+
+        <section aria-label="Financial truth reconciliation" className="rounded-lg border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">Financial truth reconciliation</h3>
+            <button type="button" onClick={() => void refreshFinancialTruth()} disabled={financialTruthLoading}
+              className="text-xs text-blue-700 underline disabled:opacity-50">
+              {financialTruthLoading ? 'Refreshing…' : 'Refresh audit'}
+            </button>
+          </div>
+          {financialTruthUnavailable ? (
+            <p role="alert" className="text-sm text-amber-800">Financial truth audit is unavailable. Do not treat the wallet as reconciled.</p>
+          ) : financialTruth ? (
+            <>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-700">
+                <span>Journal balance: <strong>{financialTruth.balanced ? 'Balanced' : 'Mismatch'}</strong></span>
+                <span>Integrity: <strong>{financialTruth.integrityClean ? 'Clean' : 'Review required'}</strong></span>
+                <span>Journaled: <strong>{financialTruth.journaledTransactions}/{financialTruth.eligibleHistoricalTransactions}</strong></span>
+              </div>
+              {!financialTruth.integrityClean && <p role="alert" className="text-sm text-rose-800">Financial integrity checks found issues. Review the exact categories below; no automatic repair or financial movement is performed by this audit.</p>}
+              {financialTruth.ambiguousReorgGenerationTransactions.length > 0 && (
+                <div className="rounded-md border border-amber-300 p-3 space-y-1">
+                  <p className="text-xs font-semibold text-amber-900">Ambiguous Bitcoin reorganisation generations ({financialTruth.ambiguousReorgGenerationTransactions.length})</p>
+                  <p className="text-xs text-amber-800">The audit cannot safely identify the exact transaction generation to reverse. These are not classified as confirmed missing reversals.</p>
+                  <ul className="list-disc pl-5 text-xs text-slate-700">{financialTruth.ambiguousReorgGenerationTransactions.map((id) => <li key={id} className="break-all">{id}</li>)}</ul>
+                </div>
+              )}
+              {financialTruth.unreversedReorgedTransactions.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-rose-800">Identified reorged transactions missing reversal ({financialTruth.unreversedReorgedTransactions.length})</p>
+                  <ul className="list-disc pl-5 text-xs text-slate-700">{financialTruth.unreversedReorgedTransactions.map((id) => <li key={id} className="break-all">{id}</li>)}</ul>
+                </div>
+              )}
+              {financialTruth.unjournaledConfirmedTransactions.length > 0 && <p className="text-xs text-amber-800">Confirmed but not journaled: {financialTruth.unjournaledConfirmedTransactions.length}</p>}
+              {financialTruth.duplicateConfirmedGenerations.length + financialTruth.unmatchedReversalEntries.length + financialTruth.duplicateReversalTargets.length + financialTruth.ineligibleJournaledTransactions.length + financialTruth.orphanOutboxEvents > 0 && (
+                <p className="text-xs text-amber-800">Additional audit findings — duplicate confirmations: {financialTruth.duplicateConfirmedGenerations.length}; unmatched reversals: {financialTruth.unmatchedReversalEntries.length}; duplicate reversal targets: {financialTruth.duplicateReversalTargets.length}; ineligible journal entries: {financialTruth.ineligibleJournaledTransactions.length}; orphan outbox events: {financialTruth.orphanOutboxEvents}.</p>
+              )}
+              <p className="text-xs text-slate-500">BTC satoshis — legacy: {financialTruth.legacyWalletSatoshis}; journal: {financialTruth.journalWalletSatoshis}; delta: {financialTruth.deltaSatoshis}. Audit is read-only.</p>
+            </>
+          ) : <p className="text-xs text-slate-500">Loading financial truth audit…</p>}
+        </section>
+
+        <section aria-label="Repeatedly failing journal events for owner review" className="rounded-lg border border-amber-300 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold text-slate-900">Owner review queue</h3><button type="button" onClick={() => void refreshJournalReviews()} className="text-xs text-blue-700 underline">Refresh reviews</button></div>
+          <p className="text-xs text-slate-600">Events remain in the normal retry queue. Acknowledging records that you reviewed the alert; it does not change, pause, retry, delete or approve a financial entry.</p>
+          {journalReviewUnavailable ? <p role="alert" className="text-sm text-amber-800">Owner review list unavailable. No review status is assumed.</p> : journalReviewItems.length === 0 ? <p className="text-xs text-slate-600">No events currently meet the repeated-failure review threshold.</p> : journalReviewItems.map((item) => (
+            <div key={item.id} className="rounded-md border border-slate-200 p-3 space-y-2"><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="font-medium">Event reference {item.id}</span><span>{item.attempts} attempts · {item.status}</span></div>
+              <p className="text-xs text-slate-600">Last updated: {new Date(item.updatedAt).toLocaleString()} · {item.hasError ? 'Processing error recorded' : 'No error detail recorded'}</p>
+              {item.acknowledgedAt ? <p className="text-xs text-emerald-800">Reviewed on {new Date(item.acknowledgedAt).toLocaleString()}. Processing continues independently.</p> : <button type="button" disabled={journalReviewBusy === item.id} onClick={() => void acknowledgeJournalReview(item.id)} className="text-xs text-blue-700 underline disabled:opacity-50">{journalReviewBusy === item.id ? 'Saving review…' : 'Acknowledge review'}</button>}
+            </div>))}
+        </section>
+        <div className="rounded-lg border border-slate-200 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">Verified Realized Revenue</h3>
+            <span className="text-xs text-slate-500">Not a forecast · no reserve auto-credit</span>
+          </div>
+          {realizedRevenueStatus === 'loading' ? (
+            <p className="text-sm text-slate-500">Loading verified revenue…</p>
+          ) : realizedRevenueStatus !== 'ready' || !realizedRevenue ? (
+            <p role="status" className="text-sm text-amber-800">Verified revenue unavailable. Realized totals are hidden until the server confirms them.</p>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[
+                  ['Today', realizedRevenue.todayUsd],
+                  ['Last 7 days', realizedRevenue.weekUsd],
+                  ['This month', realizedRevenue.monthUsd],
+                  ['All time', realizedRevenue.allTimeUsd],
+                ].map(([label, value]) => (
+                  <div key={String(label)}>
+                    <p className="text-xs text-slate-500">{label}</p>
+                    <p className="text-lg font-semibold font-mono tabular-nums text-slate-900">
+                      ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">
+                {realizedRevenue.transactionCount} verified settlement(s) · {realizedRevenue.excludedCount} excluded record(s). Figures come from the server's current recorded verification state.
+              </p>
+            </>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-5 border-t border-slate-200">
           <div>
             <p className="text-xs font-medium text-slate-500">Unified Treasury Value</p>
@@ -361,18 +597,18 @@ export function WalletDashboard({
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Invested Capital Holdings</p>
+            <p className="text-xs font-medium text-slate-500">Tracked Wallet Asset Value</p>
             <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
               ${portfolio.investedPrincipalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
-            <p className="text-xs text-slate-500 mt-1">Untouched core investment principal</p>
+            <p className="text-xs text-slate-500 mt-1">Current tracked asset valuation; not a profit or reserve credit</p>
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500">Saved Profit Reserve (Non-Investment)</p>
             <p className="text-2xl font-semibold text-emerald-700 font-mono tabular-nums mt-1">
               ${portfolio.savedProfitReserveUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
-            <p className="text-xs text-slate-500 mt-1">Daily earned profit kept outside investments</p>
+            <p className="text-xs text-slate-500 mt-1">Owner-authorized reserve ledger balance; no automatic credits</p>
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500">External Wallet Valuation</p>
@@ -388,7 +624,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Monthly Minimum
+                Monthly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${monthlyProfitGoal.currentMonthlyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -405,7 +641,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Floor ${monthlyProfitGoal.monthlyMinimumUsd.toLocaleString()}/mo
+                Target ${monthlyProfitGoal.monthlyMinimumUsd.toLocaleString()}/mo · local planning indicator only; not the verified ledger total
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -413,7 +649,7 @@ export function WalletDashboard({
                 }`}
               >
                 {monthlyProfitGoal.achieved
-                  ? 'Monthly Minimum Met'
+                  ? 'Planning threshold reached'
                   : `${monthlyProfitGoal.progressPct}% ($${monthlyProfitGoal.remainingUsd.toLocaleString()} remaining)`}
               </span>
             </div>
@@ -422,7 +658,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Top Priority · Weekly Minimum
+                Weekly Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${weeklyProfitGoal.currentWeeklyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -439,7 +675,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Floor ${weeklyProfitGoal.weeklyMinimumUsd.toLocaleString()}/wk
+                Target ${weeklyProfitGoal.weeklyMinimumUsd.toLocaleString()}/wk · local planning indicator only; not the verified ledger total
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -447,7 +683,7 @@ export function WalletDashboard({
                 }`}
               >
                 {weeklyProfitGoal.achieved
-                  ? 'Weekly Minimum Met'
+                  ? 'Planning threshold reached'
                   : `${weeklyProfitGoal.progressPct}% ($${weeklyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining)`}
               </span>
             </div>
@@ -456,7 +692,7 @@ export function WalletDashboard({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Daily Portfolio Profit Threshold Goal
+                Daily Forecast Planning Indicator
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${dailyProfitGoal.currentDailyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} today
@@ -472,7 +708,7 @@ export function WalletDashboard({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Target ${dailyProfitGoal.dailyThresholdUsd.toLocaleString()}/day
+                Target ${dailyProfitGoal.dailyThresholdUsd.toLocaleString()}/day · planning estimate
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold whitespace-nowrap shrink-0 ${
@@ -480,7 +716,7 @@ export function WalletDashboard({
                 }`}
               >
                 {dailyProfitGoal.achieved
-                  ? 'Daily Threshold Achieved'
+                  ? 'Planning threshold reached'
                   : `${dailyProfitGoal.progressPct}% ($${dailyProfitGoal.remainingUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} remaining)`}
               </span>
             </div>

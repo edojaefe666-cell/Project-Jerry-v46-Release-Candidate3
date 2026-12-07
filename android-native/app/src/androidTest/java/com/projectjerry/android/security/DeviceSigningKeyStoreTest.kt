@@ -100,6 +100,243 @@ class DeviceSigningKeyStoreTest {
         }
     }
 
+    @Test
+    fun signsOnlyCanonicalReadOnlyDeviceSessionCheckAndEmitsServerProofHeader() {
+        val alias = "jerry-test-request-${System.nanoTime()}"
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            store.createOrGetPublicKey()
+            val result = store.signDeviceSessionCheck(
+                "firebase-owner-uid",
+                "registered_device_identifier_123",
+            )
+            val proof = result.getJSONObject("proof")
+            assertEquals("GET", proof.getString("method"))
+            assertEquals("/api/security/device-session-check", proof.getString("path"))
+            assertEquals("firebase-owner-uid", proof.getString("ownerUid"))
+            assertEquals("registered_device_identifier_123", proof.getString("deviceId"))
+            assertEquals(64, proof.getString("bodySha256").length)
+            assertEquals(13, proof.getString("timestamp").length)
+            assertEquals(43, proof.getString("nonce").length)
+
+            val decodedHeader = String(
+                Base64.decode(
+                    result.getString("proofHeader"),
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+                ),
+                Charsets.UTF_8,
+            )
+            assertEquals(proof.toString(), decodedHeader)
+
+            val jwk = result.getJSONObject("publicKey")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(
+                ECPublicKeySpec(ECPoint(x, y), parameters)
+            )
+            val canonical = listOf(
+                "jerry-device-request-v1",
+                proof.getString("ownerUid"),
+                proof.getString("deviceId"),
+                proof.getString("method"),
+                proof.getString("path"),
+                proof.getString("bodySha256"),
+                proof.getString("timestamp"),
+                proof.getString("nonce"),
+            ).joinToString("\n")
+            val signature = Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            assertEquals(64, signature.size)
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+        } finally {
+            store.deleteKey()
+        }
+    }
+
+    @Test
+    fun deviceSessionSigningDoesNotCreateOrReplaceMissingEnrollmentKey() {
+        val alias = "jerry-test-unenrolled-${System.nanoTime()}"
+        val store = DeviceSigningKeyStore(alias)
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            store.signDeviceSessionCheck("firebase-owner-uid", "registered_device_identifier_123")
+        }
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias(alias))
+    }
+
+    @Test
+    fun signedBodyCheckDoesNotCreateMissingEnrollmentKey() {
+        val alias = "jerry-test-unenrolled-body-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            store.signDeviceRequestBodyCheck("firebase-owner-uid", "registered_device_identifier_123")
+        }
+        val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keyStore.containsAlias(alias))
+    }
+
+    @Test
+    fun signsCanonicalDeleteProofForSpecificDeviceRevocation() {
+        val alias = "jerry-test-revoke-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            store.createOrGetPublicKey()
+            val result = store.signDeviceRevocation(
+                "firebase-owner-uid",
+                "registered_device_identifier_123",
+                "123e4567-e89b-42d3-a456-426614174000",
+            )
+            val proof = result.getJSONObject("proof")
+            assertEquals("DELETE", proof.getString("method"))
+            assertEquals(
+                "/api/devices/123e4567-e89b-42d3-a456-426614174000/revoke",
+                proof.getString("path"),
+            )
+            assertEquals("firebase-owner-uid", proof.getString("ownerUid"))
+            assertEquals("registered_device_identifier_123", proof.getString("deviceId"))
+            assertEquals(64, proof.getString("bodySha256").length)
+            assertEquals(43, proof.getString("nonce").length)
+            val jwk = result.getJSONObject("publicKey")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            val canonical = listOf(
+                "jerry-device-request-v1", proof.getString("ownerUid"), proof.getString("deviceId"),
+                proof.getString("method"), proof.getString("path"), proof.getString("bodySha256"),
+                proof.getString("timestamp"), proof.getString("nonce"),
+            ).joinToString("\n")
+            val signature = Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+        } finally {
+            store.deleteKey()
+        }
+    }
+
+    @Test
+    fun signsExactFixedJsonBodyAndReturnsTheSameBytesForTransmission() {
+        val alias = "jerry-test-body-proof-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            store.createOrGetPublicKey()
+            val result = store.signDeviceRequestBodyCheck(
+                "firebase-owner-uid",
+                "registered_device_identifier_123",
+            )
+            val body = result.getString("body")
+            assertEquals("""{"probe":"device-proof-body-v1"}""", body)
+            val bodyBytes = body.toByteArray(Charsets.UTF_8)
+            val proof = Base64.decode(
+                result.getString("proofHeader"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            ).toString(Charsets.UTF_8).let { org.json.JSONObject(it) }
+            assertEquals("POST", proof.getString("method"))
+            assertEquals("/api/security/device-request-body-check", proof.getString("path"))
+            assertEquals(
+                java.security.MessageDigest.getInstance("SHA-256").digest(bodyBytes)
+                    .joinToString("") { "%02x".format(it) },
+                proof.getString("bodySha256"),
+            )
+            val jwk = result.getJSONObject("publicKey")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            val canonical = listOf(
+                "jerry-device-request-v1", proof.getString("ownerUid"), proof.getString("deviceId"),
+                proof.getString("method"), proof.getString("path"), proof.getString("bodySha256"),
+                proof.getString("timestamp"), proof.getString("nonce"),
+            ).joinToString("\n")
+            val signature = Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+        } finally {
+            store.deleteKey()
+        }
+    }
+
+    @Test
+    fun signsOnlyExactOwnerApprovalDecisionAndRejectsArbitraryOperationInputs() {
+        val alias = "jerry-test-approval-decision-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            store.createOrGetPublicKey()
+            val approvalId = "123e4567-e89b-42d3-a456-426614174000"
+            val result = store.signApprovalDecisionRequest(
+                "firebase-owner-uid", "registered_device_identifier_123", approvalId, "approved",
+            )
+            val body = result.getString("body")
+            assertEquals("""{"decision":"approved"}""", body)
+            val proof = Base64.decode(
+                result.getString("proofHeader"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            ).toString(Charsets.UTF_8).let { org.json.JSONObject(it) }
+            assertEquals("POST", proof.getString("method"))
+            assertEquals("/api/security/approvals/$approvalId/decision", proof.getString("path"))
+            assertEquals("firebase-owner-uid", proof.getString("ownerUid"))
+            assertEquals("registered_device_identifier_123", proof.getString("deviceId"))
+            assertEquals(
+                java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) },
+                proof.getString("bodySha256"),
+            )
+            val jwk = result.getJSONObject("publicKey")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            val canonical = listOf(
+                "jerry-device-request-v1", proof.getString("ownerUid"), proof.getString("deviceId"),
+                proof.getString("method"), proof.getString("path"), proof.getString("bodySha256"),
+                proof.getString("timestamp"), proof.getString("nonce"),
+            ).joinToString("\n")
+            val signature = Base64.decode(
+                proof.getString("signature"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                store.signApprovalDecisionRequest(
+                    "firebase-owner-uid", "registered_device_identifier_123", approvalId, "transfer",
+                )
+            }
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                store.signApprovalDecisionRequest(
+                    "firebase-owner-uid", "registered_device_identifier_123", "/api/anything", "approved",
+                )
+            }
+        } finally {
+            store.deleteKey()
+        }
+    }
+
     private fun rawToDer(raw: ByteArray): ByteArray {
         require(raw.size == 64)
         fun integer(part: ByteArray): ByteArray {

@@ -4,10 +4,11 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   type ReactNode,
 } from 'react';
 import {
-  onAuthStateChanged,
+  onIdTokenChanged,
   signInWithPopup,
   signInWithCredential,
   GoogleAuthProvider,
@@ -15,6 +16,8 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
+import { isCurrentAuthTokenResult } from './authTokenPolicy';
+import { nativeStopDispatchKey, shouldDispatchNativeStopDelivery, shouldDispatchPendingNativeStop } from './nativeStopDispatchPolicy';
 
 declare global {
   interface Window {
@@ -48,6 +51,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [idToken, setIdToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [pendingNativeStopReason, setPendingNativeStopReason] = useState<string | null>(null);
+  const [pendingNativeStopRequestId, setPendingNativeStopRequestId] = useState<string | null>(null);
+  const observedAuthUidRef = useRef<string | null>(null);
+  const pendingNativeStopDispatchKeyRef = useRef<string | null>(null);
+  const nativeStopTokenDispatchInFlightRef = useRef(new Set<string>());
+  const nativeStopLastDeliveryAtRef = useRef(new Map<string, number>());
 
   useEffect(() => {
     const handleNativeAuthResult = (event: Event) => {
@@ -78,23 +87,125 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const sendNativeStopSyncToken = useCallback(async (action: 'stop' | 'resume', reason: string, requestId: string) => {
+    let stopDispatchKey: string | null = null;
+    if (action === 'stop') {
+      const ownerUid = auth.currentUser?.uid ?? 'signed-out';
+      const dispatchKey = nativeStopDispatchKey(ownerUid, requestId);
+      stopDispatchKey = dispatchKey;
+      if (nativeStopTokenDispatchInFlightRef.current.has(dispatchKey)) return;
+      const now = Date.now();
+      const lastAttemptAt = nativeStopLastDeliveryAtRef.current.get(dispatchKey) ?? null;
+      if (!shouldDispatchNativeStopDelivery(lastAttemptAt, now)) return;
+      nativeStopLastDeliveryAtRef.current.set(dispatchKey, now);
+      nativeStopTokenDispatchInFlightRef.current.add(dispatchKey);
+    }
+    try {
+      const owner = auth.currentUser;
+      if (!owner) {
+        if (action === 'stop') {
+          setPendingNativeStopReason(reason);
+          setPendingNativeStopRequestId(requestId);
+        }
+        window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
+        return;
+      }
+      try {
+        const idToken = await owner.getIdToken(true);
+        if (auth.currentUser?.uid !== owner.uid) {
+          window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
+          return;
+        }
+        window.JerryNativeAuth?.postMessage(JSON.stringify({
+          type: 'submitEmergencyStopSyncToken', requestId, action, reason, idToken,
+        }));
+      } catch {
+        if (action === 'stop') {
+          setPendingNativeStopReason(reason);
+          setPendingNativeStopRequestId(requestId);
+        }
+        window.JerryNativeAuth?.postMessage(JSON.stringify({ type: 'emergencyStopSyncUnavailable', requestId, action }));
+      }
+    } finally {
+      if (stopDispatchKey) nativeStopTokenDispatchInFlightRef.current.delete(stopDispatchKey);
+    }
+  }, []);
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+    const onStopSyncRequest = (event: Event) => {
+      const detail = (event as CustomEvent<{ reason?: string; requestId?: string }>).detail;
+      const reason = detail?.reason?.trim();
+      const requestId = detail?.requestId?.trim();
+      if (reason && requestId) {
+        const ownerUid = auth.currentUser?.uid ?? 'signed-out';
+        pendingNativeStopDispatchKeyRef.current = nativeStopDispatchKey(ownerUid, requestId);
+        setPendingNativeStopReason(reason);
+        setPendingNativeStopRequestId(requestId);
+        void sendNativeStopSyncToken('stop', reason, requestId);
+      }
+    };
+    const onResumeRequest = (event: Event) => {
+      const requestId = (event as CustomEvent<{ requestId?: string }>).detail?.requestId?.trim();
+      if (requestId) void sendNativeStopSyncToken('resume', 'Owner confirmed native emergency-stop resume', requestId);
+    };
+    const onStopSyncComplete = () => {
+      pendingNativeStopDispatchKeyRef.current = null;
+      setPendingNativeStopReason(null);
+      setPendingNativeStopRequestId(null);
+    };
+    window.addEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
+    window.addEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
+    window.addEventListener('jerry-native-emergency-stop-sync-complete', onStopSyncComplete);
+    // Tell the native host that the STOP/RESUME event listeners are now installed.
+    window.JerryNativeAuth?.postMessage(JSON.stringify({
+      type: 'emergencyStopBridgeReady',
+      requestId: 'bridge-ready-00000001',
+    }));
+    return () => {
+      window.removeEventListener('jerry-native-emergency-stop-sync-request', onStopSyncRequest);
+      window.removeEventListener('jerry-native-emergency-stop-resume-request', onResumeRequest);
+      window.removeEventListener('jerry-native-emergency-stop-sync-complete', onStopSyncComplete);
+    };
+  }, [sendNativeStopSyncToken]);
+  useEffect(() => {
+    let active = true;
+    let observerGeneration = 0;
+    const unsubscribe = onIdTokenChanged(auth, async (nextUser) => {
+      const generation = ++observerGeneration;
+      const nextUid = nextUser?.uid ?? null;
+      if (observedAuthUidRef.current !== nextUid) {
+        observedAuthUidRef.current = nextUid;
+        setIdToken(null);
+      }
       setUser(nextUser);
       if (nextUser) {
         try {
           const token = await nextUser.getIdToken();
-          setIdToken(token);
+          if (isCurrentAuthTokenResult({ active, generation, currentGeneration: observerGeneration, expectedUid: nextUser.uid, currentUid: auth.currentUser?.uid ?? null })) {
+            setIdToken(token);
+          }
         } catch {
-          setIdToken(null);
+          if (isCurrentAuthTokenResult({ active, generation, currentGeneration: observerGeneration, expectedUid: nextUser.uid, currentUid: auth.currentUser?.uid ?? null })) {
+            setIdToken(null);
+          }
         }
-      } else {
+      } else if (isCurrentAuthTokenResult({ active, generation, currentGeneration: observerGeneration, expectedUid: null, currentUid: auth.currentUser?.uid ?? null })) {
         setIdToken(null);
       }
-      setLoading(false);
+      if (active && generation === observerGeneration) setLoading(false);
+      if (active && generation === observerGeneration && nextUser && pendingNativeStopReason && pendingNativeStopRequestId) {
+        if (shouldDispatchPendingNativeStop(pendingNativeStopDispatchKeyRef.current, nextUser.uid, pendingNativeStopRequestId)) {
+          pendingNativeStopDispatchKeyRef.current = nativeStopDispatchKey(nextUser.uid, pendingNativeStopRequestId);
+          void sendNativeStopSyncToken('stop', pendingNativeStopReason, pendingNativeStopRequestId);
+        }
+      }
     });
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      active = false;
+      observerGeneration += 1;
+      unsubscribe();
+    };
+  }, [pendingNativeStopReason, pendingNativeStopRequestId, sendNativeStopSyncToken]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);

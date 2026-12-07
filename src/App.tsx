@@ -19,11 +19,9 @@ import {
   calculateUnifiedPortfolio,
   createAutonomousTask,
   evaluateDailyGrowthProgression,
-  executeLearnedDiscovery,
   executeRevenueTask,
   mergeUniqueDailyDiscoveries,
   pickRotatingDailyWays,
-  recoverInterruptedTasks,
   toggleExecutionStep,
 } from './lib/jerryEngine';
 import { normalizeJerryWalletState, SUPPORTED_CRYPTO_ASSET, SUPPORTED_CRYPTO_NETWORK } from './lib/walletPolicy';
@@ -54,6 +52,7 @@ import type {
   WorkspaceTab,
 } from './lib/types';
 import { OwnerAvatar } from './components/OwnerAvatar';
+import { createLatestRevenueRequestGuard, loadVerifiedRealizedRevenue } from './lib/realizedRevenueClient';
 import { SecurityApprovals } from './components/SecurityApprovals';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
@@ -88,7 +87,13 @@ export default function App() {
   const [backendReady, setBackendReady] = useState<boolean | null>(null);
   const [backendProbeAttempt, setBackendProbeAttempt] = useState(0);
   const [workspaceLoadError, setWorkspaceLoadError] = useState(false);
+  const [realizedRevenue, setRealizedRevenue] = useState<{
+    allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number;
+    transactionCount: number; excludedCount: number;
+  } | null>(null);
+  const [realizedRevenueStatus, setRealizedRevenueStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const autoSummaryTriggeredRef = useRef(false);
+  const realizedRevenueRequestGuardRef = useRef(createLatestRevenueRequestGuard());
 
   useEffect(() => {
     let active = true;
@@ -141,6 +146,28 @@ export default function App() {
       });
     return () => { active = false; };
   }, [idToken, backendReady]);
+
+  useEffect(() => {
+    const isCurrentRequest = realizedRevenueRequestGuardRef.current.begin();
+    setRealizedRevenue(null);
+    if (!idToken || backendReady !== true) {
+      setRealizedRevenueStatus('unavailable');
+      return () => { realizedRevenueRequestGuardRef.current.invalidate(); };
+    }
+    setRealizedRevenueStatus('loading');
+    loadVerifiedRealizedRevenue(apiFetch, idToken).then((verifiedRevenue) => {
+      if (isCurrentRequest()) {
+        setRealizedRevenue(verifiedRevenue);
+        setRealizedRevenueStatus('ready');
+      }
+    }).catch(() => {
+      if (isCurrentRequest()) {
+        setRealizedRevenue(null);
+        setRealizedRevenueStatus('unavailable');
+      }
+    });
+    return () => { realizedRevenueRequestGuardRef.current.invalidate(); };
+  }, [idToken, backendReady, state.transactions, state.approvals]);
 
   useEffect(() => {
     if (!idToken || backendReady !== true) return;
@@ -314,32 +341,15 @@ export default function App() {
     }
   };
 
-  const handleApproveTaskFromOverview = (taskId: string) => {
-    commitState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: 'running',
-              lastCheckpoint: 'Explicitly authorized by owner; executing under idempotency lock.',
-              updatedAt: new Date().toISOString(),
-            }
-          : t
-      ),
-      memories: [
-        {
-          id: `mem-${Date.now()}`,
-          category: 'decision',
-          title: 'Authorized Financial Task Gate',
-          content: `Owner authorized task ${taskId} after reviewing financial commitment.`,
-          outcome: 'success',
-          tags: ['approval', 'governance'],
-          createdAt: new Date().toISOString(),
-        },
-        ...prev.memories,
-      ],
-    }));
+  const handleApproveTaskFromOverview = async (taskId: string) => {
+    // Overview approval must use the same authenticated owner-decision route
+    // as the task queue; never fabricate an approved/running state locally.
+    try {
+      await handleUpdateTaskStatus(taskId, 'running');
+    } catch {
+      // Keep the server-authoritative state unchanged on failure.
+      setActiveTab('tasks');
+    }
   };
 
   const handleAppendMessages = (newMessages: ChatMessage[]) => {
@@ -389,7 +399,7 @@ export default function App() {
     }));
   };
 
-  const handleCreateTask = (input: {
+  const handleCreateTask = async (input: {
     goalId: string;
     title: string;
     description: string;
@@ -397,7 +407,7 @@ export default function App() {
     financialImpactUsd: number;
     expectedRevenueUsd?: number;
     backgroundEligible: boolean;
-  }) => {
+  }): Promise<{ ok: boolean; error?: string }> => {
     const result = createAutonomousTask(state.tasks, {
       ...input,
       autonomyThresholdUsd: state.owner.autonomyThresholdUsd,
@@ -408,112 +418,184 @@ export default function App() {
         error: 'Duplicate active task prevented by Jerry Task Engine idempotency guard.',
       };
     }
-    const created: AutonomousTask = {
+    const clientTask = {
       ...result.task,
       expectedRevenueUsd: input.expectedRevenueUsd ?? 0,
     };
-    commitState((prev) => ({
-      ...prev,
-      tasks: [created, ...prev.tasks],
-    }));
-    return { ok: true };
-  };
-
-  const handleExecuteTaskForIncome = async (taskId: string, expectedRevenueUsd: number, approvalId?: string) => {
-    const target = state.tasks.find((t) => t.id === taskId);
-    if (!target) return 'Task not found.';
+    const stableKey = `jerry-ui-task-${clientTask.idempotencyKey}`;
     try {
-      const res = await apiFetch('/api/jerry/execute-task', {
+      const response = await apiFetch('/api/jerry/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: target.title, description: target.description, category: target.category, expectedRevenueUsd, ...(approvalId ? { approvalId } : {}) }),
+        body: JSON.stringify({
+          goalId: clientTask.goalId,
+          title: clientTask.title,
+          description: clientTask.description,
+          category: clientTask.category,
+          financialImpactUsd: clientTask.financialImpactUsd,
+          expectedRevenueUsd: clientTask.expectedRevenueUsd ?? 0,
+          requiresApproval: clientTask.requiresApproval,
+          idempotencyKey: stableKey,
+        }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) return typeof data?.error === 'string' ? data.error : `Task execution was blocked (${res.status}).`;
-      const projectedRevenueUsd = typeof data.revenueGeneratedUsd === 'number' ? data.revenueGeneratedUsd : expectedRevenueUsd;
-      const output = data.deliverableOutput || `Executed "${target.title}". Any revenue amount remains projected until settlement is independently verified.`;
-      const { updatedTask } = executeRevenueTask(target, projectedRevenueUsd, output);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload?.task?.id) {
+        return {
+          ok: false,
+          error: typeof payload?.error === 'string' ? payload.error : `Server task admission failed (${response.status}).`,
+        };
+      }
+      const serverTask = payload.task as AutonomousTask;
       commitState((prev) => ({
         ...prev,
-        tasks: prev.tasks.map((t) => t.id === taskId ? updatedTask : t),
-        memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Completed Task: ${target.title}`, content: `${output} Projected revenue: $${projectedRevenueUsd.toLocaleString()} USD. No wallet settlement was created by this execution path.`, outcome: 'success', tags: ['task-execution', 'projected-revenue'], createdAt: new Date().toISOString() }, ...prev.memories],
+        tasks: [serverTask, ...prev.tasks.filter((task) => task.id !== clientTask.id && task.id !== serverTask.id)],
+        approvals: payload.approval
+          ? [payload.approval, ...(prev.approvals ?? []).filter((item) => item.id !== payload.approval.id)]
+          : prev.approvals,
       }));
-      return output;
+      return { ok: true };
     } catch {
-      return 'Task execution is unavailable right now; no local financial or completion fallback was applied.';
+      return { ok: false, error: 'Task could not be saved to the authenticated server workspace. It was not added locally.' };
     }
   };
 
-  const handleExecuteLearnedDiscovery = async (discoveryId: string): Promise<string> => {
-    const target = (state.dailyDiscoveries ?? []).find((d) => d.id === discoveryId);
-    if (!target) return 'Discovery method not found.';
-    const { updatedDiscovery, earnedUsd } = executeLearnedDiscovery(target);
-    const nowIso = new Date().toISOString();
-    commitState((prev) => ({
-      ...prev,
-      dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => d.id === discoveryId ? updatedDiscovery : d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed Learned Way: ${target.title}`, content: `${target.whyEasierAndFaster} Shortcut executed: ${target.executionShortcut} Estimated daily profit potential: +$${earnedUsd.toLocaleString()} USD. No wallet settlement was recorded.`, outcome: 'success', tags: ['new-way-execution', 'estimated-profit', 'daily-learning'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `Executed "${target.title}" (estimated +$${earnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
-  };
-
-  const handleExecuteDifferentDailyMix = async (): Promise<string> => {
-    const nowIso = new Date().toISOString();
-    const todayIso = nowIso.slice(0, 10);
-    const currentDiscoveries = state.dailyDiscoveries ?? [];
-    const growth = evaluateDailyGrowthProgression(
-      state.transactions,
-      state.dailyProfitHistory ?? [],
-      state.owner.dailyProfitThresholdUsd,
-      nowIso
-    );
-    const dynamicMixTargetUsd = Math.max(
-      state.owner.dailyProfitThresholdUsd,
-      growth.targetToBeatPreviousDayUsd
-    );
-    const chosen = pickRotatingDailyWays(
-      currentDiscoveries,
-      dynamicMixTargetUsd,
-      todayIso
-    );
-
-    if (chosen.length === 0) {
-      return 'No learned ways available yet. Run "Discover New Ways Today" first.';
+  const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, approvalId?: string) => {
+    let target = state.tasks.find((task) => task.id === taskId);
+    let currentApprovals = state.approvals ?? [];
+    if (!target) return 'Task not found.';
+    // A failed attempt increments the durable server counter before the UI
+    // receives its error response. Refresh owner state before deriving the
+    // next idempotency key so a retry cannot replay the prior interrupted ID.
+    if (/^task-[a-f0-9]{32}$/.test(target.id)) {
+      try {
+        const stateResponse = await apiFetch('/api/state');
+        const latestState = await stateResponse.json().catch(() => ({}));
+        if (!stateResponse.ok || !Array.isArray(latestState?.tasks)) {
+          return 'The latest server task state could not be refreshed. No retry was dispatched.';
+        }
+        const latestTask = latestState.tasks.find((task: AutonomousTask) => task.id === taskId);
+        if (!latestTask) return 'The task no longer exists in the authenticated server workspace.';
+        target = latestTask;
+        currentApprovals = Array.isArray(latestState.approvals) ? latestState.approvals : currentApprovals;
+        commitState((prev) => ({
+          ...prev,
+          tasks: latestState.tasks,
+          approvals: currentApprovals,
+        }));
+      } catch {
+        return 'The latest server task state could not be refreshed. No retry was dispatched.';
+      }
     }
+    if (target.category !== 'research') {
+      return 'This execution adapter currently supports read-only research tasks only. No task was dispatched.';
+    }
+    const approvedTaskAuthorization = currentApprovals.find((approval) =>
+      approval.kind === 'autonomous_task' && approval.subjectId === target!.id && approval.decision === 'approved'
+    );
+    const authorizationId = approvalId?.trim() || approvedTaskAuthorization?.id;
+    if (target.requiresApproval && !authorizationId) {
+      return 'This task requires owner approval. Approve its pending request in the Approval Center before execution.';
+    }
+    try {
+      let serverTask = target;
+      if (!/^task-[a-f0-9]{32}$/.test(target.id)) {
+        const stableKey = target.idempotencyKey.startsWith('jerry-ui-task-')
+          ? target.idempotencyKey
+          : `jerry-ui-task-${target.idempotencyKey}`;
+        const createResponse = await apiFetch('/api/jerry/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            goalId: target.goalId,
+            title: target.title,
+            description: target.description,
+            category: target.category,
+            expectedRevenueUsd: target.expectedRevenueUsd ?? 0,
+            financialImpactUsd: target.financialImpactUsd,
+            requiresApproval: target.requiresApproval,
+            idempotencyKey: stableKey,
+          }),
+        });
+        const created = await createResponse.json().catch(() => ({}));
+        if (!createResponse.ok || !created?.task?.id) {
+          return typeof created?.error === 'string' ? created.error : `Server task admission failed (${createResponse.status}).`;
+        }
+        serverTask = created.task as AutonomousTask;
+        commitState((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((task) => task.id === taskId ? serverTask : task),
+        }));
+      }
 
-    const results = chosen.map((item) => executeLearnedDiscovery(item, nowIso));
-    const totalEarnedUsd = results.reduce((sum, r) => sum + r.earnedUsd, 0);
-    const updatedMap = new Map(results.map((r) => [r.updatedDiscovery.id, r.updatedDiscovery]));
-    const combinedTodayUsd = Math.round((growth.todayProfitUsd + totalEarnedUsd) * 100) / 100;
-    const beatByUsd = Math.round((combinedTodayUsd - growth.previousDayProfitUsd) * 100) / 100;
+      const executionKey = `jerry-ui-exec-${serverTask.id}-${Math.max(1, (serverTask.attempts ?? 0) + 1)}`;
+      const executeResponse = await apiFetch('/api/jerry/execute-task', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          taskId: serverTask.id,
+          idempotencyKey: executionKey,
+          ...(authorizationId ? { approvalId: authorizationId } : {}),
+        }),
+      });
+      const execution = await executeResponse.json().catch(() => ({}));
+      if (!executeResponse.ok || execution?.status !== 'completed') {
+        return typeof execution?.error === 'string'
+          ? execution.error
+          : `Task execution was not confirmed (${executeResponse.status}).`;
+      }
 
-    commitState((prev) => ({
-      ...prev,
-      lastDailyProfitRunDate: todayIso,
-      dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => updatedMap.get(d.id) ?? d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+$${totalEarnedUsd.toLocaleString()} estimated)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +$${totalEarnedUsd.toLocaleString()} USD (${beatByUsd >= 0 ? `+$${beatByUsd.toLocaleString()} above previous-day benchmark` : 'progressing toward daily growth target'}). No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `Executed ${chosen.length} learned ways (estimated +$${totalEarnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
-  };
+      const verifiedResponse = await apiFetch(`/api/jerry/tasks/${encodeURIComponent(serverTask.id)}/result`);
+      const verified = await verifiedResponse.json().catch(() => ({}));
+      if (!verifiedResponse.ok || verified?.verification?.status !== 'integrity_verified' ||
+          typeof verified.deliverableOutput !== 'string') {
+        return 'Execution finished, but stored evidence could not be independently verified. The task is not marked complete in this interface.';
+      }
 
-  const handleQueueDiscoveryTask = (discovery: DailyMoneyDiscovery): { ok: boolean; error?: string } => {
-    const res = handleCreateTask({
-      goalId: state.goals[0]?.id ?? 'goal-daily-1k-profit',
-      title: `Execute Learned Way: ${discovery.title}`,
-      description: `${discovery.whyEasierAndFaster} Shortcut: ${discovery.executionShortcut}`,
-      category: 'operations',
-      financialImpactUsd: discovery.startupCapitalUsd,
-      expectedRevenueUsd: discovery.estimatedDailyProfitUsd,
-      backgroundEligible: true,
-    });
-    if (res.ok) {
+      const { updatedTask } = executeRevenueTask(serverTask, 0, verified.deliverableOutput);
       commitState((prev) => ({
         ...prev,
-        dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) =>
-          d.id === discovery.id ? { ...d, status: 'adopted_into_daily_routine' } : d
-        ),
+        tasks: prev.tasks.map((task) => task.id === taskId || task.id === serverTask.id ? updatedTask : task),
+        memories: [{
+          id: `mem-${Date.now()}`,
+          category: 'workflow',
+          title: `Research Task Verified: ${serverTask.title}`,
+          content: `Stored task artifact and server-signed receipt passed integrity verification. No revenue was generated or settled by this read-only research task.`,
+          outcome: 'success',
+          tags: ['task-execution', 'research', 'evidence-integrity'],
+          createdAt: new Date().toISOString(),
+        }, ...prev.memories],
       }));
+      return `Research completed and stored evidence integrity-verified. Execution: ${verified.executionId}. No revenue or financial settlement was created.`;
+    } catch {
+      return 'Task execution or evidence verification is unavailable. No local financial or completion fallback was applied.';
     }
+  };
+
+  const handleFetchVerifiedTaskResult = async (taskId: string) => {
+    const response = await apiFetch(`/api/jerry/tasks/${encodeURIComponent(taskId)}/result`);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.verification?.status !== 'integrity_verified') {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'Stored evidence could not be verified.');
+    }
+    return payload as {
+      executionId: string;
+      deliverableOutput: string;
+      artifactPayload: string;
+      projectedRevenueUsd: number;
+      verification: { status: string; scope: string; limitation: string };
+    };
+  };
+
+  const handleQueueDiscoveryTask = async (discovery: DailyMoneyDiscovery): Promise<{ ok: boolean; error?: string }> => {
+    const res = await handleCreateTask({
+      goalId: state.goals[0]?.id ?? 'goal-daily-1k-profit',
+      title: `Review Opportunity: ${discovery.title}`,
+      description: `Advisory opportunity for owner review. ${discovery.whyEasierAndFaster} Proposed approach: ${discovery.executionShortcut} No external action or spending is authorized by queuing this task.`,
+      category: 'research',
+      financialImpactUsd: 0,
+      expectedRevenueUsd: 0,
+      backgroundEligible: false,
+    });
     return res;
   };
 
@@ -679,47 +761,54 @@ export default function App() {
     }));
   };
 
-  const handleRecoverInterrupted = () => {
-    const { updatedTasks, recoveredCount } = recoverInterruptedTasks(state.tasks);
-    if (recoveredCount > 0) {
-      commitState((prev) => ({
-        ...prev,
-        tasks: updatedTasks,
-        memories: [
-          {
-            id: `mem-${Date.now()}`,
-            category: 'workflow',
-            title: `Recovered ${recoveredCount} Interrupted Background Task(s)`,
-            content: 'Resumed from idempotent checkpoints without duplicate side effects.',
-            outcome: 'success',
-            tags: ['recovery', 'tasks'],
-            createdAt: new Date().toISOString(),
-          },
-          ...prev.memories,
-        ],
-      }));
+  const handleRecoverInterrupted = async (): Promise<number> => {
+    const response = await apiFetch('/api/jerry/tasks/recover', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(payload?.tasks) || !Number.isSafeInteger(payload?.recoveredCount)) {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'Server task reconciliation was not confirmed.');
     }
-    return recoveredCount;
+    commitState((prev) => ({ ...prev, tasks: payload.tasks }));
+    return payload.recoveredCount;
   };
 
-  const handleUpdateTaskStatus = (
+  const handleUpdateTaskStatus = async (
     taskId: string,
     status: TaskExecutionStatus,
-    checkpoint?: string
-  ) => {
+    _checkpoint?: string
+  ): Promise<void> => {
+    const target = state.tasks.find((task) => task.id === taskId);
+    if (!target || target.status !== 'awaiting_approval' || (status !== 'running' && status !== 'rejected')) {
+      throw new Error('Only a pending owner approval decision can change task status through this control.');
+    }
+    const pendingApproval = (state.approvals ?? []).find((approval) =>
+      approval.kind === 'autonomous_task' &&
+      approval.subjectId === taskId &&
+      approval.decision === 'pending'
+    );
+    if (!pendingApproval) {
+      throw new Error('No pending server-side owner approval exists for this task.');
+    }
+    const decision = status === 'running' ? 'approved' : 'rejected';
+    const response = await apiFetch(`/api/approvals/${encodeURIComponent(pendingApproval.id)}/decision`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': `jerry-task-approval-${pendingApproval.id}-${decision}`,
+      },
+      body: JSON.stringify({ decision }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload?.approval) {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'The server did not confirm the task approval decision.');
+    }
+    const authoritativeTask = (payload.state?.tasks ?? []).find((task: AutonomousTask) => task.id === taskId);
+    if (!authoritativeTask) {
+      throw new Error('Approval was recorded, but the server did not return the updated task state. Refresh before proceeding.');
+    }
     commitState((prev) => ({
       ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status,
-              attempts: status === 'running' ? t.attempts + 1 : t.attempts,
-              lastCheckpoint: checkpoint ?? t.lastCheckpoint,
-              updatedAt: new Date().toISOString(),
-            }
-          : t
-      ),
+      tasks: prev.tasks.map((task) => task.id === taskId ? authoritativeTask : task),
+      approvals: prev.approvals?.map((approval) => approval.id === pendingApproval.id ? payload.approval : approval) ?? [],
     }));
   };
 
@@ -831,31 +920,9 @@ export default function App() {
   };
 
   const handleRunDailyProfitAutopilot = async (): Promise<string> => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    if (state.lastDailyProfitRunDate === todayIso) {
-      return `Today's daily profit execution plan (${todayIso}) has already been generated.`;
-    }
-    const dailyRevenueUsd = 1125;
-    const response = await apiFetch('/api/jerry/execute-task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: 'Daily Profit Deliverable Bundle',
-        description: 'Prepare the daily B2B, freight audit, workflow monitoring, and API settlement deliverables. Track projected revenue only; do not create financial settlement truth.',
-        category: 'operations',
-        expectedRevenueUsd: 0,
-      }),
-    });
-    const data = (await response.json()) as { deliverableOutput?: string; error?: string };
-    if (!response.ok) throw new Error(data.error || 'Daily profit execution plan could not be generated.');
-    const nowIso = new Date().toISOString();
-    commitState((prev) => ({
-      ...prev,
-      lastDailyProfitRunDate: todayIso,
-      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: dailyRevenueUsd, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Completed ${todayIso}: generated projected $${dailyRevenueUsd.toLocaleString()} opportunity plan; settlement requires separate verified Bitcoin receipt.`, updatedAt: nowIso } : t),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected opportunity: $${dailyRevenueUsd.toLocaleString()}. No wallet or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
-    }));
-    return `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected $${dailyRevenueUsd.toLocaleString()} opportunity; no financial settlement was recorded.`;
+    // No operations, settlement, or revenue adapter is enabled yet.
+    // Do not fabricate a completed task, projected revenue, or daily-run marker.
+    return 'Daily profit execution is not enabled yet. The current server adapter supports read-only research only; no operations task was dispatched, no task was marked complete, and no revenue or settlement was recorded. Use Daily Opportunity Discovery for advisory research until an owner-approved operations adapter is implemented.';
   };
 
   const handleDiscoverDailyWays = async (focusHint = ''): Promise<string> => {
@@ -1244,13 +1311,14 @@ export default function App() {
               {activeTab === 'overview' && (
                 <OverviewHub
                   state={state}
+                  realizedRevenue={realizedRevenue}
+                  realizedRevenueStatus={realizedRevenueStatus}
                   onNavigate={setActiveTab}
                   onSelectCycleStage={handleSelectCycleStage}
                   onRespondDiscussion={handleRespondDiscussion}
                   onApproveTask={handleApproveTaskFromOverview}
                   onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
                   onDiscoverDailyWays={handleDiscoverDailyWays}
-                  onExecuteDifferentDailyMix={handleExecuteDifferentDailyMix}
                   onCompileDailySummary={handleCompileDailySummary}
                   onMarkSummaryRead={handleMarkSummaryRead}
                 />
@@ -1286,6 +1354,7 @@ export default function App() {
                   onRecoverInterrupted={handleRecoverInterrupted}
                   onUpdateTaskStatus={handleUpdateTaskStatus}
                   onExecuteTaskForIncome={handleExecuteTaskForIncome}
+                  onFetchVerifiedTaskResult={handleFetchVerifiedTaskResult}
                   onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
                 />
               )}
@@ -1360,6 +1429,8 @@ export default function App() {
                   weeklyProfitMinimumUsd={state.owner.weeklyProfitMinimumUsd}
                   monthlyProfitMinimumUsd={state.owner.monthlyProfitMinimumUsd}
                   profitReserveUsd={state.profitReserveUsd ?? 0}
+                  realizedRevenue={realizedRevenue}
+                  realizedRevenueStatus={realizedRevenueStatus}
                   lastWalletSyncAt={state.lastWalletSyncAt}
                   onSubmitTransaction={handleSubmitTransaction}
                   onResolveTransaction={handleResolveTransaction}
@@ -1415,7 +1486,6 @@ export default function App() {
                   dailyProfitHistory={state.dailyProfitHistory ?? []}
                   dailyProfitThresholdUsd={state.owner.dailyProfitThresholdUsd}
                   onDiscoverDailyWays={handleDiscoverDailyWays}
-                  onExecuteLearnedDiscovery={handleExecuteLearnedDiscovery}
                   onExecuteDifferentDailyMix={handleExecuteDifferentDailyMix}
                   onQueueDiscoveryTask={handleQueueDiscoveryTask}
                   onLearnHumanInsight={handleLearnHumanInsight}

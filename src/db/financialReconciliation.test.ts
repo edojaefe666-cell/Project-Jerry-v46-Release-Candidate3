@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditWalletJournalEntries, parseWalletJournalEntryKey } from './financialReconciliation.ts';
+import { auditReorgedWalletTransactionGenerations, auditWalletJournalEntries, parseWalletJournalEntryKey } from './financialReconciliation.ts';
 
 test('parses legacy confirmed wallet journal keys', () => {
   assert.deepEqual(parseWalletJournalEntryKey('wallet-tx:tx-123:confirmed'), {
@@ -145,4 +145,59 @@ test('journal audit flags multiple posted reversals targeting the same confirmat
   assert.deepEqual(audit.unmatchedReversalEntries, []);
   assert.deepEqual(audit.duplicateReversalTargets, ['80']);
   assert.deepEqual([...audit.reversedOriginalEntryIds], ['80']);
+});
+
+test('reconciliation distinguishes an identified missing reversal from an ambiguous generation', () => {
+  const rows = [
+    { id: '100', idempotency_key: `wallet-tx:tx-gen:confirmed:cycle-0:block-${'a'.repeat(64)}`, reversal_of: null, status: 'posted' },
+    { id: '101', idempotency_key: `wallet-tx:tx-gen:reorg-reversal:cycle-0:block-${'a'.repeat(64)}`, reversal_of: '100', status: 'posted' },
+    { id: '102', idempotency_key: `wallet-tx:tx-gen:confirmed:cycle-1:block-${'b'.repeat(64)}`, reversal_of: null, status: 'posted' },
+    { id: '103', idempotency_key: `wallet-tx:tx-ambiguous:confirmed:cycle-0:block-${'c'.repeat(64)}`, reversal_of: null, status: 'posted' },
+  ];
+  const audit = auditWalletJournalEntries(rows);
+  const result = auditReorgedWalletTransactionGenerations([
+    { txRef: 'tx-gen', journalCycleText: '1', verifiedBlockHash: 'b'.repeat(64), verifiedBlockHeight: 900001 },
+    { txRef: 'tx-ambiguous', journalCycleText: '2', verifiedBlockHash: 'd'.repeat(64), verifiedBlockHeight: 900002 },
+    { txRef: 'tx-no-journal', journalCycleText: '0', verifiedBlockHash: null, verifiedBlockHeight: null },
+  ], rows, audit);
+  assert.deepEqual(result.missingReversalTransactions, ['tx-gen'],
+    'An exact current-generation posting without a reversal is a missing reversal.');
+  assert.deepEqual(result.ambiguousGenerationTransactions, ['tx-ambiguous'],
+    'An older posting without an exact current-generation match is ambiguous, not a missing reversal.');
+});
+
+test('reconciliation marks malformed generation metadata ambiguous when journal evidence exists', () => {
+  const rows = [
+    { id: '110', idempotency_key: `wallet-tx:tx-invalid:confirmed:cycle-0:block-${'e'.repeat(64)}`, reversal_of: null, status: 'posted' },
+  ];
+  const result = auditReorgedWalletTransactionGenerations([
+    { txRef: 'tx-invalid', journalCycleText: 'not-a-cycle', verifiedBlockHash: 'e'.repeat(64) },
+  ], rows, auditWalletJournalEntries(rows));
+  assert.deepEqual(result.missingReversalTransactions, []);
+  assert.deepEqual(result.ambiguousGenerationTransactions, ['tx-invalid']);
+});
+
+test('legacy reorg metadata resolves only to the exact legacy confirmation key', () => {
+  const rows = [
+    { id: '120', idempotency_key: 'wallet-tx:tx-legacy-a:confirmed', reversal_of: null, status: 'posted' },
+    { id: '121', idempotency_key: 'wallet-tx:tx-legacy-b:confirmed:cycle-1:block-f', reversal_of: null, status: 'posted' },
+  ];
+  const result = auditReorgedWalletTransactionGenerations([
+    { txRef: 'tx-legacy-a' },
+    { txRef: 'tx-legacy-b' },
+  ], rows, auditWalletJournalEntries(rows));
+  assert.deepEqual(result.missingReversalTransactions, ['tx-legacy-a']);
+  assert.deepEqual(result.ambiguousGenerationTransactions, ['tx-legacy-b']);
+});
+
+test('reconciliation classifies a mis-keyed reversal as ambiguous rather than missing', () => {
+  const rows = [
+    { id: '130', idempotency_key: `wallet-tx:tx-miskey:confirmed:cycle-1:block-${'1'.repeat(64)}`, reversal_of: null, status: 'posted' },
+    { id: '131', idempotency_key: `wallet-tx:tx-miskey:reorg-reversal:cycle-2:block-${'2'.repeat(64)}`, reversal_of: '130', status: 'posted' },
+  ];
+  const result = auditReorgedWalletTransactionGenerations([
+    { txRef: 'tx-miskey', journalCycleText: '1', verifiedBlockHash: '1'.repeat(64), verifiedBlockHeight: 900010 },
+  ], rows, auditWalletJournalEntries(rows));
+  assert.deepEqual(result.missingReversalTransactions, []);
+  assert.deepEqual(result.ambiguousGenerationTransactions, ['tx-miskey']);
 });
