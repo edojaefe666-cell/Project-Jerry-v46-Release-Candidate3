@@ -25,7 +25,8 @@ function decodeEntities(value: string): string {
 
 function attribute(tag: string, name: string): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = tag.match(new RegExp('(?:^|\\s)' + escaped + '\\s*=\\s*(?:"([^"]*)"|\\'([^\\']*)\\'|([^\\s>]+))', 'i'));
+  const pattern = String.raw`(?:^|\\s)${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`;
+  const match = tag.match(new RegExp(pattern, 'i'));
   return match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? '').trim() || null : null;
 }
 
