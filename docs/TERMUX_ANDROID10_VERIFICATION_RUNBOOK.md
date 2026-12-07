@@ -127,3 +127,10 @@ When a successful workflow produces a `jerry-android-candidates-<commit>` artifa
 The PostgreSQL nonce/approval integration suite requires a disposable non-production PostgreSQL database and explicit test-only environment settings. Do not point it at a production database. No credentials are included in this runbook.
 
 Android Keystore instrumentation requires an Android Gradle project, SDK/build tools, and an instrumentation-capable device/emulator workflow. The Termux web/source checks above do not replace that gate. Do not claim the native approval signing flow is verified until the instrumentation test and an Android 10 device test actually pass.
+
+
+## 11. Interpret CI APK candidates safely
+
+The Android workflow deliberately defaults `JERRY_BACKEND_ORIGIN` to `https://jerry-backend.invalid` when the repository variable is absent. The Gradle build embeds that value in `BuildConfig.BACKEND_ORIGIN`. Therefore, a candidate produced without an explicitly configured backend origin is a **disconnected diagnostic APK**: it can be used to inspect installation, launch, bundled UI rendering and local native STOP/LOCKED behavior, but backend STOP synchronization, approval APIs, task execution and other server-backed features cannot work. Do not interpret a successful local UI smoke test as cloud integration.
+
+Do not add a production backend origin or signing secrets merely to make a diagnostic APK appear connected. A connected release requires a separate owner-approved configuration and review. For the first physical Android 10 smoke test, prefer a debug candidate built with the safe non-routable default and do not enter production credentials. Verify the checksum from the same successful workflow artifact before installation.
