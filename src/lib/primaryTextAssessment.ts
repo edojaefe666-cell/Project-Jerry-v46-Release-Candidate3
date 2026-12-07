@@ -96,9 +96,12 @@ export type ClaimTextAssessment = {
 };
 
 function tokens(value: string): Set<string> {
-  return new Set((value.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((term) => ![
-    'the','and','for','with','from','that','this','are','was','were','has','have','into','about'
-  ].includes(term));
+  const stopWords = new Set([
+    'the', 'and', 'for', 'with', 'from', 'that', 'this', 'are', 'was', 'were',
+    'has', 'have', 'into', 'about',
+  ]);
+  const matches = value.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+  return new Set(matches.filter((term) => !stopWords.has(term)));
 }
 
 /** Lexical comparison only; never asserts entailment, truth, or factual verification. */
