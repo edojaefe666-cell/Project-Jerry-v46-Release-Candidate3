@@ -117,3 +117,16 @@ Until these gates pass, existing Firebase-authenticated business routes remain a
 - Test is gated by `JERRY_FIREBASE_AUTH_EMULATOR_TEST=1`, requires `NODE_ENV=test`, and restricts `FIREBASE_AUTH_EMULATOR_HOST` to localhost/loopback. It creates random disposable identities and attempts cleanup through the emulator REST API. It does not contact a production Firebase project or require a service-account secret.
 - Registered the test in the normal test script; it skips unless explicitly enabled. The existing fast auth-core unit tests and PostgreSQL test harness remain separate.
 - This test has NOT been executed because no Firebase Auth Emulator was started in this environment. It does not establish production Firebase token/revocation behavior until it passes against the emulator; no production credentials are used.
+
+### Milestone 174 — reproducible local Firebase Auth Emulator setup
+
+- Added a minimal `firebase.json` that configures only the Auth Emulator on `127.0.0.1:9099` and disables the emulator UI. It does not configure Hosting, Functions, Firestore, Storage or production deployment targets.
+- Added `test:firebase:emulator` as a dedicated package command for the opt-in Firebase bearer-token HTTP test.
+- Hardened `src/lib/firebase-admin.ts`: the Firebase Admin project ID can be overridden only when BOTH `NODE_ENV=test` and `JERRY_FIREBASE_AUTH_EMULATOR_TEST=1`, and only with a loopback emulator host plus explicit `JERRY_FIREBASE_TEST_PROJECT_ID`. Otherwise the existing repository Firebase app config remains authoritative. This prevents test project selection from silently changing production Firebase configuration.
+- Reproducible local procedure (two Termux/Linux shells or two desktop terminals):
+  1. Install project dependencies using the repository's frozen lockfile workflow.
+  2. Terminal A: `npx --yes firebase-tools emulators:start --only auth --project demo-jerry-auth --config firebase.json`.
+  3. Terminal B, from repository root: `NODE_ENV=test JERRY_FIREBASE_AUTH_EMULATOR_TEST=1 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 JERRY_FIREBASE_TEST_PROJECT_ID=demo-jerry-auth bun run test:firebase:emulator`.
+  4. Confirm the test reports the owner-token acceptance, non-owner denial and malformed-token rejection; stop the emulator with Ctrl+C. Use only the `demo-` project ID for this isolated test. Do not substitute a production project ID.
+- The test verifies Firebase Admin token verification against the local emulator, not Google production signing keys, production revocation infrastructure or a deployed Firebase project. Emulator execution remains a prerequisite and has not yet occurred.
+- Repository Firebase client config currently names project `automated-form-f7cvm`; this test deliberately isolates its Admin SDK process to `demo-jerry-auth` and does not alter that client config. The known Jerry deployment project is separate; no attempt is made to connect this test to it.
