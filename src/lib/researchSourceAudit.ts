@@ -25,9 +25,12 @@ export interface ResearchSourceAudit {
 }
 
 function terms(value: string): Set<string> {
-  return new Set((value.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).filter((word) => ![
-    'the','and','for','with','from','that','this','what','when','where','how','are','was','were','has','have'
-  ].includes(word));
+  const stopWords = new Set([
+    'the', 'and', 'for', 'with', 'from', 'that', 'this', 'what', 'when',
+    'where', 'how', 'are', 'was', 'were', 'has', 'have',
+  ]);
+  const matches = value.toLowerCase().match(/[a-z0-9]{3,}/g) ?? [];
+  return new Set(matches.filter((word) => !stopWords.has(word)));
 }
 
 /**
