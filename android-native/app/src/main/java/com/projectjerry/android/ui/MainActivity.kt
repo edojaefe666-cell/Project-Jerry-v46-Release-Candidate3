@@ -79,7 +79,9 @@ class MainActivity : AppCompatActivity() {
     // Prevent overlapping native HTTPS submissions for the same action/request within this Activity.
     private val emergencyStopSyncInFlight = ConcurrentHashMap.newKeySet<String>()
     private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
-    private var stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
+    // Restored in onCreate after Activity initialization; never read preferences in a property initializer.
+    private var stopSyncRetryAttempt = 0
+    private var secureBridgeAvailable = false
     private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
     private var pendingAudioPermission: PermissionRequest? = null
 
@@ -590,6 +592,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Restore the persisted retry state only after the Activity and its lazy preferences are initialized.
+        stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
+
         // A crash can occur after local release but before resume_pending is cleared.
         // Restore STOP before constructing the WebView or exposing any remote UI.
         val interruptedResume = stopSyncPreferences.getBoolean("resume_pending", false)
@@ -709,7 +714,8 @@ class MainActivity : AppCompatActivity() {
 
         // WebMessageListener enforces both the trusted origin and main-frame caller.
         // Unlike addJavascriptInterface, it does not expose a callable object to every frame.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        secureBridgeAvailable = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        if (secureBridgeAvailable) {
             WebViewCompat.addWebMessageListener(
             webView,
             "JerryNativeAuth",
@@ -773,6 +779,23 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(emergencyStopButton, stopButtonLayout)
         setContentView(root)
+        if (!secureBridgeAvailable) {
+            val degradedNotice = android.widget.TextView(this).apply {
+                text = "SECURE NATIVE BRIDGE UNAVAILABLE — Native Emergency STOP remains active. Sign-in, device signing and server STOP synchronization are disabled."
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.rgb(120, 72, 0))
+                textSize = 12f
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                contentDescription = "Secure native bridge unavailable. Emergency stop remains available; remote owner actions are disabled."
+            }
+            val noticeLayout = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).apply { setMargins(dp(8), 0, dp(8), dp(8)) }
+            root.addView(degradedNotice, noticeLayout)
+            Toast.makeText(this, "Jerry is in degraded mode. Native Emergency STOP is available; secure bridge actions are disabled.", Toast.LENGTH_LONG).show()
+        }
         registerStopSyncNetworkCallback()
         refreshEmergencyStopButton()
         webView.loadUrl("https://localhost/public/index.html")

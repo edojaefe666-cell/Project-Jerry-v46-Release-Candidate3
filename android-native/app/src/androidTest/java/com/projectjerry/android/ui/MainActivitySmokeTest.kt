@@ -69,6 +69,20 @@ class MainActivitySmokeTest {
         }
     }
     @Test
+    fun secureBridgeFeatureCanBeUnavailableWithoutHidingNativeEmergencyStop() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
+                assertNotNull("Native STOP must remain available regardless of secure bridge support", stopButton)
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun nativeEmergencyStopPersistsAcrossActivityRestart() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences(

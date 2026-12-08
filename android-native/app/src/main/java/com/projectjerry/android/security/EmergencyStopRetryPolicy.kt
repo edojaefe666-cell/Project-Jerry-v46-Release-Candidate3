@@ -11,6 +11,6 @@ object EmergencyStopRetryPolicy {
         return minOf(MAX_DELAY_MILLIS, BASE_DELAY_MILLIS * (1L shl exponent))
     }
 
-    fun nextAttempt(attempt: Int): Int =
+    /** Restore a persisted value safely; negative/corrupt values return to the initial attempt. */\n    fun restoreAttempt(attempt: Int): Int = attempt.coerceAtLeast(0)\n\n    fun nextAttempt(attempt: Int): Int =
         if (attempt < 0) 1 else if (attempt == Int.MAX_VALUE) Int.MAX_VALUE else attempt + 1
 }

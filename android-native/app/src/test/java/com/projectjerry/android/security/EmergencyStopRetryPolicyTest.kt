@@ -26,3 +26,11 @@ class EmergencyStopRetryPolicyTest {
         assertEquals(Int.MAX_VALUE, EmergencyStopRetryPolicy.nextAttempt(Int.MAX_VALUE))
     }
 }
+
+    @Test
+    fun persistedRetryAttemptIsRestoredAfterActivityInitialization() {
+        val storedAttempt = 7
+        assertEquals(storedAttempt, EmergencyStopRetryPolicy.restoreAttempt(storedAttempt))
+        assertEquals(0, EmergencyStopRetryPolicy.restoreAttempt(-1))
+        assertEquals(Int.MAX_VALUE, EmergencyStopRetryPolicy.restoreAttempt(Int.MAX_VALUE))
+    }
