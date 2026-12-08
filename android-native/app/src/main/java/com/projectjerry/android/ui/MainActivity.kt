@@ -714,9 +714,11 @@ class MainActivity : AppCompatActivity() {
 
         // WebMessageListener enforces both the trusted origin and main-frame caller.
         // Unlike addJavascriptInterface, it does not expose a callable object to every frame.
-        secureBridgeAvailable = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-        if (secureBridgeAvailable) {
-            WebViewCompat.addWebMessageListener(
+        // Treat the bridge as unavailable until trusted listener registration completes.
+        secureBridgeAvailable = false
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            try {
+                WebViewCompat.addWebMessageListener(
             webView,
             "JerryNativeAuth",
             setOf("https://localhost"),
@@ -752,7 +754,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            )
+                )
+                secureBridgeAvailable = true
+            } catch (_: RuntimeException) {
+                // Keep native STOP available; never fall back to addJavascriptInterface.
+                secureBridgeAvailable = false
+            }
         }
 
         val root = FrameLayout(this)
@@ -845,7 +852,7 @@ class MainActivity : AppCompatActivity() {
             // Still make an immediate best-effort server stop even if local sync metadata storage failed.
             val quotedReason = JSONObject.quote(reason)
             val quotedId = JSONObject.quote(requestId)
-            if (::webView.isInitialized) {
+            if (secureBridgeAvailable && ::webView.isInitialized) {
                 webView.post {
                     webView.evaluateJavascript(
                         "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-sync-request',{detail:{reason:$quotedReason,requestId:$quotedId}}))",
