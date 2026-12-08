@@ -717,42 +717,42 @@ class MainActivity : AppCompatActivity() {
             featureSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
             registerListener = {
                 WebViewCompat.addWebMessageListener(
-                webView,
-                "JerryNativeAuth",
-                setOf("https://localhost"),
-                object : WebViewCompat.WebMessageListener {
-                override fun onPostMessage(
-                view: WebView,
-                message: WebMessageCompat,
-                sourceOrigin: Uri,
-                isMainFrame: Boolean,
-                replyProxy: JavaScriptReplyProxy
-                ) {
-                val trustedOrigin = sourceOrigin.scheme == "https" &&
-                sourceOrigin.host == "localhost" &&
-                (sourceOrigin.port == -1 || sourceOrigin.port == 443)
-                if (!isMainFrame || !trustedOrigin) return
-                val data = message.data ?: return
-                if (data.length > 16 * 1024) {
-                replyProxy.postMessage(
-                JSONObject().put("ok", false).put("error", "Native request is too large.").toString()
+                    webView,
+                    "JerryNativeAuth",
+                    setOf("https://localhost"),
+                    object : WebViewCompat.WebMessageListener {
+                        override fun onPostMessage(
+                            view: WebView,
+                            message: WebMessageCompat,
+                            sourceOrigin: Uri,
+                            isMainFrame: Boolean,
+                            replyProxy: JavaScriptReplyProxy
+                        ) {
+                            val trustedOrigin = sourceOrigin.scheme == "https" &&
+                                sourceOrigin.host == "localhost" &&
+                                (sourceOrigin.port == -1 || sourceOrigin.port == 443)
+                            if (!isMainFrame || !trustedOrigin) return
+                            val data = message.data ?: return
+                            if (data.length > 16 * 1024) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("error", "Native request is too large.").toString()
+                                )
+                                return
+                            }
+                            if (data == "signInWithGoogle") {
+                                if (emergencyStopController.isBlocked()) {
+                                    replyProxy.postMessage(
+                                        JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
+                                    )
+                                } else {
+                                    runOnUiThread { beginNativeGoogleSignIn() }
+                                }
+                            } else {
+                                handleNativeDeviceSigningMessage(data, replyProxy)
+                            }
+                        }
+                    }
                 )
-                return
-                }
-                if (data == "signInWithGoogle") {
-                if (emergencyStopController.isBlocked()) {
-                replyProxy.postMessage(
-                JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
-                )
-                } else {
-                runOnUiThread { beginNativeGoogleSignIn() }
-                }
-                } else {
-                handleNativeDeviceSigningMessage(data, replyProxy)
-                }
-                }
-                }
-                
             }
         )
 
