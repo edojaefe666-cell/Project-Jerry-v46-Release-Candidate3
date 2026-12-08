@@ -593,7 +593,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         // Restore the persisted retry state only after the Activity and its lazy preferences are initialized.
-        stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
+        stopSyncRetryAttempt = EmergencyStopRetryPolicy.restoreAttempt(stopSyncPreferences.getInt("retry_attempt", 0))
 
         // A crash can occur after local release but before resume_pending is cleared.
         // Restore STOP before constructing the WebView or exposing any remote UI.
@@ -875,7 +875,9 @@ class MainActivity : AppCompatActivity() {
         activeStopSyncRequestId != null || stopSyncPreferences.getBoolean("pending_stop", false)
 
     private fun dispatchPendingStopSync() {
-        if (!::webView.isInitialized || isFinishing || isDestroyed ||
+        // Without the trusted WebMessageListener there is no secure way to obtain the owner's refreshed Firebase token.
+        // Keep the durable pending STOP marker and native latch; never fall back to an unsafe bridge.
+        if (!secureBridgeAvailable || !::webView.isInitialized || isFinishing || isDestroyed ||
             (!stopSyncPreferences.getBoolean("pending_stop", false) && activeStopSyncRequestId == null)) return
         val reason = stopSyncPreferences.getString("reason", null) ?: activeStopSyncReason ?: "Owner activated native emergency stop"
         var requestId = stopSyncPreferences.getString("request_id", null) ?: activeStopSyncRequestId
