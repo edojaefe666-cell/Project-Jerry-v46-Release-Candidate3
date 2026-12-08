@@ -764,6 +764,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
         emergencyStopButton = Button(this).apply {
+            tag = "jerry_emergency_stop_control"
             setTextColor(Color.WHITE)
             textSize = 12f
             setPadding(dp(12), dp(8), dp(12), dp(8))
