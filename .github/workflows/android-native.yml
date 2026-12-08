@@ -77,20 +77,26 @@ jobs:
           echo "JERRY_ANDROID_KEYSTORE_FILE=$JERRY_ANDROID_KEYSTORE_FILE" >> "$GITHUB_ENV"
           node scripts/verify-android-connected-release.mjs
 
-      - name: Build Jerry web UI for Android asset origin
+      - name: Build Jerry web UI for Android assets
         env:
           VITE_BASE_PATH: "/public/"
-          VITE_API_BASE_URL: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
+          # Empty means an offline diagnostic build. Never bake a fake .invalid host into an APK.
+          VITE_API_BASE_URL: ${{ vars.JERRY_BACKEND_ORIGIN }}
         run: |
-          node --input-type=module -e '
-            const value = process.env.VITE_API_BASE_URL;
-            const url = new URL(value);
-            if (url.protocol !== "https:" || url.username || url.password ||
-                url.pathname !== "/" || url.search || url.hash) {
-              throw new Error("JERRY_BACKEND_ORIGIN must be a clean HTTPS origin.");
-            }
-            console.log("Android backend origin:", url.origin);
-          '
+          if [ -n "$VITE_API_BASE_URL" ]; then
+            node --input-type=module -e '
+              const value = process.env.VITE_API_BASE_URL;
+              const url = new URL(value);
+              if (url.protocol !== "https:" || url.username || url.password ||
+                  url.pathname !== "/" || url.search || url.hash ||
+                  url.hostname.endsWith(".invalid") || url.hostname === "localhost") {
+                throw new Error("JERRY_BACKEND_ORIGIN must be a real, clean HTTPS origin.");
+              }
+              console.log("Android backend origin:", url.origin);
+            '
+          else
+            echo "::warning::JERRY_BACKEND_ORIGIN is not configured. This APK is an OFFLINE DIAGNOSTIC build; server-backed sign-in, cloud sync and server STOP synchronization will not work."
+          fi
           bun run build
           mkdir -p android-native/app/src/main/assets/public
           cp -R dist/. android-native/app/src/main/assets/public/
@@ -115,7 +121,7 @@ jobs:
       - name: Build debug and release APKs, run unit tests and lint
         working-directory: android-native
         env:
-          JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
+          JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
