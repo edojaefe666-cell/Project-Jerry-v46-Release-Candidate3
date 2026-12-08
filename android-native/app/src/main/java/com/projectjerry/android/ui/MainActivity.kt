@@ -712,55 +712,49 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // WebMessageListener enforces both the trusted origin and main-frame caller.
-        // Unlike addJavascriptInterface, it does not expose a callable object to every frame.
-        // Treat the bridge as unavailable until trusted listener registration completes.
-        secureBridgeAvailable = false
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            try {
+        // WebMessageListener is the only trusted bridge; registration failure keeps native STOP active.
+        secureBridgeAvailable = SecureWebMessageBridgeRegistration.register(
+            featureSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
+            registerListener = {
                 WebViewCompat.addWebMessageListener(
-            webView,
-            "JerryNativeAuth",
-            setOf("https://localhost"),
-            object : WebViewCompat.WebMessageListener {
+                webView,
+                "JerryNativeAuth",
+                setOf("https://localhost"),
+                object : WebViewCompat.WebMessageListener {
                 override fun onPostMessage(
-                    view: WebView,
-                    message: WebMessageCompat,
-                    sourceOrigin: Uri,
-                    isMainFrame: Boolean,
-                    replyProxy: JavaScriptReplyProxy
+                view: WebView,
+                message: WebMessageCompat,
+                sourceOrigin: Uri,
+                isMainFrame: Boolean,
+                replyProxy: JavaScriptReplyProxy
                 ) {
-                    val trustedOrigin = sourceOrigin.scheme == "https" &&
-                        sourceOrigin.host == "localhost" &&
-                        (sourceOrigin.port == -1 || sourceOrigin.port == 443)
-                    if (!isMainFrame || !trustedOrigin) return
-                    val data = message.data ?: return
-                    if (data.length > 16 * 1024) {
-                        replyProxy.postMessage(
-                            JSONObject().put("ok", false).put("error", "Native request is too large.").toString()
-                        )
-                        return
-                    }
-                    if (data == "signInWithGoogle") {
-                        if (emergencyStopController.isBlocked()) {
-                            replyProxy.postMessage(
-                                JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
-                            )
-                        } else {
-                            runOnUiThread { beginNativeGoogleSignIn() }
-                        }
-                    } else {
-                        handleNativeDeviceSigningMessage(data, replyProxy)
-                    }
-                }
-            }
+                val trustedOrigin = sourceOrigin.scheme == "https" &&
+                sourceOrigin.host == "localhost" &&
+                (sourceOrigin.port == -1 || sourceOrigin.port == 443)
+                if (!isMainFrame || !trustedOrigin) return
+                val data = message.data ?: return
+                if (data.length > 16 * 1024) {
+                replyProxy.postMessage(
+                JSONObject().put("ok", false).put("error", "Native request is too large.").toString()
                 )
-                secureBridgeAvailable = true
-            } catch (_: RuntimeException) {
-                // Keep native STOP available; never fall back to addJavascriptInterface.
-                secureBridgeAvailable = false
+                return
+                }
+                if (data == "signInWithGoogle") {
+                if (emergencyStopController.isBlocked()) {
+                replyProxy.postMessage(
+                JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
+                )
+                } else {
+                runOnUiThread { beginNativeGoogleSignIn() }
+                }
+                } else {
+                handleNativeDeviceSigningMessage(data, replyProxy)
+                }
+                }
+                }
+                
             }
-        }
+        )
 
         val root = FrameLayout(this)
         root.addView(
