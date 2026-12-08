@@ -69,7 +69,7 @@ class MainActivitySmokeTest {
         }
     }
     @Test
-    fun secureBridgeFeatureCanBeUnavailableWithoutHidingNativeEmergencyStop() {
+    fun nativeEmergencyStopRemainsVisibleIndependentOfWebViewBridgeSupport() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity { activity ->
