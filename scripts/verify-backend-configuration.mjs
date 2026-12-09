@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const PLACEHOLDER = new RegExp("(?:[.]invalid$|localhost$|example[.](?:com|net|org)$|changeme|placeholder|your[-_])", "i");
+const PLACEHOLDER = /(?:[.]invalid$|localhost$|example[.](?:com|net|org)$|changeme|placeholder|your[-_])/i;
 
 function has(value) { return typeof value === 'string' && value.trim().length > 0; }
-function validPositiveInteger(value) { return /^[0-9]+$/.test(String(value ?? '').trim()) && Number.isSafeInteger(Number(value)) && Number(value) > 0; }
+function validPositiveInteger(value) {
+  return /^[0-9]+$/.test(String(value ?? '').trim())
+    && Number.isSafeInteger(Number(value)) && Number(value) > 0;
+}
 
-export function validateBackendConfiguration({ env, firebaseConfig, serviceAccountJson }) {
+export function validateBackendConfiguration({ env, firebaseConfig }) {
   const missing = [];
   const invalid = [];
   const requireValue = (key) => { if (!has(env[key])) missing.push(key); };
@@ -33,18 +36,20 @@ export function validateBackendConfiguration({ env, firebaseConfig, serviceAccou
   checkPostgresUrl('MIGRATION_DATABASE_URL');
   requireValue('JERRY_OWNER_UID');
 
-  requireValue('JERRY_FIREBASE_PROJECT_ID');
-  if (has(env.JERRY_FIREBASE_PROJECT_ID) && env.JERRY_FIREBASE_PROJECT_ID !== firebaseConfig?.projectId) {
-    invalid.push('JERRY_FIREBASE_PROJECT_ID must match the checked-in Firebase web project.');
+  // Firebase Admin uses Application Default Credentials from Render's mounted
+  // secret file. Never pass or parse service-account JSON in CI environment.
+  requireValue('GOOGLE_APPLICATION_CREDENTIALS');
+  if (has(env.GOOGLE_APPLICATION_CREDENTIALS)) {
+    const credentialPath = env.GOOGLE_APPLICATION_CREDENTIALS.trim();
+    if (!path.isAbsolute(credentialPath) || PLACEHOLDER.test(credentialPath) ||
+        credentialPath.includes('..') || !credentialPath.endsWith('.json')) {
+      invalid.push('GOOGLE_APPLICATION_CREDENTIALS must be an absolute mounted JSON secret-file path.');
+    }
   }
-  requireValue('JERRY_FIREBASE_SERVICE_ACCOUNT_JSON');
-  if (has(env.JERRY_FIREBASE_SERVICE_ACCOUNT_JSON)) {
-    try {
-      const account = JSON.parse(env.JERRY_FIREBASE_SERVICE_ACCOUNT_JSON);
-      if (account.type !== 'service_account' || !has(account.project_id) ||
-          account.project_id !== env.JERRY_FIREBASE_PROJECT_ID ||
-          !has(account.client_email) || !has(account.private_key)) throw new Error();
-    } catch { invalid.push('JERRY_FIREBASE_SERVICE_ACCOUNT_JSON must be valid service-account JSON for the configured Firebase project.'); }
+
+  const configuredProject = env.JERRY_FIREBASE_PROJECT_ID;
+  if (has(configuredProject) && configuredProject !== firebaseConfig?.projectId) {
+    invalid.push('JERRY_FIREBASE_PROJECT_ID must match the checked-in Firebase web project.');
   }
 
   for (const key of ['JERRY_DAILY_PROVIDER_TOKEN_LIMIT', 'JERRY_DAILY_PROVIDER_OPERATION_LIMIT',
@@ -52,13 +57,30 @@ export function validateBackendConfiguration({ env, firebaseConfig, serviceAccou
     requireValue(key);
     if (has(env[key]) && !validPositiveInteger(env[key])) invalid.push(key + ' must be a positive integer.');
   }
+
   requireValue('JERRY_PROVIDER_MODEL_PRICING_JSON');
   if (has(env.JERRY_PROVIDER_MODEL_PRICING_JSON)) {
     try {
       const pricing = JSON.parse(env.JERRY_PROVIDER_MODEL_PRICING_JSON);
-      if (!pricing || typeof pricing !== 'object' || Array.isArray(pricing) ||
-          !pricing['google/gemini-4-hydrogen']) throw new Error();
-    } catch { invalid.push('JERRY_PROVIDER_MODEL_PRICING_JSON must contain google/gemini-4-hydrogen pricing.'); }
+      if (!pricing || typeof pricing !== 'object' || Array.isArray(pricing)) throw new Error();
+      const entries = Object.entries(pricing);
+      if (!entries.length) throw new Error();
+      for (const [key, value] of entries) {
+        if (!/^(google|openai|anthropic)\/[^\s]+$/.test(key) ||
+            !value || typeof value !== 'object' || Array.isArray(value) ||
+            !Number.isSafeInteger(value.inputMicroUsdPerMillionTokens) ||
+            value.inputMicroUsdPerMillionTokens < 1 ||
+            !Number.isSafeInteger(value.outputMicroUsdPerMillionTokens) ||
+            value.outputMicroUsdPerMillionTokens < 1) throw new Error();
+      }
+      // Cover both the provider router's checked-in Google default and the
+      // direct Gemini model currently invoked by server routes.
+      for (const model of ['google/gemini-2.5-flash', 'google/gemini-4-hydrogen']) {
+        if (!Object.hasOwn(pricing, model)) throw new Error();
+      }
+    } catch {
+      invalid.push('JERRY_PROVIDER_MODEL_PRICING_JSON must contain valid provider/model entries with positive integer inputMicroUsdPerMillionTokens and outputMicroUsdPerMillionTokens rates, including the active Google models.');
+    }
   }
 
   const storageKeys = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_ENDPOINT_URL_S3'];
@@ -75,11 +97,7 @@ export function validateBackendConfiguration({ env, firebaseConfig, serviceAccou
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
   const config = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8'));
-  const result = validateBackendConfiguration({
-    env: process.env,
-    firebaseConfig: config,
-    serviceAccountJson: process.env.JERRY_FIREBASE_SERVICE_ACCOUNT_JSON,
-  });
+  const result = validateBackendConfiguration({ env: process.env, firebaseConfig: config });
   for (const key of result.missing) console.error('MISSING: ' + key);
   for (const issue of result.invalid) console.error('INVALID: ' + issue);
   if (result.missing.length || result.invalid.length) {
