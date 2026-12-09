@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import express from 'express';
 import test from 'node:test';
+import type { SQL } from 'drizzle-orm';
 import { createReadinessHandler } from './readiness.ts';
 
 type Scenario = {
@@ -16,7 +17,7 @@ async function requestReadyz(scenario: Scenario = {}) {
   const calls: string[] = [];
   const app = express();
   const db = {
-    async execute(query: { queryChunks?: unknown[] }) {
+    async execute(_query: SQL) {
       const index = calls.length;
       calls.push(`query-${index}`);
       if (scenario.failAt === 'database' && index === 0) throw new Error('private database detail');
