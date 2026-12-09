@@ -156,17 +156,13 @@ jobs:
           sha256sum "$release_apk" > "$release_apk.sha256"
 
       - name: Report Android debug certificate fingerprints for Firebase setup
-        # The debug certificate is generated on this runner and signs this run's
-        # installable debug APK. Never print or upload its private keystore.
+        # Ask Android Gradle Plugin for the certificate actually used by the
+        # debug variant. Do not assume the runner's debug.keystore path.
         run: |
-          set -eu
-          DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
-          if [ ! -s "$DEBUG_KEYSTORE" ]; then
-            echo "::warning::Android debug keystore was not generated; debug certificate fingerprint unavailable."
-            exit 0
-          fi
-          keytool -list -v -keystore "$DEBUG_KEYSTORE" -alias androiddebugkey -storepass android |
-            awk '/SHA1:|SHA-1:|SHA256:|SHA-256:/ { print }'
+          set -euo pipefail
+          gradle --no-daemon -p android-native :app:signingReport |
+            tee "$RUNNER_TEMP/jerry-android-signing-report.txt"
+          grep -E 'Variant: debug|SHA1:|SHA-1:|SHA-256:' "$RUNNER_TEMP/jerry-android-signing-report.txt"
 
       - name: Smoke test Jerry on an Android 10 emulator
         timeout-minutes: 35
