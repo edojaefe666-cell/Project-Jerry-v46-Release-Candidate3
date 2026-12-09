@@ -1,0 +1,43 @@
+name: Jerry Backend Configuration Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repair branch
+        uses: actions/checkout@v4
+        with:
+          ref: repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run offline configuration validation tests
+        run: node --test scripts/verify-backend-configuration.test.mjs
+
+      - name: Validate owner-supplied configuration without displaying secrets
+        env:
+          JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          JERRY_OWNER_UID: ${{ secrets.JERRY_OWNER_UID }}
+          JERRY_FIREBASE_PROJECT_ID: ${{ vars.JERRY_FIREBASE_PROJECT_ID }}
+          JERRY_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.JERRY_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          JERRY_DAILY_PROVIDER_TOKEN_LIMIT: ${{ vars.JERRY_DAILY_PROVIDER_TOKEN_LIMIT }}
+          JERRY_DAILY_PROVIDER_OPERATION_LIMIT: ${{ vars.JERRY_DAILY_PROVIDER_OPERATION_LIMIT }}
+          JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD: ${{ vars.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD }}
+          JERRY_PROVIDER_MODEL_PRICING_JSON: ${{ secrets.JERRY_PROVIDER_MODEL_PRICING_JSON }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
+          JERRY_PAID_SERVICES_ENABLED: "0"
+        run: node scripts/verify-backend-configuration.mjs
