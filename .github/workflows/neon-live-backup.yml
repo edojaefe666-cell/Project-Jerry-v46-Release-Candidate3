@@ -16,10 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      JERRY_BACKUP_DATABASE_URL: ${{ secrets.JERRY_BACKUP_DATABASE_URL }}
-      JERRY_BACKUP_RECIPIENT: ${{ secrets.JERRY_BACKUP_RECIPIENT }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: eu-central-1
       AWS_S3_ADDRESSING_STYLE: path
       AWS_ENDPOINT_URL_S3: https://br-little-block-bhq1fcf0.storage.c-10.eu-central-1.aws.neon.tech
@@ -29,6 +25,11 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Validate required secrets without displaying values
+        env:
+          JERRY_BACKUP_DATABASE_URL: ${{ secrets.JERRY_BACKUP_DATABASE_URL }}
+          JERRY_BACKUP_RECIPIENT: ${{ secrets.JERRY_BACKUP_RECIPIENT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -47,6 +48,8 @@ jobs:
           sudo apt-get install --yes age awscli
 
       - name: Prepare protected PostgreSQL password file
+        env:
+          JERRY_BACKUP_DATABASE_URL: ${{ secrets.JERRY_BACKUP_DATABASE_URL }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -75,6 +78,8 @@ jobs:
           PY
 
       - name: Stream live Neon dump directly into age encryption
+        env:
+          JERRY_BACKUP_RECIPIENT: ${{ secrets.JERRY_BACKUP_RECIPIENT }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -86,6 +91,9 @@ jobs:
           echo "JERRY_BACKUP_NAME=$backup_name" >> "$GITHUB_ENV"
 
       - name: Upload encrypted backup and checksum to private Neon storage
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -94,6 +102,9 @@ jobs:
           aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
 
       - name: Download uploaded objects and verify checksum
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
         shell: bash
         run: |
           set -Eeuo pipefail
