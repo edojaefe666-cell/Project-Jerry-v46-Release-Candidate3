@@ -11,7 +11,6 @@ command -v createdb >/dev/null
 command -v dropdb >/dev/null
 command -v psql >/dev/null
 source_service="${JERRY_BACKUP_PGSERVICE:-jerry_backup}"
-restore_service="${JERRY_RESTORE_PGSERVICE:-jerry_restore}"
 mkdir -p "$BACKUP_TEST_DIR"
 backup="$BACKUP_TEST_DIR/jerry-test-backup.age"
 cleanup() {
@@ -24,14 +23,24 @@ trap cleanup EXIT
 createdb --maintenance-db="service=$source_service" jerry_backup_source_test
 createdb --maintenance-db="service=$source_service" jerry_backup_restore_test
 
-# Add dedicated source/restore services to a private test service file.
-# The CI workflow writes the base file and credentials with mode 0600.
+# The CI workflow writes this file and its synthetic credentials with mode 0600.
 cat >> "$PGSERVICEFILE" <<EOF
 
 [jerry_backup_source]
+host=127.0.0.1
+port=5432
 dbname=jerry_backup_source_test
+user=jerry_test
+password=jerry_test_only
+sslmode=disable
+
 [jerry_backup_restore]
+host=127.0.0.1
+port=5432
 dbname=jerry_backup_restore_test
+user=jerry_test
+password=jerry_test_only
+sslmode=disable
 EOF
 chmod 600 "$PGSERVICEFILE"
 export JERRY_BACKUP_PGSERVICE=jerry_backup_source

@@ -34,12 +34,11 @@ objects="$(psql "service=$service" -XAtq --no-password -c "
 ")"
 [[ "$objects" == "0" ]] || { echo "Restore target is not empty; refusing to continue." >&2; exit 3; }
 
-# Validate that the encrypted archive decrypts and is a readable pg_dump archive.
+# Validate the encrypted archive, then restore without --clean or --create.
 age --decrypt --identity "$JERRY_RESTORE_IDENTITY_FILE" "$BACKUP_FILE" \
-  | pg_restore --list >/dev/null
+  | pg_restore --list - >/dev/null
 
-# No --clean/--create: target must be pre-created and empty.
 age --decrypt --identity "$JERRY_RESTORE_IDENTITY_FILE" "$BACKUP_FILE" \
-  | pg_restore --exit-on-error --no-owner --no-acl --dbname="service=$service" --no-password
+  | pg_restore --exit-on-error --no-owner --no-acl --dbname="service=$service" --no-password -
 
 printf 'Restore completed into the pre-created empty PostgreSQL service: %s\n' "$service"
