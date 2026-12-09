@@ -1,0 +1,52 @@
+name: Jerry PostgreSQL Bootstrap Verification
+
+on:
+  push:
+    branches:
+      - fix/sql-foundation-bootstrap-2026-12-09
+  pull_request:
+    paths:
+      - 'drizzle/**'
+      - 'scripts/apply-sql-migrations.ts'
+      - 'scripts/test-sql-migration-bootstrap.ts'
+      - 'src/db/index.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/postgres-bootstrap-verification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-bootstrap:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jerry_test
+          POSTGRES_PASSWORD: jerry_test_only
+          POSTGRES_DB: jerry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jerry_test -d jerry_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: jerry_test
+      PGPASSWORD: jerry_test_only
+      PGDATABASE: jerry_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Test fresh and existing database bootstrap
+        run: bun run db:test:migrations
