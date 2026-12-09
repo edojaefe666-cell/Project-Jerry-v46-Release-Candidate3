@@ -60,8 +60,8 @@ jobs:
           sslmode=disable
           EOF
           chmod 600 "$RUNNER_TEMP/pg_service.conf"
-          age-keygen -o "$RUNNER_TEMP/jerry-age-identity.txt" 2> "$RUNNER_TEMP/age-keygen.log"
-          RECIPIENT="$(sed -n 's/^# public key: //p' "$RUNNER_TEMP/age-keygen.log")"
+          age-keygen -o "$RUNNER_TEMP/jerry-age-identity.txt"
+          RECIPIENT="$(age-keygen -y "$RUNNER_TEMP/jerry-age-identity.txt")"
           test -n "$RECIPIENT"
           {
             echo "PGSERVICEFILE=$RUNNER_TEMP/pg_service.conf"
