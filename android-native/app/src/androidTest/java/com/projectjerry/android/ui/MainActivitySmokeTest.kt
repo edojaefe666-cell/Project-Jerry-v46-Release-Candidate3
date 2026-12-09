@@ -39,15 +39,20 @@ class MainActivitySmokeTest {
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "document.readyState === 'complete' && !!document.querySelector('#root > *')"
+                            "JSON.stringify({readyState:document.readyState,url:location.href,rootExists:!!document.getElementById('root'),rootChildren:document.getElementById('root')?.childElementCount??-1,rootText:(document.getElementById('root')?.innerText??'').slice(0,240),scripts:[...document.scripts].map(s=>s.src),resources:performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/public/')).slice(-12)})"
                         ) { value ->
-                            if (value == "true") {
-                                rendered.append("Jerry React root rendered")
-                                completed.countDown()
-                            } else if (SystemClock.uptimeMillis() < deadline) {
-                                handler.postDelayed(this, 200)
-                            } else {
-                                completed.countDown()
+                            if (value != null) rendered.replace(0, rendered.length, value)
+                            val rootRendered = webView?.evaluateJavascript(
+                                "!!document.querySelector('#root > *')"
+                            ) { rootValue ->
+                                if (rootValue == "true") {
+                                    rendered.append(" | Jerry React root rendered")
+                                    completed.countDown()
+                                } else if (SystemClock.uptimeMillis() < deadline) {
+                                    handler.postDelayed(this, 200)
+                                } else {
+                                    completed.countDown()
+                                }
                             }
                         }
                     }
