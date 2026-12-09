@@ -3,16 +3,22 @@ import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 
-const required = ['PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
-for (const key of required) {
-  if (!process.env[key]) throw new Error(`Missing required test environment variable: ${key}`);
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required test environment variable: ${name}`);
+  return value;
 }
+
+const pgHost = requiredEnv('PGHOST');
+const pgUser = requiredEnv('PGUSER');
+const pgPassword = requiredEnv('PGPASSWORD');
+requiredEnv('PGDATABASE');
 const port = Number(process.env.PGPORT || 5432);
 const admin = new Pool({
-  host: process.env.PGHOST,
+  host: pgHost,
   port,
-  user: process.env.PGUSER,
-  password: process.env.PGPASSWORD,
+  user: pgUser,
+  password: pgPassword,
   database: 'postgres',
   ssl: false,
   max: 2,
@@ -27,18 +33,18 @@ const migrationFiles = (await (await import('node:fs/promises')).readdir('drizzl
   .sort();
 const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
 
-function migrationUrl(database) {
+function migrationUrl(database: string) {
   const url = new URL('postgresql://localhost/postgres');
-  url.hostname = process.env.PGHOST;
+  url.hostname = pgHost;
   url.port = String(port);
-  url.username = process.env.PGUSER;
-  url.password = process.env.PGPASSWORD;
+  url.username = pgUser;
+  url.password = pgPassword;
   url.pathname = `/${database}`;
   url.searchParams.set('sslmode', 'disable');
   return url.toString();
 }
 
-function runMigrations(database) {
+function runMigrations(database: string) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
     cwd: process.cwd(),
     encoding: 'utf8',
@@ -55,12 +61,12 @@ function runMigrations(database) {
   return result.stdout;
 }
 
-async function verifyDatabase(database) {
+async function verifyDatabase(database: string) {
   const pool = new Pool({
-    host: process.env.PGHOST,
+    host: pgHost,
     port,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
+    user: pgUser,
+    password: pgPassword,
     database,
     ssl: false,
   });
@@ -122,10 +128,10 @@ try {
   // Existing-foundation path: simulate a legacy database whose base tables
   // exist but whose migration registry does not yet record the new bootstrap.
   const legacy = new Pool({
-    host: process.env.PGHOST,
+    host: pgHost,
     port,
-    user: process.env.PGUSER,
-    password: process.env.PGPASSWORD,
+    user: pgUser,
+    password: pgPassword,
     database: databases[1],
     ssl: false,
   });
