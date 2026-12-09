@@ -46,6 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes age awscli
+          aws configure set default.s3.addressing_style path
 
       - name: Prepare protected PostgreSQL password file
         env:
@@ -63,6 +64,8 @@ jobs:
           def pgpass(v):
               return str(v).replace("\\", "\\\\").replace(":", "\\:")
           host = u.hostname
+          if "pooler" in host.lower():
+              raise SystemExit("Use the Neon direct endpoint, not a pooled endpoint, for pg_dump")
           port = u.port or 5432
           database = unquote(u.path.lstrip("/"))
           user = unquote(u.username or "")
@@ -87,6 +90,11 @@ jobs:
           backup_path="$RUNNER_TEMP/$backup_name"
           docker run --rm --network host --mount "type=bind,src=$RUNNER_TEMP/jerry.pgpass,dst=/root/.pgpass,readonly" -e PGPASSFILE=/root/.pgpass -e PGSSLMODE=require -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER postgres:17 pg_dump --no-password --format=custom --no-owner --no-acl --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" | age --recipient "$JERRY_BACKUP_RECIPIENT" --output "$backup_path"
           test -s "$backup_path"
+          size_bytes=$(stat -c '%s' "$backup_path")
+          if (( size_bytes > 5368709120 )); then
+            echo "Encrypted backup exceeds Neon Object Storage's 5 GiB object limit." >&2
+            exit 3
+          fi
           (cd "$RUNNER_TEMP" && sha256sum "$backup_name" > "$backup_name.sha256")
           echo "JERRY_BACKUP_NAME=$backup_name" >> "$GITHUB_ENV"
 
