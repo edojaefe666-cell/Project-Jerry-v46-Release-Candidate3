@@ -277,7 +277,7 @@ export async function getVerifiedRealizedRevenueForUser(
        ) AS valid_journal_count
        FROM ledger_transactions lt
        JOIN users u ON u.id = lt.user_id
-       LEFT JOIN workspaces w ON w.user_id = lt.user_id
+       JOIN workspaces w ON w.user_id = lt.user_id
        JOIN LATERAL jsonb_array_elements(COALESCE(w.state_json->'transactions', '[]'::jsonb)) tx
          ON tx->>'id' = lt.tx_ref
        LEFT JOIN LATERAL jsonb_array_elements(COALESCE(w.state_json->'approvals', '[]'::jsonb)) approval
@@ -431,7 +431,7 @@ export async function backfillHistoricalWalletJournal(uid: string): Promise<{ po
             lt.confirmation_depth, lt.verified_block_height, lt.verified_block_hash,
             COALESCE(NULLIF(tx->>'journalCycle', '')::integer, 0) AS journal_cycle
        FROM ledger_transactions lt JOIN users u ON u.id = lt.user_id
-       JOIN workspaces w ON w.user_id = lt.user_id
+       LEFT JOIN workspaces w ON w.user_id = lt.user_id
        LEFT JOIN LATERAL jsonb_array_elements(COALESCE(w.state_json->'transactions', '[]'::jsonb)) tx
          ON tx->>'id' = lt.tx_ref
       WHERE u.uid = $1 AND lt.asset = 'BTC' AND lt.network = 'Bitcoin Mainnet'
