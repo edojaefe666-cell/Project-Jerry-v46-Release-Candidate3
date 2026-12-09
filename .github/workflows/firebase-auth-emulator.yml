@@ -1,0 +1,76 @@
+name: Jerry Firebase Auth Emulator Gate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - "repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09"
+    paths:
+      - "src/lib/firebase-admin.ts"
+      - "src/middleware/authCore.ts"
+      - "src/middleware/approvalDecisionRoute.ts"
+      - "src/middleware/firebaseAuthEmulator.integration.test.ts"
+      - "firebase.json"
+      - "bun.lock"
+      - "package.json"
+      - ".github/workflows/firebase-auth-emulator.yml"
+  push:
+    branches:
+      - "repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09"
+    paths:
+      - "src/lib/firebase-admin.ts"
+      - "src/middleware/authCore.ts"
+      - "src/middleware/approvalDecisionRoute.ts"
+      - "src/middleware/firebaseAuthEmulator.integration.test.ts"
+      - "firebase.json"
+      - "bun.lock"
+      - "package.json"
+      - ".github/workflows/firebase-auth-emulator.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  firebase-auth-emulator:
+    name: Isolated Firebase Auth HTTP verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js for Firebase CLI
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Java for Firebase Auth Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install locked application dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Start isolated Auth Emulator and verify HTTP authorization
+        env:
+          NODE_ENV: test
+          JERRY_FIREBASE_AUTH_EMULATOR_TEST: "1"
+          JERRY_FIREBASE_TEST_PROJECT_ID: demo-jerry-auth-test
+          FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+        run: >-
+          npx --yes firebase-tools@14.22.0 emulators:exec
+          --only auth
+          --project demo-jerry-auth-test
+          --config firebase.json
+          "bun run test:firebase:emulator"
