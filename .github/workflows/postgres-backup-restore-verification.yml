@@ -1,0 +1,73 @@
+name: Jerry PostgreSQL Backup and Restore Verification
+
+on:
+  push:
+    branches:
+      - repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09
+    paths:
+      - 'scripts/backup-postgres.sh'
+      - 'scripts/restore-postgres.sh'
+      - 'scripts/test-database-backup-restore.sh'
+      - 'docs/POSTGRES_BACKUP_AND_RECOVERY.md'
+      - '.github/workflows/postgres-backup-restore-verification.yml'
+  pull_request:
+    paths:
+      - 'scripts/backup-postgres.sh'
+      - 'scripts/restore-postgres.sh'
+      - 'scripts/test-database-backup-restore.sh'
+      - 'docs/POSTGRES_BACKUP_AND_RECOVERY.md'
+      - '.github/workflows/postgres-backup-restore-verification.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-backup-restore:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jerry_test
+          POSTGRES_PASSWORD: jerry_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jerry_test -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client age
+      - name: Prepare isolated credentials and temporary age key
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/jerry-backup-test"
+          cat > "$RUNNER_TEMP/pg_service.conf" <<'EOF'
+          [jerry_backup]
+          host=127.0.0.1
+          port=5432
+          dbname=postgres
+          user=jerry_test
+          password=jerry_test_only
+          sslmode=disable
+          EOF
+          chmod 600 "$RUNNER_TEMP/pg_service.conf"
+          age-keygen -o "$RUNNER_TEMP/jerry-age-identity.txt" 2> "$RUNNER_TEMP/age-keygen.log"
+          RECIPIENT="$(sed -n 's/^# public key: //p' "$RUNNER_TEMP/age-keygen.log")"
+          test -n "$RECIPIENT"
+          {
+            echo "PGSERVICEFILE=$RUNNER_TEMP/pg_service.conf"
+            echo "JERRY_BACKUP_RECIPIENT=$RECIPIENT"
+            echo "JERRY_RESTORE_IDENTITY_FILE=$RUNNER_TEMP/jerry-age-identity.txt"
+            echo "BACKUP_TEST_DIR=$RUNNER_TEMP/jerry-backup-test"
+          } >> "$GITHUB_ENV"
+      - name: Verify encrypted backup and isolated restore
+        run: scripts/test-database-backup-restore.sh
