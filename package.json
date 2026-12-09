@@ -18,7 +18,8 @@
     "test:auth:focused": "node --import tsx --test --test-concurrency=1 src/middleware/approvalDecisionRoute.test.ts src/middleware/auth.test.ts src/lib/deviceRequestProof.test.ts src/lib/deviceRequestProtocol.test.ts",
     "test:tenant": "node --import tsx --test src/db/tenant-isolation.integration.test.ts",
     "db:migrate": "node --import tsx scripts/apply-sql-migrations.ts",
-    "check:release-lock": "node scripts/check-release-lock-consistency.mjs"
+    "check:release-lock": "node scripts/check-release-lock-consistency.mjs",
+    "db:test:migrations": "node --import tsx scripts/test-sql-migration-bootstrap.ts"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
