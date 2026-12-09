@@ -36,6 +36,8 @@ jobs:
       - name: Check release dependency lock consistency
         run: bun run check:release-lock
       - run: bun install --frozen-lockfile
+      - name: Offline backend configuration preflight tests
+        run: node --test scripts/verify-backend-configuration.test.mjs
       - name: Prepare disposable PostgreSQL schema
         env:
           SQL_HOST: 127.0.0.1
