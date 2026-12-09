@@ -5,7 +5,7 @@ import firebaseConfig from '../../firebase-applet-config.json' with { type: 'jso
 const emulatorTestEnabled = process.env.NODE_ENV === 'test'
   && process.env.JERRY_FIREBASE_AUTH_EMULATOR_TEST === '1';
 const emulatorHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '';
-const emulatorLoopback = /^(localhost|127\\.0\\.1|\\[::1\\]):\\d{1,5}$/.test(emulatorHost);
+const emulatorLoopback = /^(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(emulatorHost);
 const emulatorProjectId = process.env.JERRY_FIREBASE_TEST_PROJECT_ID?.trim();
 
 const realIntegrationTestEnabled = process.env.NODE_ENV === 'test'
