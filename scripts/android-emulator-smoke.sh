@@ -96,26 +96,50 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # Instrumentation includes Android Keystore/ECDH/AES-GCM integration tests.
 # Allow more than the generic 45-second ADB probe timeout, and stream output
 # so a slow or wedged test reports its last visible progress in CI.
-instrumentation_log="$(mktemp)"
-if ! timeout --foreground 240s adb shell am instrument -w \
-  com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
-  echo "Android instrumentation command failed or exceeded its 240-second limit."
-  cat "$instrumentation_log"
+run_instrumentation_class() {
+  local test_class="$1"
+  local instrumentation_log
+  instrumentation_log="$(mktemp)"
+  echo "Starting isolated Android instrumentation class: $test_class"
+  if ! timeout --foreground 180s adb shell am instrument -w -r \
+    -e class "$test_class" \
+    com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
+    echo "Instrumentation class failed or exceeded its 180-second limit: $test_class"
+    echo "Active instrumentation:"
+    adb_safe shell dumpsys activity instrumentation || true
+    echo "Focused Android runtime diagnostics:"
+    adb logcat -d -t 1800 | grep -i -E 'AndroidJUnitRunner|Instrumentation|TestRunner|AndroidRuntime|FATAL EXCEPTION|ANR|ActivityManager|system_server|chromium|WebView|cr_.*renderer|keystore' | tail -n 240 || true
+    echo "Recent full logcat tail:"
+    adb logcat -d -t 500 | tail -n 180 || true
+    cat "$instrumentation_log"
+    rm -f "$instrumentation_log"
+    return 1
+  fi
+  if grep -q 'FAILURES!!!' "$instrumentation_log"; then
+    echo "Android instrumentation reported failed assertions in: $test_class"
+    adb logcat -d -t 1800 | grep -i -E 'AndroidRuntime|FATAL EXCEPTION|ANR|chromium|WebView|cr_.*renderer|keystore' | tail -n 180 || true
+    rm -f "$instrumentation_log"
+    return 1
+  fi
+  if ! grep -Eq '^OK \([0-9]+ tests?\)$' "$instrumentation_log"; then
+    echo "Instrumentation class did not report a complete passing summary: $test_class"
+    cat "$instrumentation_log"
+    rm -f "$instrumentation_log"
+    return 1
+  fi
+  echo "Instrumentation class passed: $test_class"
   rm -f "$instrumentation_log"
-  exit 1
-fi
-instrumentation_output="$(cat "$instrumentation_log")"
-rm -f "$instrumentation_log"
-if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
-  echo "Android instrumentation reported one or more failed tests."
-  echo "Focused WebView and application diagnostics:"
-  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
-  exit 1
-fi
-if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
-  echo "Android instrumentation did not report a complete passing test summary."
-  exit 1
-fi
+}
+
+# Run security and persistence suites separately before launching the WebView
+# smoke tests. Isolating classes identifies a hung subsystem instead of
+# losing all progress inside one opaque four-minute instrumentation session.
+run_instrumentation_class \
+  com.projectjerry.android.security.DeviceSigningKeyStoreTest
+run_instrumentation_class \
+  com.projectjerry.android.security.EncryptedEmergencyStopStoreTest
+run_instrumentation_class \
+  com.projectjerry.android.ui.MainActivitySmokeTest
 
 launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
   printf '%s\n' "$launch_output"
