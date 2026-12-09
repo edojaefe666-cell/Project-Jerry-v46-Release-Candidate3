@@ -55,6 +55,22 @@ jobs:
       - name: Test connected Android release configuration guard
         run: node --test scripts/verify-android-connected-release.test.mjs
 
+      # Optional owner-managed signing can be tested on an offline diagnostic APK.
+      # This does not enable connected production configuration or deploy anything.
+      - name: Prepare optional Android release signing keystore
+        env:
+          JERRY_ANDROID_KEYSTORE_BASE64: ${{ secrets.JERRY_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -eu
+          if [ -z "$JERRY_ANDROID_KEYSTORE_BASE64" ]; then
+            echo "No release keystore configured; release candidate will remain unsigned."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/jerry-release.jks"
+          printf '%s' "$JERRY_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          echo "JERRY_ANDROID_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
       - name: Verify connected release configuration and prepare signing keystore
