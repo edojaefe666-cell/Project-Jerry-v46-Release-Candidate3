@@ -58,7 +58,7 @@ jobs:
           if u.scheme not in ("postgres", "postgresql") or not u.hostname or not u.path:
               raise SystemExit("JERRY_BACKUP_DATABASE_URL is not a valid PostgreSQL URL")
           def pgpass(v):
-              return str(v).replace("\\\\", "\\\\\\\\").replace(":", "\\\\:")
+              return str(v).replace("\\", "\\\\").replace(":", "\\:")
           host = u.hostname
           port = u.port or 5432
           database = unquote(u.path.lstrip("/"))
@@ -68,10 +68,10 @@ jobs:
               raise SystemExit("PostgreSQL URL must include database, username, and password")
           path = os.path.join(os.environ["RUNNER_TEMP"], "jerry.pgpass")
           with open(path, "w", encoding="utf-8") as f:
-              f.write(":".join(map(pgpass, (host, port, database, user, password))) + "\\n")
+              f.write(":".join(map(pgpass, (host, port, database, user, password))) + "\n")
           os.chmod(path, 0o600)
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
-              f.write(f"PGHOST={host}\\nPGPORT={port}\\nPGDATABASE={database}\\nPGUSER={user}\\n")
+              f.write(f"PGHOST={host}\nPGPORT={port}\nPGDATABASE={database}\nPGUSER={user}\n")
           PY
 
       - name: Stream live Neon dump directly into age encryption
@@ -80,13 +80,7 @@ jobs:
           set -Eeuo pipefail
           backup_name="jerry-live-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
           backup_path="$RUNNER_TEMP/$backup_name"
-          docker run --rm --network host \\
-            --mount "type=bind,src=$RUNNER_TEMP/jerry.pgpass,dst=/root/.pgpass,readonly" \\
-            -e PGPASSFILE=/root/.pgpass -e PGSSLMODE=require \\
-            -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER \\
-            postgres:17 pg_dump --no-password --format=custom --no-owner --no-acl \\
-              --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" \\
-            | age --recipient "$JERRY_BACKUP_RECIPIENT" --output "$backup_path"
+          docker run --rm --network host --mount "type=bind,src=$RUNNER_TEMP/jerry.pgpass,dst=/root/.pgpass,readonly" -e PGPASSFILE=/root/.pgpass -e PGSSLMODE=require -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER postgres:17 pg_dump --no-password --format=custom --no-owner --no-acl --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" | age --recipient "$JERRY_BACKUP_RECIPIENT" --output "$backup_path"
           test -s "$backup_path"
           (cd "$RUNNER_TEMP" && sha256sum "$backup_name" > "$backup_name.sha256")
           echo "JERRY_BACKUP_NAME=$backup_name" >> "$GITHUB_ENV"
@@ -96,24 +90,17 @@ jobs:
         run: |
           set -Eeuo pipefail
           prefix="backups/live"
-          aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME" \\
-            "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME" \\
-            --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
-          aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" \\
-            "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" \\
-            --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME" "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
 
       - name: Download uploaded objects and verify checksum
         shell: bash
         run: |
           set -Eeuo pipefail
           prefix="backups/live"
-          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME" \\
-            "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME" \\
-            --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
-          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" \\
-            "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME.sha256" \\
-            --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
-          (cd "$RUNNER_TEMP" && sha256sum --check "verify-$JERRY_BACKUP_NAME.sha256" )
+          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          (cd "$RUNNER_TEMP" && sha256sum --check "$JERRY_BACKUP_NAME.sha256")
           cmp "$RUNNER_TEMP/$JERRY_BACKUP_NAME" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME"
+          cmp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME.sha256"
           echo "Encrypted backup upload and byte-for-byte download verification passed."
