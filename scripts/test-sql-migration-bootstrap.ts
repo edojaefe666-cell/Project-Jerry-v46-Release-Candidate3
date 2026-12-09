@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { Pool } from 'pg';
+
+const required = ['PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'];
+for (const key of required) {
+  if (!process.env[key]) throw new Error(`Missing required test environment variable: ${key}`);
+}
+const port = Number(process.env.PGPORT || 5432);
+const admin = new Pool({
+  host: process.env.PGHOST,
+  port,
+  user: process.env.PGUSER,
+  password: process.env.PGPASSWORD,
+  database: 'postgres',
+  ssl: false,
+  max: 2,
+});
+const suffix = `${process.pid}_${Date.now()}`;
+const databases = [
+  `jerry_bootstrap_empty_${suffix}`,
+  `jerry_bootstrap_existing_${suffix}`,
+];
+const migrationFiles = (await (await import('node:fs/promises')).readdir('drizzle'))
+  .filter((name) => /^\\d{4}_.+\\.sql$/.test(name))
+  .sort();
+const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
+
+function migrationUrl(database) {
+  const url = new URL('postgresql://localhost/postgres');
+  url.hostname = process.env.PGHOST;
+  url.port = String(port);
+  url.username = process.env.PGUSER;
+  url.password = process.env.PGPASSWORD;
+  url.pathname = `/${database}`;
+  url.searchParams.set('sslmode', 'disable');
+  return url.toString();
+}
+
+function runMigrations(database) {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      JERRY_TEST_DATABASE_SSL: 'disable',
+      MIGRATION_DATABASE_URL: migrationUrl(database),
+    },
+  });
+  if (result.status !== 0) {
+    throw new Error(`Migration runner failed for ${database}.\\n${result.stdout}\\n${result.stderr}`);
+  }
+  return result.stdout;
+}
+
+async function verifyDatabase(database) {
+  const pool = new Pool({
+    host: process.env.PGHOST,
+    port,
+    user: process.env.PGUSER,
+    password: process.env.PGPASSWORD,
+    database,
+    ssl: false,
+  });
+  try {
+    const tables = await pool.query(
+      `SELECT tablename FROM pg_tables WHERE schemaname = 'public'`,
+    );
+    const names = new Set(tables.rows.map((row) => row.tablename));
+    for (const name of [
+      'users', 'workspaces', 'ledger_transactions', 'daily_summary_reports',
+      'idempotency_keys', 'task_executions', 'journal_accounts', 'journal_entries',
+      'journal_lines', 'wallet_journal_outbox', 'memory_entries', 'storage_objects',
+      'device_registrations', 'device_approval_challenges', 'device_request_nonces',
+      'jerry_execution_control', 'jerry_security_approvals',
+      'jerry_emergency_stop_requests', 'jerry_owner_rate_limits',
+      'jerry_provider_daily_usage', 'jerry_provider_daily_operations',
+      'jerry_provider_daily_cost', 'jerry_provider_cost_reservations',
+      'jerry_provider_token_reservations',
+    ]) {
+      assert.ok(names.has(name), `Expected table ${name} in ${database}`);
+    }
+
+    const registry = await pool.query(
+      'SELECT migration_name FROM app_sql_migrations ORDER BY migration_name',
+    );
+    assert.equal(registry.rowCount, migrationFiles.length, 'Every numbered migration must be registered');
+    assert.ok(registry.rows.some((row) => row.migration_name === '0000_foundational_schema.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0022_device_request_nonces.sql'));
+
+    const profitColumn = await pool.query(
+      `SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'daily_summary_reports'
+         AND column_name = 'daily_profit_usd'`,
+    );
+    assert.equal(profitColumn.rows[0]?.is_nullable, 'YES',
+      'Migration 0009 must preserve NULL as unavailable financial data');
+
+    const stop = await pool.query(
+      'SELECT stopped, epoch FROM jerry_execution_control WHERE id = 1',
+    );
+    assert.equal(stop.rows[0]?.stopped, true, 'Execution must initialize stopped');
+    assert.equal(Number(stop.rows[0]?.epoch), 1);
+  } finally {
+    await pool.end();
+  }
+}
+
+try {
+  for (const database of databases) {
+    await admin.query(`CREATE DATABASE "${database}"`);
+  }
+
+  // Empty-database path: the migration runner must create the full schema.
+  runMigrations(databases[0]);
+  await verifyDatabase(databases[0]);
+  runMigrations(databases[0]);
+  await verifyDatabase(databases[0]);
+
+  // Existing-foundation path: simulate a legacy database whose base tables
+  // exist but whose migration registry does not yet record the new bootstrap.
+  const legacy = new Pool({
+    host: process.env.PGHOST,
+    port,
+    user: process.env.PGUSER,
+    password: process.env.PGPASSWORD,
+    database: databases[1],
+    ssl: false,
+  });
+  try {
+    await legacy.query(baselineSql);
+  } finally {
+    await legacy.end();
+  }
+  runMigrations(databases[1]);
+  await verifyDatabase(databases[1]);
+  runMigrations(databases[1]);
+  await verifyDatabase(databases[1]);
+
+  process.stdout.write(
+    `PASS: fresh and pre-existing foundation databases; ${migrationFiles.length} migrations; repeat runs are idempotent.\\n`,
+  );
+} finally {
+  for (const database of databases) {
+    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+  }
+  await admin.end();
+}
