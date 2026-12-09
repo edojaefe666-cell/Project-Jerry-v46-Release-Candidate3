@@ -2,17 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Response } from 'express';
 import { adminAuth } from './firebase-admin.ts';
+import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 import type { UserRecord } from 'firebase-admin/auth';
 import { randomUUID } from 'node:crypto';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 
 const configuredEmail = process.env.JERRY_FIREBASE_TEST_EMAIL;
-const apiKey = process.env.JERRY_FIREBASE_WEB_API_KEY;
-const projectId = process.env.JERRY_FIREBASE_PROJECT_ID;
+const apiKey = process.env.JERRY_FIREBASE_TEST_WEB_API_KEY;
+const projectId = process.env.JERRY_FIREBASE_TEST_PROJECT_ID;
 const enabled = process.env.JERRY_FIREBASE_INTEGRATION === '1';
 
 async function signInWithPassword(email: string, password: string): Promise<{ idToken: string; localId: string }> {
-  if (!apiKey) throw new Error('JERRY_FIREBASE_WEB_API_KEY is required');
+  if (!apiKey) throw new Error('JERRY_FIREBASE_TEST_WEB_API_KEY is required');
 
   const response = await fetch(
     `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
@@ -45,12 +46,15 @@ function responseProbe() {
 
 test('real Firebase authentication and Jerry bearer-token revocation boundary', async (t) => {
   if (!enabled) {
-    t.skip('Set JERRY_FIREBASE_INTEGRATION=1 and test Firebase credentials to run the deployment gate.');
+    t.skip('Set the dedicated Firebase test-project secrets and JERRY_FIREBASE_INTEGRATION=1 to run this gate.');
     return;
   }
 
-  assert.ok(projectId, 'JERRY_FIREBASE_PROJECT_ID is required');
-  assert.equal(adminAuth.app.options.projectId, projectId, 'Firebase Admin project must match the test project');
+  assert.equal(process.env.NODE_ENV, 'test', 'Real Firebase integration must run only in test mode');
+  assert.ok(process.env.NODE_TEST_CONTEXT, 'Real Firebase integration must run inside the Node test runner');
+  assert.ok(projectId, 'JERRY_FIREBASE_TEST_PROJECT_ID is required');
+  assert.notEqual(projectId, firebaseConfig.projectId, 'Firebase test project must be separate from the app Firebase project');
+  assert.equal(adminAuth.app.options.projectId, projectId, 'Firebase Admin project must match the dedicated test project');
   assert.ok(configuredEmail, 'JERRY_FIREBASE_TEST_EMAIL is required as the base email for disposable CI identities');
 
   let testUser: UserRecord | null = null;
