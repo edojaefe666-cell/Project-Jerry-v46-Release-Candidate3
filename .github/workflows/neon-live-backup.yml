@@ -1,0 +1,125 @@
+name: Jerry Encrypted Live Neon Backup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jerry-live-neon-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Export, encrypt, upload, and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AWS_DEFAULT_REGION: eu-central-1
+      AWS_S3_ADDRESSING_STYLE: path
+      AWS_ENDPOINT_URL_S3: https://br-little-block-bhq1fcf0.storage.c-10.eu-central-1.aws.neon.tech
+      JERRY_STORAGE_BUCKET: jerry-private-storage
+    steps:
+      - name: Check out the reviewed backup scripts
+        uses: actions/checkout@v5
+
+      - name: Validate required secrets without displaying values
+        env:
+          JERRY_BACKUP_DATABASE_URL: ${{ secrets.JERRY_BACKUP_DATABASE_URL }}
+          JERRY_BACKUP_RECIPIENT: ${{ secrets.JERRY_BACKUP_RECIPIENT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          missing=()
+          for name in JERRY_BACKUP_DATABASE_URL JERRY_BACKUP_RECIPIENT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          done
+          if (("${#missing[@]}" > 0)); then
+            printf 'Missing GitHub Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 2
+          fi
+
+      - name: Install encryption and S3 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age awscli
+          aws configure set default.s3.addressing_style path
+
+      - name: Prepare protected PostgreSQL password file
+        env:
+          JERRY_BACKUP_DATABASE_URL: ${{ secrets.JERRY_BACKUP_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit, unquote
+          raw = os.environ["JERRY_BACKUP_DATABASE_URL"]
+          u = urlsplit(raw)
+          if u.scheme not in ("postgres", "postgresql") or not u.hostname or not u.path:
+              raise SystemExit("JERRY_BACKUP_DATABASE_URL is not a valid PostgreSQL URL")
+          def pgpass(v):
+              return str(v).replace("\\", "\\\\").replace(":", "\\:")
+          host = u.hostname
+          if "pooler" in host.lower():
+              raise SystemExit("Use the Neon direct endpoint, not a pooled endpoint, for pg_dump")
+          port = u.port or 5432
+          database = unquote(u.path.lstrip("/"))
+          user = unquote(u.username or "")
+          password = unquote(u.password or "")
+          if not all((database, user, password)):
+              raise SystemExit("PostgreSQL URL must include database, username, and password")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "jerry.pgpass")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(":".join(map(pgpass, (host, port, database, user, password))) + "\n")
+          os.chmod(path, 0o600)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write(f"PGHOST={host}\nPGPORT={port}\nPGDATABASE={database}\nPGUSER={user}\n")
+          PY
+
+      - name: Stream live Neon dump directly into age encryption
+        env:
+          JERRY_BACKUP_RECIPIENT: ${{ secrets.JERRY_BACKUP_RECIPIENT }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          backup_name="jerry-live-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
+          backup_path="$RUNNER_TEMP/$backup_name"
+          docker run --rm --network host --mount "type=bind,src=$RUNNER_TEMP/jerry.pgpass,dst=/root/.pgpass,readonly" -e PGPASSFILE=/root/.pgpass -e PGSSLMODE=require -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER postgres:17 pg_dump --no-password --format=custom --no-owner --no-acl --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" | age --recipient "$JERRY_BACKUP_RECIPIENT" --output "$backup_path"
+          test -s "$backup_path"
+          size_bytes=$(stat -c '%s' "$backup_path")
+          if (( size_bytes > 5368709120 )); then
+            echo "Encrypted backup exceeds Neon Object Storage's 5 GiB object limit." >&2
+            exit 3
+          fi
+          (cd "$RUNNER_TEMP" && sha256sum "$backup_name" > "$backup_name.sha256")
+          echo "JERRY_BACKUP_NAME=$backup_name" >> "$GITHUB_ENV"
+
+      - name: Upload encrypted backup and checksum to private Neon storage
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          prefix="backups/live"
+          aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME" "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          aws s3 cp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+
+      - name: Download uploaded objects and verify checksum
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          prefix="backups/live"
+          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$JERRY_BACKUP_NAME.sha256" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          (cd "$RUNNER_TEMP" && sha256sum --check "$JERRY_BACKUP_NAME.sha256")
+          cmp "$RUNNER_TEMP/$JERRY_BACKUP_NAME" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME"
+          cmp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME.sha256"
+          echo "Encrypted backup upload and byte-for-byte download verification passed."
