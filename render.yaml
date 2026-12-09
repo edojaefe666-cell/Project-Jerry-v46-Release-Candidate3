@@ -6,7 +6,7 @@ services:
     region: frankfurt
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: bun scripts/apply-sql-migrations.ts && bun server.ts
+    dockerCommand: bun server.ts
     healthCheckPath: /readyz
     autoDeployTrigger: off
     envVars:
