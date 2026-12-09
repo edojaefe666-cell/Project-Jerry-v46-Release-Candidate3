@@ -59,6 +59,7 @@ class DeviceSigningKeyStoreTest {
         val alias = "jerry-test-approval-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
         try {
+            store.createOrGetPublicKey()
             val expiry = java.time.Instant.now().plusSeconds(180).toString()
             val challenge = org.json.JSONObject()
                 .put("challengeId", "challenge_1234567890123456")

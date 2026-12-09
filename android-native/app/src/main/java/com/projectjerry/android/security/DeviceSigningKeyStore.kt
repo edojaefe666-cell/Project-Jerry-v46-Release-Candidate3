@@ -84,7 +84,7 @@ class DeviceSigningKeyStore(
             .withZone(ZoneOffset.UTC).format(expiry)
         val canonical = """{"purpose":"jerry-device-approval-v1","challengeId":${JSONObject.quote(challengeId)},"nonce":${JSONObject.quote(nonce)},"ownerUid":${JSONObject.quote(ownerUid)},"approverDeviceId":${JSONObject.quote(approverDeviceId)},"targetRegistrationId":${JSONObject.quote(targetRegistrationId)},"expiresAt":${JSONObject.quote(normalizedExpiry)}}"""
         val store = keyStore()
-        require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
+        if (!store.containsAlias(alias)) throw IllegalStateException("This device signing key is not enrolled.")
         val publicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
             ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
         val publicJwk = PublicJwk(
@@ -127,7 +127,7 @@ class DeviceSigningKeyStore(
             nonce,
         ).joinToString("\n")
         val keyStore = keyStore()
-        require(keyStore.containsAlias(alias)) { "This device signing key is not enrolled." }
+        if (!keyStore.containsAlias(alias)) throw IllegalStateException("This device signing key is not enrolled.")
         val enrolledPublicKey = keyStore.getCertificate(alias)?.publicKey as? ECPublicKey
             ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
         val publicJwk = PublicJwk(
@@ -183,7 +183,7 @@ class DeviceSigningKeyStore(
             bodySha256, timestamp, nonce,
         ).joinToString("\n")
         val store = keyStore()
-        require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
+        if (!store.containsAlias(alias)) throw IllegalStateException("This device signing key is not enrolled.")
         val enrolledPublicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
             ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
         val publicJwk = PublicJwk(
@@ -227,7 +227,7 @@ class DeviceSigningKeyStore(
             bodySha256, timestamp, nonce,
         ).joinToString("\n")
         val store = keyStore()
-        require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
+        if (!store.containsAlias(alias)) throw IllegalStateException("This device signing key is not enrolled.")
         val enrolledPublicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
             ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
         val publicJwk = PublicJwk(
@@ -278,7 +278,7 @@ class DeviceSigningKeyStore(
             bodySha256, timestamp, nonce,
         ).joinToString("\n")
         val store = keyStore()
-        require(store.containsAlias(alias)) { "This device signing key is not enrolled." }
+        if (!store.containsAlias(alias)) throw IllegalStateException("This device signing key is not enrolled.")
         val enrolledPublicKey = store.getCertificate(alias)?.publicKey as? ECPublicKey
             ?: throw IllegalStateException("Enrolled device signing public key is unavailable.")
         val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
@@ -291,6 +291,11 @@ class DeviceSigningKeyStore(
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
         )
         return JSONObject().put("body", body).put("proofHeader", header)
+            .put("publicKey", JSONObject()
+                .put("kty", "EC")
+                .put("crv", "P-256")
+                .put("x", encodeCoordinate(enrolledPublicKey.w.affineX))
+                .put("y", encodeCoordinate(enrolledPublicKey.w.affineY)))
     }
 
     /** Signs the exact UTF-8 canonical challenge bytes; returns WebCrypto-compatible r||s. */

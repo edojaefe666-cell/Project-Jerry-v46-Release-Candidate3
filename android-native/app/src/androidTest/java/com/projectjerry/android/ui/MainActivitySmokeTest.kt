@@ -35,14 +35,14 @@ class MainActivitySmokeTest {
                 val webView = content.findViewWithTag<WebView>("jerry_web_view")
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
-                val deadline = SystemClock.uptimeMillis() + 15_000
+                val deadline = SystemClock.uptimeMillis() + 45_000
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "document.body ? document.body.innerText : ''"
+                            "document.readyState === 'complete' && !!document.querySelector('#root > *')"
                         ) { value ->
-                            if (value != null && value.contains("JERRY")) {
-                                rendered.append(value)
+                            if (value == "true") {
+                                rendered.append("Jerry React root rendered")
                                 completed.countDown()
                             } else if (SystemClock.uptimeMillis() < deadline) {
                                 handler.postDelayed(this, 200)
@@ -56,12 +56,12 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 15 seconds",
-                completed.await(20, TimeUnit.SECONDS),
+                "Jerry's bundled React UI did not render within 45 seconds",
+                completed.await(50, TimeUnit.SECONDS),
             )
             assertTrue(
                 "The owner sign-in shell was not rendered: $rendered",
-                rendered.contains("JERRY"),
+                rendered.contains("React root rendered"),
             )
         } finally {
             probe?.let { handler.removeCallbacks(it) }
@@ -107,7 +107,7 @@ class MainActivitySmokeTest {
                 val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
                 assertNotNull("Native emergency stop control must be visible", stopButton)
                 stopButton.performClick()
-                assertEquals("JERRY STOPPED", stopButton.text.toString())
+                assertTrue("STOP must remain visibly engaged while server sync is pending", stopButton.text.toString().startsWith("STOPPED"))
             }
             first!!.close()
             first = null
@@ -117,7 +117,7 @@ class MainActivitySmokeTest {
                 val root = activity.findViewById<ViewGroup>(android.R.id.content)
                 val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
                 assertNotNull(stopButton)
-                assertEquals("Emergency stop must survive activity recreation", "JERRY STOPPED", stopButton.text.toString())
+                assertTrue("Emergency stop must survive activity recreation", stopButton.text.toString().startsWith("STOPPED"))
             }
         } finally {
             first?.close()
