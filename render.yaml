@@ -18,6 +18,27 @@ services:
         sync: false
       - key: MIGRATION_DATABASE_URL
         sync: false
+      - key: JERRY_OWNER_UID
+        sync: false
+      # Firebase Admin reads this mounted secret file through ADC. The file
+      # itself must be uploaded/configured in Render's secret files; never
+      # place service-account JSON in GitHub Actions or ordinary env vars.
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-service-account.json
+      - key: JERRY_FIREBASE_PROJECT_ID
+        value: jerry-ai-8061a
+      # Explicit provider guardrails. Hosted spending remains disabled until
+      # the owner separately verifies revenue and approves enabling it.
+      - key: JERRY_DAILY_PROVIDER_TOKEN_LIMIT
+        sync: false
+      - key: JERRY_DAILY_PROVIDER_OPERATION_LIMIT
+        sync: false
+      - key: JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD
+        sync: false
+      - key: JERRY_PROVIDER_MODEL_PRICING_JSON
+        sync: false
+      # Object storage is optional; configure all three credentials together
+      # only if private object storage is intentionally enabled.
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
@@ -28,9 +49,5 @@ services:
         value: eu-central-1
       - key: JERRY_STORAGE_BUCKET
         value: jerry-private-storage
-      - key: JERRY_OWNER_UID
-        sync: false
-      - key: GOOGLE_APPLICATION_CREDENTIALS
-        value: /etc/secrets/firebase-service-account.json
       - key: JERRY_FIREBASE_INTEGRATION
         value: "0"
