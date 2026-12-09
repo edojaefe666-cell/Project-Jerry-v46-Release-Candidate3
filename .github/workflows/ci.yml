@@ -65,6 +65,8 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: bun run test:tenant
+      - name: Isolated readiness HTTP regression tests
+        run: bun run test:readiness
       - name: Release verification
         env:
           NODE_ENV: test
