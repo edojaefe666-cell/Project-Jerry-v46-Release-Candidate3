@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, create
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
+import { createReadinessHandler } from './src/lib/readiness.ts';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
@@ -236,41 +237,12 @@ async function startServer() {
     res.status(200).json({ status: 'ok' });
   });
 
-  // Readiness is deliberately non-diagnostic: never disclose database,
-  // owner UID, migration, or emergency-control details to unauthenticated
-  // callers. A production instance is not ready until owner auth is pinned,
-  // PostgreSQL is reachable, migrations have been initialized, and the
-  // durable shared execution-control row can be read.
-  app.get('/readyz', async (_req, res) => {
-    try {
-      if (process.env.NODE_ENV === 'production' && !process.env.JERRY_OWNER_UID?.trim()) {
-        res.status(503).json({ status: 'not_ready' });
-        return;
-      }
-      await db.execute(sql`SELECT 1`);
-      const migrationRegistry = await db.execute(sql`
-        SELECT to_regclass('public.app_sql_migrations') AS migration_table
-      `);
-      const migrationTable = (migrationRegistry.rows[0] as { migration_table?: string | null } | undefined)?.migration_table;
-      if (!migrationTable) {
-        res.status(503).json({ status: 'not_ready' });
-        return;
-      }
-      const latestMigration = await db.execute(sql`
-        SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0022_device_request_nonces.sql'
-        LIMIT 1
-      `);
-      if (latestMigration.rows.length !== 1) {
-        res.status(503).json({ status: 'not_ready' });
-        return;
-      }
-      await readSharedExecutionControl();
-      res.status(200).json({ status: 'ready' });
-    } catch {
-      res.status(503).json({ status: 'not_ready' });
-    }
-  });
+  // The exact production handler is dependency-injected for isolated HTTP tests.
+  app.get('/readyz', createReadinessHandler({
+    db,
+    readSharedExecutionControl,
+    env: process.env,
+  }));
 
   // Baseline HTTP hardening. Jerry is a same-origin application; CORS is
   // deliberately not opened globally. These headers reduce browser-side
