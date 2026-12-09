@@ -107,6 +107,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Report configured Android release certificate fingerprints
+        # SHA fingerprints are public certificate identifiers. Never print keystore
+        # passwords, base64 keystore data, or private-key material.
+        env:
+          JERRY_ANDROID_KEYSTORE_BASE64: ${{ secrets.JERRY_ANDROID_KEYSTORE_BASE64 }}
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+        run: |
+          set -eu
+          set +x
+          if [ -z "$JERRY_ANDROID_KEYSTORE_BASE64" ] || [ -z "$JERRY_ANDROID_KEY_ALIAS" ] || [ -z "$JERRY_ANDROID_STORE_PASSWORD" ]; then
+            echo "::warning::Release keystore secrets are not configured; no release certificate fingerprint can be reported."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/jerry-fingerprint-check.jks"
+          printf '%s' "$JERRY_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          keytool -list -v -keystore "$KEYSTORE" -alias "$JERRY_ANDROID_KEY_ALIAS" -storepass "$JERRY_ANDROID_STORE_PASSWORD" |
+            awk '/SHA1:|SHA-1:|SHA256:|SHA-256:/ { print }'
+          rm -f "$KEYSTORE"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
