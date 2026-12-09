@@ -2,6 +2,13 @@ name: Jerry Backend Configuration Preflight
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09
+    paths:
+      - '.github/workflows/backend-configuration-preflight.yml'
+      - 'scripts/verify-backend-configuration.mjs'
+      - 'scripts/verify-backend-configuration.test.mjs'
 
 permissions:
   contents: read
