@@ -6,6 +6,12 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
+    // Android 10 WebView may lag Chromium desktop; transpile optional chaining/nullish
+    // syntax to a conservative engine baseline so the bundled UI can boot reliably.
+    build: {
+      target: 'chrome70',
+      cssTarget: 'chrome70',
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
