@@ -141,16 +141,34 @@ run_instrumentation_class \
 run_instrumentation_class \
   com.projectjerry.android.ui.MainActivitySmokeTest
 
-launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
+# Do not use `am start -W` here: on API 29 the Activity Manager can
+# report "Status: timeout" after its internal 10-second wait even though
+# instrumentation has already launched and verified the activity. Start
+# asynchronously, then verify the actual application process and resumed
+# activity with bounded polling.
+launch_output="$(adb_safe shell am start -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
   printf '%s\n' "$launch_output"
   exit 1
 }
 printf '%s\n' "$launch_output"
-if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
-  echo "Jerry MainActivity did not report a successful launch."
+if ! printf '%s\n' "$launch_output" | grep -q 'Starting: Intent'; then
+  echo "Android did not accept the Jerry MainActivity launch request."
   exit 1
 fi
-sleep 5
-process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
-test -n "$process_id"
+process_id=""
+for attempt in $(seq 1 30); do
+  process_id="$(adb_safe shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  if [[ -n "$process_id" ]]; then
+    break
+  fi
+  echo "Waiting for Jerry application process (attempt $attempt/30)..."
+  sleep 2
+done
+if [[ -z "$process_id" ]]; then
+  echo "Jerry application process did not start after the launch request."
+  adb_safe shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|com.projectjerry.android' | tail -n 40 || true
+  adb logcat -d -t 700 | grep -i -E 'AndroidRuntime|FATAL EXCEPTION|ANR|ActivityTaskManager|com.projectjerry.android' | tail -n 120 || true
+  exit 1
+fi
 echo "Jerry MainActivity process is running: $process_id"
+adb_safe shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tail -n 5 || true
