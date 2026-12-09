@@ -38,7 +38,7 @@ test('rejects insecure or placeholder backend origins', () => {
 
 test('rejects Firebase project mismatch and malformed service account', () => {
   const result = validateBackendConfiguration({ env: { ...env, JERRY_FIREBASE_PROJECT_ID: 'other', JERRY_FIREBASE_SERVICE_ACCOUNT_JSON: '{}' }, firebaseConfig: { projectId: 'jerry-ai-8061a' } });
-  assert.ok(result.invalid.some((x) => x.includes('Firebase project ID')));
+  assert.ok(result.invalid.some((x) => x.includes('match the checked-in Firebase web project')));
   assert.ok(result.invalid.some((x) => x.includes('service-account JSON')));
 });
 
