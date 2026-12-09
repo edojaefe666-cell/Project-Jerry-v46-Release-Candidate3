@@ -8,7 +8,7 @@ import { createApprovalDecisionHandler } from './approvalDecisionRoute.ts';
 
 const enabled = process.env.JERRY_FIREBASE_AUTH_EMULATOR_TEST === '1';
 const emulatorHost = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '';
-const loopbackHost = /^(localhost|127\\.0\\.0\\.1|\\[::1\\]):\\d{1,5}$/.test(emulatorHost);
+const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(emulatorHost);
 
 test('Firebase Auth Emulator verifies real bearer tokens at the approval HTTP boundary', {
   skip: !enabled
