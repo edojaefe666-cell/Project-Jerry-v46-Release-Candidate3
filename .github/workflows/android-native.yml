@@ -15,9 +15,11 @@ on:
     branches:
       - "reconcile/jerry-owner-only-auth"
       - "repair/android10-emergency-stop-bridge-2026-12-08"
+      - "repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09"
     paths:
       - "android-native/**"
       - "src/**"
+      - "scripts/**"
       - "vite.config.ts"
       - "package.json"
       - "bun.lock"
@@ -152,6 +154,19 @@ jobs:
           release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
+
+      - name: Report Android debug certificate fingerprints for Firebase setup
+        # The debug certificate is generated on this runner and signs this run's
+        # installable debug APK. Never print or upload its private keystore.
+        run: |
+          set -eu
+          DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
+          if [ ! -s "$DEBUG_KEYSTORE" ]; then
+            echo "::warning::Android debug keystore was not generated; debug certificate fingerprint unavailable."
+            exit 0
+          fi
+          keytool -list -v -keystore "$DEBUG_KEYSTORE" -alias androiddebugkey -storepass android |
+            awk '/SHA1:|SHA-1:|SHA256:|SHA-256:/ { print }'
 
       - name: Smoke test Jerry on an Android 10 emulator
         timeout-minutes: 35
