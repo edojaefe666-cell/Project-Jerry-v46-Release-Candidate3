@@ -86,3 +86,25 @@ scripts/test-database-backup-restore.sh
 - A checksum detects accidental corruption but does not prove who created the backup. Keep backup destination access restricted.
 - A successful test with synthetic data is not proof that a live Neon export or production restore has succeeded.
 - Do not run against live Neon until the owner explicitly authorizes a specific export, destination, retention period, and cost review. Do not restore into production without separate explicit authorization and a reviewed recovery plan.
+
+
+## Manual encrypted backup to the existing Neon private bucket
+
+The repository also contains `.github/workflows/neon-live-backup.yml`. It is **manual-dispatch only**: it does not schedule recurring jobs, deploy Render, run migrations, or restore anything. It streams a PostgreSQL 17 custom dump into age encryption, uploads only the encrypted archive and SHA-256 sidecar to the existing private `jerry-private-storage` bucket, downloads both objects again, and verifies their bytes and checksum.
+
+Before enabling it, configure these four **repository Actions secrets** under GitHub → Settings → Secrets and variables → Actions:
+
+| Secret name | Value |
+|---|---|
+| `JERRY_BACKUP_DATABASE_URL` | Neon direct (non-pooler) PostgreSQL connection string for the Jerry `main` branch and `neondb` database. Never put this value in a commit or workflow file. |
+| `JERRY_BACKUP_RECIPIENT` | Public `age1...` recipient from the key pair. The private identity file stays offline and is never uploaded to GitHub. |
+| `JERRY_BACKUP_AWS_ACCESS_KEY_ID` | Access key ID (`token_id`) from a dedicated Neon Object Storage credential. |
+| `JERRY_BACKUP_AWS_SECRET_ACCESS_KEY` | Secret access key from that same credential; Neon displays it only once. |
+
+Create a **new, dedicated** Neon Object Storage credential on the Jerry `main` branch with both `storage:read` and `storage:write` scopes. Do not rotate or reuse an existing credential that may serve another integration. Store the secret access key directly in the GitHub secret field; do not paste it into chat or a GitHub issue. Generate the age key pair on a trusted device, keep the private identity in a separate offline location, and store only its public recipient in GitHub.
+
+The workflow targets the existing private bucket and fixed `backups/live/` prefix. It does not delete older backups or retain plaintext dumps. It requires the workflow file to be present on the repository's default branch before GitHub exposes the manual Run workflow control. Review and merge the backup workflow through the normal release process before attempting the first live export.
+
+The existing Neon Free Object Storage allowance is 5 GB per project. Keep usage within that allowance; no Render Cron Job is used because Render documents a $1/month minimum per Cron Job service. This workflow is not scheduled and incurs no new Render service charge. GitHub-hosted runner usage and Neon database/network quotas still apply.
+
+**Current status:** workflow prepared on the repair branch; secrets are not configured; no live export or upload has been performed. The Neon database currently has no application tables, and the private bucket currently contains no objects. The first export would therefore be a baseline of the present database state, not a backup of populated Jerry application data.
