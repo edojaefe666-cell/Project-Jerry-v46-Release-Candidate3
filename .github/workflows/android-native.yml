@@ -175,7 +175,7 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 29
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 4 -wipe-data
