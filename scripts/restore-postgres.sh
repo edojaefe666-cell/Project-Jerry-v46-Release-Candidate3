@@ -16,14 +16,11 @@ command -v sha256sum >/dev/null
 [[ -f "$BACKUP_FILE" && -f "$BACKUP_FILE.sha256" ]]
 [[ "$BACKUP_FILE" == *.age ]] || { echo "BACKUP_FILE must end in .age" >&2; exit 2; }
 
-# Verify the encrypted artifact before decrypting. The identity is never copied.
 (
   cd "$(dirname "$BACKUP_FILE")"
   sha256sum --check "$(basename "$BACKUP_FILE").sha256"
 )
 
-# Refuse to restore into a database containing user objects. Create a fresh,
-# separate target database first; this script never drops or cleans objects.
 objects="$(psql "service=$service" -XAtq --no-password -c "
   SELECT count(*)
   FROM pg_class c
@@ -34,11 +31,11 @@ objects="$(psql "service=$service" -XAtq --no-password -c "
 ")"
 [[ "$objects" == "0" ]] || { echo "Restore target is not empty; refusing to continue." >&2; exit 3; }
 
-# Validate the encrypted archive, then restore without --clean or --create.
+# pg_restore reads the custom archive from stdin when no filename is supplied.
 age --decrypt --identity "$JERRY_RESTORE_IDENTITY_FILE" "$BACKUP_FILE" \
-  | pg_restore --list - >/dev/null
+  | pg_restore --list >/dev/null
 
 age --decrypt --identity "$JERRY_RESTORE_IDENTITY_FILE" "$BACKUP_FILE" \
-  | pg_restore --exit-on-error --no-owner --no-acl --dbname="service=$service" --no-password -
+  | pg_restore --exit-on-error --no-owner --no-acl --dbname="service=$service" --no-password
 
 printf 'Restore completed into the pre-created empty PostgreSQL service: %s\n' "$service"
