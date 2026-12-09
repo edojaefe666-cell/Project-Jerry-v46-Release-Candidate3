@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { isAllowedDeviceProofRequest, createDeviceRequestProofMiddleware } from './deviceRequestAuth.ts';
+import { isAllowedDeviceProofRequest, createDeviceRequestProofMiddleware, type DeviceRequestProofDependencies } from './deviceRequestAuth.ts';
 import type { AuthRequest } from './authCore.ts';
 import type { Response, NextFunction } from 'express';
 import { canonicalDeviceRequest, sha256Hex, verifyDeviceRequestProof, type DeviceRequestProof } from '../lib/deviceRequestProof.ts';
@@ -68,7 +68,7 @@ function setup(options: {
 
 function middlewareFor(
   publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string },
-  consume: () => Promise<'consumed' | 'inactive_device' | 'replayed'> = async () => 'consumed',
+  consume: DeviceRequestProofDependencies['consumeNonce'] = async () => 'consumed',
   active: boolean = true,
 ) {
   return createDeviceRequestProofMiddleware({

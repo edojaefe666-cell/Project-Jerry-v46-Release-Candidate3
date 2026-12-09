@@ -59,7 +59,7 @@ test('research adapter refuses artifacts above the durable evidence size limit',
     fetchSource: async (options) => ({ finalUrl: options.url, status: 200, contentType: 'text/html', body: '<html><body>Original source evidence</body></html>', fetchedAt: '2026-12-06T00:00:01.000Z', redirects: 0, redirectChain: [options.url] }),
     search: async (options) => ({
       query: options.query,
-      sources: [{ title: 'Large source', url: 'https://example.org', content: 'x'.repeat(65_000) }],
+      sources: [{ title: 'Large source', url: 'https://example.org', publishedDate: null, content: 'x'.repeat(65_000) }],
     }),
   }), /durable storage limit/);
 });

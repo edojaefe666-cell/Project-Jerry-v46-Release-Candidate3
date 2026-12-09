@@ -460,13 +460,14 @@ export default function App() {
   };
 
   const handleExecuteTaskForIncome = async (taskId: string, _expectedRevenueUsd: number, approvalId?: string) => {
-    let target = state.tasks.find((task) => task.id === taskId);
+    const initialTarget = state.tasks.find((task) => task.id === taskId);
     let currentApprovals = state.approvals ?? [];
-    if (!target) return 'Task not found.';
+    if (!initialTarget) return 'Task not found.';
+    let targetTask: AutonomousTask = initialTarget;
     // A failed attempt increments the durable server counter before the UI
     // receives its error response. Refresh owner state before deriving the
     // next idempotency key so a retry cannot replay the prior interrupted ID.
-    if (/^task-[a-f0-9]{32}$/.test(target.id)) {
+    if (/^task-[a-f0-9]{32}$/.test(targetTask.id)) {
       try {
         const stateResponse = await apiFetch('/api/state');
         const latestState = await stateResponse.json().catch(() => ({}));
@@ -475,7 +476,7 @@ export default function App() {
         }
         const latestTask = latestState.tasks.find((task: AutonomousTask) => task.id === taskId);
         if (!latestTask) return 'The task no longer exists in the authenticated server workspace.';
-        target = latestTask;
+        targetTask = latestTask as AutonomousTask;
         currentApprovals = Array.isArray(latestState.approvals) ? latestState.approvals : currentApprovals;
         commitState((prev) => ({
           ...prev,
@@ -486,33 +487,33 @@ export default function App() {
         return 'The latest server task state could not be refreshed. No retry was dispatched.';
       }
     }
-    if (target.category !== 'research') {
+    if (targetTask.category !== 'research') {
       return 'This execution adapter currently supports read-only research tasks only. No task was dispatched.';
     }
     const approvedTaskAuthorization = currentApprovals.find((approval) =>
-      approval.kind === 'autonomous_task' && approval.subjectId === target!.id && approval.decision === 'approved'
+      approval.kind === 'autonomous_task' && approval.subjectId === targetTask.id && approval.decision === 'approved'
     );
     const authorizationId = approvalId?.trim() || approvedTaskAuthorization?.id;
-    if (target.requiresApproval && !authorizationId) {
+    if (targetTask.requiresApproval && !authorizationId) {
       return 'This task requires owner approval. Approve its pending request in the Approval Center before execution.';
     }
     try {
-      let serverTask = target;
-      if (!/^task-[a-f0-9]{32}$/.test(target.id)) {
-        const stableKey = target.idempotencyKey.startsWith('jerry-ui-task-')
-          ? target.idempotencyKey
-          : `jerry-ui-task-${target.idempotencyKey}`;
+      let serverTask: AutonomousTask = targetTask;
+      if (!/^task-[a-f0-9]{32}$/.test(targetTask.id)) {
+        const stableKey = targetTask.idempotencyKey.startsWith('jerry-ui-task-')
+          ? targetTask.idempotencyKey
+          : `jerry-ui-task-${targetTask.idempotencyKey}`;
         const createResponse = await apiFetch('/api/jerry/tasks', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            goalId: target.goalId,
-            title: target.title,
-            description: target.description,
-            category: target.category,
-            expectedRevenueUsd: target.expectedRevenueUsd ?? 0,
-            financialImpactUsd: target.financialImpactUsd,
-            requiresApproval: target.requiresApproval,
+            goalId: targetTask.goalId,
+            title: targetTask.title,
+            description: targetTask.description,
+            category: targetTask.category,
+            expectedRevenueUsd: targetTask.expectedRevenueUsd ?? 0,
+            financialImpactUsd: targetTask.financialImpactUsd,
+            requiresApproval: targetTask.requiresApproval,
             idempotencyKey: stableKey,
           }),
         });
@@ -1486,7 +1487,6 @@ export default function App() {
                   dailyProfitHistory={state.dailyProfitHistory ?? []}
                   dailyProfitThresholdUsd={state.owner.dailyProfitThresholdUsd}
                   onDiscoverDailyWays={handleDiscoverDailyWays}
-                  onExecuteDifferentDailyMix={handleExecuteDifferentDailyMix}
                   onQueueDiscoveryTask={handleQueueDiscoveryTask}
                   onLearnHumanInsight={handleLearnHumanInsight}
                   onLearnInternetGrowth={handleLearnInternetGrowth}

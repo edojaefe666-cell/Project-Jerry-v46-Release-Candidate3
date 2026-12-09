@@ -45,7 +45,8 @@ test('historical reorg identity cannot target a later confirmation generation', 
 });
 
 test('journal eligibility rejects non-Bitcoin and non-mainnet reorganisation events', () => {
-  assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', asset: 'ETH', isVerifiedOnChain: false })), false);
+  const unsupportedAsset = { ...transaction({ status: 'reorged', isVerifiedOnChain: false }), asset: 'ETH' } as unknown as WalletTransaction;
+  assert.equal(isEligibleWalletJournalEvent(unsupportedAsset), false);
   assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', network: 'Bitcoin Testnet', isVerifiedOnChain: false })), false);
   assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', isVerifiedOnChain: false })), true);
 });

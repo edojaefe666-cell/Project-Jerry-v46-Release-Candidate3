@@ -23,16 +23,17 @@ export function validateSettlementFinalityForApproval(
       !Number.isInteger(transaction.confirmationDepth) || (transaction.confirmationDepth ?? 0) < 6) {
     return { valid: false, reason: 'Stored settlement evidence is incomplete; reconcile the transaction before approval.' };
   }
-  if (current.confirmed !== true || !Number.isInteger(current.block_height) ||
-      !Number.isInteger(tipHeight) || tipHeight < (current.block_height ?? Number.MAX_SAFE_INTEGER) ||
+  const currentHeight = current.block_height;
+  if (current.confirmed !== true || currentHeight === undefined || !Number.isInteger(currentHeight) ||
+      !Number.isInteger(tipHeight) || tipHeight < currentHeight ||
       !/^[0-9a-f]{64}$/i.test(current.block_hash ?? '')) {
     return { valid: false, reason: 'Bitcoin no longer reports a confirmed block for this settlement; reconcile it before approval.' };
   }
-  if (current.block_height !== transaction.verifiedBlockHeight ||
+  if (currentHeight !== transaction.verifiedBlockHeight ||
       current.block_hash?.toLowerCase() !== transaction.verifiedBlockHash?.toLowerCase()) {
     return { valid: false, reason: 'Bitcoin block evidence changed since settlement admission; reconcile the possible reorganisation before approval.' };
   }
-  const confirmationDepth = tipHeight - current.block_height + 1;
+  const confirmationDepth = tipHeight - currentHeight + 1;
   if (confirmationDepth < 6) {
     return { valid: false, reason: `Settlement currently has ${confirmationDepth} confirmations; six are required before approval.` };
   }

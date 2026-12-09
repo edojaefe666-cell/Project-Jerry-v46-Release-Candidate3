@@ -62,7 +62,7 @@ test('explicit approved-reset merge may replace tasks with reset baseline', () =
 });
 
 test('legacy client workspace merge cannot forge realized profit, sales or venture records', () => {
-  const authoritative = {
+  const authoritative: JerryState = {
     ...state([]),
     transactions: [{
       id: 'server-settlement-1',

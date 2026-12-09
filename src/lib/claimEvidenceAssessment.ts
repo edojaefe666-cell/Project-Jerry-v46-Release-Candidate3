@@ -151,13 +151,12 @@ export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], do
         claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: null, claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: [], status: 'insufficient_text', overlap: 0, passage: null, contextPassage: null,
         matchedTerms: [], missingTerms: [...claimTerms].slice(0, 30), reviewNotes: [],
       };
-      let best: { index: number; passage: string; overlap: number; matched: string[] } | null = null;
-      for (let index = 0; index < passages.length; index++) {
-        const passageTerms = terms(passages[index]);
+      const best = passages.reduce<{ index: number; passage: string; overlap: number; matched: string[] } | null>((current, passage, index) => {
+        const passageTerms = terms(passage);
         const matched = [...claimTerms].filter((term) => passageTerms.has(term));
-        const overlap = matched.length / claimTerms.size;
-        if (!best || overlap > best.overlap) best = { index, passage: passages[index], overlap, matched };
-      }
+        const candidate = { index, passage, overlap: matched.length / claimTerms.size, matched };
+        return !current || candidate.overlap > current.overlap ? candidate : current;
+      }, null);
       if (!best || best.overlap < 0.2) return {
         claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: best ? attributionCue(best.passage) : null, claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: best ? reportingYears(best.passage) : [], status: 'no_matching_passage', overlap: Number((best?.overlap ?? 0).toFixed(3)),
         passage: best?.passage.slice(0, 500) ?? null, contextPassage: best ? passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ').slice(0,1200) : null,
@@ -168,7 +167,7 @@ export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], do
       const status = reviewNotes.some((note) => /Different numeric value|Possible polarity/.test(note)) ? 'potential_conflict' : 'text_overlap_only';
       return { claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: attributionCue(contextPassage), claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: reportingYears(contextPassage), status, overlap: Number(best.overlap.toFixed(3)),
         passage: best.passage.slice(0,500), contextPassage: contextPassage.slice(0,1200), matchedTerms: best.matched.slice(0,30),
-        missingTerms: [...claimTerms].filter((term) => !best!.matched.includes(term)).slice(0,30), reviewNotes };
+        missingTerms: [...claimTerms].filter((term) => !best.matched.includes(term)).slice(0,30), reviewNotes };
     });
     const hasConflict = evidence.some((item) => item.status === 'potential_conflict');
     const hasOverlap = evidence.some((item) => item.status === 'text_overlap_only');
@@ -188,6 +187,6 @@ export function assessSourceIndependence(documents: readonly { url: string; text
     if (fingerprint) duplicate.set(fingerprint,[...(duplicate.get(fingerprint) ?? []),index]);
   });
   return { status:'unknown', distinctHostCount:new Set(hosts).size,
-    sharedHostGroups:[...shared.values()].filter((group)=>group.length>1), duplicateContentGroups:[...duplicate.values()].filter((group)=>group.length>1),
+    sharedHostGroups:[...shared.values()].filter((group)=>group.length>1).map((group)=>group.flatMap((index)=>hosts[index] ? [hosts[index]] : [])), duplicateContentGroups:[...duplicate.values()].filter((group)=>group.length>1),
     caveat:'Different hostnames do not prove independent ownership. Domain suffix grouping is heuristic, and syndicated or copied material may originate elsewhere. Independence remains unknown without publisher/ownership research.' };
 }

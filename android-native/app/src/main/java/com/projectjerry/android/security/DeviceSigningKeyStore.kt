@@ -95,7 +95,7 @@ class DeviceSigningKeyStore(
         return JSONObject()
             .put("challengeId", challengeId)
             .put("signature", signature)
-            .put("publicKey", JSONObject().put("kty", publicKey.kty).put("crv", publicKey.crv).put("x", publicKey.x).put("y", publicKey.y))
+            .put("publicKey", JSONObject().put("kty", publicJwk.kty).put("crv", publicJwk.crv).put("x", publicJwk.x).put("y", publicJwk.y))
     }
 
     /**

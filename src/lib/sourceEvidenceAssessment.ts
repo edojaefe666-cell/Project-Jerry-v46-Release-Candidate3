@@ -50,7 +50,7 @@ function normalizedDate(value: string | null): string | null {
 }
 
 /** Scores provenance metadata; it deliberately never upgrades a provider summary to verified. */
-export function assessResearchSources(sources: ResearchSource[], checkedAt = new Date().toISOString()): ResearchSourceAssessment {
+export function assessResearchSources(sources: readonly ResearchSource[], checkedAt = new Date().toISOString()): ResearchSourceAssessment {
   const assessedAtDate = new Date(checkedAt);
   if (!Number.isFinite(assessedAtDate.getTime())) throw new Error('Assessment timestamp must be valid.');
   const assessedAt = assessedAtDate.toISOString();

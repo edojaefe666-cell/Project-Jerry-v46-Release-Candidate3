@@ -350,11 +350,12 @@ test('owner-scoped provider dispatch lock is released before a pending HTTP resp
       events.push('budget-lock:acquire');
       try { return await work(); } finally { events.push('budget-lock:release'); }
     },
-    dispatchWithExecutionLease: async (dispatch) => {
+    dispatchWithExecutionLease: async <T>(dispatch: () => Promise<T>) => {
       events.push('dispatch-lock:acquire');
-      dispatched = dispatch();
+      const completion = dispatch();
+      dispatched = completion as Promise<Response>;
       events.push('dispatch-lock:release');
-      return { epoch: 9, completion: dispatched };
+      return { epoch: 9, completion };
     },
     fetchImpl: async () => { events.push('http-started'); return pending; },
   });

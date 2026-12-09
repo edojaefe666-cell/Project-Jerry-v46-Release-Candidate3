@@ -41,15 +41,16 @@ async function requestThroughAuth(
     },
     { ownerUid: configuredOwner, requireOwner: true },
   );
+  let readerFinished!: () => void;
+  const readerDone = new Promise<void>((resolve) => { readerFinished = resolve; });
   const handler = createRealizedRevenueHandler(async (uid) => {
     readerCalls += 1;
-    return readForOwner(uid);
+    try { return await readForOwner(uid); } finally { readerFinished(); }
   });
-  let downstream: Promise<void> | undefined;
   await auth(request as never, response, (() => {
-    downstream = handler(request, response, (() => undefined) as NextFunction);
+    handler(request, response, (() => undefined) as NextFunction);
   }) as NextFunction);
-  await downstream;
+  if (readerCalls > 0) await readerDone;
   return { state, readerCalls };
 }
 

@@ -50,6 +50,8 @@ import com.projectjerry.android.security.EmergencyStopResumePolicy
 import com.projectjerry.android.security.isAllowedEmergencyStopSyncRequest
 import com.projectjerry.android.security.confirmsEmergencyStopServerState
 import com.projectjerry.android.security.confirmsEmergencyStopServerEpoch
+import com.projectjerry.android.security.matchesEmergencyStopRequestId
+import com.projectjerry.android.security.confirmsEmergencyStopResumeReadback
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URL
