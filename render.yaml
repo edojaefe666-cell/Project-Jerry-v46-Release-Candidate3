@@ -7,7 +7,7 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     dockerCommand: bun server.ts
-    healthCheckPath: /readyz
+    healthCheckPath: /healthz
     autoDeployTrigger: off
     envVars:
       - key: NODE_ENV
