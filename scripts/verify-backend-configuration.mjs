@@ -19,7 +19,16 @@ export function validateBackendConfiguration({ env, firebaseConfig }) {
     try {
       const u = new URL(env[key]);
       if (!['postgres:', 'postgresql:'].includes(u.protocol) || !u.hostname || !u.username || !u.password) throw new Error();
-    } catch { invalid.push(key + ' must be a valid PostgreSQL URL with credentials.'); }
+      // Neon runtime traffic may use its pooler; schema migrations must use
+      // the direct endpoint to avoid transaction/session incompatibilities.
+      if (key === 'MIGRATION_DATABASE_URL' && u.hostname.endsWith('.neon.tech') && u.hostname.includes('-pooler.')) {
+        invalid.push('MIGRATION_DATABASE_URL must use the direct Neon endpoint, not the pooled endpoint.');
+      }
+    } catch {
+      if (!invalid.some((issue) => issue.startsWith(key + ' '))) {
+        invalid.push(key + ' must be a valid PostgreSQL URL with credentials.');
+      }
+    }
   };
 
   requireValue('JERRY_BACKEND_ORIGIN');
@@ -73,8 +82,6 @@ export function validateBackendConfiguration({ env, firebaseConfig }) {
             !Number.isSafeInteger(value.outputMicroUsdPerMillionTokens) ||
             value.outputMicroUsdPerMillionTokens < 1) throw new Error();
       }
-      // Cover both the provider router's checked-in Google default and the
-      // direct Gemini model currently invoked by server routes.
       for (const model of ['google/gemini-2.5-flash', 'google/gemini-4-hydrogen']) {
         if (!Object.hasOwn(pricing, model)) throw new Error();
       }
@@ -87,6 +94,26 @@ export function validateBackendConfiguration({ env, firebaseConfig }) {
   const storageCount = storageKeys.filter((key) => has(env[key])).length;
   if (storageCount !== 0 && storageCount !== storageKeys.length) {
     invalid.push('Object-storage credentials must be configured together: ' + storageKeys.join(', ') + '.');
+  }
+  if (storageCount === storageKeys.length) {
+    const region = env.AWS_REGION?.trim();
+    const bucket = env.JERRY_STORAGE_BUCKET?.trim();
+    if (!has(region) || !/^[a-z0-9-]{1,63}$/.test(region)) {
+      invalid.push('AWS_REGION must be a valid Neon storage region.');
+    }
+    if (!has(bucket) || !/^[a-z0-9-]{1,63}$/.test(bucket)) {
+      invalid.push('JERRY_STORAGE_BUCKET must be a valid storage bucket name when object storage is enabled.');
+    }
+    try {
+      const endpoint = new URL(env.AWS_ENDPOINT_URL_S3);
+      const match = endpoint.hostname.match(/^br-[a-z0-9-]+\.storage\.c-\d+\.([a-z0-9-]+)\.aws\.neon\.tech$/);
+      if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
+          endpoint.search || endpoint.hash || endpoint.port ||
+          (endpoint.pathname !== '/' && endpoint.pathname !== '') ||
+          !match || match[1] !== region) throw new Error();
+    } catch {
+      invalid.push('AWS_ENDPOINT_URL_S3 must be a clean HTTPS Neon S3 endpoint whose region matches AWS_REGION.');
+    }
   }
 
   if (env.JERRY_PAID_SERVICES_ENABLED !== '0') {
