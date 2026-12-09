@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
+import { randomUUID } from 'node:crypto';
+import type { Server } from 'node:http';
 import { createRequireAuth } from './authCore.ts';
 import { createApprovalDecisionHandler } from './approvalDecisionRoute.ts';
 
@@ -23,10 +25,10 @@ test('Firebase Auth Emulator verifies real bearer tokens at the approval HTTP bo
     'Firebase Admin project ID must exactly match the explicitly approved emulator project ID.');
 
   const createdUids: string[] = [];
-  let server: ReturnType<typeof express.application.listen> | undefined;
+  let server: Server | undefined;
   try {
     const createEmulatorUser = async () => {
-      const email = `jerry-auth-${crypto.randomUUID()}@example.invalid`;
+      const email = `jerry-auth-${randomUUID()}@example.invalid`;
       const password = `J3rry-${crypto.randomUUID()}-Emulator!`;
       const response = await fetch(
         `http://${emulatorHost}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key`,
