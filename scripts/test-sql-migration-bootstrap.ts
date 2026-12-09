@@ -23,7 +23,7 @@ const databases = [
   `jerry_bootstrap_existing_${suffix}`,
 ];
 const migrationFiles = (await (await import('node:fs/promises')).readdir('drizzle'))
-  .filter((name) => /^\\d{4}_.+\\.sql$/.test(name))
+  .filter((name) => /^\d{4}_.+\.sql$/.test(name))
   .sort();
 const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
 
@@ -50,7 +50,7 @@ function runMigrations(database) {
     },
   });
   if (result.status !== 0) {
-    throw new Error(`Migration runner failed for ${database}.\\n${result.stdout}\\n${result.stderr}`);
+    throw new Error(`Migration runner failed for ${database}.\n${result.stdout}\n${result.stderr}`);
   }
   return result.stdout;
 }
@@ -140,7 +140,7 @@ try {
   await verifyDatabase(databases[1]);
 
   process.stdout.write(
-    `PASS: fresh and pre-existing foundation databases; ${migrationFiles.length} migrations; repeat runs are idempotent.\\n`,
+    `PASS: fresh and pre-existing foundation databases; ${migrationFiles.length} migrations; repeat runs are idempotent.\n`,
   );
 } finally {
   for (const database of databases) {
