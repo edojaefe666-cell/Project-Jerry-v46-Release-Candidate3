@@ -57,19 +57,55 @@ jobs:
 
       # Optional owner-managed signing can be tested on an offline diagnostic APK.
       # This does not enable connected production configuration or deploy anything.
-      - name: Prepare optional Android release signing keystore
+      - name: Validate optional Android release signing inputs
         env:
           JERRY_ANDROID_KEYSTORE_BASE64: ${{ secrets.JERRY_ANDROID_KEYSTORE_BASE64 }}
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+          JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
-          set -eu
-          if [ -z "$JERRY_ANDROID_KEYSTORE_BASE64" ]; then
-            echo "No release keystore configured; release candidate will remain unsigned."
+          set -euo pipefail
+          set +x
+          for name in JERRY_ANDROID_KEYSTORE_BASE64 JERRY_ANDROID_KEY_ALIAS JERRY_ANDROID_STORE_PASSWORD JERRY_ANDROID_KEY_PASSWORD; do
+            value="$(printenv "$name" || true)"
+            if [ -n "$value" ]; then
+              printf '::add-mask::%s\n' "$value"
+            fi
+          done
+          missing=()
+          for name in JERRY_ANDROID_KEYSTORE_BASE64 JERRY_ANDROID_KEY_ALIAS JERRY_ANDROID_STORE_PASSWORD JERRY_ANDROID_KEY_PASSWORD; do
+            if [ -z "$(printenv "$name" || true)" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -eq 4 ]; then
+            echo "No release signing inputs configured; producing an explicitly unsigned diagnostic APK."
+            echo "JERRY_RELEASE_SIGNING_MODE=unsigned" >> "$GITHUB_ENV"
             exit 0
           fi
+          if [ "${#missing[@]}" -ne 0 ]; then
+            printf '::error::Incomplete Android release signing configuration. Missing input names: %s\n' "${missing[*]}"
+            exit 1
+          fi
           KEYSTORE="$RUNNER_TEMP/jerry-release.jks"
-          printf '%s' "$JERRY_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-          test -s "$KEYSTORE"
+          if ! printf '%s' "$JERRY_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE" 2>/dev/null || [ ! -s "$KEYSTORE" ]; then
+            echo "::error::The configured release keystore is not valid base64 or decoded to an empty file."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$KEYSTORE" -alias "$JERRY_ANDROID_KEY_ALIAS" -storepass "$JERRY_ANDROID_STORE_PASSWORD" > "$RUNNER_TEMP/jerry-keystore-check.txt" 2>&1; then
+            echo "::error::Keystore validation failed. Check the alias and store password in repository secrets; secret values were not printed."
+            rm -f "$KEYSTORE" "$RUNNER_TEMP/jerry-keystore-check.txt"
+            exit 1
+          fi
+          if ! grep -q 'PrivateKeyEntry' "$RUNNER_TEMP/jerry-keystore-check.txt"; then
+            echo "::error::The configured alias does not identify a private-key entry."
+            rm -f "$KEYSTORE" "$RUNNER_TEMP/jerry-keystore-check.txt"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/jerry-keystore-check.txt"
+          echo "Release signing inputs are complete; the keystore file and alias were validated without exposing secret values."
           echo "JERRY_ANDROID_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "JERRY_RELEASE_SIGNING_MODE=signed" >> "$GITHUB_ENV"
 
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
@@ -161,24 +197,65 @@ jobs:
         working-directory: android-native
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
+          JERRY_ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/jerry-release.jks
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:lintRelease
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
           release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
-      - name: Report Android debug certificate fingerprints for Firebase setup
-        # Ask Android Gradle Plugin for the certificate actually used by the
-        # debug variant. Do not assume the runner's debug.keystore path.
+      - name: Report Android signing configuration
+        # Include the explicit keystore path so Gradle reports the same
+        # release signing configuration used by assembleRelease.
+        env:
+          JERRY_ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/jerry-release.jks
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+          JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          gradle --no-daemon -p android-native :app:signingReport |
-            tee "$RUNNER_TEMP/jerry-android-signing-report.txt"
-          grep -E 'Variant: debug|SHA1:|SHA-1:|SHA-256:' "$RUNNER_TEMP/jerry-android-signing-report.txt"
+          set +x
+          gradle --no-daemon -p android-native :app:signingReport > "$RUNNER_TEMP/jerry-android-signing-report.txt"
+          if [ "${JERRY_RELEASE_SIGNING_MODE:-unsigned}" = "signed" ]; then
+            if ! grep -A4 'Variant: release' "$RUNNER_TEMP/jerry-android-signing-report.txt" | grep -q 'Config: connectedRelease'; then
+              echo "::error::Gradle did not attach the connectedRelease signing config to the release variant."
+              exit 1
+            fi
+            echo "Gradle release variant is configured with connectedRelease."
+          else
+            echo "Release variant is intentionally unsigned because no signing inputs were configured."
+          fi
+          grep -E 'Variant: debug|SHA1:|SHA-1:|SHA-256:' "$RUNNER_TEMP/jerry-android-signing-report.txt" || true
+
+      - name: Verify release APK signature against configured keystore
+        if: env.JERRY_RELEASE_SIGNING_MODE == 'signed'
+        working-directory: android-native
+        env:
+          JERRY_ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/jerry-release.jks
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
+          test -n "$release_apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$release_apk" > "$RUNNER_TEMP/jerry-apk-signature.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/jerry-apk-signature.txt" | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          expected="$(keytool -exportcert -keystore "$JERRY_ANDROID_KEYSTORE_FILE" -alias "$JERRY_ANDROID_KEY_ALIAS" -storepass "$JERRY_ANDROID_STORE_PASSWORD" 2>/dev/null | openssl dgst -sha256 | awk '{print tolower($NF)}')"
+          if [ -z "$actual" ] || [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+            echo "::error::Release APK signature does not match the configured release keystore certificate."
+            rm -f "$RUNNER_TEMP/jerry-apk-signature.txt"
+            exit 1
+          fi
+          echo "Release APK signature verified; APK signer SHA-256 matches the configured keystore certificate."
+          rm -f "$RUNNER_TEMP/jerry-apk-signature.txt"
 
       - name: Smoke test Jerry on an Android 10 emulator
         timeout-minutes: 35
