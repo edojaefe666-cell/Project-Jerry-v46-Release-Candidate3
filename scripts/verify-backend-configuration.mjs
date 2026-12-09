@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const PLACEHOLDER = /(?:\\.invalid$|localhost$|example\\.(?:com|net|org)$|changeme|placeholder|your[-_])/i;
+const PLACEHOLDER = new RegExp("(?:[.]invalid$|localhost$|example[.](?:com|net|org)$|changeme|placeholder|your[-_])", "i");
 
 function has(value) { return typeof value === 'string' && value.trim().length > 0; }
-function validPositiveInteger(value) { return /^\\d+$/.test(String(value ?? '').trim()) && Number.isSafeInteger(Number(value)) && Number(value) > 0; }
+function validPositiveInteger(value) { return /^[0-9]+$/.test(String(value ?? '').trim()) && Number.isSafeInteger(Number(value)) && Number(value) > 0; }
 
 export function validateBackendConfiguration({ env, firebaseConfig, serviceAccountJson }) {
   const missing = [];
