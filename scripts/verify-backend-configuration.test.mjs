@@ -20,6 +20,13 @@ const env = {
   JERRY_PAID_SERVICES_ENABLED: '0',
 };
 const firebaseConfig = { projectId: 'jerry-ai-8061a' };
+const neonStorage = {
+  AWS_ACCESS_KEY_ID: 'neon-access',
+  AWS_SECRET_ACCESS_KEY: 'neon-secret',
+  AWS_ENDPOINT_URL_S3: 'https://br-test.storage.c-10.eu-central-1.aws.neon.tech',
+  AWS_REGION: 'eu-central-1',
+  JERRY_STORAGE_BUCKET: 'jerry-private-storage',
+};
 
 test('accepts complete safe backend configuration using mounted Firebase credentials', () => {
   assert.deepEqual(validateBackendConfiguration({ env, firebaseConfig }), { missing: [], invalid: [] });
@@ -71,4 +78,42 @@ test('keeps paid services disabled and requires complete optional storage creden
   const result = validateBackendConfiguration({ env: { ...env, JERRY_PAID_SERVICES_ENABLED: '1', AWS_ACCESS_KEY_ID: 'a' }, firebaseConfig });
   assert.ok(result.invalid.some((x) => x.includes('JERRY_PAID_SERVICES_ENABLED')));
   assert.ok(result.invalid.some((x) => x.includes('Object-storage credentials')));
+});
+
+test('accepts Neon private storage only when credentials, bucket, endpoint and region align', () => {
+  const result = validateBackendConfiguration({ env: { ...env, ...neonStorage }, firebaseConfig });
+  assert.deepEqual(result, { missing: [], invalid: [] });
+});
+
+test('rejects Neon storage endpoint region mismatch, non-HTTPS endpoint and invalid bucket', () => {
+  const cases = [
+    { AWS_REGION: 'us-east-1' },
+    { AWS_ENDPOINT_URL_S3: 'http://br-test.storage.c-10.eu-central-1.aws.neon.tech' },
+    { JERRY_STORAGE_BUCKET: '../private' },
+  ];
+  for (const change of cases) {
+    const result = validateBackendConfiguration({ env: { ...env, ...neonStorage, ...change }, firebaseConfig });
+    assert.ok(result.invalid.some((issue) => issue.includes('AWS_ENDPOINT_URL_S3') ||
+      issue.includes('AWS_REGION') || issue.includes('JERRY_STORAGE_BUCKET')));
+  }
+});
+
+test('requires complete Neon storage configuration when any storage credential is supplied', () => {
+  const result = validateBackendConfiguration({
+    env: { ...env, AWS_ACCESS_KEY_ID: neonStorage.AWS_ACCESS_KEY_ID },
+    firebaseConfig,
+  });
+  assert.ok(result.invalid.some((issue) => issue.includes('Object-storage credentials')));
+});
+
+test('rejects pooled Neon migration URLs while allowing pooled runtime URLs', () => {
+  const result = validateBackendConfiguration({
+    env: {
+      ...env,
+      DATABASE_URL: 'postgresql://app:secret@ep-example-pooler.eu-central-1.aws.neon.tech/app',
+      MIGRATION_DATABASE_URL: 'postgresql://migrate:secret@ep-example-pooler.eu-central-1.aws.neon.tech/app',
+    },
+    firebaseConfig,
+  });
+  assert.ok(result.invalid.some((issue) => issue.includes('MIGRATION_DATABASE_URL must use the direct Neon endpoint')));
 });
