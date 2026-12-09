@@ -28,7 +28,7 @@ on:
 permissions:
   contents: read
 
-# Re-run full verification on every repaired Android and backend source revision.
+# Run full verification against the current repaired source tree.
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
