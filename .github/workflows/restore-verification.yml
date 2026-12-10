@@ -1,0 +1,137 @@
+name: Jerry Encrypted Backup Restore Verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jerry-encrypted-backup-restore-verification
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Decrypt and restore into disposable PostgreSQL 17
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AWS_DEFAULT_REGION: eu-central-1
+      AWS_S3_ADDRESSING_STYLE: path
+      AWS_ENDPOINT_URL_S3: https://br-little-block-bhq1fcf0.storage.c-10.eu-central-1.aws.neon.tech
+      JERRY_STORAGE_BUCKET: jerry-private-storage
+      BACKUP_NAME: jerry-live-20261210T014444Z.dump.age
+    steps:
+      - name: Validate required secrets
+        env:
+          JERRY_BACKUP_AGE_IDENTITY: ${{ secrets.JERRY_BACKUP_AGE_IDENTITY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for name in JERRY_BACKUP_AGE_IDENTITY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required GitHub Actions secret: $name" >&2
+              exit 2
+            fi
+          done
+
+      - name: Install pinned age and S3 client
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes awscli curl
+          curl --fail --silent --show-error --location \
+            "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz" \
+            --output "$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          age --version
+          aws configure set default.s3.addressing_style path
+
+      - name: Download encrypted backup and verify its published checksum
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.JERRY_BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.JERRY_BACKUP_AWS_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          prefix="backups/live"
+          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$BACKUP_NAME" "$RUNNER_TEMP/$BACKUP_NAME" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$BACKUP_NAME.sha256" "$RUNNER_TEMP/$BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
+          (cd "$RUNNER_TEMP" && sha256sum --check "$BACKUP_NAME.sha256")
+          test -s "$RUNNER_TEMP/$BACKUP_NAME"
+
+      - name: Decrypt backup using protected identity
+        env:
+          JERRY_BACKUP_AGE_IDENTITY: ${{ secrets.JERRY_BACKUP_AGE_IDENTITY }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          identity="$RUNNER_TEMP/jerry-age-identity.txt"
+          dump="$RUNNER_TEMP/jerry-recovered.dump"
+          cleanup() {
+            rm -f "$identity" "$dump"
+          }
+          trap cleanup EXIT
+          umask 077
+          printf '%s\n' "$JERRY_BACKUP_AGE_IDENTITY" > "$identity"
+          unset JERRY_BACKUP_AGE_IDENTITY
+          if ! grep -q '^AGE-SECRET-KEY-PQ-1' "$identity"; then
+            echo "The configured identity is not a post-quantum age identity file." >&2
+            exit 4
+          fi
+          age --decrypt --identity "$identity" --output "$dump" "$RUNNER_TEMP/$BACKUP_NAME"
+          test -s "$dump"
+          pg_restore --list "$dump" > "$RUNNER_TEMP/restore-toc.txt"
+          toc_count=$(grep -c -v '^;' "$RUNNER_TEMP/restore-toc.txt" || true)
+          if (( toc_count < 1 )); then
+            echo "The decrypted PostgreSQL archive has no restore entries." >&2
+            exit 5
+          fi
+          echo "Decryption and PostgreSQL archive inspection passed."
+          echo "Restore entries: $toc_count"
+          echo "JERRY_DUMP_PATH=$dump" >> "$GITHUB_ENV"
+
+      - name: Restore into disposable PostgreSQL 17 and inspect
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          dump="$RUNNER_TEMP/jerry-recovered.dump"
+          container="jerry-restore-verification"
+          cleanup() {
+            docker rm --force "$container" >/dev/null 2>&1 || true
+            rm -f "$dump" "$RUNNER_TEMP/jerry-age-identity.txt" "$RUNNER_TEMP/restore-toc.txt"
+          }
+          trap cleanup EXIT
+          test -s "$dump"
+          db_password="$(openssl rand -hex 32)"
+          docker run --detach --name "$container" \
+            --publish 127.0.0.1:55432:5432 \
+            --env POSTGRES_PASSWORD="$db_password" \
+            --env POSTGRES_DB=jerry_restore_test \
+            postgres:17
+          ready=0
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" pg_isready --username postgres --dbname jerry_restore_test >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if (( ready != 1 )); then
+            docker logs "$container"
+            echo "Disposable PostgreSQL did not become ready." >&2
+            exit 6
+          fi
+          docker exec --interactive "$container" pg_restore \
+            --exit-on-error --verbose --no-owner --no-privileges \
+            --username postgres --dbname jerry_restore_test < "$dump"
+          echo "=== RESTORED DATABASE COUNTS ==="
+          docker exec "$container" psql --no-psqlrc --tuples-only --no-align \
+            --username postgres --dbname jerry_restore_test \
+            --command "SELECT 'schemas=' || count(*) FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema'; SELECT 'tables=' || count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'; SELECT 'sequences=' || count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='S' AND n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema';"
+          echo "=== RESTORE VERIFICATION PASSED ==="
