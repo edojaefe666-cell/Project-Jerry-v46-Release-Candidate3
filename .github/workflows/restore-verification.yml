@@ -78,12 +78,15 @@ jobs:
           }
           trap cleanup EXIT
           umask 077
-          printf '%s\n' "$JERRY_BACKUP_AGE_IDENTITY" > "$identity"
-          unset JERRY_BACKUP_AGE_IDENTITY
-          if ! grep -q '^AGE-SECRET-KEY-PQ-1' "$identity"; then
-            echo "The configured identity is not a post-quantum age identity file." >&2
+          # Extract only the native identity line. This safely handles the
+          # standard age-keygen comments and avoids passing wrapper text to age.
+          identity_line="$(printf '%s\n' "$JERRY_BACKUP_AGE_IDENTITY" | awk '/^AGE-SECRET-KEY-PQ-1[0-9A-Z]+$/ { print; count++ } END { if (count != 1) exit 1 }')" || {
+            echo "Expected exactly one valid post-quantum age identity line in the configured secret." >&2
             exit 4
-          fi
+          }
+          unset JERRY_BACKUP_AGE_IDENTITY
+          printf '%s\n' "$identity_line" > "$identity"
+          unset identity_line
           age --decrypt --identity "$identity" --output "$dump" "$RUNNER_TEMP/$BACKUP_NAME"
           test -s "$dump"
           docker run --rm --volume "$RUNNER_TEMP:/backup:ro" postgres:17 pg_restore --list "/backup/jerry-recovered.dump" > "$RUNNER_TEMP/restore-toc.txt"
