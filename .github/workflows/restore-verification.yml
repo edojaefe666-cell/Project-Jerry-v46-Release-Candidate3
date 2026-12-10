@@ -68,6 +68,7 @@ jobs:
       - name: Decrypt backup using protected identity
         env:
           JERRY_BACKUP_AGE_IDENTITY: ${{ secrets.JERRY_BACKUP_AGE_IDENTITY }}
+          JERRY_BACKUP_RECIPIENT: ${{ secrets.JERRY_BACKUP_RECIPIENT }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -87,6 +88,17 @@ jobs:
           unset JERRY_BACKUP_AGE_IDENTITY
           printf '%s\n' "$identity_line" > "$identity"
           unset identity_line
+          derived_recipient="$(age-keygen -y "$identity")"
+          expected_recipient="$(printf '%s\n' "$JERRY_BACKUP_RECIPIENT" | awk '/^age1pq1[023456789acdefghjklmnpqrstuvwxyz]+$/ { print; count++ } END { if (count != 1) exit 1 }')" || {
+            echo "Expected exactly one valid public recipient in the configured secret." >&2
+            exit 7
+          }
+          unset JERRY_BACKUP_RECIPIENT
+          if [[ "$derived_recipient" != "$expected_recipient" ]]; then
+            echo "Configured private identity does not match the configured public recipient. Update the two GitHub secrets from the same age-keygen pair." >&2
+            exit 8
+          fi
+          unset derived_recipient expected_recipient
           age --decrypt --identity "$identity" --output "$dump" "$RUNNER_TEMP/$BACKUP_NAME"
           test -s "$dump"
           docker run --rm --volume "$RUNNER_TEMP:/backup:ro" postgres:17 pg_restore --list "/backup/jerry-recovered.dump" > "$RUNNER_TEMP/restore-toc.txt"
