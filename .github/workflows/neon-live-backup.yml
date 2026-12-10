@@ -42,10 +42,19 @@ jobs:
             exit 2
           fi
 
-      - name: Install encryption and S3 client tools
+      - name: Install verified encryption and S3 client tools
+        shell: bash
         run: |
+          set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install --yes age awscli
+          sudo apt-get install --yes awscli curl
+          curl --fail --silent --show-error --location \
+            "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz" \
+            --output "$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          age --version
           aws configure set default.s3.addressing_style path
 
       - name: Prepare protected PostgreSQL password file
@@ -86,9 +95,28 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          recipient="$(python3 - <<'PY'
+          import os
+          import re
+          raw = os.environ["JERRY_BACKUP_RECIPIENT"]
+          candidates = []
+          for line in raw.splitlines():
+              value = line.strip().strip('"').strip("'").strip()
+              if value.startswith("age1pq1"):
+                  candidates.append(value)
+          if len(candidates) != 1:
+              raise SystemExit("Expected exactly one post-quantum age recipient line")
+          recipient = candidates[0]
+          if not re.fullmatch(r"age1pq1[023456789acdefghjklmnpqrstuvwxyz]+", recipient):
+              raise SystemExit("Post-quantum age recipient has invalid characters")
+          print(recipient)
+          PY
+          )"
+          # Parse the recipient with age before touching the live database.
+          printf '' | age --recipient "$recipient" > /dev/null
           backup_name="jerry-live-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
           backup_path="$RUNNER_TEMP/$backup_name"
-          docker run --rm --network host --mount "type=bind,src=$RUNNER_TEMP/jerry.pgpass,dst=/root/.pgpass,readonly" -e PGPASSFILE=/root/.pgpass -e PGSSLMODE=require -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER postgres:17 pg_dump --no-password --format=custom --no-owner --no-acl --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" | age --recipient "$JERRY_BACKUP_RECIPIENT" --output "$backup_path"
+          docker run --rm --network host --mount "type=bind,src=$RUNNER_TEMP/jerry.pgpass,dst=/root/.pgpass,readonly" -e PGPASSFILE=/root/.pgpass -e PGSSLMODE=require -e PGHOST -e PGPORT -e PGDATABASE -e PGUSER postgres:17 pg_dump --no-password --format=custom --no-owner --no-acl --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" | age --recipient "$recipient" --output "$backup_path"
           test -s "$backup_path"
           size_bytes=$(stat -c '%s' "$backup_path")
           if (( size_bytes > 5368709120 )); then
