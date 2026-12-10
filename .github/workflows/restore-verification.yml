@@ -74,7 +74,7 @@ jobs:
           identity="$RUNNER_TEMP/jerry-age-identity.txt"
           dump="$RUNNER_TEMP/jerry-recovered.dump"
           cleanup() {
-            rm -f "$identity" "$dump"
+            rm -f "$identity"
           }
           trap cleanup EXIT
           umask 077
