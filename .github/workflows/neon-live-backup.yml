@@ -151,3 +151,13 @@ jobs:
           cmp "$RUNNER_TEMP/$JERRY_BACKUP_NAME" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME"
           cmp "$RUNNER_TEMP/$JERRY_BACKUP_NAME.sha256" "$RUNNER_TEMP/verify-$JERRY_BACKUP_NAME.sha256"
           echo "Encrypted backup upload and byte-for-byte download verification passed."
+
+      - name: Publish encrypted backup as a short-lived GitHub download artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-encrypted-live-backup
+          path: |
+            ${{ runner.temp }}/verify-${{ env.JERRY_BACKUP_NAME }}
+            ${{ runner.temp }}/verify-${{ env.JERRY_BACKUP_NAME }}.sha256
+          if-no-files-found: error
+          retention-days: 1
