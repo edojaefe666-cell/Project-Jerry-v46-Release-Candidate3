@@ -20,7 +20,7 @@ jobs:
       AWS_S3_ADDRESSING_STYLE: path
       AWS_ENDPOINT_URL_S3: https://br-little-block-bhq1fcf0.storage.c-10.eu-central-1.aws.neon.tech
       JERRY_STORAGE_BUCKET: jerry-private-storage
-      BACKUP_NAME: jerry-live-20261210T014444Z.dump.age
+      BACKUP_NAME: jerry-live-20261210T061146Z.dump.age
     steps:
       - name: Validate required secrets
         env:
