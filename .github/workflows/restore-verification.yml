@@ -86,7 +86,7 @@ jobs:
           fi
           age --decrypt --identity "$identity" --output "$dump" "$RUNNER_TEMP/$BACKUP_NAME"
           test -s "$dump"
-          pg_restore --list "$dump" > "$RUNNER_TEMP/restore-toc.txt"
+          docker run --rm --volume "$RUNNER_TEMP:/backup:ro" postgres:17 pg_restore --list "/backup/jerry-recovered.dump" > "$RUNNER_TEMP/restore-toc.txt"
           toc_count=$(grep -c -v '^;' "$RUNNER_TEMP/restore-toc.txt" || true)
           if (( toc_count < 1 )); then
             echo "The decrypted PostgreSQL archive has no restore entries." >&2
