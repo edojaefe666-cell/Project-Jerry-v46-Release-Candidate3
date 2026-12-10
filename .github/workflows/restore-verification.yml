@@ -91,7 +91,7 @@ jobs:
           printf '%s\n' "$identity_line" > "$identity"
           unset identity_line
           derived_recipient="$(age-keygen -y "$identity")"
-          expected_recipient="$(printf '%s\n' "$JERRY_BACKUP_RECIPIENT" | awk '/^age1pq1[023456789acdefghjklmnpqrstuvwxyz]+$/ { print; count++ } END { if (count != 1) exit 1 }')" || {
+          expected_recipient="$(printf '%s\n' "$JERRY_BACKUP_RECIPIENT" | tr -d '\r' | grep -Eo 'age1[0-9a-z]+' | awk 'NF { print; count++ } END { if (count != 1) exit 1 }')" || {
             echo "Expected exactly one valid public recipient in the configured secret." >&2
             exit 7
           }
