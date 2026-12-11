@@ -2,6 +2,11 @@ name: Jerry Encrypted Backup Restore Verification
 
 on:
   workflow_dispatch:
+    inputs:
+      backup_name:
+        description: Exact encrypted backup filename produced by a successful backup run
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,7 +25,7 @@ jobs:
       AWS_S3_ADDRESSING_STYLE: path
       AWS_ENDPOINT_URL_S3: https://br-little-block-bhq1fcf0.storage.c-10.eu-central-1.aws.neon.tech
       JERRY_STORAGE_BUCKET: jerry-private-storage
-      BACKUP_NAME: jerry-live-20261210T131514Z.dump.age
+      BACKUP_NAME: ${{ inputs.backup_name }}
     steps:
       - name: Validate required secrets
         env:
@@ -61,6 +66,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          if [[ ! "$BACKUP_NAME" =~ ^jerry-live-[0-9]{8}T[0-9]{6}Z\.dump\.age$ ]]; then
+            echo "Provide the exact jerry-live-YYYYMMDDTHHMMSSZ.dump.age filename from a successful backup run." >&2
+            exit 3
+          fi
           prefix="backups/live"
           aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$BACKUP_NAME" "$RUNNER_TEMP/$BACKUP_NAME" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
           aws s3 cp "s3://$JERRY_STORAGE_BUCKET/$prefix/$BACKUP_NAME.sha256" "$RUNNER_TEMP/$BACKUP_NAME.sha256" --endpoint-url "$AWS_ENDPOINT_URL_S3" --region "$AWS_DEFAULT_REGION" --only-show-errors
