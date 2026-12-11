@@ -171,6 +171,29 @@ jobs:
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
+      - name: Verify signed release APK and match owner certificate
+        env:
+          JERRY_ANDROID_KEYSTORE_FILE: ${{ env.JERRY_ANDROID_KEYSTORE_FILE }}
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          release_apk="$(find android-native/app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
+          test -n "$release_apk"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$apksigner"
+          actual="$("$apksigner" verify --verbose --print-certs "$release_apk" 2>&1)"
+          printf '%s\\n' "$actual"
+          actual_sha="$(printf '%s\\n' "$actual" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          expected_sha="$(keytool -list -v -keystore "$JERRY_ANDROID_KEYSTORE_FILE" -alias "$JERRY_ANDROID_KEY_ALIAS" -storepass "$JERRY_ANDROID_STORE_PASSWORD" 2>/dev/null | awk -F': ' '/SHA256:/ {print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$actual_sha" && test -n "$expected_sha"
+          if [ "$actual_sha" != "$expected_sha" ]; then
+            echo "APK signer certificate does not match the configured owner release certificate."
+            exit 1
+          fi
+          echo "APK signature verified; signer certificate matches the configured owner release certificate."
+          sha256sum "$release_apk"
+
       - name: Report Android debug certificate fingerprints for Firebase setup
         # Ask Android Gradle Plugin for the certificate actually used by the
         # debug variant. Do not assume the runner's debug.keystore path.
