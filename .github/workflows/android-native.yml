@@ -173,7 +173,6 @@ jobs:
 
       - name: Verify signed release APK and match owner certificate
         env:
-          JERRY_ANDROID_KEYSTORE_FILE: ${{ env.JERRY_ANDROID_KEYSTORE_FILE }}
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
         run: |
