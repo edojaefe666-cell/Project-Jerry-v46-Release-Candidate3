@@ -42,10 +42,21 @@ jobs:
             exit 2
           fi
 
-      - name: Install encryption and S3 client tools
+      - name: Install pinned post-quantum age and S3 client tools
+        shell: bash
         run: |
+          set -Eeuo pipefail
           sudo apt-get update
-          sudo apt-get install --yes age awscli
+          sudo apt-get install --yes awscli curl
+          curl --fail --silent --show-error --location \
+            "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz" \
+            --output "$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz"
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  $RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/age-v1.4.0-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/age/age" /usr/local/bin/age
+          sudo install -m 0755 "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/age-keygen
+          age --version
+          age-keygen --version
 
       - name: Prepare protected PostgreSQL password file
         env:
