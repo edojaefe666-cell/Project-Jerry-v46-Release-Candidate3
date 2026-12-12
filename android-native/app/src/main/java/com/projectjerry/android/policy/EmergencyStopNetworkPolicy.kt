@@ -22,7 +22,7 @@ internal fun isAllowedPublicReadinessProbe(
     if (backend.authority.isNullOrBlank() || backend.authority.contains("@")) return false
 
     return requestUri.scheme == "https" &&
-        requestUri.host.equals(backend.host, ignoreCase = true) &&
+        requestUri.host?.equals(backend.host, ignoreCase = true) == true &&
         requestUri.port == backend.port &&
         requestUri.encodedPath == "/readyz" &&
         requestUri.query == null &&
