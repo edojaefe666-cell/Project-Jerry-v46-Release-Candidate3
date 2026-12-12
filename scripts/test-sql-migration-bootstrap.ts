@@ -84,7 +84,8 @@ async function verifyDatabase(database: string) {
       'jerry_emergency_stop_requests', 'jerry_owner_rate_limits',
       'jerry_provider_daily_usage', 'jerry_provider_daily_operations',
       'jerry_provider_daily_cost', 'jerry_provider_cost_reservations',
-      'jerry_provider_token_reservations',
+      'jerry_provider_token_reservations', 'jerry_owner_recovery_credentials',
+      'jerry_owner_recovery_challenges', 'jerry_owner_recovery_audit',
     ]) {
       assert.ok(names.has(name), `Expected table ${name} in ${database}`);
     }
@@ -95,6 +96,21 @@ async function verifyDatabase(database: string) {
     assert.equal(registry.rowCount, migrationFiles.length, 'Every numbered migration must be registered');
     assert.ok(registry.rows.some((row) => row.migration_name === '0000_foundational_schema.sql'));
     assert.ok(registry.rows.some((row) => row.migration_name === '0022_device_request_nonces.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0023_owner_first_device_recovery.sql'));
+
+    const auditTrigger = await pool.query(
+      `SELECT trigger_name FROM information_schema.triggers
+       WHERE event_object_table = 'jerry_owner_recovery_audit'
+         AND trigger_name = 'jerry_owner_recovery_audit_immutable'`,
+    );
+    assert.equal(auditTrigger.rowCount, 1, 'Recovery audit must have an append-only trigger');
+
+    const credentialIndexes = await pool.query(
+      `SELECT indexname FROM pg_indexes
+       WHERE tablename = 'jerry_owner_recovery_credentials'
+         AND indexname = 'jerry_owner_recovery_one_usable_credential'`,
+    );
+    assert.equal(credentialIndexes.rowCount, 1, 'Only one unconsumed/unrevoked credential per owner is allowed');
 
     const profitColumn = await pool.query(
       `SELECT is_nullable FROM information_schema.columns
