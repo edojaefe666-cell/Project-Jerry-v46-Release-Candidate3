@@ -148,7 +148,7 @@ class DeviceSigningKeyStoreTest {
                 challenge.getString("nonce"),
                 "owner-first-device-bootstrap-v1",
                 normalizedExpiry,
-            ).joinToString("\\n")
+            ).joinToString("\n")
             val parameters = AlgorithmParameters.getInstance("EC").apply {
                 init(ECGenParameterSpec("secp256r1"))
             }.getParameterSpec(ECParameterSpec::class.java)
