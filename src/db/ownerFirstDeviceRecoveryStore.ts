@@ -107,7 +107,7 @@ export async function issueOwnerFirstDeviceRecoveryChallenge(
   recoveryCode: string,
   requestId: string,
   device: DeviceRegistrationInput,
-): Promise<{ challengeId: string; nonce: string; expiresAt: string; purpose: string; signingKeyThumbprint: string }> {
+): Promise<{ challengeId: string; nonce: string; expiresAt: string; purpose: string; signingKeyThumbprint: string; challenge: { challengeId: string; credentialId: string; ownerUid: string; userId: number; requestId: string; deviceId: string; signingKeyThumbprint: string; nonce: string; purpose: 'owner-first-device-bootstrap-v1'; expiresAt: string } }> {
   if (!uid || !isUuid(requestId)) throw new Error('Owner recovery request is invalid.');
   assertValidDeviceRegistrationInput(device);
   const signingKey = device.signingPublicKey as PublicEcKey;
@@ -153,7 +153,15 @@ export async function issueOwnerFirstDeviceRecoveryChallenge(
       [user.id, credential.id, challengeId, requestId, keyThumbprint],
     );
     await client.query('COMMIT');
-    return { challengeId, nonce, expiresAt: expiresAt.toISOString(), purpose: PURPOSE, signingKeyThumbprint: keyThumbprint };
+    const expiresAtIso = expiresAt.toISOString();
+    return {
+      challengeId, nonce, expiresAt: expiresAtIso, purpose: PURPOSE, signingKeyThumbprint: keyThumbprint,
+      challenge: {
+        challengeId, credentialId: credential.id, ownerUid: uid, userId: user.id,
+        requestId, deviceId: device.deviceId, signingKeyThumbprint: keyThumbprint,
+        nonce, purpose: PURPOSE, expiresAt: expiresAtIso,
+      },
+    };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
