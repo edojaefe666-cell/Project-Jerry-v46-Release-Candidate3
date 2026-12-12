@@ -134,6 +134,21 @@ class DeviceSigningKeyStore(
         }
         val normalizedExpiry = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC).format(expiry)
+        val localPublicKey = createOrGetPublicKey()
+        val localThumbprintInput = JSONObject()
+            .put("crv", "P-256")
+            .put("kty", "EC")
+            .put("x", localPublicKey.x)
+            .put("y", localPublicKey.y)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val localThumbprint = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(localThumbprintInput),
+            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
+        )
+        require(localThumbprint == keyThumbprint) {
+            "Recovery challenge is not bound to this Android Keystore key."
+        }
         val canonical = listOf(
             "jerry-owner-first-device-recovery-v1",
             ownerUid,
