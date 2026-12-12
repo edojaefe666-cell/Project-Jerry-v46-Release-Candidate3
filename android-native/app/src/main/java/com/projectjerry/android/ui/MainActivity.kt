@@ -42,6 +42,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.projectjerry.android.security.DeviceSigningKeyStore
+import com.projectjerry.android.policy.isAllowedPublicReadinessProbe
 import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
@@ -684,6 +685,15 @@ class MainActivity : AppCompatActivity() {
                     val trustedLocalOrigin = uri.scheme == "https" &&
                         uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
                     if (trustedLocalOrigin) return assetLoader.shouldInterceptRequest(uri)
+                    // The public readiness response contains no owner data and is the
+                    // sole external WebView request allowed while STOP is engaged.
+                    if (emergencyStopController.isBlocked() &&
+                        isAllowedPublicReadinessProbe(
+                            request.method,
+                            uri,
+                            com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
+                        )
+                    ) return null
                     if (emergencyStopController.isBlocked()) {
                         return WebResourceResponse(
                             "text/plain",
