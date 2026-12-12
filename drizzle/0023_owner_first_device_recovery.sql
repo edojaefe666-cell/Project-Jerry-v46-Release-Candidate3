@@ -78,3 +78,26 @@ DROP TRIGGER IF EXISTS jerry_owner_recovery_audit_immutable
 CREATE TRIGGER jerry_owner_recovery_audit_immutable
   BEFORE UPDATE OR DELETE ON jerry_owner_recovery_audit
   FOR EACH ROW EXECUTE FUNCTION jerry_recovery_audit_reject_mutation();
+
+-- Challenge contents are immutable; the only permitted transition is one-time
+-- consumed_at: NULL -> timestamp. This keeps the signed payload stable.
+CREATE OR REPLACE FUNCTION jerry_recovery_challenge_guard_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'owner recovery challenges cannot be deleted';
+  END IF;
+  IF (to_jsonb(NEW) - 'consumed_at') IS DISTINCT FROM (to_jsonb(OLD) - 'consumed_at')
+     OR OLD.consumed_at IS NOT NULL
+     OR NEW.consumed_at IS NULL THEN
+    RAISE EXCEPTION 'owner recovery challenge is immutable except for one-time consumption';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS jerry_owner_recovery_challenge_immutable
+  ON jerry_owner_recovery_challenges;
+CREATE TRIGGER jerry_owner_recovery_challenge_immutable
+  BEFORE UPDATE OR DELETE ON jerry_owner_recovery_challenges
+  FOR EACH ROW EXECUTE FUNCTION jerry_recovery_challenge_guard_mutation();
