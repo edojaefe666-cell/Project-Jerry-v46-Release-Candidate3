@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from './index.ts';
 import { deviceRegistrations, deviceRequestNonces } from './schema.ts';
@@ -100,16 +100,20 @@ export async function requestDeviceRegistrationForUser(
 ): Promise<DeviceRegistrationRecord> {
   assertValidDeviceRegistrationInput(input);
   const user = await getOrCreateUser(uid, email);
-  const rows = await db.insert(deviceRegistrations).values({
-    id: randomUUID(),
-    userId: user.id,
-    deviceId: input.deviceId,
-    deviceName: input.deviceName.trim(),
-    platform: input.platform,
-    exchangePublicKey: input.exchangePublicKey,
-    signingPublicKey: input.signingPublicKey,
-    status: 'pending',
-  }).returning();
+  const rows = await db.transaction(async (tx) => {
+    // Serialize normal registration with first-device recovery for this owner.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`owner-first-device-recovery:${user.id}`}))`);
+    return tx.insert(deviceRegistrations).values({
+      id: randomUUID(),
+      userId: user.id,
+      deviceId: input.deviceId,
+      deviceName: input.deviceName.trim(),
+      platform: input.platform,
+      exchangePublicKey: input.exchangePublicKey,
+      signingPublicKey: input.signingPublicKey,
+      status: 'pending',
+    }).returning();
+  });
   if (!rows[0]) throw new Error('Device registration could not be created.');
   return toRecord(rows[0]);
 }
