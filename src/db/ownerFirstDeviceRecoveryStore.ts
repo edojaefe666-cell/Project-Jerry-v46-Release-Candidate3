@@ -214,8 +214,15 @@ export async function completeOwnerFirstDeviceRecovery(
         row.credential_consumed_at || row.credential_revoked_at ||
         new Date(row.credential_expires_at).getTime() <= Date.now() ||
         row.device_id !== candidate.device_id ||
+        row.device_name !== candidate.device_name ||
+        row.platform !== candidate.platform ||
+        row.credential_id !== candidate.credential_id ||
+        row.request_id !== candidate.request_id ||
+        row.nonce !== candidate.nonce ||
         row.signing_key_thumbprint !== candidate.signing_key_thumbprint ||
-        !(await verifyChallengeSignature(row, uid, signature))) {
+        JSON.stringify(row.signing_public_key) !== JSON.stringify(candidate.signing_public_key) ||
+        JSON.stringify(row.exchange_public_key) !== JSON.stringify(candidate.exchange_public_key) ||
+        new Date(row.expires_at).toISOString() !== new Date(candidate.expires_at).toISOString()) {
       await poolClient.query('ROLLBACK');
       return null;
     }
