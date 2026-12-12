@@ -690,7 +690,7 @@ class MainActivity : AppCompatActivity() {
                     if (emergencyStopController.isBlocked() &&
                         isAllowedPublicReadinessProbe(
                             request.method,
-                            uri,
+                            uri.toString(),
                             com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
                         )
                     ) return null
