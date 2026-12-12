@@ -16,6 +16,7 @@ on:
       - "reconcile/jerry-owner-only-auth"
       - "repair/android10-emergency-stop-bridge-2026-12-08"
       - "repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09"
+      - "feature/owner-first-device-recovery-design"
     paths:
       - "android-native/**"
       - "src/**"
