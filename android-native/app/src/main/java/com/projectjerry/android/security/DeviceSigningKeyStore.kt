@@ -99,6 +99,61 @@ class DeviceSigningKeyStore(
     }
 
     /**
+     * Signs only the purpose-bound first-device recovery challenge. Unlike
+     * ordinary device approval, this narrowly scoped operation is permitted
+     * while Emergency STOP is engaged; it does not authorize execution.
+     */
+    fun signOwnerFirstDeviceRecoveryChallenge(challengeJson: String): JSONObject {
+        require(challengeJson.length in 2..4096) { "Owner recovery challenge is invalid." }
+        val challenge = JSONObject(challengeJson)
+        val challengeId = challenge.optString("challengeId")
+        val credentialId = challenge.optString("credentialId")
+        val ownerUid = challenge.optString("ownerUid")
+        val userId = challenge.optLong("userId", -1L)
+        val requestId = challenge.optString("requestId")
+        val deviceId = challenge.optString("deviceId")
+        val keyThumbprint = challenge.optString("signingKeyThumbprint")
+        val nonce = challenge.optString("nonce")
+        val purpose = challenge.optString("purpose")
+        val expiresAt = challenge.optString("expiresAt")
+        val uuid = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}")
+        require(challengeId.matches(uuid) && credentialId.matches(uuid) && requestId.matches(uuid)) {
+            "Owner recovery challenge identifiers are invalid."
+        }
+        require(ownerUid.isNotBlank() && ownerUid.length <= 160 && userId > 0L) {
+            "Owner recovery identity is invalid."
+        }
+        require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Device identifier is invalid." }
+        require(keyThumbprint.matches(Regex("[A-Za-z0-9_-]{43}")) &&
+            nonce.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Owner recovery proof fields are invalid." }
+        require(purpose == "owner-first-device-bootstrap-v1") { "Owner recovery purpose is invalid." }
+        val expiry = Instant.parse(expiresAt)
+        val now = Instant.now()
+        require(expiry.isAfter(now) && !expiry.isAfter(now.plusSeconds(360))) {
+            "Owner recovery challenge has expired or exceeds its allowed lifetime."
+        }
+        val normalizedExpiry = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
+            .withZone(ZoneOffset.UTC).format(expiry)
+        val canonical = listOf(
+            "jerry-owner-first-device-recovery-v1",
+            ownerUid,
+            userId.toString(),
+            credentialId,
+            challengeId,
+            requestId,
+            deviceId,
+            keyThumbprint,
+            nonce,
+            purpose,
+            normalizedExpiry,
+        ).joinToString("\\n")
+        val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
+        return JSONObject()
+            .put("challengeId", challengeId)
+            .put("signature", signature)
+    }
+
+    /**
      * Creates a narrowly scoped proof for the read-only device-session pilot.
      * Request fields that affect authorization are generated/validated here,
      * not accepted as arbitrary JavaScript-provided canonical bytes.
