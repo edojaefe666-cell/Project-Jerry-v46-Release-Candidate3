@@ -50,6 +50,10 @@ import {
   consumeDeviceApprovalChallengeAndApproveForUser,
 } from './src/db/deviceApprovalChallengeStore.ts';
 import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
+import {
+  issueOwnerFirstDeviceRecoveryChallenge,
+  completeOwnerFirstDeviceRecovery,
+} from './src/db/ownerFirstDeviceRecoveryStore.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
 import { reserveProviderTokens, settleProviderTokens, getProviderUsageAudit, type ProviderUsageReservation } from './src/db/providerUsageStore.ts';
 import { estimateProviderCostMicroUsd, reserveProviderCost, settleProviderCost, getProviderCostAudit, type ProviderCostReservation } from './src/db/providerCostStore.ts';
@@ -500,6 +504,8 @@ async function startServer() {
   );
 
   const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 8, 60_000);
+  const ownerFirstDeviceRecoveryRateLimit =
+    createSharedOwnerRateLimiter('owner-first-device-recovery', 5, 60_000);
   const deviceRequestRateLimit = createSharedOwnerRateLimiter('device-request', 120, 60_000);
   // Opt-in rollout preserves existing non-Android clients until the owner enables
   // device-bound approval enforcement after compatibility testing.
@@ -599,6 +605,65 @@ async function startServer() {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Device registration was rejected.' });
     }
   });
+
+  // Owner recovery is a narrow bootstrap exception: Firebase authentication and
+  // a one-time recovery credential are required, but STOP remains engaged and
+  // no execution lease or general execution permission is granted.
+  app.post('/api/security/owner-first-device-recovery/challenge',
+    requireAuth, ownerFirstDeviceRecoveryRateLimit, async (req: AuthRequest, res) => {
+      try {
+        const body = req.body as {
+          recoveryCode?: unknown; requestId?: unknown; device?: unknown;
+        };
+        if (typeof body?.recoveryCode !== 'string' ||
+            typeof body.requestId !== 'string' ||
+            !body.device || typeof body.device !== 'object') {
+          res.status(400).json({ error: 'Owner first-device recovery is unavailable.' });
+          return;
+        }
+        const challenge = await issueOwnerFirstDeviceRecoveryChallenge(
+          req.user!.uid,
+          req.user!.email ?? 'owner@jerry.local',
+          body.recoveryCode,
+          body.requestId,
+          body.device as Parameters<typeof issueOwnerFirstDeviceRecoveryChallenge>[4],
+        );
+        res.status(201).json({ challenge: challenge.challenge });
+      } catch {
+        // Do not reveal whether a credential exists, is expired, or matched.
+        res.status(400).json({ error: 'Owner first-device recovery is unavailable.' });
+      }
+    });
+
+  app.post('/api/security/owner-first-device-recovery/complete',
+    requireAuth, ownerFirstDeviceRecoveryRateLimit, async (req: AuthRequest, res) => {
+      try {
+        const body = req.body as { challengeId?: unknown; signature?: unknown };
+        if (typeof body?.challengeId !== 'string' ||
+            typeof body.signature !== 'string' ||
+            !/^[A-Za-z0-9_-]{86}$/.test(body.signature)) {
+          res.status(400).json({ error: 'Owner first-device recovery is unavailable.' });
+          return;
+        }
+        const result = await completeOwnerFirstDeviceRecovery(
+          req.user!.uid,
+          req.user!.email ?? 'owner@jerry.local',
+          body.challengeId,
+          body.signature,
+        );
+        if (!result) {
+          res.status(400).json({ error: 'Owner first-device recovery is unavailable.' });
+          return;
+        }
+        res.status(201).json({
+          recovered: true,
+          registration: { id: result.registrationId, deviceId: result.deviceId, status: 'active' },
+          emergencyStop: 'engaged',
+        });
+      } catch {
+        res.status(400).json({ error: 'Owner first-device recovery is unavailable.' });
+      }
+    });
 
   app.post('/api/devices/:registrationId/approval-challenge', requireAuth, requireExecutionEnabled, deviceApprovalRateLimit, async (req: AuthRequest, res) => {
     try {
