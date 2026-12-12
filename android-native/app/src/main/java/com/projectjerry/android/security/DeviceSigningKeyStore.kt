@@ -113,6 +113,7 @@ class DeviceSigningKeyStore(
         val requestId = challenge.optString("requestId")
         val deviceId = challenge.optString("deviceId")
         val keyThumbprint = challenge.optString("signingKeyThumbprint")
+        val exchangeKeyThumbprint = challenge.optString("exchangeKeyThumbprint")
         val nonce = challenge.optString("nonce")
         val purpose = challenge.optString("purpose")
         val expiresAt = challenge.optString("expiresAt")
@@ -125,6 +126,7 @@ class DeviceSigningKeyStore(
         }
         require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Device identifier is invalid." }
         require(keyThumbprint.matches(Regex("[A-Za-z0-9_-]{43}")) &&
+            exchangeKeyThumbprint.matches(Regex("[A-Za-z0-9_-]{43}")) &&
             nonce.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Owner recovery proof fields are invalid." }
         require(purpose == "owner-first-device-bootstrap-v1") { "Owner recovery purpose is invalid." }
         val expiry = Instant.parse(expiresAt)
@@ -158,6 +160,7 @@ class DeviceSigningKeyStore(
             requestId,
             deviceId,
             keyThumbprint,
+            exchangeKeyThumbprint,
             nonce,
             purpose,
             normalizedExpiry,

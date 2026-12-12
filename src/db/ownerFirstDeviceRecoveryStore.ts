@@ -42,7 +42,7 @@ function isUuid(value: string): boolean {
 
 function canonicalChallenge(row: Pick<ChallengeRow,
   'id' | 'credential_id' | 'user_id' | 'request_id' | 'device_id' |
-  'signing_key_thumbprint' | 'nonce' | 'purpose' | 'expires_at'>, ownerUid: string): Uint8Array {
+  'signing_key_thumbprint' | 'exchange_public_key' | 'nonce' | 'purpose' | 'expires_at'>, ownerUid: string): Uint8Array {
   return Buffer.from([
     'jerry-owner-first-device-recovery-v1',
     ownerUid,
@@ -52,6 +52,7 @@ function canonicalChallenge(row: Pick<ChallengeRow,
     row.request_id,
     row.device_id,
     row.signing_key_thumbprint,
+    exchangeKeyThumbprint(row.exchange_public_key),
     row.nonce,
     row.purpose,
     new Date(row.expires_at).toISOString(),
@@ -59,6 +60,12 @@ function canonicalChallenge(row: Pick<ChallengeRow,
 }
 
 async function thumbprint(key: PublicEcKey): Promise<string> {
+  const canonical = JSON.stringify({ crv: 'P-256', kty: 'EC', x: key.x, y: key.y });
+  return createHash('sha256').update(canonical).digest('base64url');
+}
+
+/** Stable SHA-256 thumbprint for the immutable exchange public key in a challenge. */
+function exchangeKeyThumbprint(key: PublicEcKey): string {
   const canonical = JSON.stringify({ crv: 'P-256', kty: 'EC', x: key.x, y: key.y });
   return createHash('sha256').update(canonical).digest('base64url');
 }
@@ -159,6 +166,7 @@ export async function issueOwnerFirstDeviceRecoveryChallenge(
       challenge: {
         challengeId, credentialId: credential.id, ownerUid: uid, userId: user.id,
         requestId, deviceId: device.deviceId, signingKeyThumbprint: keyThumbprint,
+        exchangeKeyThumbprint: exchangeKeyThumbprint(device.exchangePublicKey),
         nonce, purpose: PURPOSE, expiresAt: expiresAtIso,
       },
     };

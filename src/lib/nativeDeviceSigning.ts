@@ -102,6 +102,7 @@ export type OwnerFirstDeviceRecoveryChallenge = {
   requestId: string;
   deviceId: string;
   signingKeyThumbprint: string;
+  exchangeKeyThumbprint: string;
   nonce: string;
   purpose: 'owner-first-device-bootstrap-v1';
   expiresAt: string;
