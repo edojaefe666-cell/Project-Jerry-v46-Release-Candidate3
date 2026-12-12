@@ -143,7 +143,7 @@ export default function App() {
           }));
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) setWorkspaceLoadError(error instanceof Error ? error.message : 'The authenticated owner workspace could not be loaded. No local demo data was substituted.');
       })
       .finally(() => {
