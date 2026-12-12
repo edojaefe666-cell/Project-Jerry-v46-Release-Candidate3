@@ -19,7 +19,7 @@ internal fun isAllowedPublicReadinessProbe(
     val backend = runCatching { Uri.parse(configuredBackendOrigin) }.getOrNull() ?: return false
     if (backend.scheme != "https" || backend.host.isNullOrBlank()) return false
     if (backend.encodedPath !in listOf("", "/") || backend.query != null || backend.fragment != null) return false
-    if (backend.authority.isNullOrBlank() || backend.authority.contains("@")) return false
+    if (backend.authority.isNullOrBlank() || backend.authority?.contains("@") == true) return false
 
     return requestUri.scheme == "https" &&
         requestUri.host?.equals(backend.host, ignoreCase = true) == true &&
