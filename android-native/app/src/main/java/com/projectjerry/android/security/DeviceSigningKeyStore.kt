@@ -146,7 +146,7 @@ class DeviceSigningKeyStore(
             nonce,
             purpose,
             normalizedExpiry,
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
         return JSONObject()
             .put("challengeId", challengeId)
