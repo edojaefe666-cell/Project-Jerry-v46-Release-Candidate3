@@ -114,7 +114,7 @@ export async function issueOwnerFirstDeviceRecoveryChallenge(
   recoveryCode: string,
   requestId: string,
   device: DeviceRegistrationInput,
-): Promise<{ challengeId: string; nonce: string; expiresAt: string; purpose: string; signingKeyThumbprint: string; challenge: { challengeId: string; credentialId: string; ownerUid: string; userId: number; requestId: string; deviceId: string; signingKeyThumbprint: string; nonce: string; purpose: 'owner-first-device-bootstrap-v1'; expiresAt: string } }> {
+): Promise<{ challengeId: string; nonce: string; expiresAt: string; purpose: string; signingKeyThumbprint: string; challenge: { challengeId: string; credentialId: string; ownerUid: string; userId: number; requestId: string; deviceId: string; signingKeyThumbprint: string; exchangeKeyThumbprint: string; nonce: string; purpose: 'owner-first-device-bootstrap-v1'; expiresAt: string } }> {
   if (!uid || !isUuid(requestId)) throw new Error('Owner recovery request is invalid.');
   assertValidDeviceRegistrationInput(device);
   const signingKey = device.signingPublicKey as PublicEcKey;
