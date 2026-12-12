@@ -105,6 +105,13 @@ async function verifyDatabase(database: string) {
     );
     assert.equal(auditTrigger.rowCount, 1, 'Recovery audit must have an append-only trigger');
 
+    const challengeTrigger = await pool.query(
+      `SELECT trigger_name FROM information_schema.triggers
+       WHERE event_object_table = 'jerry_owner_recovery_challenges'
+         AND trigger_name = 'jerry_owner_recovery_challenge_immutable'`,
+    );
+    assert.equal(challengeTrigger.rowCount, 1, 'Recovery challenge payload must be immutable');
+
     const credentialIndexes = await pool.query(
       `SELECT indexname FROM pg_indexes
        WHERE tablename = 'jerry_owner_recovery_credentials'
