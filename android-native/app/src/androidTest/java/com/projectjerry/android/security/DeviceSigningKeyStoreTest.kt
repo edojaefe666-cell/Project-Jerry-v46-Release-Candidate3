@@ -102,6 +102,78 @@ class DeviceSigningKeyStoreTest {
     }
 
     @Test
+    fun ownerRecoveryProofBindsExchangeKeyThumbprintIntoSignedCanonicalPayload() {
+        val alias = "jerry-test-owner-recovery-" + System.nanoTime()
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            val signingJwk = store.createOrGetPublicKey()
+            val signingThumbprintInput = org.json.JSONObject()
+                .put("crv", "P-256").put("kty", "EC")
+                .put("x", signingJwk.x).put("y", signingJwk.y)
+                .toString().toByteArray(Charsets.UTF_8)
+            val signingThumbprint = Base64.encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(signingThumbprintInput),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
+            )
+            val exchangeThumbprint = "e".repeat(43)
+            val expiry = java.time.Instant.now().plusSeconds(180).toString()
+            val challenge = org.json.JSONObject()
+                .put("challengeId", "123e4567-e89b-42d3-a456-426614174000")
+                .put("credentialId", "123e4567-e89b-42d3-a456-426614174001")
+                .put("ownerUid", "firebase-owner-uid")
+                .put("userId", 42)
+                .put("requestId", "123e4567-e89b-42d3-a456-426614174002")
+                .put("deviceId", "registered_device_identifier_123")
+                .put("signingKeyThumbprint", signingThumbprint)
+                .put("exchangeKeyThumbprint", exchangeThumbprint)
+                .put("nonce", "n".repeat(43))
+                .put("purpose", "owner-first-device-bootstrap-v1")
+                .put("expiresAt", expiry)
+            val proof = store.signOwnerFirstDeviceRecoveryChallenge(challenge.toString())
+            assertEquals(challenge.getString("challengeId"), proof.getString("challengeId"))
+            val normalizedExpiry = java.time.format.DateTimeFormatter
+                .ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(java.time.Instant.parse(expiry))
+            val canonical = listOf(
+                "jerry-owner-first-device-recovery-v1",
+                "firebase-owner-uid",
+                "42",
+                challenge.getString("credentialId"),
+                challenge.getString("challengeId"),
+                challenge.getString("requestId"),
+                challenge.getString("deviceId"),
+                signingThumbprint,
+                exchangeThumbprint,
+                challenge.getString("nonce"),
+                "owner-first-device-bootstrap-v1",
+                normalizedExpiry,
+            ).joinToString("\\n")
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(signingJwk.x, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(signingJwk.y, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            val signature = Base64.decode(
+                proof.getString("signature"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(signature)))
+
+            val missingExchangeBinding = org.json.JSONObject(challenge.toString())
+                .put("exchangeKeyThumbprint", "")
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                store.signOwnerFirstDeviceRecoveryChallenge(missingExchangeBinding.toString())
+            }
+        } finally {
+            store.deleteKey()
+        }
+    }
+
+    @Test
     fun signsOnlyCanonicalReadOnlyDeviceSessionCheckAndEmitsServerProofHeader() {
         val alias = "jerry-test-request-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
