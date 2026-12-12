@@ -317,6 +317,50 @@ class MainActivity : AppCompatActivity() {
                         .show()
                     true
                 }
+                "signOwnerFirstDeviceRecoveryChallenge" -> {
+                    val challenge = message.optJSONObject("challenge")
+                        ?: throw IllegalArgumentException("Owner recovery challenge is required.")
+                    // Create/read the non-exportable P-256 key without changing Emergency STOP.
+                    deviceSigningKeyStore.createOrGetPublicKey()
+                    AlertDialog.Builder(this)
+                        .setTitle("Enroll this first Jerry device?")
+                        .setMessage(
+                            "You are authorizing this device to become the first enrolled device " +
+                                "for your Jerry owner account. Emergency STOP will remain engaged. " +
+                                "This does not enable tasks, payments, or autonomous execution."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner device recovery was cancelled.").toString()
+                            )
+                        }
+                        .setPositiveButton("Enroll this device") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                val result = deviceSigningKeyStore
+                                    .signOwnerFirstDeviceRecoveryChallenge(challenge.toString())
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                        .put("proof", result).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Owner recovery signing failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner device recovery was cancelled.").toString()
+                            )
+                        }
+                        .show()
+                    true
+                }
                 "signDeviceApprovalChallenge" -> {
                     emergencyStopController.requireExecutionAllowed()
                     val challenge = message.optJSONObject("challenge")
