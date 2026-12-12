@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   text,
   timestamp,
+  uuid,
 } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
@@ -157,7 +158,7 @@ export const deviceApprovalChallenges = pgTable('device_approval_challenges', {
 });
 
 export const ownerRecoveryCredentials = pgTable('jerry_owner_recovery_credentials', {
-  id: text('id').primaryKey(),
+  id: uuid('id').primaryKey(),
   userId: integer('user_id').references(() => users.id).notNull(),
   algorithm: text('algorithm').notNull(),
   saltBase64Url: text('salt_base64url').notNull(),
@@ -171,10 +172,10 @@ export const ownerRecoveryCredentials = pgTable('jerry_owner_recovery_credential
 }));
 
 export const ownerRecoveryChallenges = pgTable('jerry_owner_recovery_challenges', {
-  id: text('id').primaryKey(),
-  credentialId: text('credential_id').references(() => ownerRecoveryCredentials.id).notNull(),
+  id: uuid('id').primaryKey(),
+  credentialId: uuid('credential_id').references(() => ownerRecoveryCredentials.id).notNull(),
   userId: integer('user_id').references(() => users.id).notNull(),
-  requestId: text('request_id').notNull(),
+  requestId: uuid('request_id').notNull(),
   deviceId: text('device_id').notNull(),
   deviceName: text('device_name').notNull(),
   platform: text('platform').notNull(),
@@ -196,9 +197,9 @@ export const ownerRecoveryAudit = pgTable('jerry_owner_recovery_audit', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').references(() => users.id).notNull(),
   eventType: text('event_type').notNull(),
-  credentialId: text('credential_id'),
-  challengeId: text('challenge_id'),
-  requestId: text('request_id'),
+  credentialId: uuid('credential_id'),
+  challengeId: uuid('challenge_id'),
+  requestId: uuid('request_id'),
   deviceRegistrationId: text('device_registration_id'),
   signingKeyThumbprint: text('signing_key_thumbprint'),
   outcome: text('outcome').notNull(),
