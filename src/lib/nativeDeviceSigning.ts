@@ -9,7 +9,7 @@ type NativeBridgeReply = {
   ok?: boolean;
   error?: string;
   publicKey?: DeviceSigningPublicKey;
-  proof?: DeviceApprovalProof;
+  proof?: DeviceApprovalProof | { challengeId: string; signature: string };
   proofHeader?: string;
   body?: string;
 };
@@ -92,6 +92,44 @@ export async function getNativeDeviceSigningPublicKey(): Promise<DeviceSigningPu
   const reply = await requestNative<NativeBridgeReply>('getDeviceSigningPublicKey');
   if (!reply.publicKey) throw new Error('Android Keystore did not return a public signing key.');
   return reply.publicKey;
+}
+
+export type OwnerFirstDeviceRecoveryChallenge = {
+  challengeId: string;
+  credentialId: string;
+  ownerUid: string;
+  userId: number;
+  requestId: string;
+  deviceId: string;
+  signingKeyThumbprint: string;
+  nonce: string;
+  purpose: 'owner-first-device-bootstrap-v1';
+  expiresAt: string;
+};
+
+export type OwnerFirstDeviceRecoveryProof = {
+  challengeId: string;
+  signature: string;
+};
+
+/**
+ * Requests explicit native owner confirmation and signs only the first-device
+ * recovery challenge. This operation is deliberately available while STOP is
+ * engaged and grants no execution capability.
+ */
+export async function signNativeOwnerFirstDeviceRecoveryChallenge(
+  challenge: OwnerFirstDeviceRecoveryChallenge,
+): Promise<OwnerFirstDeviceRecoveryProof> {
+  const reply = await requestNative<NativeBridgeReply>(
+    'signOwnerFirstDeviceRecoveryChallenge', { challenge }, 120_000,
+  );
+  const proof = reply.proof as OwnerFirstDeviceRecoveryProof | undefined;
+  if (!proof || proof.challengeId !== challenge.challengeId ||
+      typeof proof.signature !== 'string' ||
+      !/^[A-Za-z0-9_-]{86}$/.test(proof.signature)) {
+    throw new Error('Android Keystore did not return a valid owner recovery proof.');
+  }
+  return proof;
 }
 
 /** Signs a server-issued, owner/device/target-bound challenge inside Android Keystore. */
