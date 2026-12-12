@@ -4,7 +4,7 @@ Status: RECOMMENDATION ONLY — NOT PROVISIONED
 
 Related design: `docs/OWNER_FIRST_DEVICE_RECOVERY_DESIGN.md`
 
-## Recommended method
+## Approved method
 
 Use a high-entropy recovery code generated offline by a trusted local cryptographic random-number generator. The code must be independent of Firebase, the Jerry app, GitHub, and the Android device being enrolled.
 
@@ -33,8 +33,8 @@ Provisioning is a separate owner-authorized operation, not an HTTP endpoint and 
 A future one-time local provisioning utility should:
 1. Run only on an owner-controlled trusted machine.
 2. Generate the raw code locally and show it once.
-3. Derive the scrypt verifier locally.
-4. Submit only the verifier, salt, parameters, owner binding, and expiry to a narrowly scoped, parameterized database insert.
+3. Derive the salted, domain-separated SHA-256 verifier locally.
+4. Submit only the verifier, salt, algorithm/version, owner binding, and expiry to a narrowly scoped, parameterized database insert.
 5. Never put the raw code in shell history, process arguments, telemetry, GitHub Actions logs, Render logs, or source files.
 6. Verify that exactly one credential row exists and that the raw code is not present in the database.
 7. Ensure the credential cannot be provisioned twice while any device registration already exists.
