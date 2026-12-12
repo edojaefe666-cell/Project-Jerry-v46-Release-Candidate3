@@ -33,7 +33,7 @@ After enrollment, normal device registration and approval rules remain unchanged
 
 Firebase authentication and `JERRY_OWNER_UID` matching are necessary but insufficient by themselves. The bootstrap requires a high-entropy, single-use recovery credential provisioned through a separate owner-controlled channel and stored by the owner offline.
 
-Provisioning must be a distinct, explicitly authorized operational step. It must not silently generate or expose a recovery secret in logs, API responses, source control, analytics, or the app. Store only a strong password-hash/KDF representation server-side; use a memory-hard KDF where operationally supported, with documented parameters and rotation/revocation controls.
+Provisioning must be a distinct, explicitly authorized operational step. It must not silently generate or expose a recovery secret in logs, API responses, source control, analytics, or the app. Use the owner-approved 256-bit random code, encoded as canonical unpadded base64url. Store only a versioned SHA-256 verifier over a domain-separated, unique per-credential random salt and the decoded 32-byte code; compare fixed-length verifier buffers with a constant-time comparison. Because the credential has 256 bits of true random entropy, a memory-hard password KDF is unnecessary. Apply strict authenticated request rate limits, generic failure responses, and credential revocation/consumption controls.
 
 If no independently provisioned recovery credential exists, do not provide a Firebase-only fallback. Stop and require a separately reviewed owner identity recovery process.
 
@@ -93,7 +93,7 @@ The initial-device endpoint must be purpose-specific and must not be a generic b
 - PostgreSQL integration tests against real transaction/locking behavior.
 - API integration tests with Firebase Auth emulator and production-equivalent owner UID configuration (without using production credentials).
 - Android 10 instrumentation test for Keystore key generation and challenge signing.
-- Security review of KDF parameters, credential provisioning, logs, rate limits, and audit integrity.
+- Security review of canonical credential encoding, domain separation, credential provisioning, logs, rate limits, and audit integrity.
 - Verify STOP remains engaged through every test.
 - Verify existing normal enrollment/approval and revocation flows are unchanged.
 
