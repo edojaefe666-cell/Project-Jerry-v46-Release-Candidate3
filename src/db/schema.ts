@@ -156,6 +156,56 @@ export const deviceApprovalChallenges = pgTable('device_approval_challenges', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const ownerRecoveryCredentials = pgTable('jerry_owner_recovery_credentials', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  algorithm: text('algorithm').notNull(),
+  saltBase64Url: text('salt_base64url').notNull(),
+  verifierBase64Url: text('verifier_base64url').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (table) => ({
+  ownerIndex: index('jerry_owner_recovery_credentials_owner_idx').on(table.userId),
+}));
+
+export const ownerRecoveryChallenges = pgTable('jerry_owner_recovery_challenges', {
+  id: text('id').primaryKey(),
+  credentialId: text('credential_id').references(() => ownerRecoveryCredentials.id).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  requestId: text('request_id').notNull(),
+  deviceId: text('device_id').notNull(),
+  deviceName: text('device_name').notNull(),
+  platform: text('platform').notNull(),
+  exchangePublicKey: jsonb('exchange_public_key').notNull(),
+  signingPublicKey: jsonb('signing_public_key').notNull(),
+  signingKeyThumbprint: text('signing_key_thumbprint').notNull(),
+  nonce: text('nonce').notNull(),
+  purpose: text('purpose').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerRequestUnique: uniqueIndex('jerry_owner_recovery_challenges_owner_request_unique')
+    .on(table.userId, table.requestId),
+  expiryIndex: index('jerry_owner_recovery_challenges_expiry_idx').on(table.expiresAt),
+}));
+
+export const ownerRecoveryAudit = pgTable('jerry_owner_recovery_audit', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  eventType: text('event_type').notNull(),
+  credentialId: text('credential_id'),
+  challengeId: text('challenge_id'),
+  requestId: text('request_id'),
+  deviceRegistrationId: text('device_registration_id'),
+  signingKeyThumbprint: text('signing_key_thumbprint'),
+  outcome: text('outcome').notNull(),
+  failureCategory: text('failure_category'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const memoryEntries = pgTable('memory_entries', {
   id: text('id').primaryKey(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
