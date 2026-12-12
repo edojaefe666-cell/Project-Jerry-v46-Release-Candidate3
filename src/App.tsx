@@ -25,6 +25,7 @@ import {
   toggleExecutionStep,
 } from './lib/jerryEngine';
 import { normalizeJerryWalletState, SUPPORTED_CRYPTO_ASSET, SUPPORTED_CRYPTO_NETWORK } from './lib/walletPolicy';
+import { describeWorkspaceLoadFailure } from './lib/workspaceLoadFailure';
 import { INITIAL_JERRY_STATE } from './lib/seedData';
 import { useAuth } from './lib/AuthContext';
 import type {
@@ -86,7 +87,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [backendReady, setBackendReady] = useState<boolean | null>(null);
   const [backendProbeAttempt, setBackendProbeAttempt] = useState(0);
-  const [workspaceLoadError, setWorkspaceLoadError] = useState(false);
+  const [workspaceLoadError, setWorkspaceLoadError] = useState<string | null>(null);
   const [realizedRevenue, setRealizedRevenue] = useState<{
     allTimeUsd: number; todayUsd: number; weekUsd: number; monthUsd: number;
     transactionCount: number; excludedCount: number;
@@ -120,11 +121,15 @@ export default function App() {
     }
 
     setLoaded(false);
-    setWorkspaceLoadError(false);
+    setWorkspaceLoadError(null);
     apiFetch('/api/state', {
       headers: { Authorization: `Bearer ${idToken}` },
     })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('State load failed'))))
+      .then(async (res) => {
+        if (res.ok) return res.json();
+        const responseBody = await res.text().catch(() => '');
+        throw new Error(describeWorkspaceLoadFailure(res.status, responseBody));
+      })
       .then((data: JerryState) => {
         if (!data || !data.owner) throw new Error('Authenticated workspace response was invalid.');
         if (active) {
@@ -139,7 +144,7 @@ export default function App() {
         }
       })
       .catch(() => {
-        if (active) setWorkspaceLoadError(true);
+        if (active) setWorkspaceLoadError(error instanceof Error ? error.message : 'The authenticated owner workspace could not be loaded. No local demo data was substituted.');
       })
       .finally(() => {
         if (active) setLoaded(true);
@@ -1122,13 +1127,13 @@ export default function App() {
       <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
         <section className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-7">
           <h1 className="text-center text-2xl font-bold">JERRY</h1>
-          <h2 className="mt-4 text-center text-lg font-semibold">Owner workspace unavailable</h2>
-          <p className="mt-3 text-center text-sm text-slate-300">
-            The backend is responding, but Jerry could not load the authenticated owner workspace. Check owner authorization and database readiness. No local demo data has been substituted.
-          </p>
+          <h2 className="mt-4 text-center text-lg font-semibold">
+            {workspaceLoadError.includes('Emergency STOP') ? 'Emergency STOP is engaged' : 'Owner workspace unavailable'}
+          </h2>
+          <p className="mt-3 text-center text-sm text-slate-300">{workspaceLoadError}</p>
           <button
             type="button"
-            onClick={() => { setWorkspaceLoadError(false); setBackendReady(null); setBackendProbeAttempt((value) => value + 1); }}
+            onClick={() => { setWorkspaceLoadError(null); setBackendReady(null); setBackendProbeAttempt((value) => value + 1); }}
             className="mt-6 w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-500"
           >
             Retry secure workspace loading
