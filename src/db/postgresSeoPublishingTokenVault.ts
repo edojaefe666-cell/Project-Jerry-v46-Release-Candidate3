@@ -10,7 +10,7 @@ import {
   type EncryptedSeoPublishingToken,
   type SeoPublishingTokenContext,
   type SeoPublishingTokenVault,
-} from './seoPublishingTokenVault.ts';
+} from '../lib/seoPublishingTokenVault.ts';
 import { parseSeoPublishingVaultKeyring, reencryptSeoPublishingTokenEnvelope, type SeoPublishingVaultKeyring } from '../lib/seoPublishingTokenVaultKeyring.ts';
 import { assessSeoPublishingVaultRotationReconciliation } from '../lib/seoPublishingVaultRotationAudit.ts';
 
