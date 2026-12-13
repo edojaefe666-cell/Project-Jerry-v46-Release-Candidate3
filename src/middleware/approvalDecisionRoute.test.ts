@@ -51,11 +51,12 @@ test('approval middleware always enforces execution admission; device proof rema
   const disabled = createApprovalDecisionMiddlewares({
     deviceProofRequired: false,
     requireAuth: ownerAuth,
+    requireRecentAuth: pass,
     requireExecutionEnabled: gate,
     deviceApprovalRateLimit: rate,
     requireDeviceRequestProof: proof,
   });
-  assert.deepEqual(disabled, [ownerAuth, gate]);
+  assert.deepEqual(disabled, [ownerAuth, pass, gate]);
 
   const enabled = createApprovalDecisionMiddlewares({
     deviceProofRequired: true,
@@ -64,7 +65,7 @@ test('approval middleware always enforces execution admission; device proof rema
     deviceApprovalRateLimit: rate,
     requireDeviceRequestProof: proof,
   });
-  assert.deepEqual(enabled, [ownerAuth, gate, rate, proof]);
+  assert.deepEqual(enabled, [ownerAuth, pass, gate, rate, proof]);
 });
 
 test('shared approval handler always uses execution lease when device proof is disabled', async () => {
