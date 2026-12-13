@@ -24,6 +24,26 @@ const admin = new Pool({
   max: 2,
 });
 const suffix = `${process.pid}_${Date.now()}`;
+const testRoleOwner = process.env.PGUSER!.replaceAll('"', '""');
+let createdRuntimeRole = false;
+let createdControlOwnerRole = false;
+const existingRuntimeRole = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
+);
+if (!existingRuntimeRole.rowCount) {
+  await admin.query('CREATE ROLE jerry_runtime LOGIN');
+  createdRuntimeRole = true;
+}
+const existingControlOwnerRole = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_owner'",
+);
+if (!existingControlOwnerRole.rowCount) {
+  await admin.query('CREATE ROLE jerry_execution_control_owner NOLOGIN');
+  createdControlOwnerRole = true;
+}
+await admin.query(`GRANT jerry_runtime TO "${testRoleOwner}"`);
+await admin.query(`GRANT jerry_execution_control_owner TO "${testRoleOwner}"`);
+
 const databases = [
   `jerry_bootstrap_empty_${suffix}`,
   `jerry_bootstrap_existing_${suffix}`,
@@ -229,6 +249,74 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
     assert.equal(stop.rows[0]?.stopped, true, 'Execution must initialize stopped');
     assert.equal(Number(stop.rows[0]?.epoch), 1);
 
+    const runtimePrivileges = await pool.query(`
+      SELECT
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'SELECT') AS can_read_control,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'UPDATE') AS can_update_control,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'INSERT') AS can_insert_audit,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'UPDATE') AS can_update_audit,
+        has_table_privilege('jerry_runtime', 'public.jerry_emergency_stop_requests', 'INSERT') AS can_insert_receipt,
+        has_function_privilege('jerry_runtime', 'public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
+        has_function_privilege('jerry_runtime', 'public.jerry_update_execution_control(boolean,text,text,boolean,boolean,bigint)', 'EXECUTE') AS can_transition_control,
+        has_function_privilege('jerry_runtime', 'public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease
+    `);
+    assert.deepEqual(runtimePrivileges.rows[0], {
+      can_read_control: true,
+      can_update_control: false,
+      can_insert_audit: false,
+      can_update_audit: false,
+      can_insert_receipt: true,
+      can_lock_control: true,
+      can_transition_control: true,
+      can_acquire_lease: true,
+    }, 'Runtime must have only the intended table and controlled-function privileges');
+
+    const runtimeClient = await pool.connect();
+    try {
+      await runtimeClient.query('BEGIN');
+      await runtimeClient.query('SET LOCAL ROLE jerry_runtime');
+      await runtimeClient.query('SAVEPOINT direct_control_write_denied');
+      await assert.rejects(
+        runtimeClient.query("UPDATE jerry_execution_control SET stopped = true WHERE id = 1"),
+        /permission denied/i,
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT direct_control_write_denied');
+
+      await runtimeClient.query('SAVEPOINT direct_audit_write_denied');
+      await assert.rejects(
+        runtimeClient.query("INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES (999999, false, 'runtime', 'unauthorized direct insert')"),
+        /permission denied/i,
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT direct_audit_write_denied');
+
+      const locked = await runtimeClient.query('SELECT * FROM jerry_lock_execution_control()');
+      assert.equal(locked.rows[0]?.stopped, true, 'Runtime can use the controlled STOP lock function');
+
+      const transitioned = await runtimeClient.query(
+        'SELECT * FROM jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
+        [false, 'bootstrap-runtime-test', 'bootstrap controlled resume verification', false, true, 1],
+      );
+      assert.equal(transitioned.rows[0]?.stopped, false);
+      assert.equal(Number(transitioned.rows[0]?.epoch), 2);
+
+      const lease = await runtimeClient.query('SELECT * FROM jerry_acquire_execution_lease()');
+      assert.equal(lease.rows[0]?.stopped, false, 'Runtime lease function admits work only after controlled resume');
+
+      await runtimeClient.query('RESET ROLE');
+      const audit = await runtimeClient.query(
+        "SELECT actor_uid, reason FROM jerry_execution_control_audit WHERE epoch = 2",
+      );
+      assert.equal(audit.rows.length, 1, 'Controlled runtime transition must be audited by the trigger');
+      assert.equal(audit.rows[0].actor_uid, 'bootstrap-runtime-test');
+      assert.equal(audit.rows[0].reason, 'bootstrap controlled resume verification');
+      await runtimeClient.query('ROLLBACK');
+    } catch (error) {
+      try { await runtimeClient.query('ROLLBACK'); } catch { /* preserve original error */ }
+      throw error;
+    } finally {
+      runtimeClient.release();
+    }
+
     if (expectLegacyRecord) {
       const preserved = await pool.query(
         `SELECT u.uid, w.state_json
@@ -277,5 +365,10 @@ try {
   for (const database of databases) {
     await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
   }
+
+  await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`).catch(() => undefined);
+  await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`).catch(() => undefined);
+  if (createdRuntimeRole) await admin.query('DROP ROLE IF EXISTS jerry_runtime');
+  if (createdControlOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner');
   await admin.end();
 }
