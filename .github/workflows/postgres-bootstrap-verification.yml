@@ -3,6 +3,8 @@ name: Jerry PostgreSQL Bootstrap Verification
 on:
   push:
     branches:
+      - feature/owner-first-device-recovery-design
+      - roadmap/jerry-unified-master-plan
       - repair/firebase-jerry-ai-8061a-auth-alignment-2026-12-09
   pull_request:
     paths:
@@ -21,9 +23,13 @@ permissions:
 jobs:
   postgres-bootstrap:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17']
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres-version }}
         env:
           POSTGRES_USER: jerry_test
           POSTGRES_PASSWORD: jerry_test_only
