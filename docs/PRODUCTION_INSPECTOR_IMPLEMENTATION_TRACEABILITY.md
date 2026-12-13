@@ -494,3 +494,18 @@ The roadmap maps canonical evidence U-F01-01–06, U-F02-01–04, U-F03-01–06 
 F01/F02/F03 and all canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30N evidence-acquisition NO-GO remains unchanged. No person or technical candidate was selected or appointed; no evidence was acquired/submitted/accepted; no scripts, builds, tests, queries, credentials, production access, implementation, CI/database change, merge or deployment occurred or was authorized.
 
 Disposition: **30Z ROADMAP RECORDED; B-01–B-14 OUTSTANDING; NO EXECUTION AUTHORITY IMPLIED.**
+
+
+## Stage 2AZ.3.31A — Independent documentary audit of 30Z
+
+Created `docs/PRODUCTION_INSPECTOR_30Z_ROADMAP_INDEPENDENT_DOCUMENTARY_AUDIT_31A.md`. The read-only documentary comparison against 30Y, canonical 29U, 30N and 30L confirmed coverage of all 14 blockers B-01–B-14, all 18 canonical evidence IDs, all 9 approval IDs, all 14 30L activity IDs, and preservation of the current OPEN/NOT AUTHORIZED/NO-GO states.
+
+Audit result: **PARTIAL PASS — TWO HIGH-SEVERITY SEQUENCING FINDINGS OPEN.**
+- Q-01: 30Z P3/P5 require test evidence, but P9 separate disposable-test authorization is sequenced after P8 and is not an explicit prerequisite to P3/P5.
+- Q-02: 30Z places P6 protected repository/custody readiness after evidence-producing test work in P3/P5, contrary to the need for approved custody before evidence generation/intake.
+
+The audit recommends separating planning from execution, requiring P6 protected custody and P9 exact-scope disposable-test authorization before any test execution/evidence generation, and preserving P8 as a separate activity-specific gate. No source roadmap was silently changed. 30Z remains a planning document with the two findings open pending additive correction and re-verification.
+
+This was read-only repository retrieval and documentary comparison only. No scripts, builds, tests, database queries, credentials, production access, evidence generation/submission, human appointments/approvals, implementation, CI/database change, merge or deployment occurred or was authorized. F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30N evidence-acquisition NO-GO unchanged.
+
+Disposition: **31A DOCUMENTARY AUDIT RECORDED — PARTIAL PASS; Q-01/Q-02 OPEN; NO EXECUTION AUTHORITY.**
