@@ -833,3 +833,14 @@ Stage 31Z adds the index and handoff at
 - Current status: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED; B-02–B-14 retain their individual states; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, scripts, builds, queries, credentials, evidence acquisition, source contact, protected-repository access, production access, implementation, CI/database changes, migrations, merge or deployment were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31Z is documentation-only and does not satisfy P0, close a blocker or authorize activity.
+
+
+## Stage 2AZ.3.32A — P0 owner-governance decision readiness gap register and exact owner-input handoff
+
+Stage 32A adds `docs/PRODUCTION_INSPECTOR_P0_OWNER_GOVERNANCE_DECISION_READINESS_GAP_REGISTER_AND_EXACT_OWNER_INPUT_HANDOFF_32A.md`.
+
+- Scope: exact owner inputs for P0-01 through P0-12; explicit decision prompts; minimum package structure; independent verification route; decision/authorization separation; dependency hold points.
+- Outcome: B-01 owner-input handoff prepared. No owner decision, delegation, risk acceptance, signature, independent review or authorization was received or created.
+- Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
+- Non-execution: no external owner/source contact, identity verification, signatures, evidence acquisition, tests, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment. Existing `NODE_ENV=test` and disposable-database-name guard unchanged.
+- Stage 32A is documentation-only and does not satisfy B-01 or authorize downstream work.
