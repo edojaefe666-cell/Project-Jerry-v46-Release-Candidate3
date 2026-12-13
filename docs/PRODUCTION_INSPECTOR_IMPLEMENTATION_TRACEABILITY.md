@@ -341,3 +341,12 @@ Created `docs/PRODUCTION_INSPECTOR_PROTECTED_EVIDENCE_REPOSITORY_AND_CUSTODIAN_R
 No repository provider or configuration is selected or approved. No custodian or deputy is appointed; no access is granted; no retention, legal-hold or deletion policy is approved; no evidence is submitted or accepted. F01/F02/F03 remain OPEN. Evidence acquisition, implementation, test execution, credentials, production access, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard remains unchanged.
 
 Disposition: **30K PROTECTED-CUSTODY READINESS CRITERIA DOCUMENTED — NO REPOSITORY OR CUSTODIAN SELECTED; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30L — Evidence acquisition plan readiness and authorization matrix
+
+Created `docs/PRODUCTION_INSPECTOR_EVIDENCE_ACQUISITION_PLAN_READINESS_AND_AUTHORIZATION_MATRIX_30L.md`. The blank activity-by-activity matrix defines prerequisites, accountable operator, independent reviewer, applicable owner/DBA/PKI/system/security/records approvals, exact scope to bind, stop conditions and required authorization evidence for source identification, F01 PKI/revocation, F02 runtime/TLS and PostgreSQL compatibility, F03 SQL registry and privilege evidence, repository/custodian readiness, runbook preparation, operational readiness, temporary access, acquisition, custody intake, independent review and finding closure. It also provides a blank activity-specific authorization record, separation-of-duties rules, global preflight gate and mandatory stop conditions.
+
+All activity records remain NOT PREPARED or NOT AUTHORIZED. F01/F02/F03 remain OPEN; no source, target, operator, reviewer, custodian, method or window was selected. No evidence was acquired, submitted or accepted. Credential provisioning, production access/connection/query execution, implementation, test execution, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard remains unchanged.
+
+Disposition: **30L BLANK EVIDENCE-ACQUISITION READINESS AND AUTHORIZATION MATRIX PREPARED — NO APPROVAL OR EXECUTION AUTHORITY GRANTED.**
