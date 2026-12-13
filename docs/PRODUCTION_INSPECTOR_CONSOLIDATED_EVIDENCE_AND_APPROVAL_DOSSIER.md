@@ -60,7 +60,7 @@ All rows start OPEN. Add evidence IDs and digests only when actual artifacts are
 
 | Evidence ID | Finding | Required artifact | Minimum content / binding | State |
 |---|---|---|---|---|
-| U-F01-01 | F01 | Approved PKI and trust policy | Issuer hierarchy, trust roots, source, versions/digests, owner and DBA approval | OPEN |
+| U-F01-01 | F01 | Approved PKI, trust and revocation-mechanism decision | Issuer hierarchy, trust roots, approved source, versions/digests; explicit signed/versioned choice of CRL-only or a specifically named additional/alternative mechanism; supported-stack evidence, policy scope, freshness/outage/fail-closed semantics, owner + DBA + PKI/security approval | OPEN |
 | U-F01-02 | F01 | CRL lifecycle/freshness policy | Distribution, issuer coverage, max age, trusted time, skew, rotation and emergency revocation | OPEN |
 | U-F01-03 | F01/F02 | Pre-connection preflight specification | Ordering proof; path/permissions/parse/signature/issuer/time checks before connection or credentials | OPEN |
 | U-F01-04 | F01/F02 | Exact-runtime revocation configuration | Actual TLS component, effective CRL loading/enforcement, no fallback/cache ambiguity | OPEN |
@@ -72,8 +72,8 @@ All rows start OPEN. Add evidence IDs and digests only when actual artifacts are
 | U-F02-04 | F02 | TLS positive/negative test package | Complete test-ID mapping to 29R §3.4, including valid chain/hostname/SAN, validity interval, wrong trust root, revoked leaf/intermediate where supported, CRL source and directory handling, rotations, DNS/endpoint mismatch, TLS disabled, GSS preference, ignored/unsupported option, negotiated transport, and exact driver/libpq/OpenSSL/runtime/configuration mismatch; every result bound to exact build identity | OPEN |
 | U-F03-01 | F03 | Exact SQL registry | Fixed SQL, IDs, digests, dependencies, output schema and per-version support | OPEN |
 | U-F03-02 | F03 | Query dependency/side-effect review | Relations, views, functions, operators, types, extension/user-defined code and no hidden mutation | OPEN |
-| U-F03-03 | F03 | DBA role/grant manifest | Exact non-owner role, direct/inherited/PUBLIC grants, attributes, ownership and membership | OPEN |
-| U-F03-04 | F03 | Query-to-privilege matrix | Per-query effective privilege requirements and catalog visibility assumptions | OPEN |
+| U-F03-03 | F03 | DBA role/grant manifest | Exact dedicated non-owner role; CONNECT; schema USAGE/CREATE; table SELECT and all write privileges; sequence privileges; routine EXECUTE; direct/inherited memberships and admin options; ownership; PUBLIC grants; superuser and all elevated role attributes; exact PostgreSQL version and effective-grant evidence | OPEN |
+| U-F03-04 | F03 | Query-to-privilege matrix | For every stable query ID and dependency: CONNECT; schema USAGE/CREATE; table SELECT and write privileges; sequence privileges; routine EXECUTE; role membership/admin options; ownership; PUBLIC grants; elevated attributes; effective privilege calculation, catalog visibility assumptions, exact role and PostgreSQL version | OPEN |
 | U-F03-05 | F03 | Catalog completeness test package | Per-version fixtures and stable test IDs for partitioned objects, inheritance, ordinary/generated/dropped/identity columns, indexes, constraints, sequences, sequence ownership/dependencies, schemas, ownership and unrecognized catalog/object kinds; verify exact result shape and completeness | OPEN |
 | U-F03-06 | F03 | Visibility and completeness negative tests | Hidden metadata, denied access, incomplete role visibility, unknown object/dependency, truncation, missing/duplicate pagination pages, row-count mismatch and hash drift => INDETERMINATE/reject. Prove no sequence mutation: prohibit nextval(), setval() and equivalent mutating sequence operations; no broad privilege grants to force visibility | OPEN |
 | U-ALL-01 | All | Independent consolidated review | Scope, digests, completeness, dependencies, findings and unresolved risks | OPEN |
@@ -153,7 +153,7 @@ Approvers must be distinct natural persons where the separation-of-duties contra
 | Approval ID | Decision to be made | Required approver role(s) | Distinct-person check | State |
 |---|---|---|---|---|
 | A-U-01 | PostgreSQL major/minor support and update policy | Owner + DBA | Record actual people; distinct where required | OPEN |
-| A-U-02 | Trust-root, CRL source, freshness/time and rotation policy | PKI/security authority + DBA + owner | Distinct approvers | OPEN |
+| A-U-02 | Trust-root, revocation-mechanism choice, CRL source, freshness/time and rotation policy | PKI/security authority + DBA + owner; explicit signed/versioned CRL-only or named supported alternative/additional mechanism decision | Distinct approvers; bind same canonical policy digest | OPEN |
 | A-U-03 | Node/driver/TLS/OpenSSL stack and update policy | Runtime owner + security reviewer + DBA + owner | Reviewer independent of implementer | OPEN |
 | A-U-04 | Exact SQL registry and dependency scope | Schema owner + DBA + security reviewer + owner | Reviewer independent of authors | OPEN |
 | A-U-05 | Dedicated role and effective privilege matrix | DBA + security reviewer + owner | Reviewer independent of grant author | OPEN |
@@ -238,3 +238,41 @@ The four documentation-only findings from Stage 2AZ.3.29V are reconciled in this
 - **29V-A04 — CLOSED (documentation normalization only):** approval records now require verified natural-person identity/authority, exact scope and digest, trusted timestamp, decision, protected signed-artifact reference, conditions/expiry, and explicit distinct-person checks under the technical contract.
 
 These closures are limited to documentation completeness and consistency. They do not establish test execution, evidence acceptance, human approval, closure of 29S-F01/F02/F03, implementation authorization or production authorization.
+
+
+## 13. Stage 2AZ.3.29Y — Reconciliation of 29X-A01 and 29X-A02
+
+This addendum closes the two dossier-completeness findings from the 29X acceptance review at the documentation level only. It does not select a real-world mechanism, grant set, runtime, provider, role or production target.
+
+### 13.1 29X-A01 — Explicit revocation-mechanism decision (documentation requirement)
+
+U-F01-01 and approval A-U-02 require a signed, versioned policy decision that explicitly selects one of these dispositions for the future candidate design:
+
+- **CRL-only**, with the applicable issuer/intermediate coverage, distribution and staging source, freshness/max-age and trusted-time thresholds, signature/issuer applicability, rotation, emergency revocation, rollback prevention, session/authorization invalidation and fail-closed outage behavior defined; or
+- **A specifically named additional/alternative mechanism**, only if the exact candidate TLS stack demonstrably supports it. The policy and evidence must identify the mechanism and its implementation component, validate responder/issuer identity as applicable, define freshness and outage behavior, establish equivalent revocation semantics, and include disposable positive/negative tests proving fail-closed enforcement before database authentication/query.
+
+No OCSP capability is assumed. A mechanism unsupported by the exact selected runtime cannot be approved by policy wording alone. The decision must bind to exact policy version/digest and candidate runtime/build identity and receive distinct PKI/security authority, DBA and owner approvals. If the decision has not been made, the evidence row remains OPEN; do not infer CRL-only from the presence of CRL test cases.
+
+### 13.2 29X-A02 — Complete F03 privilege-dimension traceability
+
+U-F03-03 and U-F03-04 require the DBA role/grant manifest and query-to-privilege matrix to enumerate, at minimum, every privilege dimension in 29T §5.2:
+
+1. Database CONNECT.
+2. Schema USAGE and CREATE.
+3. Table SELECT and all write privileges (INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER, where applicable).
+4. Sequence privileges (USAGE, SELECT and UPDATE).
+5. Routine EXECUTE.
+6. Role membership, inherited membership and admin options.
+7. Object ownership and ownership-derived capabilities.
+8. PUBLIC grants.
+9. Superuser and all other elevated role attributes/capabilities.
+
+For each stable query ID and each relation, schema, sequence, routine or other dependency, record the exact PostgreSQL version, dedicated role, direct and inherited grants, PUBLIC contribution, ownership, effective privilege result, required privilege, visibility assumption and source/evidence reference. Record unsupported or not-applicable privilege dimensions with an explicit technical rationale and reviewer disposition; do not silently omit them.
+
+The exact-role disposable test matrix must include positive and negative cases for direct/inherited grants, PUBLIC privileges, membership/admin options, elevated attributes, ownership and catalog visibility restrictions. Unexpected write, ownership, administrative or privilege-escalation capability; hidden metadata; or inability to establish effective privileges must not produce PASS and must preserve the normative INDETERMINATE/rejection behavior. Do not broaden grants merely to force catalog visibility.
+
+### 13.3 Verification and disposition
+
+The U-F01-01, U-F03-03, U-F03-04 and A-U-02 index descriptions above are the operative expanded requirements for this dossier revision. All evidence rows and approvals remain OPEN until actual artifacts are submitted, independently reviewed and approved for their exact scope.
+
+**29X-A01 — CLOSED (documentation requirement reconciled only). 29X-A02 — CLOSED (documentation mapping reconciled only). 29S-F01, 29S-F02 and 29S-F03 remain OPEN. No evidence accepted; no implementation or production access authorized.**
