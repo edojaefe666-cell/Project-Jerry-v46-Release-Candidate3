@@ -1177,3 +1177,9 @@ A-U-01–A-U-05 profiles bind canonical role sets, distinct-person and reviewer-
 **Not adopted:** Stage 32N remains controlling. No RV gap, evidence, approval or gate status changed. All 18 canonical evidence IDs OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 blank. No reviewer appointment, access, handoff, evidence acquisition/acceptance, testing, production activity or implementation authorized. Preserve existing `NODE_ENV=test` and disposable-database-name guard.
 
 Next: Stage 2AZ.3.32Z — independent reproduction of all 33 nodes/edges and topological proof, requirement-by-requirement Stage 32N preservation audit, component freeze/digest flow review, and authority-submission package readiness. It must not adopt the amendment or alter 30N.
+
+
+### Stage 32Y additional correction — RV-18/RV-20 U-ALL-02 cycle
+
+A full closure-record cross-check found that RV-18 requires U-ALL-02 while RV-20 is the final U-ALL-02 record and depends on RV-18. The Stage 32Y proposal now splits RV-20 into RV-20A pre-decision finding disposition package and RV-20B final signed U-ALL-02 record. RV-18 depends on RV-20A, not final RV-20; RV-20B depends on RV-20A/RV-17/RV-18/RV-19; parent RV-20 rolls up both. The graph and topological sequence are updated to 35 nodes. Independent topological recomputation yields all 35 nodes with no residual indegree. This repairs the proposed graph only; Stage 32N remains controlling and the final U-ALL-02 record remains OPEN/not created.
+
