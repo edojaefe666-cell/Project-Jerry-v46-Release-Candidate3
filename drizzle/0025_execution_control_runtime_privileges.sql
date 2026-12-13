@@ -84,6 +84,8 @@ GRANT SELECT ON TABLE public.jerry_execution_control TO jerry_runtime;
 REVOKE ALL ON TABLE public.jerry_execution_control_audit FROM PUBLIC;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
   ON TABLE public.jerry_execution_control_audit FROM jerry_runtime;
+REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq FROM PUBLIC;
+REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq FROM jerry_runtime;
 
 REVOKE ALL ON TABLE public.jerry_emergency_stop_requests FROM PUBLIC;
 REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
