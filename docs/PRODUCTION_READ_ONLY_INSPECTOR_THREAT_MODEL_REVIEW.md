@@ -194,3 +194,18 @@ The cross-document consistency review recorded in `docs/PRODUCTION_INSPECTOR_DES
 The original threat model and residual risks remain applicable. A future implementation still requires a separate implementation proposal, code/security review, DBA review of the exact query set and privilege matrix, disposable-environment tests, and separate explicit owner authorization before any production connection. No such authorization is granted by this addendum.
 
 No production connection, query, credential request, production data access, implementation, migration, repair, merge, or deployment occurred during this documentation update.
+
+
+## Stage 2AZ.3.29Q superseding source-role and TLS policy addendum
+
+This addendum supersedes the earlier preference for a read replica/standby in §§5 and 8 and the replica/primary recommendation in the residual-risk summary, for the initial inspector profile only.
+
+- Initial profile is primary-only and uses the bounded `SERIALIZABLE READ ONLY DEFERRABLE` transaction defined in the normative design.
+- Hot standby/read-replica targets are out of scope and must be rejected before credential retrieval or evidence collection. PostgreSQL documentation states SERIALIZABLE is unavailable in hot standby; no automatic downgrade to REPEATABLE READ is permitted.
+- A future standby profile requires a separate reviewed technical design, explicit limitations and acceptance semantics, exact PostgreSQL-version/query validation, and owner/DBA approval.
+- TLS revocation checking is mandatory and fail-closed. Missing, stale, unavailable, revoked or unverifiable status aborts; soft-fail is prohibited. PostgreSQL libpq's documented CRL inputs are `sslcrl` / `sslcrldir` and `PGSSLCRL` / `PGSSLCRLDIR`; do not assume libpq supports OCSP.
+- These are design constraints only. No actual target, PKI provider, client build, DBA attestation or production run is approved.
+
+References:
+- https://www.postgresql.org/docs/16/hot-standby.html
+- https://www.postgresql.org/docs/16/libpq-ssl.html
