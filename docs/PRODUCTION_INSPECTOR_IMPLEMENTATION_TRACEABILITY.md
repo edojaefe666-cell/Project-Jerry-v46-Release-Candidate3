@@ -265,3 +265,12 @@ The blank manifest, custody-event and artifact-acceptance templates are recorded
 The template defines stable evidence IDs, finding/requirement mapping, artifact version and SHA-256 digest, producer/source, collection method, UTC timestamp and trusted-time basis, exact scope/build identity, protected custody reference, completeness/redaction/dependency fields, reviewer disposition, signed approval reference and supersession history. It distinguishes artifact lifecycle states from finding closure and requires append-only/tamper-evident custody events. It prohibits secrets in Git and preserves separation-of-duties requirements.
 
 Disposition: **BLANK MANIFEST AND CUSTODY CONTROLS DEFINED — NO EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION OR PRODUCTION ACCESS AUTHORIZED.**
+
+
+## Stage 2AZ.3.30C — Evidence collection protocol and execution boundaries
+
+The documentation-only protocol is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_COLLECTION_PROTOCOL_AND_EXECUTION_BOUNDARIES_30C.md`.
+
+It operationalizes the 30A source inventory and 30B blank manifest/custody template by defining activity-specific authorization boundaries, required preconditions, distinct-person approvals, a gated future collection sequence, artifact sealing and independent review, revalidation triggers, and mandatory stop/abort conditions. It preserves the normative F01/F02/F03 closure criteria, primary-only and TLS/revocation constraints, exact SQL/least-privilege requirements, trusted-time and custody controls, and the distinction between artifact disposition and finding closure.
+
+Disposition: **PROTOCOL DOCUMENTED ONLY — NO COLLECTION OR TEST EXECUTION PERFORMED; NO EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; IMPLEMENTATION, PRODUCTION ACCESS, MERGE AND DEPLOYMENT NOT AUTHORIZED.**
