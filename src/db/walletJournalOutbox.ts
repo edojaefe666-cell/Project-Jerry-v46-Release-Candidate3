@@ -117,11 +117,15 @@ export async function acknowledgeWalletJournalReview(uid: string, outboxId: stri
   return existing.rowCount === 1;
 }
 
-export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?: AbortSignal): Promise<{
+export async function drainWalletJournalOutbox(uid: string, limit = 50, signal?: AbortSignal): Promise<{
   processed: number;
   retried: number;
   failed: number;
 }> {
+  if (typeof uid !== 'string' || uid.trim().length === 0) {
+    throw new Error('A verified owner UID is required to drain the wallet journal outbox.');
+  }
+  const ownerUid = uid.trim();
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
     throw new Error('Outbox drain limit must be an integer between 1 and 500.');
   }
@@ -143,16 +147,16 @@ export async function drainWalletJournalOutbox(uid?: string, limit = 50, signal?
                (o.status = 'pending' AND o.available_at <= now())
                OR (o.status = 'processing' AND o.updated_at < now() - interval '5 minutes')
              )
-             ${uid ? 'AND u.uid = $1' : ''}
+             AND u.uid = $1
            ORDER BY o.id
            FOR UPDATE SKIP LOCKED
-           LIMIT $${uid ? 2 : 1}
+           LIMIT $2
          )
          UPDATE wallet_journal_outbox o
-            SET status = 'processing', claim_token = $${uid ? 3 : 2}, attempts = attempts + 1, updated_at = now()
+            SET status = 'processing', claim_token = $3, attempts = attempts + 1, updated_at = now()
           WHERE o.id IN (SELECT id FROM picked)
          RETURNING o.id, o.user_id, o.event_key, o.tx_ref, o.payload_json, o.claim_token, o.attempts`,
-        uid ? [uid, limit, claimToken] : [limit, claimToken],
+        [ownerUid, limit, claimToken],
       );
     });
 
