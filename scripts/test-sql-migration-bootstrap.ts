@@ -120,7 +120,7 @@ async function verifyDatabase(database: string) {
       'seo_publishing_oauth_states', 'seo_publishing_connections', 'seo_publishing_connection_events',
       'seo_publishing_token_vault_records', 'seo_publishing_vault_rotations',
       'seo_publishing_vault_rotation_events',
-      'reconciliation_leases', 'jerry_gsc_competitor_observations',
+      'reconciliation_leases', 'wallet_journal_outbox', 'wallet_journal_outbox_reviews', 'jerry_gsc_competitor_observations',
       'jerry_gsc_seo_crawl_approvals', 'jerry_verified_domains', 'jerry_domain_verification_challenges',
       'jerry_integration_credentials', 'jerry_integration_credential_audit', 'jerry_integration_oauth_states',
     ]) {
