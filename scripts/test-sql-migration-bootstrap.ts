@@ -27,6 +27,8 @@ const suffix = `${process.pid}_${Date.now()}`;
 const testRoleOwner = process.env.PGUSER!.replaceAll('"', '""');
 let createdRuntimeRole = false;
 let createdControlOwnerRole = false;
+let addedRuntimeMembership = false;
+let addedOwnerMembership = false;
 const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
 );
@@ -41,8 +43,26 @@ if (!existingControlOwnerRole.rowCount) {
   await admin.query('CREATE ROLE jerry_execution_control_owner NOLOGIN');
   createdControlOwnerRole = true;
 }
-await admin.query(`GRANT jerry_runtime TO "${testRoleOwner}"`);
-await admin.query(`GRANT jerry_execution_control_owner TO "${testRoleOwner}"`);
+const adminRole = await admin.query(
+  'SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1',
+  [pgUser],
+);
+const runtimeMembership = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') AND member = $1",
+  [adminRole.rows[0].oid],
+);
+if (!runtimeMembership.rowCount) {
+  await admin.query(`GRANT jerry_runtime TO "${testRoleOwner}"`);
+  addedRuntimeMembership = true;
+}
+const ownerMembership = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_owner') AND member = $1",
+  [adminRole.rows[0].oid],
+);
+if (!ownerMembership.rowCount) {
+  await admin.query(`GRANT jerry_execution_control_owner TO "${testRoleOwner}"`);
+  addedOwnerMembership = true;
+}
 
 const databases = [
   `jerry_bootstrap_empty_${suffix}`,
@@ -366,8 +386,8 @@ try {
     await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
   }
 
-  await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`).catch(() => undefined);
-  await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`).catch(() => undefined);
+  if (addedRuntimeMembership) await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`).catch(() => undefined);
+  if (addedOwnerMembership) await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`).catch(() => undefined);
   if (createdRuntimeRole) await admin.query('DROP ROLE IF EXISTS jerry_runtime');
   if (createdControlOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner');
   await admin.end();
