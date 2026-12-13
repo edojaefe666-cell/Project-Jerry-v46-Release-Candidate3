@@ -1467,3 +1467,26 @@ Governance unchanged: RV-01–RV-22 not closed; B-01–B-14 OUTSTANDING; all 18 
 No code, tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
 
 Next: **Stage 2AZ.3.33AB — Corrective Schema-Bundle and Freeze-Policy Decision Dependency Specification.** Documentary-only; no execution authority.
+
+
+## Stage 2AZ.3.33AB — Schema-bundle and freeze-policy decision dependency register
+
+Added `docs/PRODUCTION_INSPECTOR_P0_SCHEMA_BUNDLE_AND_FREEZE_POLICY_DECISION_DEPENDENCY_REGISTER_33AB.md` as a documentary-only decomposition of unresolved Stage33X schema/freeze policy choices. It records 14 decision dependencies covering schema dialect and field contracts, encoding/Unicode, canonical serialization/digest preimage, digest/signature profile, key lifecycle, trusted time, controlled vocabularies, immutable storage/custody, freeze authority, serialization authority, target fencing capability, retention/replay/rollback horizons and package-profile change control.
+
+**Disposition: DECISION REGISTER ONLY — D-33AB-01–D-33AB-14 UNDECIDED; NO TECHNICAL POLICY SELECTED OR APPROVED; NO SCHEMA BUNDLE FROZEN.** Stage32N remains sole controlling matrix and unchanged. 33W-F01/F04 remain OPEN; 33W-F02/F03 have documentary coverage but remain formally OPEN; 33W-F05 is documentarily addressed but formally OPEN. No authority or execution permission created.
+
+No tests, scripts, builds, queries, databases, runtime, credentials, production access, evidence acquisition, reviewer appointment, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33AC — Independent Stage 33AB Decision-Dependency Register Completeness Audit**, documentary-only.
+
+## Stage 2AZ.3.33AC — Independent Stage 33AB decision-dependency register completeness audit
+
+Added `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_STAGE_33AB_DECISION_DEPENDENCY_REGISTER_COMPLETENESS_AUDIT_33AC.md` as a documentary desk audit of Stage 33AB against Stage 33X, Stage 33Z and the unchanged Stage32N matrix. Stage 33AB blob: `56e34081b13b3c01d65374631bc0af446194b13e`; Stage32N blob remains `6fad5932663e1608a9304f1f6868f191e3e93225`.
+
+**Disposition: PARTIAL — DOCUMENTARY DESK AUDIT COMPLETE.** Fourteen unique decision IDs cover the major schema, encoding, canonicalization, digest/signature, key, trusted-time, vocabulary, storage, freeze, serialization authority, target fencing, retention and profile-change topics. Decision-record schema, exact Stage32N U/A-U crosswalk, complete typed dependency edges and per-decision role separation remain incomplete. New findings 33AC-F01–F04 are OPEN. D-33AB-01–D-33AB-14 remain UNDECIDED. 33W-F01/F04 remain OPEN; F02/F03 documentarily addressed but formally OPEN; F05 documentarily addressed but formally OPEN. This is not an appointed RV-19 review or formal approval.
+
+Governance unchanged: Stage32N sole controlling matrix; RV-01–RV-22 not closed; B-01–B-14 OUTSTANDING; all 18 canonical U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8 NOT PREPARED; P10 NOT PREPARED / NOT AUTHORIZED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; T-01–T-10 blank. No reviewer appointed, evidence accepted, approval or authority granted.
+
+No code, tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33AD — Corrective Decision-Record Schema, Exact Stage32N Decision Crosswalk, Typed Dependency Edges and Per-Decision Role Matrix.** Documentary-only; no execution authority.
