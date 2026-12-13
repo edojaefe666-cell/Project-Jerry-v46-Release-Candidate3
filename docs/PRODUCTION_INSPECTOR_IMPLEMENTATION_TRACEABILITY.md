@@ -1444,3 +1444,26 @@ Stage 32N remains the sole controlling matrix and is unchanged. B-01–B-14 rema
 No code, parser, fixture runner, project tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
 
 Next: **Stage 2AZ.3.33Z — Corrective Specification Addendum for Machine-Validatable Schema Contracts, Complete Slot-by-Slot Stage32N Crosswalk, and Reproducible Inventory Ordering.** Before creating 33Z, inspect the branch for a pre-existing identifier. Documentary-only; no execution authority.
+
+
+## Stage 2AZ.3.33Z — Corrective slot-by-slot Stage32N crosswalk and deterministic inventory addendum
+
+Added `docs/PRODUCTION_INSPECTOR_P0_CORRECTIVE_SLOT_BY_SLOT_STAGE32N_CROSSWALK_AND_DETERMINISTIC_INVENTORY_ADDENDUM_33Z.md` as a documentary requirement-profile addendum against Stage 33Y residuals, Stage 33X, Stage 33V and unchanged Stage 32N. The addendum defines 84 unique stable requirement slots across F01–F05 (F01 40; F02 9; F03 10; F04 14; F05 11), separates slot identity from artifact-version identity, specifies exact ASCII/ordinal inventory ordering and disposition/completeness rules, and assigns finding/group-inherited mappings to Stage32N RV rows, B blockers, A-U approvals, P gates and conditional/no-direct canonical U references.
+
+**Disposition: DOCUMENTARY INVENTORY PROFILE ONLY — NOT ADOPTED; NOT AN EVIDENCE PACKAGE; NOT IMPLEMENTED OR OPERATIONAL.** Slots do not assert artifact bytes, source paths, target/reader inventory, decisions or evidence exist. Stage32N remains sole controlling matrix and unchanged. 33W-F02/F03 receive corrective documentary coverage; formal findings remain open pending competent governance and evidence. 33W-F01/F04 remain open; 33W-F05 remains documentarily addressed but formally open.
+
+No tests, scripts, builds, queries, databases, runtime, credentials, production access, evidence acquisition, reviewer appointment, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33AA — Independent Stage 33Z Inventory/Crosswalk Completeness Audit**, documentary-only.
+
+## Stage 2AZ.3.33AA — Independent Stage 33Z inventory/crosswalk completeness audit
+
+Added `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_STAGE_33Z_INVENTORY_CROSSWALK_COMPLETENESS_AUDIT_33AA.md` as a documentary desk audit of Stage 33Z against Stage 33Y, Stage 33X, Stage 33W, Stage 33V and unchanged Stage 32N. Stage 33Z blob: `a6ebfbc1b1f231ce086862ed83e91d3401892973`; Stage 32N blob remains `6fad5932663e1608a9304f1f6868f191e3e93225`.
+
+**Disposition: PARTIAL — DOCUMENTARY DESK AUDIT COMPLETE.** The published slot inventory contains 84 unique IDs and covers the Stage33V deliverable categories; the stable ID grammar, deterministic order, disposition model and completeness equations pass at requirement-profile level. Finding/group-inherited crosswalk maps slots to relevant Stage32N RV/B/A-U/P references and uses conditional/no-direct canonical U mappings correctly at the profile level. However, per-slot/control-pair reverse rows and actual source/target/reader inventories are not populated. 33W-F02/F03 are documentarily addressed but formally OPEN; 33W-F01/F04 remain OPEN; 33W-F05 is documentarily addressed but formally OPEN. This desk audit is not an appointed RV-19 review, U-ALL-01/T-09, A-U-06 or A-U-07 decision.
+
+Governance unchanged: RV-01–RV-22 not closed; B-01–B-14 OUTSTANDING; all 18 canonical U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8 NOT PREPARED; P10 NOT PREPARED / NOT AUTHORIZED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; T-01–T-10 blank. No reviewer appointed, evidence accepted, finding closed or authority granted.
+
+No code, tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33AB — Corrective Schema-Bundle and Freeze-Policy Decision Dependency Specification.** Documentary-only; no execution authority.
