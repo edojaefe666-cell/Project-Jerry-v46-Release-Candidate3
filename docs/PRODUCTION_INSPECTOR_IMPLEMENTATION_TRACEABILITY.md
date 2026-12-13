@@ -483,3 +483,14 @@ Created `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_DOCUMENTATION_TO_READINESS_GAP_A
 The 30U–30X documentation mapping corrections remain closed. 29U remains authoritative and unchanged; 30N remains FAIL / NO-GO for evidence acquisition. F01/F02/F03 and all canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED. No person or candidate was selected or appointed; no evidence was acquired/submitted/accepted; no scripts, builds, tests, queries, credentials, production access, implementation, CI/database change, merge or deployment occurred or was authorized.
 
 Disposition: **30Y CONSOLIDATED GAP REGISTER RECORDED; 14 BLOCKERS REMAIN OUTSTANDING; 30N NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.30Z — Prioritized blocker-resolution roadmap
+
+Created `docs/PRODUCTION_INSPECTOR_PRIORITIZED_BLOCKER_RESOLUTION_ROADMAP_30Z.md`. The documentation-only roadmap sequences blockers B-01–B-14 into P0–P10 dependency packages: governance/scope; candidate/version governance; F01 policy; F01/F02 enforcement proof; F03 query contract; F03 role/visibility proof; evidence governance/custody; operational readiness; activity runbook and exact authorization; separate disposable-test authority; and independent evidence review/finding closure.
+
+The roadmap maps canonical evidence U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01/02, and approvals A-U-01–A-U-09 to their prerequisite packages. It preserves 29U as authoritative, 30N as FAIL / NO-GO, 30L A-01–A-14 as the separate activity authorization structure, and all human separation-of-duties requirements. No blocker is closed by roadmap publication.
+
+F01/F02/F03 and all canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30N evidence-acquisition NO-GO remains unchanged. No person or technical candidate was selected or appointed; no evidence was acquired/submitted/accepted; no scripts, builds, tests, queries, credentials, production access, implementation, CI/database change, merge or deployment occurred or was authorized.
+
+Disposition: **30Z ROADMAP RECORDED; B-01–B-14 OUTSTANDING; NO EXECUTION AUTHORITY IMPLIED.**
