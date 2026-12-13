@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -35,6 +35,17 @@ import { OPERATING_CYCLE_STAGES } from '../lib/seedData';
 import type { CycleStageId, JerryState, WorkspaceTab } from '../lib/types';
 import { buildWealthOperatingReport } from '../lib/wealthEngine';
 import { OwnerAvatar } from './OwnerAvatar';
+import { apiJson } from '../lib/apiClient';
+
+interface OpportunityEvidenceHistoryResponse {
+  records: Array<{ alertId: string; title: string; topic: string; evidenceStatus: string; recordedAt: string }>;
+  evidenceLineage: Array<{
+    alertId: string; title: string; topic: string; previousRecordedAt: string; currentRecordedAt: string | null;
+    changes: string[]; addedSourceUrls: string[]; removedSourceUrls: string[]; limitations: string[];
+  }>;
+  count: number; hasMore: boolean; nextCursor: string | null; historyMayBeTruncated: boolean; ownerScoped: boolean;
+  sourceAuthenticityVerified: boolean; signalScoresInferred: boolean;
+}
 
 interface OverviewHubProps {
   state: JerryState;
@@ -68,6 +79,33 @@ export function OverviewHub({
   const [compilingSummary, setCompilingSummary] = useState(false);
   const [summaryNotice, setSummaryNotice] = useState<string | null>(null);
   const [learningNotice, setLearningNotice] = useState<string | null>(null);
+  const [opportunityHistory, setOpportunityHistory] = useState<OpportunityEvidenceHistoryResponse | null>(null);
+  const [opportunityHistoryLoading, setOpportunityHistoryLoading] = useState(false);
+  const [opportunityHistoryError, setOpportunityHistoryError] = useState<string | null>(null);
+  const loadOpportunityHistory = useCallback(async (signal?: AbortSignal, cursor?: string) => {
+    setOpportunityHistoryLoading(true);
+    setOpportunityHistoryError(null);
+    try {
+      const query = new URLSearchParams({ limit: '50', ...(cursor ? { cursor } : {}) });
+      const result = await apiJson<OpportunityEvidenceHistoryResponse>(`/api/jerry/opportunities/history?${query.toString()}`, {
+        method: 'GET', cache: 'no-store', signal,
+      });
+      setOpportunityHistory(previous => cursor && previous ? {
+        ...result,
+        records: [...previous.records, ...result.records],
+        count: previous.records.length + result.records.length,
+      } : result);
+    } catch (error) {
+      if (!signal?.aborted) setOpportunityHistoryError(error instanceof Error ? error.message : 'Opportunity history is unavailable.');
+    } finally {
+      if (!signal?.aborted) setOpportunityHistoryLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadOpportunityHistory(controller.signal);
+    return () => controller.abort();
+  }, [loadOpportunityHistory]);
   const wealthReport = buildWealthOperatingReport(state, state.productiveAssets ?? []);
   const portfolio = calculateUnifiedPortfolio(
     state.walletAssets,
@@ -159,6 +197,48 @@ export function OverviewHub({
 
   return (
     <div className="space-y-8">
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-3" data-testid="opportunity-evidence-lineage">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Opportunity Evidence &amp; Research History</h2>
+            <p className="text-xs text-slate-500 mt-1">Successive Radar observations, source changes and unresolved research caveats</p>
+          </div>
+          <button type="button" onClick={() => void loadOpportunityHistory()} disabled={opportunityHistoryLoading}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-50">
+            <RefreshCw className={`h-3.5 w-3.5 ${opportunityHistoryLoading ? 'animate-spin' : ''}`} />
+            Refresh history
+          </button>
+        </div>
+        {opportunityHistoryLoading && !opportunityHistory && <p className="text-xs text-slate-500">Loading owner research history…</p>}
+        {opportunityHistoryError && <p role="status" className="text-xs text-amber-700">{opportunityHistoryError}</p>}
+        {opportunityHistory && <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Saved observations</p><p className="text-xl font-semibold text-slate-900">{opportunityHistory.records.length}</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Compared refreshes</p><p className="text-xl font-semibold text-slate-900">{opportunityHistory.evidenceLineage.length}</p></div>
+            <div className="rounded-lg bg-slate-50 p-3 col-span-2 sm:col-span-1"><p className="text-xs text-slate-500">History coverage</p><p className="text-sm font-semibold text-slate-900">{opportunityHistory.historyMayBeTruncated ? 'May be partial' : 'Retrieved window'}</p></div>
+          </div>
+          {opportunityHistory.evidenceLineage.length > 0 ? (
+            <div className="divide-y divide-slate-100">
+              {opportunityHistory.evidenceLineage.slice(0, 5).map((item, index) => (
+                <div key={`${item.alertId}-${item.currentRecordedAt ?? item.previousRecordedAt}-${index}`} className="py-3 space-y-1">
+                  <p className="text-xs font-semibold text-slate-900">{item.title}</p><p className="text-[11px] text-slate-500">{item.topic}</p>
+                  <p className="text-xs text-slate-700">{item.changes.map(change => change.replaceAll('_', ' ')).join(' · ')}</p>
+                  <p className="text-[11px] text-slate-500">{item.addedSourceUrls.length} source(s) added · {item.removedSourceUrls.length} removed from this refresh</p>
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-xs text-slate-500">No successive snapshots are available yet. Jerry will compare an opportunity after it appears in another scan.</p>}
+          {opportunityHistory.hasMore && opportunityHistory.nextCursor && (
+            <button type="button" onClick={() => void loadOpportunityHistory(undefined, opportunityHistory.nextCursor ?? undefined)}
+              disabled={opportunityHistoryLoading}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-50">
+              {opportunityHistoryLoading ? 'Loading…' : 'Load older observations'}
+            </button>
+          )}
+          {opportunityHistory.historyMayBeTruncated && <p className="text-[11px] text-amber-700">Lineage comparisons use a 1,000-record window; older comparisons may be omitted. Observation pages remain cursor-paginated.</p>}
+          <p className="text-[11px] text-slate-500">Source changes and narrative revisions are historical metadata, not proof of truth, source independence, profitability or market direction. A missing opportunity is not marked resolved.</p>
+        </>}
+      </section>
       {/* Wealth & Portfolio Intelligence — reuses Jerry's existing venture, opportunity and ledger records. */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4" data-testid="wealth-portfolio-panel">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
@@ -887,8 +967,9 @@ export function OverviewHub({
                     onClick={() => onApproveTask(task.id)}
                     className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Authorize &amp; Execute
+                    Open Approval Center
                   </button>
+                  <p className="text-[11px] text-slate-500">Opening the Approval Center does not approve or start this task. No task status changes until a server-backed owner decision is recorded.</p>
                 </div>
               </div>
             ))}
