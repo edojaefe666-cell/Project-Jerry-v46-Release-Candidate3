@@ -428,3 +428,14 @@ The handoff records the ordered dependency sequence: owner scope/risk; candidate
 This handoff is additive and does not amend 29T, 29R, 29U, 30N, 30O, 30P, 30Q, 30R or 30S. No evidence was acquired, created, submitted or accepted; no individual or candidate was appointed/selected; no scripts or tests were run; no credentials or production data were accessed; no execution authority was granted. The canonical state remains: 30N NO-GO; F01/F02/F03 OPEN; all 29U evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED.
 
 Disposition: **30T DOCUMENTATION-TO-EVIDENCE READINESS HANDOFF RECORDED; CANONICAL IDS/STATES PRESERVED; NO-GO UNCHANGED; NO EVIDENCE ACQUISITION, TESTING, IMPLEMENTATION OR PRODUCTION ACTIVITY AUTHORIZED.**
+
+
+## Stage 2AZ.3.30U — Documentation handoff completeness audit
+
+Created `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_HANDOFF_COMPLETENESS_AUDIT_30U.md`. The audit compared the current Stage 30T handoff against the canonical 29U evidence/approval dossier, 30N exit-gate report, 29T closure requirements and 29R PostgreSQL/TLS design.
+
+Result: **PARTIAL COVERAGE — MATERIAL CANONICAL ID MAPPING ERRORS IDENTIFIED.** The 30T handoff correctly preserves the evidence ID families, broad state labels, F01/F02/F03 OPEN status and 30N NO-GO boundary. However, it misassigns the canonical content of U-F01-03 and U-F01-04, and maps several approval IDs to prerequisite categories that are not the decisions defined by 29U. In particular, A-U-01 is PostgreSQL major/minor support and update policy; A-U-04 is exact SQL registry/dependency scope; A-U-05 is the dedicated role/effective privilege matrix; A-U-06 is consolidated evidence package review; and A-U-07 is formal closure of F01/F02/F03. Owner scope, repository/custody and activity/runbook prerequisites remain important 30N/30L blockers but must not be relabelled as these 29U approval IDs.
+
+The audit records the exact canonical mappings and recommends a separate corrective addendum. 30T and 29U are preserved unchanged. No evidence was acquired or accepted; no approval state changed; no person/candidate was appointed/selected; no scripts/tests, production access, implementation, merge or deployment occurred or was authorized.
+
+Disposition: **30U DOCUMENTATION AUDIT RECORDED — PARTIAL COVERAGE; CANONICAL ID MAPPING CORRECTION REQUIRED; 29U REMAINS AUTHORITATIVE; 30N NO-GO UNCHANGED; F01/F02/F03 OPEN; ALL EVIDENCE ROWS OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; NO EXECUTION AUTHORIZED.**
