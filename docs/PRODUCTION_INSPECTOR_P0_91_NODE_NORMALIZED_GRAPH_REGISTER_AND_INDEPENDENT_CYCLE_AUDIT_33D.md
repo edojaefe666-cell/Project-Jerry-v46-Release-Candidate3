@@ -926,6 +926,6 @@ P6 follows RV-08/RV-09 and B-08/B-09; P10 follows RV-17/RV-18/RV-19/RV-20, B-13 
 ## Status and non-execution
 Stage 32N remains unchanged and controlling. B-01–B-14 remain outstanding; all 18 canonical U evidence items remain OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; T-01–T-10 blank. No appointment, access, evidence acquisition/acceptance, testing, query, production access, implementation, CI/database change, migration, merge or deployment was authorized or performed. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
 
-**Stage 33D: 91-node inventory normalized; 113-edge subset cycle-checked; full graph incomplete / not passed / not adoption-ready.**
+**Stage 33D: 91-node inventory normalized; 111-edge subset cycle-checked; full graph incomplete / not passed / not adoption-ready.**
 
 Next: Stage 33E should extract the finite RV-17/RV-19/RV-22 dependencies and complete B/U/A/P cross-register tuples against Stage 32N, then rerun both algorithms over the complete candidate graph. Proposal-only.
