@@ -126,7 +126,7 @@ On abort: cease activity without attempting a fix; do not switch target or resum
 ## 7. Status and decision boundaries
 
 - **PLANNED:** source and intended evidence identified; no artifact received.
-- **EVIDENCE SUBMITTED / RECEIVED:** artifact entered protected custody; no acceptance implied.
+- **EVIDENCE SUBMITTED:** artifact entered protected custody for review; no acceptance implied.
 - **UNDER REVIEW:** authorized review is in progress.
 - **ACCEPTED / REJECTED / SUPERSEDED / WITHDRAWN:** artifact lifecycle disposition only, recorded under 30B.
 - **Finding OPEN:** remains the status of F01/F02/F03 until every formal closure criterion and required approval is satisfied.
