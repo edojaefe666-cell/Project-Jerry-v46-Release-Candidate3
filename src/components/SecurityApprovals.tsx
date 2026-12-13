@@ -6,6 +6,7 @@ import { auth } from '../lib/firebase';
 import { DeviceManagement } from './DeviceManagement';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 import { signNativeApprovalDecisionRequest } from '../lib/nativeDeviceSigning';
+import { reauthenticateApprovalOwner } from '../lib/approvalReauthentication';
 
 interface ApprovalRequest { id: string; action: string; summary: string; amountUsd?: number; scope?: Record<string, unknown>; scopeHash?: string; status: 'pending' | 'approved' | 'rejected'; createdAt: string; decidedAt?: string; decidedBy?: string; }
 interface Contact { id: string; name: string; email: string; purpose: string; status: 'active' | 'revoked'; createdAt: string; updatedAt: string; }
@@ -58,9 +59,14 @@ export function SecurityApprovals() {
   };
   const decide = async (id: string, decision: 'approved' | 'rejected') => {
     try {
+      const owner = auth.currentUser;
+      if (!owner) throw new Error('Sign in as the Jerry owner before deciding an approval.');
+      await reauthenticateApprovalOwner(owner);
+      if (auth.currentUser?.uid !== owner.uid) {
+        throw new Error('The Jerry owner identity changed. No approval decision was sent.');
+      }
       if (typeof window !== 'undefined' && window.JerryNativeAuth) {
-        const ownerUid = auth.currentUser?.uid;
-        if (!ownerUid) throw new Error('Sign in as the Jerry owner before deciding an approval.');
+        const ownerUid = owner.uid;
         const deviceId = getOrCreateJerryDeviceId();
         const signed = await signNativeApprovalDecisionRequest(ownerUid, deviceId, id, decision);
         await apiJson(
