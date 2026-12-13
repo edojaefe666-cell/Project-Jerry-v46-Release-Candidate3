@@ -527,3 +527,19 @@ Corrective dependency controls:
 No scripts, builds, tests, database operations/queries, credentials, certificates, production access, evidence acquisition/submission, human appointments/approvals, implementation, CI/database change, migration, merge or deployment occurred or was authorized.
 
 Disposition: **31B CORRECTIVE DOCUMENT RECORDED; ORIGINAL 30Z PRESERVED; Q-01/Q-02 PENDING INDEPENDENT RE-VERIFICATION; NO EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31C — Independent documentary verification of 31B
+
+Created `docs/PRODUCTION_INSPECTOR_31B_CORRECTIVE_RECONCILIATION_INDEPENDENT_VERIFICATION_31C.md`. Re-fetched and compared Stage 31A, Stage 31B, original 30Z, canonical 29U, 30N and 30L.
+
+Result: **DOCUMENTARY VERIFICATION PASS — 31A Q-01 AND Q-02 CLOSED AS ROADMAP-SEQUENCING DEFECTS ONLY.**
+- Q-01: P3/P5 now separate non-executing planning from test execution; P9 is an explicit separate exact-scope written authorization gate before each P3/P5 test, with P6/P7/P8 prerequisites. A-U-08 is not test authority; disposable-test authority does not authorize production.
+- Q-02: P6 protected repository, exact intake, custodian/deputy, trusted time, integrity and custody controls are mandatory before evidence-producing activity; P9 binds the approved destination/custodian; P10 follows protected custody intake.
+- 30N global FAIL / NO-GO is expressly retained and cannot be bypassed by P6/P7/P8/P9. 30N B-14 remains NOT GRANTED. Therefore no test is currently authorized.
+- 30L A-07 remains BLOCKED; A-10/A-11/A-12/A-14 remain NOT AUTHORIZED; A-13 remains NOT PREPARED.
+- F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED.
+
+The closures are limited to the two documentary sequencing defects; they do not close technical findings or establish readiness. Original 30Z, 31A, 29U, 30N and 30L remain unchanged. No scripts, builds, tests, database operations/queries, credentials, certificates, production access, evidence generation/acquisition/submission, human appointments/approvals, implementation, CI/database change, migration, merge or deployment occurred or was authorized.
+
+Disposition: **31C DOCUMENTARY VERIFICATION PASS; Q-01/Q-02 CLOSED AS DOCUMENTATION DEFECTS ONLY; 30N NO-GO ACTIVE; NO EXECUTION AUTHORITY.**
