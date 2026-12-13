@@ -114,3 +114,50 @@ This validation does not constitute independent human security acceptance, imple
 No source code or tests were changed or executed. No CI job was run. No credentials were requested. No database was contacted. No production data was accessed. No migration, repair, backup, restore, PITR, merge or deployment occurred.
 
 **Final disposition: CONDITIONAL ACCEPT — V-01 and V-02 must be closed before unconditional documentation acceptance or an implementation proposal.**
+
+
+## 8. Stage 2AZ.3.29Q — TLS and source-role conflict closure addendum
+
+Stage 29Q updated and synchronized the normative design, detailed technical contract, closure package and implementation traceability matrix.
+
+### V-01 / R-02 — TLS revocation policy synchronized
+
+The normative design §14.3 and technical contract §4.2 / §15 now require certificate revocation status as a mandatory peer-identity gate. Missing, stale, expired, revoked, unavailable or unverifiable status is a hard fail-closed abort; soft-fail is prohibited.
+
+The documentation now distinguishes PostgreSQL libpq's documented CRL configuration from generic OCSP claims. PostgreSQL 16 libpq documentation identifies `sslcrl` / `sslcrldir` and `PGSSLCRL` / `PGSSLCRLDIR`, and documents that CRLs are checked when configured. It documents `verify-full` for chain and hostname validation. The documentation does **not** assume libpq supports OCSP. A concrete driver/libpq/OpenSSL build, CRL distribution/freshness policy and enforcement behavior still require selection and validation before implementation acceptance.
+
+Official reference: https://www.postgresql.org/docs/16/libpq-ssl.html
+
+### V-02 / R-05 — primary-only SERIALIZABLE profile adopted as the initial design boundary
+
+The normative design §14.4–14.5 and technical contract §§3–4, 7 and 15 now define the initial consistency profile as:
+
+- Primary-only; hot standby/read-replica targets are out of scope and must be rejected before credentials or evidence collection.
+- One bounded `SERIALIZABLE READ ONLY DEFERRABLE` transaction for the complete approved catalog/ledger collection.
+- No fallback to REPEATABLE READ, READ COMMITTED, multiple snapshots, another endpoint or another source role.
+- Failure to obtain the safe snapshot within the approved bound aborts.
+- A future standby profile requires a separate technical design, explicit limitations/acceptance semantics, exact version/query validation and separate owner/DBA approval.
+- The primary source role and recovery state must remain verified at the required checkpoints; failover, switchover or recovery-state transition invalidates the run.
+- DBA-approved change-control/role-grant monitoring or an enforceable freeze remains necessary for transient operational changes that a database snapshot alone cannot exclude.
+
+This is a conservative initial architecture constraint, **not** an actual DBA target attestation, owner approval for a production run, or evidence that any target is available. The exact PostgreSQL version matrix and catalog query set remain future validation work.
+
+Official PostgreSQL 16 references:
+- Hot standby: https://www.postgresql.org/docs/16/hot-standby.html — explicitly states SERIALIZABLE is not available in hot standby.
+- Transaction isolation: https://www.postgresql.org/docs/16/transaction-iso.html
+- SET TRANSACTION: https://www.postgresql.org/docs/16/sql-set-transaction.html
+
+### 29Q cross-document verification checklist
+
+- [x] Normative design §14.3 no longer makes revocation checking conditional on support.
+- [x] Technical contract §4.2 no longer makes revocation checking conditional on requirement.
+- [x] libpq CRL capability is described accurately; OCSP support is not assumed.
+- [x] Normative design no longer prefers or permits standby use under the initial SERIALIZABLE profile.
+- [x] Technical contract source-role authorization and observation fields specify primary-only.
+- [x] Closure package R-02 and R-05 wording matches the updated design.
+- [x] Traceability controls T-05, T-09 and T-11 reflect mandatory revocation and primary-only snapshot constraints.
+- [x] Existing disposable-test guard and all no-production-authorization boundaries remain unchanged.
+
+**Stage 29Q documentation result: V-01 and V-02 closed at the cross-document wording/design level.** This does not close the need for actual PKI/client-stack validation, PostgreSQL version/query validation, owner/DBA sign-off, independent human security review, implementation tests or production authorization.
+
+No source code or tests were changed or executed. No CI job was run. No credentials were requested. No database was contacted. No production data was accessed. No migration, repair, backup, restore, PITR, merge or deployment occurred.
