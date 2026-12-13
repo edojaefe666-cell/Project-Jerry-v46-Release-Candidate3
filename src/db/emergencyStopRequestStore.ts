@@ -44,9 +44,6 @@ export async function applyEmergencyStopRequest(input: {
       if (String(prior.rows[0].payload_sha256) !== fingerprint) {
         throw new Error('Emergency-stop request ID was already used with a different payload.');
       }
-      const current = await client.query(
-        'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1',
-      );
       const control = await readSharedExecutionControl(client);
       await client.query('COMMIT');
       return { control, replayed: true };
