@@ -1193,3 +1193,17 @@ The final Stage 32Y report was re-issued after adding the RV-20A/RV-20B componen
 - Updated template package blob after the RV-18/RV-20 correction: `f65ea81152455ebc6f26c0a0a929dad252f3844b`
 
 The final proposed graph contains 35 nodes, including RV-20A and RV-20B. Topological sequence is updated to place RV-20A before RV-18, followed by RV-20B and parent RV-20. The Stage 32N source matrix was re-fetched and confirmed unchanged. These identities record documentary proposal state only; no adoption or status transition.
+
+
+## Stage 2AZ.3.32Z — Independent 35-node graph reproduction and Stage 32N preservation audit
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_35_NODE_GRAPH_AND_STAGE_32N_PRESERVATION_AUDIT_32Z.md`
+
+Independently reconstructed the Stage 32Y proposed graph: 35 unique nodes, 96 prerequisite edges, no unknown/missing/repeated nodes, all published-order edge positions valid, and Kahn topological elimination processes all 35 nodes with no residual indegree. This pass is limited to the 35-node model; it does not establish that every external Stage 32N prerequisite is represented.
+
+Completed a row-by-row RV-01–RV-22 preservation audit. The RV-05S, RV-10A/B, RV-11A/B, RV-12A/B, RV-13A/B, RV-16A/B and RV-20A/B component designs preserve the intended sequencing direction and resolve the modeled parent cycles. Remaining deficiencies: RV-17/RV-19 “as applicable” dependencies are not expanded into exact row-by-row edges; B-01–B-14, all 18 U-* evidence IDs, A-U-01–A-U-09 and P0–P10 are not individually represented in the 35-node graph; freeze/digest/supersession/invalidation semantics for RV-10/11/12/20 components need exact state-transition rules; source authority/delegation proof and per-source last-change commit identity remain unverified.
+
+**Not ready for adoption/authority submission.** Stage 32N remains controlling. All 18 evidence IDs OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 blank. No reviewer appointment, access, handoff, evidence acquisition/acceptance, testing, production activity or implementation authorized/performed. Preserve existing test-only inspector guard.
+
+Next: Stage 2AZ.3.33A — external prerequisite node expansion, exact RV-17/RV-19 edge closure, evidence freeze/digest state machine and amendment-ready full dependency register. Remain proposal-only; do not adopt Stage 32N amendment or change 30N.
