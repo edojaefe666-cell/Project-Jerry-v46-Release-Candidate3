@@ -145,3 +145,53 @@ jobs:
         run: bun run verify:release
       - name: Build production backend container
         run: docker build --tag jerry-backend:ci .
+
+      - name: Run production container liveness and owner-readiness smoke tests
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: |
+          set -euo pipefail
+          UNCONFIGURED_CONTAINER="jerry-backend-unconfigured-ci"
+          READY_CONTAINER="jerry-backend-ready-ci"
+          cleanup() {
+            docker rm -f "$UNCONFIGURED_CONTAINER" "$READY_CONTAINER" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          # Production must remain live but not ready until the owner UID is configured.
+          docker run -d --name "$UNCONFIGURED_CONTAINER" --network host \\
+            -e NODE_ENV=production -e PORT=3000 \\
+            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \\
+            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \\
+            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \\
+            jerry-backend:ci >/dev/null
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3000/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail http://127.0.0.1:3000/healthz
+          NOT_READY_STATUS="$(curl --silent --output /tmp/jerry-not-ready.json --write-out '%{http_code}' http://127.0.0.1:3000/readyz)"
+          test "$NOT_READY_STATUS" = "503"
+          grep -q '"status":"not_ready"' /tmp/jerry-not-ready.json
+          docker rm -f "$UNCONFIGURED_CONTAINER" >/dev/null
+
+          # With the owner UID configured and the complete migration registry present,
+          # the exact same image must become ready without exposing diagnostics.
+          docker run -d --name "$READY_CONTAINER" --network host \\
+            -e NODE_ENV=production -e PORT=3000 -e JERRY_OWNER_UID=ci-owner-only-test \\
+            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \\
+            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \\
+            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \\
+            jerry-backend:ci >/dev/null
+          READY=0
+          for attempt in $(seq 1 30); do
+            READY_STATUS="$(curl --silent --output /tmp/jerry-ready.json --write-out '%{http_code}' http://127.0.0.1:3000/readyz || true)"
+            if [ "$READY_STATUS" = "200" ]; then READY=1; break; fi
+            sleep 1
+          done
+          test "$READY" = "1"
+          grep -q '"status":"ready"' /tmp/jerry-ready.json
+          echo "PASS: production container liveness and owner-configured readiness."
