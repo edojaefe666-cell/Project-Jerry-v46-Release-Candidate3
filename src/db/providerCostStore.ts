@@ -4,35 +4,7 @@ import { createPool } from './index.ts';
 
 type Queryable = Pick<Pool, 'query'>;
 const pool: Pool = createPool();
-let schemaReady = false;
 
-async function ensureSchema(client: Queryable = pool): Promise<void> {
-  if (schemaReady) return;
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS jerry_provider_daily_cost (
-      owner_uid text NOT NULL,
-      usage_day date NOT NULL,
-      daily_limit_micro_usd bigint NOT NULL CHECK (daily_limit_micro_usd > 0),
-      reserved_micro_usd bigint NOT NULL DEFAULT 0 CHECK (reserved_micro_usd >= 0),
-      actual_micro_usd bigint NOT NULL DEFAULT 0 CHECK (actual_micro_usd >= 0),
-      updated_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY(owner_uid, usage_day)
-    );
-    CREATE TABLE IF NOT EXISTS jerry_provider_cost_reservations (
-      reservation_id text PRIMARY KEY,
-      owner_uid text NOT NULL,
-      usage_day date NOT NULL,
-      daily_limit_micro_usd bigint NOT NULL CHECK (daily_limit_micro_usd > 0),
-      reserved_micro_usd bigint NOT NULL CHECK (reserved_micro_usd > 0),
-      status text NOT NULL CHECK (status IN ('reserved','settled')),
-      created_at timestamptz NOT NULL DEFAULT now(),
-      settled_at timestamptz
-    );
-    CREATE INDEX IF NOT EXISTS jerry_provider_cost_reservations_owner_day
-      ON jerry_provider_cost_reservations(owner_uid, usage_day);
-  `);
-  if (client === pool) schemaReady = true;
-}
 
 export interface ProviderCostReservation {
   reservationId: string;
@@ -75,7 +47,6 @@ export async function reserveProviderCost(input: {
       input.reserveMicroUsd > input.dailyLimitMicroUsd) {
     throw new Error('Provider USD cost reservation is invalid or exceeds the configured daily ceiling.');
   }
-  await ensureSchema(queryable);
   const reservationId = randomUUID();
   const result = await queryable.query(
     `WITH budget AS (
@@ -109,7 +80,6 @@ export async function settleProviderCost(
   queryable: Queryable = pool,
 ): Promise<void> {
   if (!Number.isSafeInteger(actualMicroUsd) || actualMicroUsd < 0 || actualMicroUsd > reservation.reservedMicroUsd) return;
-  await ensureSchema(queryable);
   const result = await queryable.query(
     `WITH candidate AS MATERIALIZED (
        SELECT reservation_id,owner_uid,usage_day,daily_limit_micro_usd,reserved_micro_usd
@@ -149,7 +119,6 @@ export async function getProviderCostAudit(ownerUid: string, days = 30): Promise
   if (!ownerUid.trim() || !Number.isSafeInteger(days) || days < 1 || days > 90) {
     throw new Error('Provider cost audit scope is invalid.');
   }
-  await ensureSchema();
   const [dailyResult, reservationResult] = await Promise.all([
     pool.query(
       `SELECT usage_day::text AS day, daily_limit_micro_usd, reserved_micro_usd, actual_micro_usd
