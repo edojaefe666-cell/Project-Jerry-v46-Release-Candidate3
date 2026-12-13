@@ -144,9 +144,7 @@ async function main(): Promise<void> {
   if (process.env.NODE_ENV === 'production') {
     throw new Error('The migration ledger inspector is disabled in production.');
   }
-  const { pool } = await import('../src/db/index.ts').then(async (module) => ({
-    pool: module.createMigrationPool(),
-  }));
+  const pool = createMigrationPool();
   try {
     const report = await inspectMigrationLedger({ pool });
     process.stdout.write(formatLedgerReport(report, process.argv.includes('--format=json')) + '\n');
