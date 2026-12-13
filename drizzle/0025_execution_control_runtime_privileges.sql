@@ -27,6 +27,20 @@ BEGIN
     RAISE EXCEPTION 'jerry_runtime must not inherit privileges from other roles.';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_class c
+     WHERE c.relname IN ('jerry_execution_control', 'jerry_execution_control_audit', 'jerry_emergency_stop_requests')
+       AND c.relnamespace = 'public'::regnamespace
+       AND c.relowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+  ) THEN
+    RAISE EXCEPTION 'jerry_runtime must not own any protected execution-control table.';
+  END IF;
+  IF (SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname = 'public')
+       = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') THEN
+    RAISE EXCEPTION 'jerry_runtime must not own the public schema.';
+  END IF;
+
   SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
     INTO owner_role
     FROM pg_catalog.pg_roles
