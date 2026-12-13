@@ -13,7 +13,7 @@ type EditorialResponse = {draft?:SeoContentDraft;event?:{id:string;action:string
 type EditorialEvent = {id:string;action:string;actorUid:string;createdAt:string};
 type PublishingPlatform='wordpress'|'shopify'|'webflow';
 type PublishingPreflight={platform:PublishingPlatform;draftId:string;blockers:string[];checks:Record<string,boolean>;allowedToDispatch:false;previewOnly:true};
-type RevisionResponse = { revision?:{revisionNumber:number;draft:SeoContentDraft}; revisions?:Array<{revisionNumber:number;createdAt:string}>; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
+type RevisionResponse = { ownerScoped?:boolean; readOnly?:boolean; revision?:{revisionNumber:number;draft:SeoContentDraft}; revisions?:Array<{revisionNumber:number;createdAt:string}>; draftOnly?:boolean; approved?:boolean; published?:boolean; scheduledExternally?:boolean; ownerReviewRequired?:boolean; error?:string };
 export function SeoContentCalendarPanel({ briefs }: { briefs:SeoContentBrief[] }) {
   const [startDate,setStartDate]=useState(()=>new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10));
   const [weeks,setWeeks]=useState<2|4>(2);
