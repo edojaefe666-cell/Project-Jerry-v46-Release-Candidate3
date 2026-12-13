@@ -55,7 +55,7 @@ export interface PaystackProcessedRefund {
   refundReference: string;
   transactionReference: string;
   amountMinor: string;
-  originalTransactionAmountMinor: string;
+  originalTransactionAmountMinor?: string;
   currency: 'NGN' | 'USD';
   status: 'processed';
 }
