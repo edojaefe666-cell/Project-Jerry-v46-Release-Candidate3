@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
+import { runRegisteredTaskAdapter } from './src/lib/taskAdapterRegistry.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { decideBitcoinReconciliation } from './src/lib/bitcoinReconciliationLifecycle.ts';
 import { fingerprintBitcoinSettlementEvidence } from './src/lib/bitcoinReconciliationPolicy.ts';
@@ -132,6 +133,10 @@ import {
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
     recoverStaleTaskExecutions,
+    startTaskExecution,
+    completeTaskExecution,
+    interruptTaskExecution,
+    getVerifiedTaskExecutionResult,
 } from './src/db/users.ts';
 import type {
   BusinessOpportunity,
@@ -5318,12 +5323,137 @@ async function startServer() {
   // execution adapter is configured. An LLM-generated summary is not evidence
   // that an external task ran, so this endpoint must not create an execution
   // record, consume approval, or mark a task complete.
-  app.post('/api/jerry/execute-task', requireAuth, (_req: AuthRequest, res) => {
-    res.status(501).json({
-      error: 'No verified task execution adapter is configured. No task was started or marked complete.',
-      status: 'not_executed',
-    });
+  app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown } : {};
+    if (typeof body.taskId !== 'string' || body.taskId.length < 1 || body.taskId.length > 160 ||
+        typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200 ||
+        (body.approvalId !== undefined && (typeof body.approvalId !== 'string' || body.approvalId.length > 160))) {
+      res.status(400).json({ error: 'taskId, idempotencyKey and optional approvalId are invalid.' });
+      return;
+    }
+    if (!process.env.TAVILY_API_KEY || !process.env.JERRY_TASK_EVIDENCE_SECRET ||
+        process.env.JERRY_TASK_EVIDENCE_SECRET.length < 32 ||
+        !(process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).includes('jerry.research')) {
+      res.status(503).json({ error: 'The restricted research adapter is not fully configured; no task was started.' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    let admittedExecutionId: string | undefined;
+    try {
+      // A prior server process may have died after durable admission. Reconcile
+      // only executions older than the stale threshold before attempting a
+      // new idempotency key; recent in-flight work remains protected.
+      const recovered = await withSharedExecutionLease(() => recoverStaleTaskExecutions(uid, email));
+      const started = await withSharedExecutionLease(() => startTaskExecution(
+        uid, email, body.taskId as string, body.idempotencyKey as string,
+        typeof body.approvalId === 'string' ? body.approvalId : undefined,
+        ['research'],
+      ));
+      if (!started.replayed) admittedExecutionId = started.executionId;
+      if (started.replayed) {
+        res.status(started.status === 'completed' ? 200 : 409).json({
+          status: started.status, executionId: started.executionId, replayed: true,
+          recoveredStaleExecutions: recovered.recoveredCount,
+          message: 'An existing execution was found; no second adapter dispatch was started.',
+        });
+        return;
+      }
+      const task = started.state.tasks.find((item) => item.id === body.taskId);
+      if (!task) throw new Error('Task not found after durable execution admission.');
+      if (task.category !== 'research') {
+        res.status(409).json({ error: 'Only read-only research tasks are supported by the currently registered adapter.' });
+        return;
+      }
+      const adapterAbortController = new AbortController();
+      const dispatched = await dispatchWithSharedExecutionLease(() => runRegisteredTaskAdapter({
+        ownerUid: uid,
+        executionId: started.executionId,
+        task,
+        startedAt: new Date().toISOString(),
+        signal: adapterAbortController.signal,
+      }, {
+        tavilyApiKey: process.env.TAVILY_API_KEY,
+        evidenceSecret: process.env.JERRY_TASK_EVIDENCE_SECRET,
+        enabledAdapterIds: process.env.JERRY_TASK_ADAPTER_IDS,
+      }));
+      // Monitor the shared STOP epoch while the read-only provider request is
+      // in flight. Tavily's fetch adapter consumes this signal and aborts.
+      const stopMonitor = setInterval(() => {
+        void readSharedExecutionControl().then((control) => {
+          if (control.stopped || control.epoch !== dispatched.epoch) {
+            adapterAbortController.abort(new Error('Emergency stop or execution epoch changed.'));
+          }
+        }).catch(() => {
+          adapterAbortController.abort(new Error('Unable to verify emergency-stop state.'));
+        });
+      }, 400);
+      let result: Awaited<typeof dispatched.completion>;
+      try {
+        result = await dispatched.completion;
+      } finally {
+        clearInterval(stopMonitor);
+      }
+      await withSharedExecutionLease(async (lease) => {
+        // Keep the shared STOP row lock through durable completion and the
+        // response handoff. Otherwise STOP could commit after persistence but
+        // before this route publishes a success response to the client.
+        if (lease.epoch !== dispatched.epoch || adapterAbortController.signal.aborted) {
+          throw new Error('Emergency stop or execution epoch change detected; result was discarded and task requires recovery.');
+        }
+        await completeTaskExecution(uid, email, started.executionId, {
+          deliverableOutput: result.deliverableOutput,
+          artifactPayload: result.artifactPayload,
+          projectedRevenueUsd: 0,
+          evidence: result.evidence,
+        });
+        if (adapterAbortController.signal.aborted || res.destroyed || res.writableEnded) {
+          throw new Error('Emergency stop or client disconnect prevented task result delivery.');
+        }
+        res.json({
+          status: 'completed',
+          executionId: started.executionId,
+          taskId: body.taskId,
+          sourceCount: result.sourceCount,
+          deliverableOutput: result.deliverableOutput,
+          revenue: { projectedUsd: 0, realizedUsd: null },
+        });
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task execution failed.';
+      if (admittedExecutionId) {
+        try {
+          await interruptTaskExecution(uid, email, admittedExecutionId, /Emergency stop|epoch change|cancelled/i.test(message)
+            ? 'Emergency stop or execution epoch changed before completion.'
+            : 'Research adapter failed before verified completion.');
+        } catch (recoveryError) {
+          console.error('Failed to persist interrupted task execution:', recoveryError);
+        }
+      }
+      const status = /approved task authorization|not found|already completed|already active|reconcile|research tasks only|unsupported|not in a completable state/i.test(message) ? 409
+        : /Emergency stop|epoch change|cancelled/i.test(message) ? 423
+        : /not configured|signing secret|provider/i.test(message) ? 503 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task execution failed; its durable record may require recovery.' : message, status: 'not_confirmed' });
+    }
   });
+
+
+  // Read-back is owner-authenticated and revalidates the durable receipt and
+  // artifact before describing a result as integrity-verified.
+
+  app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const result = await withSharedExecutionLease(() => recoverStaleTaskExecutions(uid, email));
+      res.json({ recoveredCount: result.recoveredCount, tasks: result.state.tasks });
+    } catch (error) {
+      console.error('Internal server error:', error);
+      res.status(500).json({ error: 'Internal server error.' });
+    }
+  });
+
+  // Jerry Daily Discovery: Find & Learn Easier/Faster Ways to Make More Money Than Previous Day
 
   app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
