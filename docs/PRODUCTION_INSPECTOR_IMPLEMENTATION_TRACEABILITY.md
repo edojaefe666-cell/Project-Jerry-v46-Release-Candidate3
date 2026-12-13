@@ -283,3 +283,12 @@ The read-only audit is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_PROTOCOL_
 Disposition: **CONDITIONAL ACCEPT — CORE CONTROL ALIGNMENT CONFIRMED; ONE DOCUMENTATION RECONCILIATION ITEM OPEN.** The audit confirmed alignment of the 30A evidence-source mapping, 30B manifest/custody controls, 30C authorization/separation-of-duties and stop conditions with the formal F01/F02/F03 closure requirements, compatibility design and consolidated dossier. It identified **30D-A01**: 30B and 30C use RECEIVED as an alternate or separate artifact state, while the formal closure register and dossier use the canonical token EVIDENCE SUBMITTED. The required follow-up is to normalize 30B/30C to EVIDENCE SUBMITTED only, preserving that submission is not acceptance and artifact acceptance is not finding closure.
 
 No reconciliation was performed under this read-only audit. F01/F02/F03 remain OPEN; no evidence was submitted or accepted; no implementation, test execution, evidence collection, production access, merge or deployment is authorized.
+
+
+## Stage 2AZ.3.30E — Reconcile documentation finding 30D-A01
+
+Finding **30D-A01 — Evidence-submission state token is not fully normalized** is **CLOSED (documentation terminology reconciliation only)**. The 30B manifest lifecycle and selectable artifact-state field now use **EVIDENCE SUBMITTED** as the sole canonical state for an artifact received into protected custody pending review. The 30C protocol status vocabulary now uses the same single token. RECEIVED is no longer an alternate or independent artifact state in either document; ordinary descriptive wording such as “artifact received” is not a workflow state.
+
+The semantic boundaries remain unchanged: EVIDENCE SUBMITTED is not ACCEPTED; artifact ACCEPTED is not finding CLOSED. The 30D audit record remains a historical account of the issue as observed at audit time; this 30E entry records its subsequent reconciliation.
+
+Disposition: **30D-A01 CLOSED AT DOCUMENTATION LEVEL ONLY; TOKEN NORMALIZATION VERIFIED AFTER FETCH-BACK; NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION, EVIDENCE COLLECTION, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
