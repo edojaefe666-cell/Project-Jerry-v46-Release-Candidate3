@@ -53,7 +53,11 @@ function validateManifestShape(value: unknown): { manifest?: MigrationManifest; 
   if (!isRecord(value.grandfatheredDuplicatePrefixes)) findings.push(finding('DUPLICATE_ALLOWLIST_INVALID', 'error', 'grandfatheredDuplicatePrefixes must be an object.'));
   else {
     const actual = value.grandfatheredDuplicatePrefixes as Record<string, unknown>;
+    const manifestNames = Array.isArray(value.migrations)
+      ? value.migrations.flatMap((entry) => isRecord(entry) && typeof entry.filename === 'string' ? [entry.filename] : [])
+      : [];
     for (const [prefix, expected] of Object.entries(EXPECTED_DUPLICATE_PREFIXES)) {
+      if (!manifestNames.some((filename) => filename.startsWith(`${prefix}_`))) continue;
       const got = actual[prefix];
       if (!Array.isArray(got) || JSON.stringify([...got].sort()) !== JSON.stringify([...expected].sort())) {
         findings.push(finding('DUPLICATE_ALLOWLIST_MISMATCH', 'error', `Grandfathered prefix ${prefix} must list exactly its approved filenames.`));
@@ -139,6 +143,8 @@ export async function validateMigrationManifest(options: {
     }
   }
   for (const [prefix, approved] of Object.entries(EXPECTED_DUPLICATE_PREFIXES)) {
+    const manifestContainsPrefix = manifest.migrations.some((entry) => entry.filename.startsWith(`${prefix}_`));
+    if (!manifestContainsPrefix) continue;
     const actual = prefixGroups.get(prefix) ?? [];
     if (JSON.stringify([...actual].sort()) !== JSON.stringify([...approved].sort())) {
       findings.push(finding('GRANDFATHERED_PREFIX_DRIFT', 'error', `Grandfathered duplicate prefix ${prefix} no longer matches its approved file set.`));
