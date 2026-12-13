@@ -820,3 +820,16 @@ Stage 31Y adds the conformance review at
 - Current status: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED; B-02–B-14 remain in their existing individual states; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, scripts, builds, queries, credentials, evidence acquisition, source contact, protected-repository access, production access, implementation, CI/database changes, migrations, merge or deployment were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31Y is a documentation-only conformance record; it does not satisfy P0, close a blocker or authorize activity.
+
+
+## Stage 2AZ.3.31Z — P0 governance documentation final index, controlled baseline manifest and outstanding-work handoff
+
+Stage 31Z adds the index and handoff at
+`docs/PRODUCTION_INSPECTOR_P0_GOVERNANCE_DOCUMENTATION_FINAL_INDEX_CONTROLLED_BASELINE_MANIFEST_AND_OUTSTANDING_WORK_HANDOFF_31Z.md`.
+
+- Scope: navigable 31K–31Y document index; per-artifact report commit and fetched blob SHA; control-domain map; 31M R0–R7 / 31V A0–A9 distinction; canonical blocker/evidence/approval status handoff; P0–P10 outstanding sequence.
+- Manifest limitation: repository revision inventory only, not the 31R evidence manifest or a signed atomic tree baseline. The 31R commit ref was not resolvable through the contents endpoint; 31R was fetched from the active branch and its blob SHA recorded, with this retrieval limitation explicitly disclosed in the report.
+- Result: 31K–31Y inventory and outstanding-work handoff recorded. No owner decision, evidence acceptance, independent human assurance or readiness certification was made.
+- Current status: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED; B-02–B-14 retain their individual states; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, scripts, builds, queries, credentials, evidence acquisition, source contact, protected-repository access, production access, implementation, CI/database changes, migrations, merge or deployment were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31Z is documentation-only and does not satisfy P0, close a blocker or authorize activity.
