@@ -69,7 +69,7 @@ A future signed authorization record must contain, at minimum:
 | `operator` | Named permitted operator/service identity |
 | `target_attestation_id` | Exact immutable target attestation reference and digest |
 | `database_scope` | Exact database, permitted schemas and explicitly excluded scope |
-| `source_role_policy` | Approved primary/standby policy and freshness threshold |
+| `source_role_policy` | Initial profile is primary-only; standby is rejected unless a separately reviewed profile is approved |
 | `repository_commit` | Immutable full commit SHA and repository identity |
 | `query_set` | Exact query-set version and digest |
 | `credential_policy` | Approved secret broker/audience/role policy reference |
@@ -123,7 +123,7 @@ The approved target attestation must be independently issued by the DBA/infrastr
 - Approved trust-root bundle identifier/version and certificate policy.
 - Explicitly approved proxy, pooler or gateway identities, if any; otherwise none are permitted.
 - Expected PostgreSQL server-reported identity fields available and approved for verification, including database name, server version and stable cluster/system identity where safely available.
-- Permitted source role (primary or approved standby), standby freshness/lag threshold and required replay/freshness evidence.
+- Permitted source role is primary only for the initial SERIALIZABLE profile. Standby/hot-replica targets are explicitly excluded and must be rejected before credentials or evidence queries. A future standby profile requires separate design and owner/DBA approval.
 - Approved network route or endpoint inventory reference where available.
 - DBA issuer identity, signature and canonical payload digest.
 
@@ -136,7 +136,7 @@ Before the connection is opened, validate the authorization's target-attestation
 During TLS negotiation:
 1. Verify the full certificate chain to the approved trust roots.
 2. Verify the certificate identity against the exact expected hostname/SNI using verify-full-equivalent behavior.
-3. Reject expired, revoked where revocation checking is required, untrusted, mismatched or weakly configured identities.
+3. Require mandatory certificate revocation checking under the selected, reviewed client/PKI profile. Reject expired, revoked, stale, unavailable or unverifiable revocation status; soft-fail is prohibited. For PostgreSQL libpq, use its documented CRL configuration (`sslcrl` / `sslcrldir`, or `PGSSLCRL` / `PGSSLCRLDIR`) only after verifying enforcement and freshness behavior for the exact libpq/OpenSSL build. Do not assume libpq provides OCSP support; use OCSP only if the selected client stack explicitly supports and validates responder identity and freshness. If revocation status cannot be proven current, abort as INDETERMINATE.
 4. Reject encryption-only TLS, disabled verification, insecure fallback and silent proxy substitution.
 5. Record non-secret peer certificate identity/fingerprint, negotiated TLS properties and trust-root version.
 
@@ -238,7 +238,7 @@ Capture pre-collection and post-collection observations using the same versioned
 - Read-only transaction state and transaction/snapshot identity where available.
 - Approved query-set ID/digest and repository commit SHA.
 - Operational activity indicators required by the DBA-approved policy.
-- Standby replay/freshness/lag values where applicable.
+- Verified primary role and recovery/hot-standby state at pre-collection, required checkpoints and post-collection.
 - Trusted UTC observation time and collection completeness.
 
 ### 7.2 Comparison classes
@@ -253,7 +253,7 @@ Capture pre-collection and post-collection observations using the same versioned
 | Query-set and repository commit digests | Exact immutable match |
 | Source role | Must remain within the exact authorized source-role policy; role switch/failover aborts |
 | Snapshot identity and completeness | Must satisfy the approved consistent-snapshot model; any unaccounted snapshot change or incomplete page aborts |
-| Standby replay/freshness | May advance only within the approved freshness threshold; threshold violation is INDETERMINATE |
+| Source role/recovery state | Must remain primary and not in recovery/hot-standby mode at all required checkpoints; any transition or ambiguity aborts as INDETERMINATE |
 | Operational activity indicators | No prohibited migration/deployment/failover/incident overlap; unavailable required monitoring is INDETERMINATE |
 | Time and duration | Must remain inside authorization window and configured bounds |
 
@@ -459,10 +459,10 @@ No code was changed or executed. No tests or CI jobs were run. No credentials we
 This addendum binds the following requirements to the technical contract and resolves review findings R-01 through R-09 at the documentation level. The normative design section 8 remains the sole status authority.
 
 - **R-01 Authorization trust:** identify authoritative systems for human identity/role authority, approval/revocation and nonce consumption. Define trusted issuer/key registry, authority freshness, key rotation/compromise, maximum signed-feed age, cache policy, trusted UTC clock/skew, outage and emergency-stop propagation. Stale feeds, partitions, unavailable services or ambiguous responses deny progression. Atomic nonce claim must be durable and bound to authorization/execution IDs. A lost/ambiguous claim response consumes the nonce conservatively; it remains consumed after a crash even before connection. Retry requires new owner/DBA authorization and nonce.
-- **R-02 TLS revocation:** certificate chain, exact hostname/SNI, approved trust root and revocation status are mandatory. The selected client stack must implement approved CRL/OCSP or equivalent authoritative PKI checks, including responder identity and freshness. Missing, stale, unavailable, revoked or unverifiable status is a hard abort; soft-fail is prohibited. Certificate/trust-root rotation requires new DBA target attestation and new owner/DBA authorization; no silent mid-run trust update.
+- **R-02 TLS revocation:** certificate chain, exact hostname/SNI, approved trust root and current revocation status are mandatory. The selected client/PKI profile must provide a reviewed revocation mechanism and enforce a defined maximum status age; missing, stale, unavailable, revoked or unverifiable status is a hard abort, with no soft-fail. PostgreSQL libpq documents CRL configuration through `sslcrl` / `sslcrldir` or `PGSSLCRL` / `PGSSLCRLDIR`; the exact build's enforcement and freshness behavior must be validated. Do not assume libpq supports OCSP. OCSP may be selected only where the chosen stack explicitly supports and validates responder identity and freshness. Certificate/trust-root rotation requires new DBA target attestation and new owner/DBA authorization; no silent mid-run trust update.
 - **R-03 Privilege binding:** authorization and credential lease bind exact target/database, server-side role identity, query-set digest and DBA-approved privilege-matrix digest. Session checks prove role attributes, inherited memberships, ownership and relevant object/routine privileges, with no write/ownership/administrative capability. No SET ROLE or client-only read-only flag substitutes. Credential revocation does not prove an established PostgreSQL session ended; cancellation/expiry requires independently controlled DBA/watchdog termination or verified natural closure. Inspector has no administrative termination privilege.
 - **R-04 Orphan sessions:** a separately administered watchdog detects stale sessions using a non-secret execution correlation ID. DBA owns escalation and any termination through an independently authorized channel. Inspector never reconnects for cleanup, restarts or resumes. Crash/interruption permanently marks execution incomplete; evidence reconciliation is performed only by a separately authorized custodian. Unconfirmed cleanup is INDETERMINATE.
-- **R-05 Snapshot/concurrency:** proposed baseline is one bounded PostgreSQL transaction using `SERIALIZABLE READ ONLY DEFERRABLE` for the complete approved catalog/ledger collection, one safe snapshot and no mixed snapshots. Exact behavior must be validated for each supported PostgreSQL version/query set. Failure to obtain a safe snapshot within the approved bound aborts without fallback to weaker isolation. Deterministic keyset pagination stays inside the transaction. MVCC does not prove absence of transient grants, role, DDL, deployment or failover events; DBA-approved external change-control/role-grant monitoring or enforceable freeze must cover the interval. Unobservable changes mean INDETERMINATE.
+- **R-05 Snapshot/concurrency:** the initial supported consistency profile is primary-only and uses one bounded `SERIALIZABLE READ ONLY DEFERRABLE` transaction for the complete approved catalog/ledger collection. Hot standby is out of scope because PostgreSQL does not support SERIALIZABLE isolation in hot standby; no automatic fallback to REPEATABLE READ is permitted. A future standby profile requires a separate reviewed design and owner/DBA approval. Validate exact behavior for every supported PostgreSQL version and allowlisted query, including system-catalog visibility and pagination. Failure to obtain a safe snapshot aborts. MVCC does not prove absence of transient grants, role, DDL, deployment or failover events; DBA-approved external change-control/role-grant monitoring or enforceable freeze must cover the interval. Unobservable changes mean INDETERMINATE.
 - **R-06 Evidence/audit:** use unique execution IDs and monotonic idempotent event IDs in an append-only independently administered audit service. FINAL requires all artifacts durably stored and hash-verified, a manifest binding authorization/target/query set/commit/snapshot, durable audit acknowledgement of the complete event sequence and manifest digest, and independent verification before report publication. Crash between writes leaves STAGING or FINAL_PENDING_AUDIT; no automatic promotion. Only separately authorized custodian may reconcile from immutable receipts. Uncertain state is INDETERMINATE. Partial retention/deletion follows pre-approved policy and deletion is audited. No local/GitHub/CI/chat fallback.
 - **R-07 Separation:** owner and DBA approvers are distinct natural persons; distinct accounts or role records held by one person are insufficient. Operator and independent run reviewer are distinct. Implementer cannot independently accept own implementation. No multi-role exception is implied.
 - **R-08 Dependency provenance:** proof binds exact source commit/tree, lockfile, build configuration, generated-code inputs, lifecycle scripts, native/optional dependencies, conditional exports, build plugins, runtime configuration, tool versions and clean-environment identity. Preserve machine-readable graph outputs and independent reviewer disposition in immutable/tamper-evident storage with digests. Unknown modules, unresolved dynamic loading, unbounded process execution or source/bundle mismatch block acceptance. Document exclusions/residual risks.
