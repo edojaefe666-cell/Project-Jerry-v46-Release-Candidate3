@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import type { MemoryEntry } from './types.ts';
 
 type Assessment = 'corroborated' | 'conflicted' | 'insufficient';
+type ConflictCandidate = {
+  leftAssertionId: string;
+  rightAssertionId: string;
+  identityFingerprint?: string;
+  status: 'contradiction_candidate' | 'value_disagreement_candidate';
+  reason: string;
+};
 type SourceVersion = {
   title: string;
   url: string;
@@ -118,17 +125,21 @@ function parseReview(entry: MemoryEntry, label: string): {
       throw new Error(`${label} provider retrieval summary is malformed.`);
     }
     const summary = rawRetrieval as Record<string, unknown>;
-    if (!Array.isArray(summary.providersAttempted) || !Array.isArray(summary.providersSucceeded) ||
-        summary.providersAttempted.length > 8 || summary.providersSucceeded.length > 8 ||
-        summary.providersAttempted.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id)) ||
-        summary.providersSucceeded.some(id => typeof id !== 'string' || !summary.providersAttempted.includes(id)) ||
-        new Set(summary.providersAttempted).size !== summary.providersAttempted.length ||
-        new Set(summary.providersSucceeded).size !== summary.providersSucceeded.length) {
+    if (!Array.isArray(summary.providersAttempted) || !Array.isArray(summary.providersSucceeded)) {
+      throw new Error(`${label} provider retrieval summary is malformed.`);
+    }
+    const attempted = summary.providersAttempted as unknown[];
+    const succeeded = summary.providersSucceeded as unknown[];
+    if (attempted.length > 8 || succeeded.length > 8 ||
+        attempted.some((id: unknown) => typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id)) ||
+        succeeded.some((id: unknown) => typeof id !== 'string' || !attempted.includes(id)) ||
+        new Set(attempted).size !== attempted.length ||
+        new Set(succeeded).size !== succeeded.length) {
       throw new Error(`${label} provider retrieval summary is malformed.`);
     }
     retrievalSummary = {
-      providersAttempted: [...summary.providersAttempted] as string[],
-      providersSucceeded: [...summary.providersSucceeded] as string[],
+      providersAttempted: [...attempted] as string[],
+      providersSucceeded: [...succeeded] as string[],
     };
   }
   return { id: entry.id, topic: record.topic, reviewedAt: record.reviewedAt,
@@ -166,8 +177,7 @@ export function buildResearchRefreshComparison(input: {
   const conflictKey = (claim: string, pair: ClaimVersion['conflictCandidates'][number]) =>
     [normalizeClaim(claim), pair.identityFingerprint ?? [pair.leftAssertionId, pair.rightAssertionId].sort().join('::')].join('::');
   const collectConflicts = (claims: ClaimVersion[]) => {
-    const conflicts = new Map<string, { claim: string; leftAssertionId: string; rightAssertionId: string;
-      status: ClaimVersion['conflictCandidates'][number]['status']; reason: string }>();
+    const conflicts = new Map<string, { claim: string } & ConflictCandidate>();
     for (const claim of claims) {
       for (const pair of claim.conflictCandidates) {
         const key = conflictKey(claim.claim, pair);
