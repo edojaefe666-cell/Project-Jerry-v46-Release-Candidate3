@@ -452,3 +452,14 @@ The addendum does not modify the historical 30T handoff, 30U audit or canonical 
 Canonical states remain all evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; F01/F02/F03 OPEN; 30N NO-GO unchanged.
 
 Disposition: **30V CANONICAL ID CORRECTIVE RECONCILIATION RECORDED; 29U AUTHORITATIVE AND UNCHANGED; 30T/30U PRESERVED; NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.30W — Independent documentary verification of Stage 30V
+
+Created `docs/PRODUCTION_INSPECTOR_30V_CORRECTIVE_RECONCILIATION_INDEPENDENT_VERIFICATION_30W.md`. The verifier re-fetched 30V, canonical 29U, 30U, historical 30T, 30N and this traceability record. It compared every canonical evidence table row and every approval table row in 30V against 29U: all 18 evidence rows and all 9 approval rows matched exactly, with zero missing or extra rows.
+
+Targeted checks passed for the corrected U-F01-03 pre-connection preflight and U-F01-04 exact-runtime revocation mappings; the A-U-01/A-U-04/A-U-05/A-U-06/A-U-07 decision mappings; separation of 30N/30L prerequisites from canonical approvals; preservation of 30T, 30U and 29U; and unchanged 30N NO-GO and OPEN/NOT AUTHORIZED states.
+
+The verification is documentary only, not independent human review or technical validation. No evidence was acquired/submitted/accepted; no finding was closed; no approval, appointment or activity authorization was granted; no scripts, builds, tests, queries or production access occurred.
+
+Disposition: **30W DOCUMENTARY VERIFICATION PASS; 30V EXACTLY MATCHES THE 29U REGISTER ROWS; 30U-A01/A02/A03 CORRECTIONS VERIFIED; 30N NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
