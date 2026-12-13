@@ -189,3 +189,12 @@ The register defines evidence, objective acceptance criteria, rejection conditio
 - **29S-F03:** immutable catalog SQL registry, dependency and side-effect review, version compatibility, catalog visibility, and DBA-approved least-privilege query matrix.
 
 All three findings remain **OPEN**. No provider, PKI, runtime, PostgreSQL minor, production query set or production role has been selected. The register does not authorize implementation, tests, CI changes, credentials, production connections or production queries.
+
+
+## Stage 2AZ.3.29U — Consolidated evidence and approval dossier
+
+The consolidated evidence index, artifact-integrity rules, finding-by-finding review sequence, approval register, cross-finding dependencies, revalidation triggers and blank closure decision record are maintained in:
+
+`docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`
+
+The dossier is a template only. No evidence is submitted or accepted; 29S-F01/F02/F03 remain OPEN. It does not supersede the normative design or closure requirements, and does not authorize implementation, tests, CI changes, production credentials, connections or queries.
