@@ -642,3 +642,17 @@ Stage 31L adds the documentary standard at
 - No person was contacted, verified or appointed; no target/environment selected; no protected repository or evidence was accessed; no testing, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31L is a documentary control specification only; it does not constitute owner approval, evidence acceptance, independent human assurance or authorization for any activity.
 
+
+
+## Stage 2AZ.3.31M — P0 decision-package review handoff and independent verification protocol
+
+Stage 31M adds the documentary protocol at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_REVIEW_HANDOFF_AND_INDEPENDENT_VERIFICATION_PROTOCOL_31M.md`.
+
+- Scope: future handoff entry conditions and manifest; protected-information boundary; receipt/custody states; reviewer identity, authority, competence, independence and conflict checks; R0–R7 verification workflow; review-record schema; discrepancy/escalation handling; disposition criteria.
+- Separation preserved: receipt is not acceptance; reviewer recommendation is not owner approval; supporting-source verification is not the owner's substantive decision. No reviewer was appointed and no independent human assurance was performed.
+- Disposition: no owner decision package has been submitted. P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No protected repository or evidence was accessed; no person was contacted or appointed; no test, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31M is a documentary protocol only; it does not constitute an actual handoff, reviewer assignment, owner approval, evidence acceptance, independent human assurance or activity authorization.
+
