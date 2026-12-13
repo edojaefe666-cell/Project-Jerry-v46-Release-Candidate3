@@ -158,16 +158,17 @@ export function assessClaimsAgainstSources(claims: readonly ClaimCandidate[], do
         const overlap = matched.length / claimTerms.size;
         if (!best || overlap > best.overlap) best = { index, passage: passages[index], overlap, matched };
       }
-      if (!best || best.overlap < 0.2) return {
-        claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: best ? attributionCue(best.passage) : null, claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: best ? reportingYears(best.passage) : [], status: 'no_matching_passage', overlap: Number((best?.overlap ?? 0).toFixed(3)),
-        passage: best?.passage.slice(0, 500) ?? null, contextPassage: best ? passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ').slice(0,1200) : null,
-        matchedTerms: best?.matched.slice(0,30) ?? [], missingTerms: [...claimTerms].filter((term) => !best?.matched.includes(term)).slice(0,30), reviewNotes: [],
+      const bestMatch = best as { index: number; passage: string; overlap: number; matched: string[] } | null;
+      if (!bestMatch || bestMatch.overlap < 0.2) return {
+        claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: best ? attributionCue(bestMatch.passage) : null, claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: best ? reportingYears(bestMatch.passage) : [], status: 'no_matching_passage', overlap: Number((bestMatch?.overlap ?? 0).toFixed(3)),
+        passage: bestMatch?.passage.slice(0, 500) ?? null, contextPassage: best ? passages.slice(Math.max(0,bestMatch.index-1), Math.min(passages.length,bestMatch.index+2)).join(' ').slice(0,1200) : null,
+        matchedTerms: bestMatch?.matched.slice(0,30) ?? [], missingTerms: [...claimTerms].filter((term) => !bestMatch?.matched.includes(term)).slice(0,30), reviewNotes: [],
       };
-      const contextPassage = passages.slice(Math.max(0,best.index-1), Math.min(passages.length,best.index+2)).join(' ');
+      const contextPassage = passages.slice(Math.max(0,bestMatch.index-1), Math.min(passages.length,bestMatch.index+2)).join(' ');
       const reviewNotes = [...comparableMismatch(claim.text, contextPassage), ...attributionReview(claim.text, contextPassage)];
       const status = reviewNotes.some((note) => /Different numeric value|Possible polarity/.test(note)) ? 'potential_conflict' : 'text_overlap_only';
-      return { claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: attributionCue(contextPassage), claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: reportingYears(contextPassage), status, overlap: Number(best.overlap.toFixed(3)),
-        passage: best.passage.slice(0,500), contextPassage: contextPassage.slice(0,1200), matchedTerms: best.matched.slice(0,30),
+      return { claimId: claim.id, claimText: claim.text, sourceUrl: document.url, sourceHost: document.host, sourceTitle: document.title ?? null, canonicalUrl: document.canonicalUrl ?? null, sourcePublishedDate: document.publishedDate ?? null, sourceFetchedAt: document.fetchedAt ?? null, claimAttribution: claim.attribution ?? attributionCue(claim.text), evidenceAttribution: attributionCue(contextPassage), claimReportingYears: claim.reportingYears ?? reportingYears(claim.text), evidenceReportingYears: reportingYears(contextPassage), status, overlap: Number(bestMatch.overlap.toFixed(3)),
+        passage: bestMatch.passage.slice(0,500), contextPassage: contextPassage.slice(0,1200), matchedTerms: bestMatch.matched.slice(0,30),
         missingTerms: [...claimTerms].filter((term) => !best!.matched.includes(term)).slice(0,30), reviewNotes };
     });
     const hasConflict = evidence.some((item) => item.status === 'potential_conflict');
@@ -188,6 +189,6 @@ export function assessSourceIndependence(documents: readonly { url: string; text
     if (fingerprint) duplicate.set(fingerprint,[...(duplicate.get(fingerprint) ?? []),index]);
   });
   return { status:'unknown', distinctHostCount:new Set(hosts).size,
-    sharedHostGroups:[...shared.values()].filter((group)=>group.length>1), duplicateContentGroups:[...duplicate.values()].filter((group)=>group.length>1),
+    sharedHostGroups:[...shared.entries()].filter(([,group])=>group.length>1).map(([host,group])=>group.map(()=>host)), duplicateContentGroups:[...duplicate.values()].filter((group)=>group.length>1),
     caveat:'Different hostnames do not prove independent ownership. Domain suffix grouping is heuristic, and syndicated or copied material may originate elsewhere. Independence remains unknown without publisher/ownership research.' };
 }
