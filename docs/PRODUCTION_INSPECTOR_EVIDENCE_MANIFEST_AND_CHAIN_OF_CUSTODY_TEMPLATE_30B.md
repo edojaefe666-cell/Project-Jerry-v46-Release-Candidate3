@@ -18,7 +18,7 @@ Each artifact has one stable Evidence ID. Corrections or replacement artifacts r
 Permitted artifact workflow states:
 
 - **PLANNED** — requirement and expected source identified; no artifact received.
-- **RECEIVED / EVIDENCE SUBMITTED** — artifact received into protected custody; integrity and acceptance not yet established.
+- **EVIDENCE SUBMITTED** — artifact received into protected custody for review; integrity and acceptance are not yet established.
 - **UNDER REVIEW** — provenance, scope, completeness and technical content are being checked.
 - **ACCEPTED** — authorized reviewer accepted this exact artifact digest for the stated scope.
 - **REJECTED** — artifact failed an acceptance check; preserve reason and history.
@@ -37,7 +37,7 @@ Create one copy of this record per artifact. Replace placeholders only after the
 | Artifact title / description | [Concise description] |
 | Finding and requirement mapping | [F01/F02/F03; closure-register section; dossier Evidence ID] |
 | Artifact version | [Immutable version identifier] |
-| Artifact state | [PLANNED / RECEIVED / UNDER REVIEW / ACCEPTED / REJECTED / SUPERSEDED / WITHDRAWN] |
+| Artifact state | [PLANNED / EVIDENCE SUBMITTED / UNDER REVIEW / ACCEPTED / REJECTED / SUPERSEDED / WITHDRAWN] |
 | Source system / authoritative source | [System, repository or authority; no secret URL/token] |
 | Producer | [Natural person or controlled service identity; verified through protected process] |
 | Collection method | [Exact documented method/tool/version and invocation reference, excluding secrets] |
