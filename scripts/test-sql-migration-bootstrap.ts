@@ -1,3 +1,4 @@
+import { inspectMigrationLedger } from './inspect-sql-migration-ledger.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
@@ -203,6 +204,46 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
     ]) {
       assert.ok(names.has(name), `Expected table ${name} in ${database}`);
     }
+
+    const inspectorBefore = await pool.query(
+      'SELECT migration_name, applied_at FROM app_sql_migrations ORDER BY migration_name',
+    );
+    const inspection = await inspectMigrationLedger({ pool, rootDir: process.cwd() });
+    assert.equal(inspection.readOnly, true, 'Ledger inspector must declare read-only behavior');
+    assert.equal(inspection.status, 'WARN',
+      'Legacy provenance warnings should remain visible without ledger discrepancies');
+    assert.deepEqual(inspection.repositoryNotRecorded, []);
+    assert.deepEqual(inspection.ledgerWithoutRepositoryFile, []);
+    assert.deepEqual(inspection.ledgerNotInManifest, []);
+    assert.deepEqual(inspection.manifestNotInRepository, []);
+    const inspectorAfter = await pool.query(
+      'SELECT migration_name, applied_at FROM app_sql_migrations ORDER BY migration_name',
+    );
+    assert.deepEqual(inspectorAfter.rows, inspectorBefore.rows,
+      'Read-only ledger inspection must not change ledger rows');
+
+    // Add a deliberately unknown row to this disposable database to exercise
+    // discrepancy reporting, then remove only that test fixture row.
+    await pool.query(
+      'INSERT INTO app_sql_migrations (migration_name) VALUES ($1)',
+      ['9999_inspector_fixture_only.sql'],
+    );
+    const mismatchBefore = await pool.query(
+      'SELECT migration_name, applied_at FROM app_sql_migrations ORDER BY migration_name',
+    );
+    const mismatch = await inspectMigrationLedger({ pool, rootDir: process.cwd() });
+    assert.equal(mismatch.status, 'FAIL');
+    assert.deepEqual(mismatch.ledgerWithoutRepositoryFile, ['9999_inspector_fixture_only.sql']);
+    assert.deepEqual(mismatch.ledgerNotInManifest, ['9999_inspector_fixture_only.sql']);
+    const mismatchAfter = await pool.query(
+      'SELECT migration_name, applied_at FROM app_sql_migrations ORDER BY migration_name',
+    );
+    assert.deepEqual(mismatchAfter.rows, mismatchBefore.rows,
+      'Inspector must not alter even a deliberately inconsistent ledger');
+    await pool.query(
+      'DELETE FROM app_sql_migrations WHERE migration_name = $1',
+      ['9999_inspector_fixture_only.sql'],
+    );
 
     const registry = await pool.query(
       'SELECT migration_name FROM app_sql_migrations ORDER BY migration_name',
