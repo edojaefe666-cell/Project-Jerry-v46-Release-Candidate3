@@ -960,3 +960,14 @@ For A-U-01–A-U-05, every record must bind the exact canonical policy/evidence 
 ## 4. Status preservation
 
 No component is accepted. No parent gap is closed. All 18 evidence IDs remain OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No test, evidence acquisition, reviewer appointment, access, handoff, production activity or implementation is authorized. Preserve the existing test-only inspector guard.
+
+
+### Stage 32Y correction — RV-18/RV-20 U-ALL-02 cycle
+
+The Stage 32N dependency descriptions also create a cycle between RV-18 and RV-20: RV-18 requires U-ALL-02, while RV-20 is the final U-ALL-02 record and depends on RV-18. Proposed component records:
+- **RV-20A:** pre-decision finding disposition package; depends on RV-17, RV-19 and completed remediation/independent verification evidence.
+- **RV-18:** A-U-07 domain closure decision depends on RV-20A plus RV-11/RV-13/RV-16/RV-17 prerequisites; it does not depend on final parent RV-20.
+- **RV-20B:** final signed U-ALL-02 record; depends on RV-20A, RV-17, RV-18 and RV-19.
+- Parent RV-20 closes only when RV-20A and RV-20B are both accepted.
+
+The Stage 32Y graph therefore contains 35 nodes and its topological order includes RV-20A before RV-18, then RV-20B and parent RV-20. This is a proposal only; Stage 32N remains controlling until competent-authority adoption. No finding is closed and no U-ALL-02 evidence is created by this schema.
