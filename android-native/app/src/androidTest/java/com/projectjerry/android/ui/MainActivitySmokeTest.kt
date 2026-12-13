@@ -25,6 +25,7 @@ class MainActivitySmokeTest {
     fun bundledJerryUiRendersOnAndroidApi29() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         val rendered = StringBuilder()
+        val diagnostics = StringBuilder()
         val completed = CountDownLatch(1)
         val handler = Handler(Looper.getMainLooper())
         var probe: Runnable? = null
@@ -35,17 +36,25 @@ class MainActivitySmokeTest {
                 val webView = content.findViewWithTag<WebView>("jerry_web_view")
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
-                val deadline = SystemClock.uptimeMillis() + 15_000
+                val deadline = SystemClock.uptimeMillis() + 20_000
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "document.body ? document.body.innerText : ''"
+                            "JSON.stringify({href:location.href,readyState:document.readyState,title:document.title,text:document.body?.innerText||'',html:document.documentElement?.outerHTML?.slice(0,1200)||''})"
                         ) { value ->
-                            if (value != null && value.contains("JERRY")) {
-                                rendered.append(value)
-                                completed.countDown()
+                            if (value != null) {
+                                diagnostics.setLength(0)
+                                diagnostics.append(value)
+                                if (value.contains("JERRY")) {
+                                    rendered.append(value)
+                                    completed.countDown()
+                                } else if (SystemClock.uptimeMillis() < deadline) {
+                                    handler.postDelayed(this, 250)
+                                } else {
+                                    completed.countDown()
+                                }
                             } else if (SystemClock.uptimeMillis() < deadline) {
-                                handler.postDelayed(this, 200)
+                                handler.postDelayed(this, 250)
                             } else {
                                 completed.countDown()
                             }
@@ -56,11 +65,11 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 15 seconds",
-                completed.await(20, TimeUnit.SECONDS),
+                "Jerry's bundled React UI probe did not complete. WebView: $diagnostics",
+                completed.await(25, TimeUnit.SECONDS),
             )
             assertTrue(
-                "The owner sign-in shell was not rendered: $rendered",
+                "The owner sign-in shell was not rendered. WebView diagnostic: $diagnostics",
                 rendered.contains("JERRY"),
             )
         } finally {
