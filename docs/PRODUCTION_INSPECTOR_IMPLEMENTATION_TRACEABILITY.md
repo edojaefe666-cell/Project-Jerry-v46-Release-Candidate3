@@ -1238,3 +1238,15 @@ Defined correction set: gate decisions downstream of their prerequisite controls
 **Result: 87-node inventory reconciles; cross-register coverage PARTIAL; edge-consistency FAIL; state-machine guards incomplete; no DAG pass claimed.** Stage 33B does not adopt or amend Stage 32N. B-01–B-14 outstanding; 18 U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8/P10 not prepared or not authorized as applicable; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No appointment, access, evidence acquisition/acceptance, testing, production activity or implementation authorized/performed. Preserve test-only inspector guard.
 
 Next: Stage 2AZ.3.33C — corrected typed-edge register and independent cycle re-run. Proposal-only; no Stage 32N adoption or 30N change.
+
+
+## Stage 2AZ.3.33C — Corrected typed-edge register and independent cycle re-run
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_CORRECTED_TYPED_EDGE_REGISTER_AND_CYCLE_RERUN_33C.md`
+
+Re-fetched Stage 33A (blob `7de687ed3451efe243673a23206b2586ef6be7b2`), Stage 33B (blob `97facd36e2aca53717d2cac15f88b07cc40fe73c`), Stage 32Y (blob `b3b73de7c9c71be13a3820b606d7979dcde41a34`), controlling Stage 32N (blob `6fad5932663e1608a9304f1f6868f191e3e93225`) and this traceability file before writing. Stage 32N remains unchanged and controlling.
+
+Corrected edge direction for P6/P10; split U-ALL-02 into pre-decision U-ALL-02A and final U-ALL-02B around RV-18/A-U-07; separated artifact production from approval; introduced ACT-RV19, ACT-IMPL and ACT-PROD; preserved RV-05S as candidate-scope-only; and documented expiry, revocation propagation, atomic freeze, reopen/suspend, verified authority and no-self-approval guards. Exact five-field typed tuples are recorded for the correction delta; full cross-register tuple normalization remains outstanding.
+
+Validation exposed four endpoints absent from the original 87-node set. The proposed expanded inventory is 91 nodes. The attempted 87-node Kahn result is invalid as a full graph proof; no complete Kahn/SCC pass is claimed. Coverage remains PARTIAL; full graph is NOT VALIDATED / NOT ADOPTION-READY. No Stage 32N adoption, status change, test, evidence acquisition, appointment, access, implementation or production activity occurred or was authorized. Preserve the existing test-only inspector guard.
