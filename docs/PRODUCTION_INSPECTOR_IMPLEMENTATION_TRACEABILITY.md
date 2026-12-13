@@ -409,3 +409,11 @@ Q-03 now states the 29U source register states separately: all evidence rows U-F
 The 29T, 29R, 29U, 30N, 30O, 30P and 30Q source records were preserved unchanged. This is a documentation crosswalk correction only; it does not create technical evidence, close findings or grant authority.
 
 Disposition: **Q-01/Q-02/Q-03 DOCUMENTATION GAPS ADDRESSED IN 30R; 30N NO-GO PRESERVED; F01/F02/F03 OPEN; ALL 29U EVIDENCE ROWS OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; NO EVIDENCE ACQUISITION, SCRIPT EXECUTION, TESTING, PRODUCTION ACCESS, IMPLEMENTATION, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+## Stage 2AZ.3.30S — Final consolidated crosswalk verification
+
+Created `docs/PRODUCTION_INSPECTOR_FINAL_CONSOLIDATED_CROSSWALK_VERIFICATION_30S.md`. The repository-document comparison rechecked the 30P C-01–C-20 section mapping and the 30R Q-01–Q-03 corrections against 29T, 29R and 29U. All 20 audit items have explicit 30P locations; lifecycle/build provenance, exact query × PostgreSQL version × dedicated role test obligations, and precise evidence/approval state labels are explicit in 30R.
+
+Documentation-mapping disposition: **PASS AT THE DOCUMENTATION-MAPPING LEVEL**. This is not technical control validation or independent human security/PKI/DBA approval. 30N NO-GO remains in force; F01/F02/F03 remain OPEN; all 29U evidence rows remain OPEN; A-U-01 through A-U-07 remain OPEN; A-U-08 and A-U-09 remain NOT AUTHORIZED. No scripts, tests, production access, evidence acquisition or implementation were performed or authorized.
+
+Stage 30S is additive; 29T/29R/29U, 30N, 30O, 30P and 30Q remain preserved.
