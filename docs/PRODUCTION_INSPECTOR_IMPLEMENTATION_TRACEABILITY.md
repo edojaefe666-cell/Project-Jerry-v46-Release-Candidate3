@@ -1127,3 +1127,18 @@ Result: **NOT ACCEPTED — FURTHER CORRECTIONS REQUIRED.**
 - Source precedence: PARTIAL — domain rules are correct, but exact canonical source path/blob/version/authority manifest needs durable inclusion.
 
 Template package acceptance remains NOT ACCEPTED. All T-01–T-10 remain blank. Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 remain in their controlling states; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No appointment, access, handoff, evidence acquisition/acceptance, testing, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32W — P0 parent dependency matrix amendment design, canonical approval profile completion and source manifest reconciliation
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_PARENT_DEPENDENCY_MATRIX_AMENDMENT_AND_CANONICAL_APPROVAL_PROFILES_32W.md`
+- Appended a proposed/unadopted RV dependency amendment and A-U-01–A-U-05 role/digest/threshold schema addendum to `docs/PRODUCTION_INSPECTOR_P0_REVIEWER_HANDOFF_CLOSURE_EVIDENCE_RECORD_TEMPLATES_AND_VERIFICATION_CHECKLIST_32O.md`. Previous content retained; T-01–T-10 remain blank.
+
+The proposed Stage 32N amendment decomposes RV-13 into RV-13A baseline criteria and RV-13B reviewer-specific protocol conformance; RV-16 into RV-16A baseline reporting/escalation requirements and RV-16B reviewer-specific reporting route. RV-02/RV-05 depend only on baseline component states, not on parent closure. The proposed directed sequence removes parent-to-parent circular edges and defines parent roll-up acceptance only after both component records are accepted. **This is not adopted:** Stage 32N remains controlling, so its RV-13/RV-16 parent-level cycle remains unresolved until competent authority approves a versioned amendment.
+
+Completed A-U-01–A-U-05 profile requirements against canonical roles and subject thresholds. A-U-02 explicitly requires PKI/security authority + DBA + owner, distinct approver checks, and every sign-off bound to the same immutable policy digest; U-F01-01 remains the approved PKI/trust/revocation mechanism decision artifact. A-U-01–A-U-05 profiles now specify mandatory roles, reviewer independence, evidence bindings and minimum acceptance thresholds.
+
+Recorded exact source paths/blob SHAs for the canonical consolidated dossier, Stage 30V reconciliation, Stage 32N dependency matrix, Stage 32M historical RV baseline, and Stage 32U/32V derivative reports. Precedence and re-fetch/version rules are documented.
+
+Stage 32W is a design package only; it does not amend the controlling matrix or canonical registers. No authority, person or reviewer appointed; no evidence status, blocker, approval, RV gap or gate changed. Status unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No access, handoff, evidence acquisition/acceptance, testing, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve existing `NODE_ENV=test` and disposable-database-name guard.
