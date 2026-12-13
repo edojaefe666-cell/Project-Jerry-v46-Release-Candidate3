@@ -276,9 +276,9 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'INSERT') AS can_insert_audit,
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'UPDATE') AS can_update_audit,
         has_table_privilege('jerry_runtime', 'public.jerry_emergency_stop_requests', 'INSERT') AS can_insert_receipt,
-        has_function_privilege('jerry_runtime', 'public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
+        has_function_privilege('jerry_runtime', 'public.public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
         has_function_privilege('jerry_runtime', 'public.jerry_update_execution_control(boolean,text,text,boolean,boolean,bigint)', 'EXECUTE') AS can_transition_control,
-        has_function_privilege('jerry_runtime', 'public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease
+        has_function_privilege('jerry_runtime', 'public.public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease
     `);
     assert.deepEqual(runtimePrivileges.rows[0], {
       can_read_control: true,
@@ -309,17 +309,17 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
       );
       await runtimeClient.query('ROLLBACK TO SAVEPOINT direct_audit_write_denied');
 
-      const locked = await runtimeClient.query('SELECT * FROM jerry_lock_execution_control()');
+      const locked = await runtimeClient.query('SELECT * FROM public.jerry_lock_execution_control()');
       assert.equal(locked.rows[0]?.stopped, true, 'Runtime can use the controlled STOP lock function');
 
       const transitioned = await runtimeClient.query(
-        'SELECT * FROM jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
+        'SELECT * FROM public.jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
         [false, 'bootstrap-runtime-test', 'bootstrap controlled resume verification', false, true, 1],
       );
       assert.equal(transitioned.rows[0]?.stopped, false);
       assert.equal(Number(transitioned.rows[0]?.epoch), 2);
 
-      const lease = await runtimeClient.query('SELECT * FROM jerry_acquire_execution_lease()');
+      const lease = await runtimeClient.query('SELECT * FROM public.jerry_acquire_execution_lease()');
       assert.equal(lease.rows[0]?.stopped, false, 'Runtime lease function admits work only after controlled resume');
 
       await runtimeClient.query('RESET ROLE');
