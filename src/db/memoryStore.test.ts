@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateMemoryEntry } from './memoryStore.ts';
+import { researchMemoryReplayMatches, validateMemoryEntry } from './memoryStore.ts';
 import type { MemoryEntry } from '../lib/types.ts';
 
 const validEntry: MemoryEntry = {
@@ -41,4 +41,36 @@ test('rejects a memory area that conflicts with its legacy category', () => {
     validateMemoryEntry({ ...validEntry, area: 'knowledge_experience' }),
     null,
   );
+});
+
+
+test('research memory replay comparison rejects same-identity content changes', () => {
+  const expected = {
+    title: 'Research review: demand',
+    content: '{"recordType":"research_evidence_review","claims":[]}',
+    outcome: 'correction',
+    tags: ['research', 'evidence-review', 'phase-6'],
+    createdAt: new Date('2026-11-29T20:00:00.000Z'),
+  };
+  assert.equal(researchMemoryReplayMatches({ ...expected }, { ...expected }), true);
+  assert.equal(researchMemoryReplayMatches(
+    { ...expected, content: '{"recordType":"research_evidence_review","claims":[{"claim":"altered"}]}' },
+    expected,
+  ), false);
+  assert.equal(researchMemoryReplayMatches(
+    { ...expected, title: 'Research review: altered topic' },
+    expected,
+  ), false);
+  assert.equal(researchMemoryReplayMatches(
+    { ...expected, outcome: 'insight' },
+    expected,
+  ), false);
+  assert.equal(researchMemoryReplayMatches(
+    { ...expected, tags: ['research', 'evidence-review'] },
+    expected,
+  ), false);
+  assert.equal(researchMemoryReplayMatches(
+    { ...expected, createdAt: new Date('2026-11-29T20:00:01.000Z') },
+    expected,
+  ), false);
 });
