@@ -143,3 +143,23 @@ Each requires a separate scope and explicit approval.
 ## 8. Current disposition
 
 **Traceability blueprint prepared for owner review only.** All 21 controls remain Planned. No implementation, test execution, production connection, credential provisioning, database query, migration, repair, merge or deployment was performed under this stage.
+
+
+## Stage 2AZ.3.29R — Compatibility-design traceability addendum
+
+The concrete PostgreSQL/TLS compatibility requirements are defined in:
+
+`docs/PRODUCTION_INSPECTOR_POSTGRES_TLS_COMPATIBILITY_DESIGN.md`
+
+The following existing controls remain **Planned**, not implemented or passed:
+
+- **T-05 TLS peer identity:** exact driver/libpq/OpenSSL runtime identification; verify-full semantics; mandatory fail-closed CRL validation; current-status policy; revocation, stale/missing/malformed CRL, wrong issuer, hostname and trust-root negative tests.
+- **T-06 Static SQL allowlist:** per-query stable ID/hash, object scope, output schema, version compatibility, side-effect/dependency review, bounds and DBA-approved privilege requirements.
+- **T-04 Effective privileges:** exact query-to-role matrix, inherited memberships, PUBLIC grants, ownership and effective privilege checks for every query dependency.
+- **T-09 Source role:** initial profile primary-only; reject standby and failover/source-role ambiguity.
+- **T-11 Snapshot/completeness:** PostgreSQL 16/17 candidate matrix, exact minor/image and query-set validation, one primary-only SERIALIZABLE READ ONLY DEFERRABLE snapshot, no weaker fallback.
+- **T-20 Independent acceptance:** disposable per-version compatibility and negative-test evidence, independent security review and DBA approval.
+
+The existing PostgreSQL 16/17 bootstrap workflow remains evidence only for its current disposable migration/bootstrap tests. It does not satisfy the new inspector compatibility matrix. PostgreSQL 18 remains out of scope until the workflow and complete inspector test matrix are explicitly expanded and reviewed.
+
+No implementation, test or CI execution is claimed by this addendum.
