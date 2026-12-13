@@ -573,15 +573,20 @@ export async function interruptTaskExecution(
 }
 
 export async function recoverAllStaleTaskExecutions(
+  ownerUid: string,
   staleAfterMs = 10 * 60 * 1000,
   ownerLimit = 20,
 ): Promise<{ recoveredCount: number; ownersChecked: number }> {
+  if (typeof ownerUid !== 'string' || ownerUid.trim().length === 0) {
+    throw new Error('A configured owner UID is required for stale task recovery.');
+  }
   if (!Number.isSafeInteger(ownerLimit) || ownerLimit < 1 || ownerLimit > 100) throw new Error('Recovery owner batch limit is invalid.');
+  const configuredOwnerUid = ownerUid.trim();
   const cutoff = new Date(Date.now() - staleAfterMs);
   const owners = await db.select({ uid: users.uid, email: users.email })
     .from(users)
     .innerJoin(taskExecutions, eq(taskExecutions.userId, users.id))
-    .where(and(eq(taskExecutions.status, 'running'), lt(taskExecutions.updatedAt, cutoff)))
+    .where(and(eq(users.uid, configuredOwnerUid), eq(taskExecutions.status, 'running'), lt(taskExecutions.updatedAt, cutoff)))
     .groupBy(users.uid, users.email)
     .limit(ownerLimit);
   let recoveredCount = 0;
