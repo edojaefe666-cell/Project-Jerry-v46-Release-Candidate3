@@ -80,3 +80,16 @@ The current inspector remains documented as disposable-test-only. This documenta
 A-01 must be resolved before an implementation proposal is considered. A-02 should be closed in the same documentation-only synchronization pass. A-03 remains a permanent authorization boundary.
 
 No implementation, production connection, credential provisioning, database query, migration, repair, merge, or deployment was performed or authorized by this review.
+
+
+## 7. Follow-up addendum — Stage 2AZ.3.29H
+
+Status: documentation synchronization verified; this addendum does not authorize implementation or production access.
+
+The design specification now includes an explicit recovery-readiness preflight gate in section 4.1. Recent successful backup evidence, PITR coverage, retention/restore ownership, and restore-test evidence are mandatory by default. Any exception requires a separate written decision by both the accountable owner and DBA, recorded before connection or credential provisioning, with itemized scope, rationale, risk assessment, compensating safeguards, approvers, and validity window. The readiness checklist now states the same rule and prohibits treating silence or operator judgment as a waiver.
+
+The readiness checklist also explicitly labels its five-state descriptions as a controlled operational copy subordinate to design section 8. If wording conflicts, design section 8 governs; coordinated updates are required whenever the normative contract changes.
+
+Accordingly, acceptance-review items A-01 and A-02 are closed as documentation requirements for this planning baseline. A-03 remains open as a permanent authorization boundary: documentation acceptance is not implementation approval, DBA approval, production authorization, or evidence of production readiness.
+
+No implementation, production connection, credential provisioning, database query, migration, repair, merge, or deployment was performed or authorized.
