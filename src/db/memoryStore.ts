@@ -122,3 +122,123 @@ export async function searchMemoryForUser(
     createdAt: row.createdAt.toISOString(),
   }));
 }
+
+
+export interface ResearchMemoryReplayRecord {
+  title: string;
+  content: string;
+  outcome: string | null;
+  tags: readonly string[];
+  createdAt: Date | string;
+}
+
+/**
+ * Research evidence memories are immutable snapshots. A retry is idempotent
+ * only when every persisted identity field is byte-for-byte equivalent.
+ */
+export function researchMemoryReplayMatches(
+  existing: ResearchMemoryReplayRecord,
+  incoming: ResearchMemoryReplayRecord,
+): boolean {
+  const existingTime = existing.createdAt instanceof Date
+    ? existing.createdAt.getTime()
+    : new Date(existing.createdAt).getTime();
+  const incomingTime = incoming.createdAt instanceof Date
+    ? incoming.createdAt.getTime()
+    : new Date(incoming.createdAt).getTime();
+  return existing.title === incoming.title &&
+    existing.content === incoming.content &&
+    existing.outcome === incoming.outcome &&
+    JSON.stringify(existing.tags) === JSON.stringify(incoming.tags) &&
+    Number.isFinite(existingTime) &&
+    existingTime === incomingTime;
+}
+
+/**
+ * Persist an immutable, owner-scoped research review. Concurrent identical
+ * retries converge on one row; a changed replay or cross-owner ID collision
+ * fails closed rather than overwriting evidence.
+ */
+export async function saveResearchMemoryEntryForUser(
+  uid: string,
+  email: string,
+  entry: MemoryEntry,
+): Promise<MemoryEntry> {
+  const validationError = validateMemoryEntry(entry);
+  if (validationError) throw new Error(validationError);
+  if (entry.category !== 'lesson' || entry.area !== 'knowledge_experience' ||
+      entry.outcome !== 'insight' && entry.outcome !== 'correction' ||
+      !entry.tags.includes('research') || !entry.tags.includes('evidence-review')) {
+    throw new Error('Research memory entry does not satisfy the immutable evidence-review contract.');
+  }
+  const user = await getOrCreateUser(uid, email);
+  const createdAt = new Date(entry.createdAt);
+  const values = {
+    id: entry.id,
+    userId: user.id,
+    category: entry.category,
+    memoryArea: entry.area,
+    title: entry.title.trim(),
+    content: entry.content,
+    outcome: entry.outcome,
+    tags: entry.tags,
+    createdAt,
+    updatedAt: createdAt,
+  };
+  const inserted = await db.insert(memoryEntries).values(values)
+    .onConflictDoNothing({ target: memoryEntries.id })
+    .returning({
+      id: memoryEntries.id,
+      userId: memoryEntries.userId,
+      category: memoryEntries.category,
+      memoryArea: memoryEntries.memoryArea,
+      title: memoryEntries.title,
+      content: memoryEntries.content,
+      outcome: memoryEntries.outcome,
+      tags: memoryEntries.tags,
+      createdAt: memoryEntries.createdAt,
+    });
+  let row = inserted[0];
+  if (!row) {
+    const existing = await db.select({
+      id: memoryEntries.id,
+      userId: memoryEntries.userId,
+      category: memoryEntries.category,
+      memoryArea: memoryEntries.memoryArea,
+      title: memoryEntries.title,
+      content: memoryEntries.content,
+      outcome: memoryEntries.outcome,
+      tags: memoryEntries.tags,
+      createdAt: memoryEntries.createdAt,
+    }).from(memoryEntries).where(eq(memoryEntries.id, entry.id)).limit(1);
+    row = existing[0];
+  }
+  if (!row) throw new Error('Research memory insert could not be verified.');
+  if (row.userId !== user.id) {
+    throw new Error('Memory id is already owned by another workspace.');
+  }
+  const replayMatches = researchMemoryReplayMatches({
+    title: row.title,
+    content: row.content,
+    outcome: row.outcome,
+    tags: row.tags as string[],
+    createdAt: row.createdAt,
+  }, {
+    title: values.title,
+    content: values.content,
+    outcome: values.outcome,
+    tags: values.tags,
+    createdAt: values.createdAt,
+  });
+  if (!replayMatches) throw new Error('Research memory replay does not match the original immutable record.');
+  return {
+    id: row.id,
+    category: row.category as MemoryEntry['category'],
+    area: row.memoryArea as JerryMemoryArea,
+    title: row.title,
+    content: row.content,
+    outcome: row.outcome as MemoryEntry['outcome'],
+    tags: row.tags as string[],
+    createdAt: row.createdAt.toISOString(),
+  };
+}
