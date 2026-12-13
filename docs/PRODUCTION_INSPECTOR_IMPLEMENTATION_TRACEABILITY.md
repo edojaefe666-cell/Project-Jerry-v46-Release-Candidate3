@@ -669,3 +669,16 @@ Stage 31N adds the documentary matrix at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No reviewer was appointed and no real-world identity, authority, signature or source verification was performed. No tests, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31N is a documentary decision standard only; it does not constitute owner approval, evidence acceptance, independent human assurance, gate closure or activity authorization.
+
+
+## Stage 2AZ.3.31O — P0 decision-package review findings register and closure-evidence standard
+
+Stage 31O adds the documentary standard at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_REVIEW_FINDINGS_REGISTER_AND_CLOSURE_EVIDENCE_STANDARD_31O.md`.
+
+- Scope: immutable finding identity/register; classification and severity; resolution authority versus action owner/reviewer/gate authority; corrective-action and closure-evidence specification; F0–F7 closure verification workflow; lifecycle/status transitions; register schema; reopening, supersession and quality controls.
+- Closure boundary: a finding may be marked CLOSED FOR REVIEW PURPOSE ONLY after its predefined tests pass and independent verification is signed and digest-bound. This does not close B-01 or another canonical gate, accept evidence, approve P0, reverse 30N or authorize activity.
+- Current disposition: no owner package, actual review finding or closure evidence has been submitted or accepted; P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No person was contacted, appointed or verified; no protected repository/evidence was accessed; no tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31O is a documentary standard only; it does not create actual findings, assign a reviewer/action owner, establish closure, provide independent human assurance or grant activity authority.
