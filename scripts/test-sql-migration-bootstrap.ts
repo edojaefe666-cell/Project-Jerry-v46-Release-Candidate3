@@ -154,6 +154,8 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
       'journal_lines', 'wallet_journal_outbox', 'memory_entries', 'storage_objects',
       'device_registrations', 'device_approval_challenges', 'device_request_nonces',
       'jerry_execution_control', 'jerry_security_approvals',
+      'jerry_security_approval_audit', 'jerry_security_approved_contacts',
+      'jerry_security_audit', 'jerry_security_legacy_audit_archive',
       'jerry_emergency_stop_requests', 'jerry_owner_rate_limits',
       'jerry_provider_daily_usage', 'jerry_provider_daily_operations',
       'jerry_provider_daily_cost', 'jerry_provider_cost_reservations',
@@ -183,6 +185,35 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
       "SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users' AND indexname = 'users_uid_unique'",
     );
     assert.equal(uidIndex.rowCount, 1, 'The unique user UID index must exist');
+
+    const runtimeSchemaIndexes = [
+      'jerry_security_approvals_owner_status_created',
+      'jerry_security_approval_audit_owner_seq',
+      'jerry_security_contacts_owner_created',
+      'jerry_security_audit_owner_seq',
+      'jerry_security_legacy_audit_owner_id',
+      'jerry_owner_rate_limits_window',
+      'jerry_provider_cost_reservations_owner_day',
+      'jerry_provider_token_reservations_owner_day',
+    ];
+    for (const indexName of runtimeSchemaIndexes) {
+      const index = await pool.query(
+        'SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2',
+        ['public', indexName],
+      );
+      assert.equal(index.rowCount, 1, `Expected migration-managed index ${indexName} in ${database}`);
+    }
+
+    const tokenCounterTypes = await pool.query(
+      `SELECT column_name, data_type FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'jerry_provider_daily_usage'
+         AND column_name IN ('reserved_tokens', 'actual_tokens')`,
+    );
+    assert.deepEqual(
+      Object.fromEntries(tokenCounterTypes.rows.map((row) => [row.column_name, row.data_type])),
+      { reserved_tokens: 'bigint', actual_tokens: 'bigint' },
+      'Provider usage counters must retain the bigint migration upgrade',
+    );
 
     const workspaceForeignKey = await pool.query(
       `SELECT 1 FROM pg_constraint c
