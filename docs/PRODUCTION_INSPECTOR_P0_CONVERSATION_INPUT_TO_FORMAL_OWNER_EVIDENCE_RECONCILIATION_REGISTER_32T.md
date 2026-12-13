@@ -73,12 +73,40 @@ The following is a planning crosswalk to Stage 32B §4 and does not authorize co
 
 The RV references are traceability only. Stage 32N's prerequisite edges and closure criteria control. No RV item is closed by this table.
 
+### 4.1 Completeness clarifications from the 32A/32B field-level audit
+
+The following details are expressly required by the source handoff/template and must be carried into any future owner package. This subsection supplements, and does not replace, the field matrix above.
+
+| P0 field | Additional required content to preserve from 32A/32B | Verification / limitation |
+|---|---|---|
+| P0-01 | Natural-person owner identity; authoritative role/appointment; issuer authority chain; if delegation exists, the exact decision-specific instrument, scope, effective date, expiry and revocation. If no delegation exists, record that as the owner's explicit decision rather than an inferred default. | Independently verify identity, issuer authority, validity and scope. The conversation declaration is not that verification. |
+| P0-02 | Legitimate business purpose; specific assurance question/decision supported; intended role-level beneficiaries; why the work is necessary; owner-authored rationale/mandate. | Verify source authority, provenance, consistency with design/exclusions and bounded necessity. |
+| P0-03 | Each contemplated environment class explicitly named (development, test, staging, production or another defined class), included/excluded status and authoritative environment inventory/configuration records. | Environment-owner attestation and independent factual classification; do not infer from labels, hostnames or network placement. |
+| P0-04 | Included systems/services/components/data domains/trust boundaries/interfaces/dependencies and explicit out-of-boundary dependencies that may affect safety or completeness. | Controlled inventory, relevant system-owner attestations, coverage and contradiction review. |
+| P0-05 | Policy-level inspection categories; relevant data classes; scope limits; intended outputs; and the authority/process governing any later candidate or target selection. | Owner-approved scope and requirement mapping; this register selects no endpoint, database, host, schema, query or source. |
+| P0-06 | Explicit exclusions covering environments, systems, data classes, operations, access methods and activities; address the fact that “read-only” intent alone does not establish absence of side effects. | Negative-scope register reconciled against threat model, design, roadmap and separate authorization gates. |
+| P0-07 | Risk-owner roles/persons for relevant domains, decision rights, escalation route and separation from action owners/operators/reviewers. | Verify actual appointments, authority, competence, conflicts and segregation; no role is appointed here. |
+| P0-08 | Who may propose and select targets, exact criteria, prohibited target classes, evidence required, change-control process and independent selection verification. | Policy approval and revision must be verified; no target is selected or approved by this register. |
+| P0-09 | Approved risk-assessment method and authority; approved appetite/threshold source only if one exists; treatment/escalation; time bounds, conditions, review/expiry, revocation and who may accept which risk. | Do not invent thresholds or accept risk. Every actual acceptance is a separate exact decision by competent authority. |
+| P0-10 | Explicit constraints including no credential collection, write-capable operations, unapproved testing, production access, scope expansion and no PASS inference from missing evidence, plus additional owner constraints. | Reconcile with governing policies, design guardrails, 30L and 30N; no permission is inferred. |
+| P0-11 | Unique decision ID, revision, date, rationale, conditions, effective time, expiry/review triggers, suspension/withdrawal and supersession method, explicit decision outcome, append-only history/change-control references. | Verify exact identity at every point in time, immutable history, effective status and digest linkage. No ID, date, outcome or lifecycle policy is created here. |
+| P0-12 | Exact final artifact digest and immutable reference; signature/approval bound to the exact artifact; signer identity, appointment, authority/delegation; trusted-time basis and verification result. | Independently validate digest, signature, signer authority, timestamp and custody only under competent approved policy. Do not invent cryptographic parameters or trust infrastructure. |
+
+### 4.2 Evidence-item metadata and reviewer disposition
+
+For each supporting item, the future authorized package must preserve the Stage 32B/working-checklist metadata where applicable: unique evidence ID and linked P0 field(s); title/type; issuing/source authority and system; source owner/custodian; exact source location and access classification; source record ID/revision/effective date; observation/acquisition time and timezone/trusted-time basis; authorized collector and collection reference if collection is permitted; acquisition method and limitations; exact digest/approved algorithm once policy exists; signature/approval reference; chain-of-custody/transfer references; retention/access restrictions; contradictions/gaps; reviewer identity, competence/conflict check, review date and reasoned disposition.
+
+The evidence status vocabulary remains distinct: NOT REQUESTED; COLLECTION NOT AUTHORIZED; NOT RECEIVED; RECEIVED — UNVERIFIED; UNDER REVIEW; VERIFIED FOR LIMITED PURPOSE; NOT ESTABLISHED; CONFLICT; REJECTED; and ACCEPTED BY AUTHORIZED REVIEW. Do not use a positive status without its required evidence and authorized decision. Evidence collection remains prohibited under the current Stage 33AF boundary.
+
 ## 5. Formal package-level requirements and hold points
 
 Before a P0 package can be treated as submitted for review, Stage 32B requires, at minimum:
 
 - Competent owner identity and decision-specific authority evidence.
 - Explicit owner-authored content for P0-01 through P0-12, or justified non-applicability dispositions that can be independently reviewed.
+- A unique decision ID/revision, date/time/timezone, explicit outcome/status, effective-from time, expiry or reasoned no-expiry position, review triggers and supersession links.
+- The intended role-level beneficiaries and necessity rationale; complete environment/system/data/interface/dependency inclusions and exclusions; intended outputs and target-selection authority.
+- Evidence-item provenance, source authority, custodian, access classification, acquisition authorization/method, chain of custody, limitations and reviewer disposition where applicable.
 - Consistent purpose, environment, boundary, scope, exclusions and target-selection rules.
 - Explicit risk owners, acceptance authority, assumptions and dependencies.
 - An approved residual-risk method; no invented thresholds.
