@@ -168,3 +168,29 @@ These are design changes only. They do not authorize implementation or productio
 The current design is a sound starting point but is not implementation-ready until section 8 is addressed. The highest-priority concern is that read-only transaction mode alone cannot guarantee that all SELECT operations are side-effect-free. Static query allowlisting, function/dependency restrictions, least privilege, target identity verification, and evidence completeness must work together.
 
 No production inspector was implemented or run during this review. No production connection, query, credential, migration, repair, merge, or deployment occurred. Production migration history, live ledger consistency, and live schema equivalence remain unverified.
+
+
+## 10. Follow-up addendum — Stage 2AZ.3.29F
+
+Status: documentation cross-check only; not a new independent security review or implementation approval.
+
+The original review conclusion in sections 2 and 9 is preserved as the historical disposition at the time of that review: **ACCEPT WITH REQUIRED DESIGN CLARIFICATIONS BEFORE IMPLEMENTATION.** It is not retroactively rewritten.
+
+A subsequent source-level documentation cross-check confirmed that the eight clarification topics requested in section 8 are now represented in `docs/PRODUCTION_READ_ONLY_INSPECTOR_DESIGN.md`, section 14:
+
+1. Static query allowlist and side-effect exclusion.
+2. Complete role and effective-privilege verification.
+3. Full TLS peer identity verification.
+4. Primary-versus-replica policy and operational bounds.
+5. Snapshot consistency and completeness.
+6. Evidence confidentiality, integrity, and retention.
+7. Concurrent endpoint, privilege, and migration changes.
+8. Narrow PASS semantics.
+
+This addendum confirms presence of those design topics only. It does not independently validate their implementation, prove that future code will enforce them, or close the original security review as an implementation-ready approval.
+
+The cross-document consistency review recorded in `docs/PRODUCTION_INSPECTOR_DESIGN_CONSISTENCY_REVIEW.md` identified readiness-checklist alignment work and a stale review disposition. Stage 2AZ.3.29F synchronizes the readiness checklist with the design's controls and authoritative status contract. The checklist retains backup/PITR and restore-test evidence as mandatory by conservative default until an explicit owner/DBA decision is recorded in any future inspection authorization.
+
+The original threat model and residual risks remain applicable. A future implementation still requires a separate implementation proposal, code/security review, DBA review of the exact query set and privilege matrix, disposable-environment tests, and separate explicit owner authorization before any production connection. No such authorization is granted by this addendum.
+
+No production connection, query, credential request, production data access, implementation, migration, repair, merge, or deployment occurred during this documentation update.
