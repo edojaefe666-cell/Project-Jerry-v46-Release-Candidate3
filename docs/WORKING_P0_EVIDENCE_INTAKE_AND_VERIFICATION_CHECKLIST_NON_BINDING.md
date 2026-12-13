@@ -130,3 +130,10 @@ Under Stage 33AF, continue only documentary reconciliation, read-only repository
 Preserve `NODE_ENV=test` and the disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
 
 **End of non-binding evidence intake and verification working aid.**
+
+
+## Conversation-level owner input update — P0-12 (not evidence or approval)
+
+The user answered “Yes” to the explicit question asking whether they adopt the P0-12 authenticity and integrity wording. This is conversation-level wording adoption only: exact uniquely identified package version; competent-authority-approved digest/signature process; independent verification of decision-maker identity, appointment and authority; verifiable trusted-time basis, signature validity, signer authority, revision and integrity binding; defined protected custody, access restrictions, retention, revocation, invalidation, alteration detection and auditability; no invented algorithms, signature profiles, keys, trust roots, time providers, custodians or verification authorities; and any missing, invalid, expired, revoked or unverifiable element remains NOT ESTABLISHED and is not effective authorization.
+
+**Evidence status:** EXACT WORDING ADOPTED IN CONVERSATION — NOT FORMAL SIGNED/SUBMITTED EVIDENCE. No cryptographic policy, signature, trust infrastructure, evidence custody or authorization has been established. D-33AB-01 through D-33AB-14 remain UNDECIDED. Stage 33AF restrictions remain controlling.
