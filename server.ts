@@ -46,7 +46,7 @@ import { acquireSharedExecutionLease, readSharedExecutionControl, updateSharedEx
 import { ensureWalletTransactionJournaled, hasPostedReversalForWalletTransaction } from './src/db/walletJournal.ts';
 import { getVerifiedRealizedRevenueForUser } from './src/db/financialReconciliation.ts';
 import { createRealizedRevenueHandler } from './src/lib/realizedRevenueHandler.ts';
-import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
+import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { resolveModelRoute } from './src/lib/modelRouter.ts';
@@ -3448,6 +3448,32 @@ async function startServer() {
       console.error('Provider revenue attribution failed:', error);
       res.status(500).json({ error: 'Provider revenue attribution failed.' });
     }
+  });
+
+  app.get('/api/wallet/journal-health', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      // Scope the aggregate strictly to the authenticated Firebase UID. Only
+      // queue metadata is returned; transaction payloads remain private.
+      res.json(await getWalletJournalOutboxHealth(req.user!.uid));
+    } catch (error) {
+      console.error('Wallet journal health query failed:', error);
+      res.status(500).json({ error: 'Wallet journal status is temporarily unavailable.' });
+    }
+  });
+
+
+  app.get('/api/wallet/journal-reviews', requireAuth, async (req: AuthRequest, res) => {
+    try { res.json({ items: await listWalletJournalReviewItems(req.user!.uid, 20) }); }
+    catch (error) { console.error('Wallet journal review query failed:', error); res.status(500).json({ error: 'Wallet journal review list is temporarily unavailable.' }); }
+  });
+  app.post('/api/wallet/journal-reviews/:id/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = String(req.params.id ?? '');
+      if (!/^[1-9][0-9]{0,18}$/.test(id)) { res.status(400).json({ error: 'Invalid journal review identifier.' }); return; }
+      const acknowledged = await acknowledgeWalletJournalReview(req.user!.uid, id);
+      if (!acknowledged) { res.status(404).json({ error: 'Review item not found or no longer requires review.' }); return; }
+      res.json({ acknowledged: true });
+    } catch (error) { console.error('Wallet journal acknowledgement failed:', error); res.status(500).json({ error: 'Journal acknowledgement could not be saved.' }); }
   });
 
   app.get('/api/wallet/realized-revenue', requireAuth, createRealizedRevenueHandler(getVerifiedRealizedRevenueForUser));
