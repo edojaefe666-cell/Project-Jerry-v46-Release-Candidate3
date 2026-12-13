@@ -48,7 +48,7 @@ export function enqueueDigitalDominancePortfolio(
       title: 'Prepare search visibility plan: ' + plan.propertyId,
       description: 'Prepare a technical and content SEO work brief for authorized property ' +
         plan.propertyId + ' (' + plan.canonicalOrigin + '). Cover Google, Bing, DuckDuckGo, Yahoo and Brave discovery, crawlability, indexing readiness, international targeting and evidence required. Planning only; do not access external services.',
-      agentRole: 'seo_specialist'
+      agentRole: 'research'
     });
     workItems.push({ propertyId: plan.propertyId, workItem: seo });
     const social = controlPlane.createWorkItem(projectId, {
@@ -56,7 +56,7 @@ export function enqueueDigitalDominancePortfolio(
       description: 'Prepare platform-native content and measurement recommendations for authorized property ' +
         plan.propertyId + '. Allowed channels for this task: ' + (plan.socialPlatforms.join(', ') || 'none') +
         '. Drafts and recommendations only; do not connect accounts, publish, contact users or spend money.',
-      agentRole: 'digital_marketer'
+      agentRole: 'product'
     });
     workItems.push({ propertyId: plan.propertyId, workItem: social });
   }
