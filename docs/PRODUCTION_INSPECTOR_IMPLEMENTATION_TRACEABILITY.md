@@ -1111,3 +1111,19 @@ Restored canonical U-F01-01 meaning as the approved PKI/trust/revocation mechani
 Defined five approval-specific decision profiles for A-U-01 through A-U-05, including mandatory scope, criteria, evidence inputs, decision outcomes, exceptions/conditions, trusted signature/time, expiry/revocation and change-control requirements. Added source-of-truth precedence: each current canonical register controls its own domain; Stage 32M is a historical RV baseline unless superseded by authorized revision; Stage 32N supplies dependency/closure criteria; crosswalks/templates cannot redefine IDs or statuses.
 
 Stage 32T findings are addressed at design/schema/documentation level only; authoritative closure and independent re-review remain outstanding. All templates blank. Status unchanged: P0 NOT SATISFIED; all 18 evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No appointment, access, handoff, evidence acquisition/acceptance, testing, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32V — P0 dependency graph revalidation, canonical evidence/approval crosswalk integrity audit and approval profile field-level validation
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_DEPENDENCY_GRAPH_CANONICAL_CROSSWALK_AND_APPROVAL_PROFILE_REVALIDATION_32V.md`
+
+Re-fetched Stage 32U, Stage 32N, Stage 32M, Stage 32T, Stage 32S, the Stage 32O template package, the canonical consolidated evidence/approval dossier and Stage 30V canonical-ID reconciliation. The canonical dossier remains authoritative; Stage 30V confirms it is unchanged. Source blob identities and audit results are recorded in the Stage 32V report.
+
+Result: **NOT ACCEPTED — FURTHER CORRECTIONS REQUIRED.**
+- Parent dependency graph: FAIL — Stage 32N still has RV-13 → RV-16 and RV-16 → RV-13. Stage 32U's CRP-B0/RTE-B0/RTE-R1/CRP-R1 are a proposed decomposition only; Stage 32U expressly does not amend the controlling matrix.
+- U-F01-01/A-U-02: PARTIAL — canonical approved-decision meaning restored, but explicit distinct approver roles and binding all approvals to the same canonical policy digest need to be stated in the profile. Canonical dossier requires owner + DBA + PKI/security approval for U-F01-01 and distinct A-U-02 approvers bound to the same policy digest.
+- A-U-01–A-U-05: PARTIAL — subject-specific profiles exist, but exact canonical role/independence constraints and per-profile evidence acceptance thresholds are not fully explicit.
+- Source precedence: PARTIAL — domain rules are correct, but exact canonical source path/blob/version/authority manifest needs durable inclusion.
+
+Template package acceptance remains NOT ACCEPTED. All T-01–T-10 remain blank. Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 remain in their controlling states; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No appointment, access, handoff, evidence acquisition/acceptance, testing, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
