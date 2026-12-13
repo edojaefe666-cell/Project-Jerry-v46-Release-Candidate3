@@ -151,6 +151,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Reauthenticate an already signed-in Firebase Google user; never start a new Firebase session. */
+    private fun beginNativeGoogleReauthentication() {
+        if (emergencyStopController.isBlocked()) {
+            dispatchNativeReauthError()
+            return
+        }
+        if (isFinishing || isDestroyed || !authRequestInProgress.compareAndSet(false, true)) {
+            dispatchNativeReauthError()
+            return
+        }
+
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(true)
+            .setServerClientId(getString(com.projectjerry.android.R.string.default_web_client_id))
+            .setAutoSelectEnabled(false)
+            .build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        try {
+            credentialManager.getCredentialAsync(
+                this,
+                request,
+                null,
+                ContextCompat.getMainExecutor(this),
+                object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                    override fun onResult(result: GetCredentialResponse) {
+                        authRequestInProgress.set(false)
+                        if (emergencyStopController.isBlocked()) {
+                            dispatchNativeReauthError()
+                            return
+                        }
+                        val credential = result.credential
+                        if (credential is CustomCredential &&
+                            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            try {
+                                val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                                dispatchNativeReauthResult(idToken)
+                            } catch (_: Exception) {
+                                dispatchNativeReauthError()
+                            }
+                        } else {
+                            dispatchNativeReauthError()
+                        }
+                    }
+
+                    override fun onError(e: GetCredentialException) {
+                        authRequestInProgress.set(false)
+                        dispatchNativeReauthError()
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            authRequestInProgress.set(false)
+            dispatchNativeReauthError()
+        }
+    }
+
     /**
      * Device-key commands are accepted only through the trusted main-frame
      * WebMessageListener registered for https://localhost.
@@ -587,6 +647,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dispatchNativeReauthResult(idToken: String) {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val quotedToken = JSONObject.quote(idToken)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-reauth-result',{detail:{idToken:$quotedToken}}))",
+                null
+            )
+        }
+    }
+
+    private fun dispatchNativeReauthError() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-reauth-error',{detail:{message:'Google reauthentication was cancelled or unavailable.'}}))",
+                null
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -740,6 +821,14 @@ class MainActivity : AppCompatActivity() {
                             )
                         } else {
                             runOnUiThread { beginNativeGoogleSignIn() }
+                        }
+                    } else if (data == "reauthenticateWithGoogle") {
+                        if (emergencyStopController.isBlocked()) {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("error", "Jerry emergency stop is engaged.").toString()
+                            )
+                        } else {
+                            runOnUiThread { beginNativeGoogleReauthentication() }
                         }
                     } else {
                         handleNativeDeviceSigningMessage(data, replyProxy)
