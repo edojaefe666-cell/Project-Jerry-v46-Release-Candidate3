@@ -269,7 +269,7 @@ The following assigns future logical ownership of the 21 traceability controls. 
 | T-06 Static SQL allowlist | Query registry/executor | DBA + security reviewer |
 | T-07 Read-only transaction | Transaction coordinator | Independent code reviewer + DBA |
 | T-08 Resource bounds and cleanup | Connection adapter + query executor | DBA + code reviewer |
-| T-09 Replica/primary policy | Target verifier + source-role evaluator | Owner and DBA |
+| T-09 Primary-only source-role policy; standby excluded pending separate profile | Target verifier + source-role evaluator | Owner and DBA |
 | T-10 Immutable repository evidence | Repository evidence adapter | Independent code reviewer |
 | T-11 Snapshot consistency/completeness | Snapshot coordinator | DBA + code reviewer |
 | T-12 Concurrent-change detection | Target/session pre-post verifier | DBA + operations |
