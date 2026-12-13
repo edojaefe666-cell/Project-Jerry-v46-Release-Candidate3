@@ -237,3 +237,13 @@ Disposition: **CONDITIONAL ACCEPT — DOSSIER STRUCTURE AND CORE TRACEABILITY AC
 - **29X-A02:** F03 U-F03-03/U-F03-04 must enumerate and map CONNECT, schema USAGE/CREATE, table SELECT/write, sequence privileges, routine EXECUTE, role membership/admin options, ownership, PUBLIC grants and elevated role attributes to exact query/object/role/version tests.
 
 The dossier is acceptable as a structured evidence-intake framework but not yet a fully complete closure checklist. F01/F02/F03 remain OPEN; no evidence is accepted; no implementation or production access is authorized.
+
+
+## Stage 2AZ.3.29Y — Reconciliation of dossier acceptance findings
+
+The consolidated evidence dossier was updated at `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`, §13.
+
+- **29X-A01 — CLOSED (documentation requirement reconciled only):** U-F01-01 and A-U-02 now require an explicit signed/versioned choice of CRL-only or a specifically named additional/alternative revocation mechanism. Any alternative must be supported and validated by the exact candidate stack, including identity, freshness, outage and fail-closed behavior. No OCSP support is assumed and no real mechanism is selected by this stage.
+- **29X-A02 — CLOSED (documentation mapping reconciled only):** U-F03-03/U-F03-04 enumerate CONNECT; schema USAGE/CREATE; table SELECT and write privileges; sequence privileges; routine EXECUTE; direct/inherited membership and admin options; ownership; PUBLIC grants; and superuser/elevated role attributes. Every dimension must map to exact query/dependency/role/PostgreSQL-version evidence and disposable positive/negative tests.
+
+All evidence and approval states remain OPEN pending actual artifacts and independent review. Original 29S-F01/F02/F03 remain OPEN. No implementation, tests, CI changes, credentials, production connection/query, database mutation, merge or deployment is authorized.
