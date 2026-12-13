@@ -71,7 +71,7 @@ function runMigrations(database: string) {
     maxBuffer: 10 * 1024 * 1024,
   });
   if (result.error) {
-    const timeout = result.error.code === 'ETIMEDOUT' ? ` after ${migrationTimeoutMs}ms` : '';
+    const timeout = (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? ` after ${migrationTimeoutMs}ms` : '';
     const reason = `${result.error.message}${timeout}`;
     throw new Error(
       `Migration runner could not complete for ${database} (${reason}).\n${result.stdout || ''}\n${result.stderr || ''}`,
