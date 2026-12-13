@@ -10,7 +10,8 @@ import {
   type ClaimedTaskExecution,
 } from './taskExecutionWorker.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
-import { releaseSharedApprovalReservation } from './approvalStore.ts';
+import { releaseSharedApprovalReservationInTransaction } from './approvalStore.ts';
+import type { Task } from '../lib/orchestration/model.ts';
 
 export interface TaskExecutionProviderRequest {
   executionId: string;
@@ -47,6 +48,8 @@ export interface RunClaimedTaskExecutionInput {
   providerName: string;
   provider: TaskExecutionProvider;
   leaseDurationMs?: number;
+  /** Hard upper bound for one provider call, even when its adapter ignores cancellation. */
+  providerTimeoutMs?: number;
 }
 
 export type TaskExecutionRunOutcome =
@@ -54,6 +57,43 @@ export type TaskExecutionRunOutcome =
   | { status: 'cancelled'; reason: string }
   | { status: 'failed'; reason: string }
   | { status: 'reconciliation_required'; reason: string };
+
+export interface ProviderExecutionDeadline {
+  signal: AbortSignal;
+  close: () => void;
+}
+
+/**
+ * Compose owner/lease cancellation with a hard local deadline. This bounds
+ * Jerry's wait even when an adapter ignores AbortSignal; it cannot prove the
+ * remote provider stopped, so a post-dispatch timeout remains uncertain.
+ */
+export function createProviderExecutionDeadline(
+  parentSignal: AbortSignal,
+  timeoutMs: number,
+): ProviderExecutionDeadline {
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 300_000) {
+    throw new Error('Provider execution timeout must be between 1 and 300 seconds.');
+  }
+  const controller = new AbortController();
+  const abortFromParent = () => controller.abort(
+    parentSignal.reason instanceof Error ? parentSignal.reason : new Error('Provider execution cancelled.'),
+  );
+  parentSignal.addEventListener('abort', abortFromParent, { once: true });
+  if (parentSignal.aborted) abortFromParent();
+  const timer = setTimeout(() => {
+    const error = new Error('Provider execution deadline exceeded; external outcome is uncertain.');
+    error.name = 'ProviderDeadlineExceededError';
+    controller.abort(error);
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    close: () => {
+      clearTimeout(timer);
+      parentSignal.removeEventListener('abort', abortFromParent);
+    },
+  };
+}
 
 export interface SingleFlightHeartbeat {
   tick: () => void;
@@ -119,6 +159,46 @@ export function validateProviderResultMetadata(value: unknown): Record<string, u
     throw new Error('Provider result metadata exceeds the durable size limit.');
   }
   return safe;
+}
+
+/**
+ * Stop waiting when execution authority is revoked, even if an adapter ignores
+ * AbortSignal. The underlying provider promise is still observed so a late
+ * rejection cannot become unhandled. A late receipt is deliberately ignored:
+ * after cancellation the caller must quarantine the outcome for reconciliation.
+ */
+export async function awaitProviderResultOrAbort<T>(
+  operation: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error('Provider operation was aborted.');
+  }
+
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (complete: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      complete();
+    };
+    const onAbort = () => finish(() => reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new Error('Provider operation was aborted.'),
+    ));
+
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(operation).then(
+      value => finish(() => resolve(value)),
+      error => finish(() => reject(error)),
+    );
+    // Close the race between the initial check and listener registration.
+    if (signal.aborted) onAbort();
+  });
 }
 
 function safeFailureCode(error: unknown): string {
@@ -192,8 +272,8 @@ async function cancelClaimedBeforeStart(
   failureCode: string,
 ): Promise<boolean> {
   // beginTaskExecution rolls back approval consumption when its stop/epoch
-  // guard rejects. Release the exact reservation so the owner can approve anew.
-  await releaseSharedApprovalReservation(claim.approvalId,claim.ownerUid,claim.approvalReservationId);
+  // guard rejects. Release only after the exact claim is cancelled, in this
+  // same transaction, so an active claim can never lose its reservation.
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -212,6 +292,12 @@ async function cancelClaimedBeforeStart(
     if (changed.rowCount !== 1) {
       await client.query('ROLLBACK');
       return false;
+    }
+    const released = await releaseSharedApprovalReservationInTransaction(
+      client,claim.approvalId,claim.ownerUid,claim.approvalReservationId,
+    );
+    if (!released) {
+      throw new Error('Pre-start cancellation could not release its exact unconsumed approval reservation.');
     }
     await appendLifecycleEvent(client,claim,workerId,'execution_cancelled',{
       phase:'before_execution_start',failureCode,
@@ -276,6 +362,82 @@ async function persistOutcome(
       ...(outcome.details ?? {}),
       ...(outcome.externalReference ? { externalReference: outcome.externalReference } : {}),
     });
+
+    // Keep the canonical task aligned with the immutable execution outcome.
+    // Success advances only to verifying: completion still requires the
+    // separate acceptance/verification workflow. Uncertain outcomes remain
+    // quarantined as recovery_required and are never treated as failures
+    // eligible for automatic retry.
+    const taskRow = await client.query<{ task_json: Task | string; version: number; status: string }>(
+      `SELECT task_json,version,status
+       FROM jerry_tasks
+       WHERE task_id=$1 AND tenant_id=$2
+       FOR UPDATE`,
+      [claim.taskId,claim.tenantId],
+    );
+    if (taskRow.rowCount !== 1 || taskRow.rows[0].status !== 'executing') {
+      throw new Error('Canonical task is not executing while its execution outcome is being persisted.');
+    }
+    const currentTask = typeof taskRow.rows[0].task_json === 'string'
+      ? JSON.parse(taskRow.rows[0].task_json) as Task
+      : taskRow.rows[0].task_json;
+    if (!currentTask || currentTask.entityType !== 'task' ||
+        currentTask.id !== claim.taskId || currentTask.tenantId !== claim.tenantId ||
+        currentTask.status !== 'executing' ||
+        currentTask.version !== Number(taskRow.rows[0].version)) {
+      throw new Error('Canonical task snapshot is inconsistent with the execution outcome.');
+    }
+    const nextStatus: Task['status'] = outcome.status === 'succeeded'
+      ? 'verifying'
+      : outcome.status === 'failed'
+        ? 'failed'
+        : outcome.status === 'cancelled'
+          ? 'interrupted'
+          : 'recovery_required';
+    const transitionAt = new Date().toISOString();
+    const failure = outcome.status === 'succeeded' ? null : {
+      code: outcome.failureCode ?? outcome.status,
+      message: outcome.status === 'reconciliation_required'
+        ? 'External outcome is uncertain; owner review and reconciliation are required.'
+        : outcome.status === 'cancelled'
+          ? 'Execution was cancelled before a confirmed successful outcome.'
+          : 'The provider confirmed that the requested action was not accepted.',
+      retryable: false,
+      occurredAt: transitionAt,
+    };
+    const nextTask: Task = {
+      ...currentTask,
+      status: nextStatus,
+      version: currentTask.version + 1,
+      updatedAt: transitionAt as Task['updatedAt'],
+      failure,
+      ...(outcome.status === 'succeeded'
+        ? { resultSummary: 'Provider returned a stable receipt; independent verification is required.' }
+        : {}),
+    };
+    const taskUpdated = await client.query(
+      `UPDATE jerry_tasks
+       SET status=$3,version=$4,task_json=$5::jsonb,updated_at=$6
+       WHERE task_id=$1 AND tenant_id=$2 AND version=$7 AND status='executing'`,
+      [claim.taskId,claim.tenantId,nextStatus,nextTask.version,JSON.stringify(nextTask),
+       transitionAt,currentTask.version],
+    );
+    if (taskUpdated.rowCount !== 1) {
+      throw new Error('Canonical task changed while persisting execution outcome; transaction rolled back.');
+    }
+    await client.query(
+      `INSERT INTO jerry_task_transition_audit
+       (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+       VALUES($1,$2,$3,$4,'task.execution_outcome','executing',$5,$6,$7)`,
+      [claim.tenantId,claim.taskId,nextTask.version,workerId,nextStatus,transitionAt,
+       outcome.status === 'succeeded'
+         ? 'Provider receipt recorded; task awaits independent verification'
+         : outcome.status === 'reconciliation_required'
+           ? 'Provider outcome is uncertain; task moved to owner recovery review'
+           : outcome.status === 'cancelled'
+             ? 'Execution cancelled without a confirmed successful outcome'
+             : 'Provider confirmed non-acceptance'],
+    );
     await client.query('COMMIT');
     return true;
   } catch (error) {
@@ -299,6 +461,10 @@ export async function runClaimedTaskExecution(
   const leaseDurationMs = input.leaseDurationMs ?? 30_000;
   if (!Number.isInteger(leaseDurationMs) || leaseDurationMs < 1_000 || leaseDurationMs > 300_000) {
     throw new Error('Task execution lease must be between 1 and 300 seconds.');
+  }
+  const providerTimeoutMs = input.providerTimeoutMs ?? 60_000;
+  if (!Number.isInteger(providerTimeoutMs) || providerTimeoutMs < 1_000 || providerTimeoutMs > 300_000) {
+    throw new Error('Provider execution timeout must be between 1 and 300 seconds.');
   }
   const parent = new AbortController();
   let guard: ExecutionCancellationGuard | undefined;
@@ -333,9 +499,27 @@ export async function runClaimedTaskExecution(
   };
 
   try {
-    const started = await beginTaskExecution(pool,claim,{
-      workerId,leaseToken:claim.leaseToken,fencingToken:claim.fencingToken,
-    });
+    let started: boolean;
+    try {
+      started = await beginTaskExecution(pool,claim,{
+        workerId,leaseToken:claim.leaseToken,fencingToken:claim.fencingToken,
+      });
+    } catch (error) {
+      // Snapshot validation can fail before beginTaskExecution opens its
+      // transaction (for example, owner revocation or superseded scope).
+      // Cancel the still-claimed execution and release its exact reservation
+      // rather than leaving a live claim stranded until lease expiry.
+      const cancelled = await cancelClaimedBeforeStart(
+        pool,claim,workerId,safeFailureCode(error),
+      ).catch(() => false);
+      if (cancelled) {
+        return {
+          status:'cancelled',
+          reason:error instanceof Error ? error.message : 'Owner authorization is no longer valid.',
+        };
+      }
+      throw error;
+    }
     if (!started) {
       await cancelClaimedBeforeStart(pool,claim,workerId,'execution_start_guard_rejected')
         .catch(() => false);
@@ -375,10 +559,20 @@ export async function runClaimedTaskExecution(
     }
 
     providerInvoked = true;
-    const receipt = await provider.execute({
-      executionId:claim.executionId,idempotencyKey:claim.idempotencyKey,
-      action:claim.action,payload:claim.payload,signal:guard.signal,
-    });
+    const deadline = createProviderExecutionDeadline(guard.signal,providerTimeoutMs);
+    let receipt: TaskExecutionProviderReceipt;
+    try {
+      const providerOperation = provider.execute({
+        executionId:claim.executionId,idempotencyKey:claim.idempotencyKey,
+        action:claim.action,payload:claim.payload,signal:deadline.signal,
+      });
+      // Do not let a non-cooperative adapter pin the worker forever. This only
+      // stops Jerry waiting; it cannot prove the remote operation was cancelled.
+      // The catch path therefore records reconciliation_required after dispatch.
+      receipt = await awaitProviderResultOrAbort(providerOperation,deadline.signal);
+    } finally {
+      deadline.close();
+    }
     if (!receipt || typeof receipt.externalReference !== 'string' ||
         !receipt.externalReference.trim() || receipt.externalReference.length > 512) {
       throw new Error('Provider returned no valid stable external reference.');
