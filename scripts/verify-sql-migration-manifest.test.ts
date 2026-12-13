@@ -96,7 +96,7 @@ test('requires exact approved grandfathered duplicate groups', async () => {
   const f = await fixture(files, { duplicateAllowlist: allowlist });
   try {
     const report = await validateMigrationManifest({ rootDir: f.root });
-    assert.equal(report.status, 'PASS');
+    assert.equal(report.status, 'WARN');
     assert.equal(report.findings.filter((item) => item.code === 'GRANDFATHERED_DUPLICATE_PREFIX').length, 2);
   } finally { await cleanup(f.root); }
 });
