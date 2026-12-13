@@ -1,3 +1,5 @@
+import type { ExecutionGoal } from './goalExecutionControlPlane.ts';
+
 export type WorkspaceTab =
   | 'overview'
   | 'brain'
@@ -192,6 +194,8 @@ export interface ApprovalRequest {
   subjectId: string;
   title: string;
   reason: string;
+  /** SHA-256 of the exact task fields reviewed by the owner; required for task approvals. */
+  scopeHash?: string;
   requestedAt: string;
   decision: 'pending' | 'approved' | 'rejected';
   decidedAt?: string;
@@ -475,6 +479,14 @@ export interface DailyMoneyDiscovery {
   estimatedHoursSavedPerWeek: number;
   estimatedDailyProfitUsd: number;
   startupCapitalUsd: number;
+  sourceEvidence?: {
+    sourceCount: number;
+    independentPublisherDomains: string[];
+    newestPublishedAt: string | null;
+    oldestPublishedAt: string | null;
+    status: 'no_sources' | 'single_publisher' | 'multi_publisher_unverified';
+    warning: string;
+  };
   status: 'discovered' | 'adopted_into_daily_routine' | 'archived';
   lastExecutedDate?: string;
   executionCount?: number;
@@ -607,6 +619,8 @@ export interface JerryState {
   ventures: BusinessVenture[];
   salesReports: SalesPerformanceEntry[];
   goals: Goal[];
+  /** Owner-visible proposed execution plans; drafts carry no execution authority. */
+  executionGoals?: ExecutionGoal[];
   tasks: AutonomousTask[];
   proactiveDiscussions: ProactiveDiscussion[];
   opportunities: BusinessOpportunity[];
