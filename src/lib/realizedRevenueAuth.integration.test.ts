@@ -45,9 +45,12 @@ async function requestThroughAuth(
     readerCalls += 1;
     return readForOwner(uid);
   });
+  const invokeHandler = handler as unknown as (
+    request: Request, response: Response, next: NextFunction,
+  ) => Promise<void>;
   let downstream: Promise<void> | undefined;
   await auth(request as never, response, (() => {
-    downstream = handler(request, response, (() => undefined) as NextFunction);
+    downstream = invokeHandler(request, response, (() => undefined) as NextFunction);
   }) as NextFunction);
   await downstream;
   return { state, readerCalls };

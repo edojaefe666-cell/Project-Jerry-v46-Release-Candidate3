@@ -83,7 +83,7 @@ test('legacy client workspace merge cannot forge realized profit, sales or ventu
     salesReports: [],
     incomeStreams: [],
     dailyDiscoveries: [],
-  };
+  } as unknown as JerryState;
   const incoming = {
     ...state([]),
     transactions: [{

@@ -39,7 +39,7 @@ test('does not issue a request when the identity token is missing', async () => 
 test('keeps an unavailable response as an error rather than converting it to zero', async () => {
   await assert.rejects(() => loadVerifiedRealizedRevenue(async () => ({
     ok: false,
-    json: async () => ({ source: 'verified-ledger-and-journal', ...payload }),
+    json: async () => payload,
   }), 'fresh-id-token'));
 });
 

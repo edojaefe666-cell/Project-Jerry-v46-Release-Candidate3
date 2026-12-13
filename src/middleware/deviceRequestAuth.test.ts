@@ -68,7 +68,9 @@ function setup(options: {
 
 function middlewareFor(
   publicKey: { kty: 'EC'; crv: 'P-256'; x: string; y: string },
-  consume: () => Promise<'consumed' | 'inactive_device' | 'replayed'> = async () => 'consumed',
+  consume: (
+    uid: string, email: string, deviceId: string, nonce: string, expiresAt: Date,
+  ) => Promise<'consumed' | 'inactive_device' | 'replayed'> = async () => 'consumed',
   active: boolean = true,
 ) {
   return createDeviceRequestProofMiddleware({
