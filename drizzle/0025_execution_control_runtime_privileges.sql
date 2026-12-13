@@ -8,6 +8,7 @@ DO $$
 DECLARE
   runtime_role record;
   owner_role record;
+  runtime_member record;
   migration_is_superuser boolean;
 BEGIN
   SELECT rolsuper INTO migration_is_superuser
@@ -119,9 +120,53 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'jerry_execution_control_owner must not inherit privileges from other roles.';
   END IF;
+  IF NOT migration_is_superuser AND EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_auth_members
+     WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_owner')
+       AND member <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
+  ) THEN
+    RAISE EXCEPTION 'Only the migration principal may be a member of jerry_execution_control_owner.';
+  END IF;
   IF NOT pg_catalog.pg_has_role(current_user, 'jerry_execution_control_owner', 'MEMBER')
      AND NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION 'Migration principal must be a member of jerry_execution_control_owner to transfer function ownership.';
+  END IF;
+  IF NOT migration_is_superuser AND EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_class c
+     WHERE c.relname IN ('jerry_execution_control', 'jerry_execution_control_audit', 'jerry_emergency_stop_requests')
+       AND c.relnamespace = 'public'::regnamespace
+       AND c.relowner <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
+  ) THEN
+    RAISE EXCEPTION 'Migration principal must own the protected execution-control tables to enforce runtime revocations safely.';
+  END IF;
+
+  IF NOT migration_is_superuser THEN
+    FOR runtime_member IN
+      SELECT app_role.rolname, app_role.oid
+        FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles app_role ON app_role.oid = m.member
+       WHERE m.roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+    LOOP
+      IF EXISTS (
+        SELECT 1
+          FROM pg_catalog.pg_class c
+         WHERE c.relname IN ('jerry_execution_control', 'jerry_execution_control_audit', 'jerry_emergency_stop_requests')
+           AND c.relnamespace = 'public'::regnamespace
+           AND c.relowner = runtime_member.oid
+      ) OR EXISTS (
+        SELECT 1 FROM pg_catalog.pg_database WHERE datdba = runtime_member.oid
+      ) OR (SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname = 'public') = runtime_member.oid
+        OR pg_catalog.has_schema_privilege(runtime_member.rolname, 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'Runtime login role % must not own protected objects or have public-schema CREATE.', runtime_member.rolname;
+      END IF;
+
+      EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.jerry_execution_control FROM %I', runtime_member.rolname);
+      EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.jerry_execution_control_audit FROM %I', runtime_member.rolname);
+      EXECUTE format('REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq FROM %I', runtime_member.rolname);
+      EXECUTE format('REVOKE ALL ON FUNCTION public.audit_jerry_execution_control_transition() FROM %I', runtime_member.rolname);
+    END LOOP;
   END IF;
 END;
 $$;
