@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
-import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
+import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation, signNativeOwnerFirstDeviceRecoveryChallenge, type OwnerFirstDeviceRecoveryChallenge } from '../lib/nativeDeviceSigning';
 import { useAuth } from '../lib/AuthContext';
 import { getOrCreateJerryDeviceId, getOrCreatePersistentExchangeKeyPair } from '../lib/deviceIdentity';
 
@@ -39,6 +39,7 @@ export function DeviceManagement() {
   const [deviceName, setDeviceName] = useState('Jerry Android phone');
   const [sessionCheck, setSessionCheck] = useState<string | null>(null);
   const [signedBodyCheck, setSignedBodyCheck] = useState<string | null>(null);
+  const [recoveryCode, setRecoveryCode] = useState('');
   const { user } = useAuth();
 
   const currentDeviceId = useMemo(() => {
@@ -92,6 +93,64 @@ export function DeviceManagement() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Device registration failed.');
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const recoverFirstDevice = async () => {
+    if (!user?.uid || !currentDeviceId || !nativeAvailable || devices.length !== 0) {
+      setError('First-device recovery is available only for the authenticated owner on an Android device when no device registrations exist.');
+      return;
+    }
+    const code = recoveryCode.trim();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      setError('Enter the complete 43-character offline recovery code.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const [exchange, signingPublicKey] = await Promise.all([
+        getOrCreatePersistentExchangeKeyPair(currentDeviceId),
+        getNativeDeviceSigningPublicKey(),
+      ]);
+      const { challenge } = await apiJson<{ challenge: OwnerFirstDeviceRecoveryChallenge }>(
+        '/api/security/owner-first-device-recovery/challenge',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            recoveryCode: code,
+            requestId: crypto.randomUUID(),
+            device: {
+              deviceId: currentDeviceId,
+              deviceName: deviceName.trim() || 'Jerry Android phone',
+              platform: 'android',
+              exchangePublicKey: exchange.publicKey,
+              signingPublicKey,
+            },
+          }),
+        },
+      );
+      const proof = await signNativeOwnerFirstDeviceRecoveryChallenge(challenge);
+      const result = await apiJson<{
+        recovered: boolean;
+        registration: { id: string; deviceId: string; status: string };
+        emergencyStop: string;
+      }>('/api/security/owner-first-device-recovery/complete', {
+        method: 'POST',
+        body: JSON.stringify({ challengeId: proof.challengeId, signature: proof.signature }),
+      });
+      if (result.recovered !== true || result.registration?.deviceId !== currentDeviceId ||
+          result.registration.status !== 'active' || result.emergencyStop !== 'engaged') {
+        throw new Error('Jerry did not confirm the expected first-device recovery state.');
+      }
+      setMessage('First device recovered and activated. Emergency STOP remains engaged; tasks, payments and autonomous execution remain disabled.');
+      await loadDevices();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Owner first-device recovery failed.');
+    } finally {
+      setRecoveryCode('');
       setBusy(false);
     }
   };
@@ -226,7 +285,33 @@ export function DeviceManagement() {
           <button type="button" onClick={() => void verifySignedBodyRequest()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-sky-500/40 px-4 py-2 text-xs font-semibold text-sky-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify signed request body'}</button>
           {signedBodyCheck && <p role="status" className="text-xs text-sky-300">{signedBodyCheck}</p>}
         </div>}
-        {!currentRecord && currentDeviceId && <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+        {!loading && !currentRecord && currentDeviceId && devices.length === 0 && (
+          <div className="mt-4 space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
+            <div>
+              <h3 className="text-xs font-semibold text-amber-100">Recover the first trusted device</h3>
+              <p className="mt-1 text-xs text-slate-400">Use only the one-time recovery code you previously generated and stored offline. The code is sent over the authenticated HTTPS connection for verification and is not saved in this screen.</p>
+            </div>
+            <input
+              type="password"
+              value={recoveryCode}
+              onChange={(event) => setRecoveryCode(event.target.value)}
+              maxLength={43}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="One-time owner recovery code"
+              placeholder="43-character offline recovery code"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-100"
+            />
+            <button type="button" onClick={() => void recoverFirstDevice()} disabled={busy || !nativeAvailable || !user || recoveryCode.length !== 43} className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40">
+              {busy ? 'Recovering… confirm on this phone' : 'Recover and enroll this first device'}
+            </button>
+            <p className="text-[11px] text-slate-500">Android will ask you to confirm enrollment. Emergency STOP is not released by this recovery process.</p>
+          </div>
+        )}
+        {!loading && !currentRecord && currentDeviceId && devices.length > 0 && !devices.some((device) => device.status === 'active') && (
+          <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">No active trusted device is available to approve a new enrollment, and existing device records prevent first-device recovery. Do not create another pending registration; owner review is required.</p>
+        )}
+        {!currentRecord && currentDeviceId && devices.some((device) => device.status === 'active') && <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
           <input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={80} aria-label="Device name" placeholder="Device name" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100" />
           <button type="button" onClick={() => void registerThisDevice()} disabled={busy || !nativeAvailable} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Working…' : 'Enroll this phone'}</button>
         </div>}

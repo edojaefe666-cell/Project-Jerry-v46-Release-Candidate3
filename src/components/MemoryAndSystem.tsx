@@ -7,6 +7,7 @@ import { ARCHITECTURE_MODULES, DEVELOPMENT_ROADMAP } from '../lib/seedData';
 import type { JerryMemoryArea, MemoryEntry, OwnerProfile, PhoneIntegrationItem } from '../lib/types';
 import { OwnerAvatar } from './OwnerAvatar';
 import { PrivateFileVault } from './PrivateFileVault';
+import { DeviceManagement } from './DeviceManagement';
 
 interface MemoryAndSystemProps {
   owner: OwnerProfile;
@@ -185,6 +186,13 @@ export function MemoryAndSystem({
 
   return (
     <div className="space-y-6">
+      <section className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900">Trusted devices &amp; owner recovery</h2>
+          <p className="mt-1 text-xs text-slate-500">Manage enrolled devices and use the one-time offline recovery path if this account has no registered devices.</p>
+        </div>
+        <DeviceManagement />
+      </section>
       <PrivateFileVault />
       {/* Persistent Memory & Continuous Learning */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
