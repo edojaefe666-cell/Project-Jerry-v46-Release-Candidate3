@@ -1,0 +1,93 @@
+# P0 Decision Package Reconciliation — Non-Binding Working Draft
+
+**Status: NON-BINDING WORKING PAPER — NOT AN OWNER DECISION — NOT SIGNED — NOT SUBMITTED — NOT ACCEPTED**
+
+Repository: `edojaefe666-cell/Project-Jerry-v46-Release-Candidate3`  
+Branch: `work/wp-01-owner-isolation-stage-2ae`  
+Purpose: Reconcile discussion-level owner confirmations against the controlling Stage 32B template and Stage 32A handoff without converting chat acknowledgements into formal decisions.
+
+## 1. Authority and limitations
+
+This working paper is assistant-prepared for traceability only. It is not the owner-authored P0 decision package required by Stage 32B. It does not appoint an owner, delegate, risk owner, operator, custodian or reviewer; verify identity or authority; accept risk; approve policy; freeze a schema; close B-01; satisfy P0; or authorize testing, implementation, production access or any other restricted activity.
+
+The Stage 32B template remains controlling for the package's required fields. Every substantive owner decision must be supplied by the competent owner, supported by authoritative evidence and independently verified through the authorized process. Missing, ambiguous, contradictory or unverifiable fields remain NOT ESTABLISHED.
+
+## 2. Reconciliation of conversation inputs
+
+The user has confirmed the following in conversation:
+- P0-01: declared that they are the accountable natural-person owner of Project Jerry v46 and that no P0 decision-making authority is being delegated at this stage.
+- P0-02 through P0-12: confirmed proposed wording/frameworks presented in the conversation.
+
+These confirmations are recorded only as conversation inputs. They are not formal owner-authored decisions, verified authority evidence, signatures, trusted timestamps, risk acceptances or activity authorizations.
+
+### Field-by-field status
+
+| Field | Discussion input | Formal status / evidence still required |
+|---|---|---|
+| P0-01 — Decision-maker and authority | User declaration of accountable ownership; no delegation at this stage. | NOT ESTABLISHED pending identity, appointment/role authority, issuer authority and independent verification. |
+| P0-02 — Business purpose | Proposed purpose: Project Jerry v46 supports authorized planning, research, software engineering, project management, information analysis and controlled task execution; Inspector purpose is separately governed assurance over specifically approved migration-ledger/database-schema evidence without modifying inspected environments. | Conversation confirmation only. Owner-authored purpose/rationale and mandate/source evidence required. |
+| P0-03 — Environment class | Proposed Inspector scope limited to non-production environments; production excluded absent separate valid authorization. | Conversation confirmation only. Exact environment classes and authoritative environment-owner/inventory evidence required. |
+| P0-04 — System boundary | Proposed boundary limited to specifically identified, owner-approved migration-ledger and database-schema evidence in authorized non-production environments; unidentified systems/dependencies excluded. | Conversation confirmation only. Controlled system inventory, data-domain, interface, dependency and trust-boundary evidence required. |
+| P0-05 — Permitted scope/activities | Proposed documentary review and, only after separate authorization, read-only examination of specifically identified migration-ledger/schema evidence; outputs may include findings, evidence references, discrepancies, traceability and reports. | Conversation confirmation only. Exact categories, data classes, limits, outputs and activity authorization remain to be supplied/verified. |
+| P0-06 — Exclusions | Proposed exclusions include unauthorized production access, migrations, writes, repairs, schema/privilege/configuration changes, credential collection, scope expansion, unapproved testing, security-control bypass and self-approval. | Conversation confirmation only. Owner-authored negative-scope register and reconciliation to governing policy required. |
+| P0-07 — Risk ownership | Proposed framework requires named authorized risk owners, documented risk assessment, separate acceptance authority and independent review. No individual appointed. | Framework confirmation only. Actual appointments, decision rights, competence/conflict checks and authority evidence NOT ESTABLISHED. |
+| P0-08 — Target selection | Proposed exact-target selection requires explicit identification, owner approval, documented rationale, scope verification and traceability; no inferred targets. | Conversation confirmation only. Owner-approved selection policy and separate exact-target authorization required. |
+| P0-09 — Residual risk | Proposed documented risk assessment, controls, exposure, authorized acceptance, rationale, conditions, review/expiry/revocation and escalation; no thresholds invented. | Framework confirmation only. Approved risk method, appetite/thresholds if any, risk authority and any specific acceptance remain NOT ESTABLISHED. |
+| P0-10 — Constraints | Proposed prohibitions include production access absent separate authorization, writes, credential exposure, control bypass, unapproved tests/builds/deployments/migrations, scope expansion, evidence alteration and false PASS claims. | Conversation confirmation only. Owner-authored constraints and policy reconciliation required. |
+| P0-11 — Decision lifecycle | Proposed unique ID/version, rationale, authority, conditions, effective time, expiry/review, revocation/suspension, supersession and audit history. | Conversation confirmation only. Exact decision metadata, lifecycle policy and immutable history not supplied. |
+| P0-12 — Integrity and signer verification | Proposed exact package version, digest, approved digest/signature method, verified signer/delegation, trusted time, protected record and signature-to-artifact binding. | Conversation confirmation only. Competent authority must decide cryptographic/trust/time/custody policy; actual signature and verification evidence absent. |
+
+## 3. Required owner-authored package inputs
+
+The competent owner must complete the Stage 32B template with:
+1. A unique decision ID, revision, explicit outcome, status and exact decision date/time/timezone.
+2. Owner identity and authoritative role/appointment evidence; decision-specific delegation only if applicable.
+3. Substantive P0-01 through P0-12 decisions, each with rationale, supporting evidence IDs, assumptions, dependencies, conditions and exclusions.
+4. Exact environment/system/data/interface/dependency boundary and negative-scope schedule.
+5. Risk/dependency register with actual accountable owners, approved rating method and acceptance authority.
+6. Effective period, expiry or reasoned no-expiry position, review triggers, suspension, revocation and supersession.
+7. Approved package-integrity, signature, trusted-time and protected-custody evidence selected by competent authorities.
+8. Explicit matters not decided and all unresolved fields marked UNRESOLVED / NOT ESTABLISHED.
+
+No default values, policy choices, algorithms, keys, trust roots, trusted-time providers, risk thresholds, custodians or reviewer appointments are supplied by this paper.
+
+## 4. Separate policy and governance dependencies
+
+Stage 33AF records D-33AB-01 through D-33AB-14 as UNDECIDED. These decisions must be resolved by their competent authority roles, with required independent review. In particular, the assistant must not select schema dialect/constraints, encoding/canonicalization, digest/signature profile, key custody, trusted-time source, vocabulary, protected evidence storage or freeze authority.
+
+The Stage 32N controlling matrix remains authoritative. B-01 through B-14, RV-01 through RV-22, canonical U-* evidence, A-U-* permissions and applicable P-gates remain subject to their recorded states and dependencies.
+
+## 5. Prohibited conclusions
+
+This working paper must not be cited as evidence that:
+- P0 is satisfied or B-01 is closed;
+- any owner identity or authority has been independently verified;
+- any risk has been accepted;
+- any D-33AB policy has been selected or approved;
+- a reviewer has been appointed;
+- evidence has been acquired or accepted;
+- disposable testing, implementation or production inspection is authorized;
+- 30N has changed from FAIL / NO-GO.
+
+## 6. Current disposition and permitted next steps
+
+**Disposition: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; 30N FAIL / NO-GO.**
+
+Permitted next steps under the recorded Stage 33AF boundary are documentary reconciliation, read-only repository inspection, traceability updates and clearly non-binding proposals. Do not perform code/parser/fixture execution, project tests, scripts, builds, queries, database/service/runtime activity, credential access, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment unless and until the controlling governance gates separately authorize the exact activity.
+
+Preserve `NODE_ENV=test` and the disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`. Do not weaken, bypass or repurpose either guard.
+
+## 7. Acceptance checklist
+
+- [ ] Competent owner-authored P0-01 through P0-12 package completed.
+- [ ] Identity and decision authority independently verified.
+- [ ] Supporting authority and factual evidence bound to every applicable field.
+- [ ] D-33AB-01 through D-33AB-14 resolved by competent authorities.
+- [ ] Exact package version finalized and integrity/signature/trusted-time verified.
+- [ ] Protected evidence custody established.
+- [ ] Qualified independent reviewer appointed through authorized process.
+- [ ] Applicable Stage 32N reviews completed and findings dispositioned.
+- [ ] Separate test, implementation and production authorizations obtained if ever required.
+- [ ] 30N reconsidered only through the controlling authorized process.
+
+**End of non-binding working draft.**
