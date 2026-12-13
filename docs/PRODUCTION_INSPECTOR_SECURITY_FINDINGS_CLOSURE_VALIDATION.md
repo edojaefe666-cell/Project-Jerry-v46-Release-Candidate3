@@ -161,3 +161,14 @@ Official PostgreSQL 16 references:
 **Stage 29Q documentation result: V-01 and V-02 closed at the cross-document wording/design level.** This does not close the need for actual PKI/client-stack validation, PostgreSQL version/query validation, owner/DBA sign-off, independent human security review, implementation tests or production authorization.
 
 No source code or tests were changed or executed. No CI job was run. No credentials were requested. No database was contacted. No production data was accessed. No migration, repair, backup, restore, PITR, merge or deployment occurred.
+
+
+### Additional controlled-document synchronization
+
+Stage 29Q also synchronized the active readiness and architecture controls and superseded the earlier threat-model preference for replicas:
+
+- `docs/PRODUCTION_MIGRATION_EVIDENCE_READINESS.md`: primary-only source verification and no standby downgrade.
+- `docs/PRODUCTION_INSPECTOR_ARCHITECTURE_ISOLATION_CONTRACT.md`: T-09 renamed to primary-only source-role policy.
+- `docs/PRODUCTION_READ_ONLY_INSPECTOR_THREAT_MODEL_REVIEW.md`: Stage 29Q addendum explicitly supersedes the earlier replica preference for the initial profile.
+
+The historical design-consistency and earlier review findings remain historical records; they are not silently rewritten. Their current disposition is governed by the Stage 29Q normative design and superseding addenda.
