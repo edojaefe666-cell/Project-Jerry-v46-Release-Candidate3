@@ -99,3 +99,20 @@ The revalidation is a static documentation coverage check. It does not replace f
 Recommended next stage: **32R — P0 Corrected Template Crosswalk Semantic Dependency and Status Reconciliation Audit**, documentation-only. Independently compare the newly added mappings to the canonical source registers, resolve any incorrect or overbroad dependency links, and confirm every status and separation boundary without populating records or executing activity.
 
 **STAGE 2AZ.3.32Q COMPLETE — CROSS-REGISTER COVERAGE CORRECTIONS ADDED AND IDENTIFIER-LEVEL REVALIDATION PERFORMED. 22/22 RV IDS, 14/14 BLOCKERS, 9/9 APPROVALS, 18/18 EVIDENCE IDS AND 11/11 ROADMAP GATES EXPLICITLY MAPPED; T-01–T-10 SUPPLEMENTAL BLANK FIELDS PROVIDED. ALL RECORDS REMAIN BLANK; NO GOVERNANCE STATUS OR AUTHORITY CHANGED. P0 NOT SATISFIED; ALL 18 EVIDENCE ITEMS OPEN; B-01–B-14 OUTSTANDING; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO REMAINS ACTIVE.**
+
+
+## 8. Post-commit re-fetch verification record
+
+The updated Stage 32O template/addendum was re-fetched at its update commit. The separate Stage 32Q report and implementation traceability entry were also re-fetched at their respective commits. Literal identifier checks on the updated template returned zero missing identifiers:
+- RV set: 22 expected / 22 present.
+- Blocker set: 14 expected / 14 present.
+- Approval set: 9 expected / 9 present.
+- Canonical evidence set: 18 expected / 18 present.
+- Roadmap gate set: 11 expected / 11 present.
+- Template set: 10 expected / 10 present.
+
+The report and traceability files were present at their expected commits. The updated template contains the original T-01 through T-10 material followed by the Stage 32Q addendum. The addendum retains the blank/unexecuted safeguards, the distinct P9/B-14 versus A-U-09 authorization boundary, and the existing `NODE_ENV=test` / disposable-database-name guard instruction.
+
+This verification confirms re-fetched file identity and literal documentation coverage only. It does not establish substantive semantic correctness, evidence validity, authority, readiness, gate passage or execution.
+
+The governing status remains unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO.
