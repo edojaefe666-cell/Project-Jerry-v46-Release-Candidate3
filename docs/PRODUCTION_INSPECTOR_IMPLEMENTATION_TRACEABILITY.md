@@ -656,3 +656,16 @@ Stage 31M adds the documentary protocol at
 - No protected repository or evidence was accessed; no person was contacted or appointed; no test, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31M is a documentary protocol only; it does not constitute an actual handoff, reviewer assignment, owner approval, evidence acceptance, independent human assurance or activity authorization.
 
+
+
+## Stage 2AZ.3.31N — P0 decision-package acceptance criteria and non-acceptance decision matrix
+
+Stage 31N adds the documentary matrix at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_ACCEPTANCE_CRITERIA_AND_NON_ACCEPTANCE_DECISION_MATRIX_31N.md`.
+
+- Scope: separate administrative receipt, review states, reviewer recommendation and owner acceptance; objective criteria for P0-01 through P0-12; cross-field/source hard stops; ACCEPTABLE FOR OWNER DECISION, RETURN FOR CORRECTION, REJECT, BLOCKED and ACCEPTED BY AUTHORIZED OWNER dispositions; decision-record schema and re-review rules.
+- Acceptance boundary: reviewer recommendation is not owner acceptance. Only the accountable owner or validly authorized delegate may issue the explicit, signed, digest-bound P0 decision after required verification.
+- Current disposition: no owner decision package has been submitted or accepted; P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No reviewer was appointed and no real-world identity, authority, signature or source verification was performed. No tests, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31N is a documentary decision standard only; it does not constitute owner approval, evidence acceptance, independent human assurance, gate closure or activity authorization.
