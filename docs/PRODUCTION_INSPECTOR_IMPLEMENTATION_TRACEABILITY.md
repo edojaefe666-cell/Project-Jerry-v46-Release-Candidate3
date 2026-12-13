@@ -915,3 +915,15 @@ Stage 32G adds `docs/PRODUCTION_INSPECTOR_P0_STATE_TRANSITION_EVIDENCE_AND_AUDIT
 - Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
 - No owner/custodian/reviewer contact or appointment, evidence acquisition, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, role/grant changes, merge or deployment occurred or was authorized.
 - Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32G is documentation-only and creates no authority.
+
+
+## Stage 2AZ.3.32H — P0 audit-event integrity, replay, correction and chain-of-custody assurance
+
+Added documentary assurance protocol:
+- `docs/PRODUCTION_INSPECTOR_P0_AUDIT_EVENT_INTEGRITY_REPLAY_CORRECTION_AND_CHAIN_OF_CUSTODY_ASSURANCE_PROTOCOL_32H.md`
+
+Scope mapped: independent event-chain reproduction; schema/canonicalization/digest/signature and predecessor-link verification; stream completeness and sequence checks; replay, duplicate, idempotency and fork detection; append-only correction/dispute/supersession; trusted-time validation and failure handling; custody handoff verification; reviewer independence; findings/disposition; stop conditions and adoption prerequisites.
+
+Status: planning/documentation only. No operational event, digest, signature, timestamp, custody handoff, validator, event store, test, evidence acquisition or production activity was created or performed. No authority is conferred.
+
+Gate status unchanged: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain their individual outstanding states; all 18 canonical evidence items OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO. Preserve the existing `NODE_ENV=test` and disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
