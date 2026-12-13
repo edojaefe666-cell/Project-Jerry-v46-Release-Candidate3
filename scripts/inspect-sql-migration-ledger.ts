@@ -149,7 +149,7 @@ async function main(): Promise<void> {
   const migrationUrl = process.env.MIGRATION_DATABASE_URL?.trim();
   if (!migrationUrl) throw new Error('MIGRATION_DATABASE_URL must identify a disposable test database.');
   let databaseName: string;
-  try { databaseName = decodeURIComponent(new URL(migrationUrl).pathname.replace(/^\\//, '')); }
+  try { databaseName = decodeURIComponent(new URL(migrationUrl).pathname.replace(/^\//, '')); }
   catch { throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL.'); }
   if (!/^jerry_(?:test|ci|disposable|bootstrap)(?:_|$)/i.test(databaseName)) {
     throw new Error('Refusing ledger inspection: database name does not identify a disposable test database.');
