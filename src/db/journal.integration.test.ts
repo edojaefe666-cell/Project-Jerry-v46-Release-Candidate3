@@ -60,6 +60,26 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   assert.equal(balances.find((row) => row.accountCode === 'asset:btc:cash')?.netDebitUnits, '250000');
   assert.equal((await getJournalAccountBalances(otherUid)).length, 0);
 
+  // Account identity is historical journal metadata and cannot be rewritten
+  // through direct SQL after the account has been created.
+  const account = await pool.query(
+    `SELECT id FROM journal_accounts
+      WHERE user_id = (SELECT id FROM users WHERE uid = $1)
+        AND account_code = 'asset:btc:cash' AND asset = 'BTC'`,
+    [uid],
+  );
+  assert.equal(account.rowCount, 1);
+  await assert.rejects(
+    pool.query('UPDATE journal_accounts SET account_code = $1 WHERE id = $2',
+      [`asset:btc:cash:tampered:${suffix}`, account.rows[0].id]),
+    /identity is immutable/i,
+  );
+  await assert.rejects(
+    pool.query('UPDATE journal_accounts SET asset = $1 WHERE id = $2',
+      ['ETH', account.rows[0].id]),
+    /identity is immutable/i,
+  );
+
   const reversal = await reversePostedJournalEntry({ uid, originalEntryId: first.id, idempotencyKey: `reverse-${suffix}` });
   assert.equal(reversal.status, 'posted');
   const reversalReplay = await reversePostedJournalEntry({ uid, originalEntryId: first.id, idempotencyKey: `reverse-${suffix}` });
