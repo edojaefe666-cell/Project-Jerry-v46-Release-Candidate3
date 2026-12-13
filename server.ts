@@ -2970,7 +2970,21 @@ async function startServer() {
       }
       const verifiedBlockHeight = Number(verification.blockHeight);
       const verifiedBlockHash = verification.blockHash ?? '';
-      const verifiedReceivingAddress = payment.receivingAddress;
+      const paidReceivingAddresses = [...new Set(
+        (chainTx.vout ?? [])
+          .filter((output) =>
+            Boolean(output.scriptpubkey_address) &&
+            receivingAddresses.includes(output.scriptpubkey_address!) &&
+            Number.isSafeInteger(output.value) &&
+            (output.value ?? 0) > 0,
+          )
+          .map((output) => output.scriptpubkey_address!),
+      )];
+      // Canonical settlement evidence must bind to one exact configured address.
+      // If outputs are split across several configured addresses, reject ambiguity.
+      const verifiedReceivingAddress = paidReceivingAddresses.length === 1
+        ? paidReceivingAddresses[0]
+        : undefined;
       if (!verifiedReceivingAddress || !Number.isSafeInteger(verifiedBlockHeight) || verifiedBlockHeight <= 0 || !verifiedBlockHash) {
         res.status(409).json({ error: 'Bitcoin settlement lacks complete canonical block or receiving-address evidence; it was not recorded.' });
         return;
