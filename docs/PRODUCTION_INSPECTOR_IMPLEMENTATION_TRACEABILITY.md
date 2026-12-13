@@ -765,3 +765,17 @@ Stage 31U adds the documentary protocol at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31U is a documentary protocol only; it does not create an owner decision, validate a real approval, satisfy P0, close a blocker or authorize activity.
+
+
+## Stage 2AZ.3.31V — P0 governance crosswalk, end-to-end traceability and independent final-readiness audit protocol
+
+Stage 31V adds the consolidated documentary protocol at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_GOVERNANCE_CROSSWALK_END_TO_END_TRACEABILITY_AND_INDEPENDENT_FINAL_READINESS_AUDIT_PROTOCOL_31V.md`.
+
+- Scope: Stage 31K–31U control-domain crosswalk; layered governance architecture; bidirectional P0-to-source/evidence/risk/finding/reviewer/decision/gate traceability; cross-standard interface checks; future audit entry conditions; independent A0–A9 review workflow; hard stops and non-acceptance dispositions; audit-report schema; finding/remediation feedback loop; privacy and non-execution controls.
+- Audit boundary: no actual P0 package or evidence was audited. No independent auditor, owner, source authority or custodian was appointed or verified. No actual finding was closed and no P0 readiness certification or owner decision was made.
+- Decision boundary: READY FOR OWNER DECISION is only a future reviewer recommendation; it is not P0 acceptance, owner approval, risk acceptance, gate passage or activity authorization. Mandatory hard stops cannot be offset by aggregate coverage or score.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31V is a documentary crosswalk and future audit protocol only; it does not certify readiness, satisfy P0, close a blocker or authorize activity.
