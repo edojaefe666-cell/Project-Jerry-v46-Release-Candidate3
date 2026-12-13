@@ -17,6 +17,7 @@ import { createSettlementApprovalSnapshot, matchesSettlementApprovalSnapshot, ty
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { requireDeviceRequestProof } from './src/middleware/deviceRequestAuth.ts';
 import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from './src/middleware/approvalDecisionRoute.ts';
+import { createRequireRecentAuth } from './src/middleware/recentAuth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -533,6 +534,7 @@ async function startServer() {
   const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
     deviceProofRequired: requireDeviceProofForApprovalDecisions,
     requireAuth,
+    requireRecentAuth: createRequireRecentAuth(),
     requireExecutionEnabled,
     deviceApprovalRateLimit,
     requireDeviceRequestProof,
