@@ -793,3 +793,16 @@ Stage 31W records the repository-document QC at
 - Gate preservation: B-02–B-14 remain in their existing individual states; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31W is documentary QC only; it does not close blockers, certify readiness, satisfy P0 or authorize activity.
+
+
+## Stage 2AZ.3.31X — P0 governance documentary defect disposition and controlled clarification plan
+
+Stage 31X adds the controlled disposition at
+`docs/PRODUCTION_INSPECTOR_P0_GOVERNANCE_DOCUMENTARY_DEFECT_DISPOSITION_AND_CONTROLLED_CLARIFICATION_PLAN_31X.md`.
+
+- Scope: disposition of QC-31W-01 through QC-31W-03; prospective naming rules for 31M R0–R7 and 31V A0–A9; canonical detailed blocker-status presentation; distinction between repository-documentary QC and independent human assurance; controlled adoption rules for future documents.
+- Disposition: all three observations remain advisory and are dispositioned for prospective clarification. Prior 31K–31W standards are not retroactively rewritten.
+- Boundary: no canonical blocker or finding is closed; no owner decision, risk acceptance, evidence acceptance, independent human assurance or activity authorization is created.
+- Current status: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED; B-02–B-14 remain in their existing individual states; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, scripts, builds, queries, credentials, evidence acquisition, production access, source contact, implementation, CI/database changes, migrations, merge or deployment were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31X is a documentation-only disposition and prospective editorial-control plan; it does not satisfy P0, close a blocker or authorize activity.
