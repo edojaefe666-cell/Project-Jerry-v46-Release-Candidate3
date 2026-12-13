@@ -41,7 +41,7 @@ test('legacy client workspace merge ignores forged task completion and deliverab
     realizedRevenueUsd: 50000,
     lastCheckpoint: 'I completed this',
   }) as JerryState['tasks'][number]]);
-  const merged = mergeClientWorkspaceState(authoritative, incoming);
+  const merged = mergeClientWorkspaceState(authoritative as unknown as JerryState, incoming);
   assert.deepEqual(merged.tasks, authoritative.tasks);
 });
 
