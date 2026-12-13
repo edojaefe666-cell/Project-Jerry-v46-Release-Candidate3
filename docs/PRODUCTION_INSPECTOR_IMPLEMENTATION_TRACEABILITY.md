@@ -891,3 +891,15 @@ Stage 32E adds `docs/PRODUCTION_INSPECTOR_P0_OWNER_PACKAGE_INTAKE_TO_REVIEW_RESP
 - Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
 - No package submission/review, external contact, appointment/delegation/identity verification, evidence collection, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment occurred or was authorized.
 - Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32E is documentation-only and creates no authority.
+
+
+## Stage 2AZ.3.32F — P0 governance workflow gate-transition and decision-state model
+
+Stage 32F adds `docs/PRODUCTION_INSPECTOR_P0_GOVERNANCE_WORKFLOW_GATE_TRANSITION_AND_DECISION_STATE_MODEL_32F.md`.
+
+- Scope: lifecycle state catalogue; permitted transitions and guards; authority, package-integrity, custody, independent-review, decision and expiry guard groups; forbidden transitions; revision/re-entry rules; exception/escalation handling; separate downstream authorization gates; minimum transition event record.
+- Outcome: state machine and control requirements documented only. No actual package was created, signed, submitted, received, quarantined, digest-verified, referred, reviewed, decided, accepted, expired, withdrawn or superseded. No transition was executed.
+- Explicitly prohibited: receipt/checksum/review/governance events cannot imply P0 satisfaction, B-01 closure, 30N PASS/GO, implementation, disposable testing or production inspection authorization.
+- Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
+- No external contact, role appointment/delegation/identity verification, evidence acquisition, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, role/grant changes, merge or deployment occurred or was authorized.
+- Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32F is documentation-only and creates no authority.
