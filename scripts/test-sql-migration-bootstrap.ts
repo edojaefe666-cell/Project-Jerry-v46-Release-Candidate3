@@ -14,6 +14,10 @@ const pgUser = requiredEnv('PGUSER');
 const pgPassword = requiredEnv('PGPASSWORD');
 requiredEnv('PGDATABASE');
 const port = Number(process.env.PGPORT || 5432);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error('PGPORT must be an integer between 1 and 65535.');
+}
+const migrationTimeoutMs = 120_000;
 const admin = new Pool({
   host: pgHost,
   port,
@@ -45,18 +49,40 @@ function migrationUrl(database: string) {
 }
 
 function runMigrations(database: string) {
+  // Pass only the variables required by the migration subprocess. In particular,
+  // do not leak unrelated credentials or a production DATABASE_URL.
+  const childEnv: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: process.env.TMPDIR,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+    SystemRoot: process.env.SystemRoot,
+    NODE_ENV: 'test',
+    JERRY_TEST_DATABASE_SSL: 'disable',
+    MIGRATION_DATABASE_URL: migrationUrl(database),
+  };
   const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
     cwd: process.cwd(),
     encoding: 'utf8',
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      JERRY_TEST_DATABASE_SSL: 'disable',
-      MIGRATION_DATABASE_URL: migrationUrl(database),
-    },
+    env: childEnv,
+    timeout: migrationTimeoutMs,
+    killSignal: 'SIGKILL',
+    maxBuffer: 10 * 1024 * 1024,
   });
+  if (result.error) {
+    const timeout = result.error.code === 'ETIMEDOUT' ? ` after ${migrationTimeoutMs}ms` : '';
+    const reason = `${result.error.message}${timeout}`;
+    throw new Error(
+      `Migration runner could not complete for ${database} (${reason}).\n${result.stdout || ''}\n${result.stderr || ''}`,
+      { cause: result.error },
+    );
+  }
   if (result.status !== 0) {
-    throw new Error(`Migration runner failed for ${database}.\n${result.stdout}\n${result.stderr}`);
+    const timeout = result.signal === 'SIGKILL' ? ` (timeout after ${migrationTimeoutMs}ms)` : '';
+    throw new Error(
+      `Migration runner failed for ${database}${timeout}; exit=${result.status}, signal=${result.signal || 'none'}.\n${result.stdout || ''}\n${result.stderr || ''}`,
+    );
   }
   return result.stdout;
 }
@@ -137,6 +163,8 @@ async function verifyDatabase(database: string) {
   }
 }
 
+let primaryError: unknown;
+let failed = false;
 try {
   for (const database of databases) {
     await admin.query(`CREATE DATABASE "${database}"`);
@@ -171,9 +199,32 @@ try {
   process.stdout.write(
     `PASS: fresh and pre-existing foundation databases; ${migrationFiles.length} migrations; repeat runs are idempotent.\n`,
   );
+} catch (error) {
+  failed = true;
+  primaryError = error;
 } finally {
+  const cleanupErrors: unknown[] = [];
   for (const database of databases) {
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    try {
+      await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
   }
-  await admin.end();
+  try {
+    await admin.end();
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+
+  // Never replace the migration/test failure with a secondary cleanup failure.
+  if (failed) {
+    if (cleanupErrors.length) {
+      process.stderr.write(`Cleanup also reported ${cleanupErrors.length} error(s).\n`);
+    }
+  } else if (cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, 'PostgreSQL bootstrap test cleanup failed.');
+  }
 }
+
+if (failed) throw primaryError;
