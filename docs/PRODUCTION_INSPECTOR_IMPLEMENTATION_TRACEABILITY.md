@@ -256,3 +256,12 @@ The documentation-only source inventory is recorded in `docs/PRODUCTION_INSPECTO
 It maps each F01/F02/F03 evidence family to its expected source/producer, required authority/reviewer, safe preparation route, and dependency. It distinguishes repository planning documents and previously recorded disposable-only CI/test work from actual PKI, runtime, catalog, privilege and production evidence. It also records the nine F03 privilege dimensions, acquisition order, stop conditions and separate authorization gates.
 
 Disposition: **SOURCE INVENTORY RECORDED — NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30B — Evidence manifest and chain-of-custody template
+
+The blank manifest, custody-event and artifact-acceptance templates are recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_MANIFEST_AND_CHAIN_OF_CUSTODY_TEMPLATE_30B.md`.
+
+The template defines stable evidence IDs, finding/requirement mapping, artifact version and SHA-256 digest, producer/source, collection method, UTC timestamp and trusted-time basis, exact scope/build identity, protected custody reference, completeness/redaction/dependency fields, reviewer disposition, signed approval reference and supersession history. It distinguishes artifact lifecycle states from finding closure and requires append-only/tamper-evident custody events. It prohibits secrets in Git and preserves separation-of-duties requirements.
+
+Disposition: **BLANK MANIFEST AND CUSTODY CONTROLS DEFINED — NO EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION OR PRODUCTION ACCESS AUTHORIZED.**
