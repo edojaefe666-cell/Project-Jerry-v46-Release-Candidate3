@@ -628,3 +628,17 @@ Stage 31K adds the documentary checklist at
 - No candidate, target, environment, risk acceptance, appointment, test, evidence acquisition, production access or execution authority is created. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31K is a planning/documentation artifact only; it does not constitute implementation evidence, owner approval, independent human assurance or authorization for any activity.
 
+
+
+## Stage 2AZ.3.31L — P0 source-provenance and evidence-binding review
+
+Stage 31L adds the documentary standard at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_SOURCE_PROVENANCE_AND_EVIDENCE_BINDING_REVIEW_31L.md`.
+
+- Scope: provenance metadata for supporting sources; signer identity, role, decision-specific authority and delegation verification; decision identity and supporting-evidence binding tuples; digest/signature/trusted-time checks; supersession, revocation and invalidation rules; field-to-source map; independent validation sequence and conservative disposition semantics.
+- Decision/evidence separation: supporting attestations and independent verification can support P0 but cannot make the owner's substantive decision. Git commits, chat acknowledgements, templates, CI results and mutable references are not owner signatures or activity authorization.
+- Disposition: no owner decision, signed authority package, signer identity package, delegation evidence or supporting evidence package has been provided or accepted. P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: 30L A-01 remains NOT PREPARED and distinct from P0; A-04 remains BLOCKED — F02 OPEN; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No person was contacted, verified or appointed; no target/environment selected; no protected repository or evidence was accessed; no testing, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31L is a documentary control specification only; it does not constitute owner approval, evidence acceptance, independent human assurance or authorization for any activity.
+
