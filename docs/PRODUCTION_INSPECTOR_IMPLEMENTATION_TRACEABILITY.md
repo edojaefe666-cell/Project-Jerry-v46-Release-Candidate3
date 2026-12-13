@@ -682,3 +682,16 @@ Stage 31O adds the documentary standard at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No person was contacted, appointed or verified; no protected repository/evidence was accessed; no tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31O is a documentary standard only; it does not create actual findings, assign a reviewer/action owner, establish closure, provide independent human assurance or grant activity authority.
+
+
+## Stage 2AZ.3.31P — P0 decision-package change-control, versioning and supersession protocol
+
+Stage 31P adds the documentary protocol at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_CHANGE_CONTROL_VERSIONING_AND_SUPERSESSION_PROTOCOL_31P.md`.
+
+- Scope: immutable decision/revision identity; C0–C6 change classes; change request and approval record; P0-01–P0-12 impact assessment; V0–V9 revision/supersession workflow; withdrawal, suspension, expiry, revocation, reinstatement and stale-source controls; notifications; findings/review invalidation; audit records.
+- Authority boundary: no actual owner decision or change request was submitted or altered. A repository edit, reviewer recommendation or notification is not owner approval. Only a verified accountable owner or valid delegate may issue a substantive decision change.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED; no authoritative P0 revision is established.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No person, authority, reviewer, custodian or notification recipient was appointed/contacted; no real-world verification, testing, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31P is a documentary protocol only; it does not modify an actual decision, close a finding or gate, accept evidence, or create activity authority.
