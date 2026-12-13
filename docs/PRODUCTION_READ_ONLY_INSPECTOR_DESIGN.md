@@ -271,30 +271,35 @@ TLS must provide both encryption and authenticated peer identity:
 - Require certificate-chain validation against approved trust roots.
 - Require hostname verification against the exact DBA-attested endpoint name (equivalent to PostgreSQL verify-full behavior).
 - Specify expected hostname and SNI explicitly where the client stack supports it.
-- Reject expired, not-yet-valid, untrusted, revoked where revocation checking is supported, or hostname-mismatched certificates.
+- Require certificate revocation checking as a mandatory peer-identity gate. Reject expired, not-yet-valid, untrusted, revoked, stale-status, unavailable-status, or unverifiable-status certificates. Soft-fail is prohibited; if current revocation status cannot be established, abort as INDETERMINATE.
+- The selected client stack and PKI profile must provide a reviewed revocation mechanism and a defined maximum status age before implementation acceptance. For PostgreSQL libpq, the documented CRL inputs are `sslcrl` / `sslcrldir` (or `PGSSLCRL` / `PGSSLCRLDIR`); a configured, current CRL must be verified as actually enforced by the selected build. Do not assume libpq provides OCSP support. Use OCSP only if the chosen client stack explicitly supports and independently validates responder identity and response freshness. A missing, stale, expired, inaccessible or unverifiable revocation source is a hard abort.
 - Do not accept encryption-only modes, disabled verification, self-signed certificates without approved trust, or insecure fallback.
 - Record non-secret verification outcome, expected peer identity, and trust-policy version.
 
 Controlled tests must prove that both an untrusted certificate and a trusted certificate with the wrong hostname cause a fail-closed abort.
 
-### 14.4 Primary versus replica policy and operational bounds
+### 14.4 Primary-only source-role policy and operational bounds
 
-Prefer an owner/DBA-approved read replica or standby when it is suitable for the requested evidence and its freshness can be established. Record whether the source is primary or standby, its role/state, and available replay/replication freshness indicators.
+**The initial production-inspector consistency profile is primary-only. Hot standby/read-replica inspection is out of scope and must be rejected before evidence collection.** This is a conservative architecture constraint, not evidence that any production primary has been approved or that a DBA has attested a target.
 
-Replica evidence must be explicitly labeled as replica evidence; it must not be represented as instantaneous primary state. If replica freshness cannot be measured or is outside the owner-approved threshold, report INDETERMINATE or WARN as appropriate and do not claim current primary consistency.
+The reason is PostgreSQL's documented isolation support: SERIALIZABLE isolation is unavailable in hot standby; REPEATABLE READ is the strictest isolation level available there. The current profile must not silently downgrade to REPEATABLE READ or describe standby evidence as equivalent to the primary profile. A future standby profile requires a separate technical design, explicit limitations and acceptance semantics, version/query-specific validation, and separate owner and DBA approval before it can be added.
 
-If inspection of the primary is necessary, require separate explicit owner and DBA approval for that exact target, an agreed maintenance/change window, and a documented operational contact. Use stricter resource bounds: one connection, narrow indexed ledger reads, bounded catalog queries and output, explicit connection/statement/lock/idle-transaction timeouts, and no automatic retries. The DBA must confirm that no migration, deployment, failover, or incident response activity makes the inspection unsafe.
+For the primary-only profile, require separate explicit owner and DBA approval for the exact primary target, database, source role, maintenance/change window and operational contact. Verify that the connected server is not in recovery/hot-standby mode and that its source role remains primary at all required checkpoints. Any failover, switchover, recovery-mode transition or endpoint/source-role ambiguity aborts as INDETERMINATE; never reconnect or continue against a new target.
+
+Use one bounded connection, narrow indexed ledger reads, bounded catalog queries and output, explicit connection/statement/lock/idle-transaction timeouts, and no automatic retries. The DBA must confirm that no migration, deployment, failover or incident-response activity makes the inspection unsafe.
 
 ### 14.5 Snapshot consistency and completeness
 
-Before implementation, define the evidence consistency model for the exact PostgreSQL version and source type.
+For the initial primary-only profile, the proposed transaction baseline is one bounded `SERIALIZABLE READ ONLY DEFERRABLE` transaction for the complete approved catalog/ledger collection. This is not a profile for hot standby. If the safe snapshot cannot be obtained within the approved bound, abort; do not fall back to REPEATABLE READ, READ COMMITTED, multiple snapshots or another endpoint.
+
+Before implementation, validate this model against the exact supported PostgreSQL versions and the complete allowlisted query set, including system-catalog visibility, catalog/ledger snapshot behavior, lock behavior, deterministic pagination and concurrent DDL/role/grant changes. A transaction snapshot does not prove that external operational events or every transient privilege/DDL change were absent; retain DBA-approved change-control/role-grant monitoring or an enforceable freeze for the entire collection interval. If a required change cannot be observed or excluded, status is INDETERMINATE.
 
 - Pin all repository evidence to an immutable commit SHA before collection.
 - Use deterministic ordering for every result set.
 - If pagination is necessary, use a stable ordering/keyset strategy and record every page boundary; verify that all pages completed with no gaps or duplicates.
 - Record expected and actual row counts where independently available, returned row counts, truncation status, query completion, server version, collection timestamps, and timezone.
-- Define whether ledger and catalog evidence must be collected from one consistent database snapshot. If one snapshot is required, use a single read-only transaction with a documented isolation level and bounded duration; do not silently mix results from separate snapshots.
-- Account for replica replay position/lag and possible catalog/ledger changes during collection.
+- Ledger and catalog evidence for the initial primary-only profile must be collected from one consistent database snapshot using a single bounded `SERIALIZABLE READ ONLY DEFERRABLE` transaction. This profile is not valid on hot standby. Do not silently downgrade isolation, mix snapshots or switch targets.
+- Verify the primary source role and recovery state before, during and after collection; any failover, switchover or recovery-state transition invalidates the run.
 - Re-check target identity, transaction read-only state, and relevant role/privilege state before finalizing the report.
 - Any truncation, incomplete page, inconsistent snapshot, unexpected concurrent migration, or failed post-check must prevent PASS. Use ERROR or INDETERMINATE depending on the cause.
 
