@@ -1060,3 +1060,23 @@ Independently compared the Stage 32Q crosswalks to the Stage 32N dependency/clos
 The audit confirms separation of eligibility, appointment, identity verification, access, handoff, independent review, approval and finding closure; A-U-08/A-U-09 remain distinct from P9/B-14; receipt and digest verification are not evidence acceptance. Stage 32Q was not modified by this audit.
 
 Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 retain individual controlling-register states; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No template populated, no person appointed, no access or handoff, no evidence accepted, no test or production activity performed or authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32S — P0 semantic crosswalk corrections and approval/operational-readiness record schema completion
+
+Updated:
+- `docs/PRODUCTION_INSPECTOR_P0_REVIEWER_HANDOFF_CLOSURE_EVIDENCE_RECORD_TEMPLATES_AND_VERIFICATION_CHECKLIST_32O.md` — appended Stage 32S controlled correction/schema addendum; prior Stage 32O and 32Q material retained.
+- Added `docs/PRODUCTION_INSPECTOR_P0_SEMANTIC_CROSSWALK_CORRECTIONS_AND_APPROVAL_OPERATIONAL_READINESS_SCHEMA_32S.md`.
+
+Documentary corrections address all seven Stage 32R findings:
+- RV-02 competence prerequisites corrected to RV-01, RV-05 and RV-13; A-U-06 explicitly treated as a downstream decision.
+- B-10/P8 direct runbook closure evidence separated from upstream criteria/owner governance, contextual review routing and the RV-22/30N global stop.
+- A distinct blank Operational Readiness Assessment Record (ORAR) schema defined for B-11/P7, separating backup/PITR/restore, monitoring/resource limits, change/failover coordination, incident/abort contacts and activity window from P6 repository/custody controls.
+- A generic, distinct decision-record schema and per-approval evidence bindings defined for A-U-01–A-U-05; T-10 A-U-06/A-U-07/U-ALL-02 records are not substitutes.
+- U-F01-01 clarified as a proposed trust/revocation package awaiting A-U-02, not an already-approved decision output.
+- Controlled relationship types defined: DIRECT CLOSURE EVIDENCE; UPSTREAM PREREQUISITE; SUPPORTING/CONTEXTUAL CONTROL; DOWNSTREAM DECISION; GLOBAL STOP CONDITION.
+- All 22 RV-01–RV-22 individual statuses transcribed from Stage 32M without normalization.
+
+Documentation-level revalidation: all seven Stage 32R findings addressed in the correction text. This is not independent sign-off or proof of actual readiness. All T-01–T-10 remain blank; ORAR and A-U-01–A-U-05 schemas are specifications only.
+
+Status unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No reviewer/authority/custodian appointment, access, evidence acquisition/acceptance, testing, implementation, production activity, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
