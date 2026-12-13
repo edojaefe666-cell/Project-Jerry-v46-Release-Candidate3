@@ -590,3 +590,16 @@ The consolidated register preserves all B-01–B-14 as outstanding; all 18 canon
 The new 31H report was fetched back at its creation commit and checked for its completion disposition, Q-03/Q-04 treatment, B-01–B-14 outstanding status and active 30N NO-GO. Source content hashes for 31D, 31E, 31F, 31G, canonical 29U, 30L, 30N, 30V and 30W were re-fetched and recorded in 31H; no source file was edited. No scripts, builds, tests, queries, credentials, evidence acquisition, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
 
 Disposition: **31H CONSOLIDATED DOCUMENTARY ACCEPTANCE RECORDED; Q-03/Q-04 CLOSED AS DOCUMENTARY DEFECTS ONLY; B-01–B-14 AND ALL CANONICAL EVIDENCE/APPROVAL STATES PRESERVED; 30N FAIL / NO-GO ACTIVE; NO TECHNICAL, HUMAN OR EXECUTION AUTHORITY IMPLIED.**
+
+
+## Stage 2AZ.3.31I — Independent documentary audit of Stage 31H
+
+Created `docs/PRODUCTION_INSPECTOR_31H_CONSOLIDATED_GATE_REGISTER_INDEPENDENT_DOCUMENTARY_AUDIT_31I.md` as a separate read-only documentary audit. The audit re-fetched Stage 31H at its creation commit and compared its Q-03/Q-04 crosswalk, B-01–B-14 blocker register, all 18 canonical evidence IDs, all nine canonical approval IDs, 30L activity states, corrected P0–P10 hold-point sequence and 30N global NO-GO boundary against the controlling 29U, 30L, 30N, 30Z, historical 31D/31E, corrective 31F, verification 31G, and 30V/30W crosswalk records.
+
+Result: **DOCUMENTARY AUDIT PASS — NO MATERIAL DISCREPANCY IDENTIFIED.** Q-03 remains closed only as a documentary crosswalk defect: P0/B-01 owner purpose/scope/environment/risk governance remains OPEN / NOT ESTABLISHED and distinct from 30L A-01 “Identify candidate source and authoritative owner,” NOT PREPARED. Q-04 remains closed only as a documentary crosswalk defect: B-05 maps primarily to A-U-01 (OPEN) and 30L A-04 (BLOCKED — F02 OPEN), requiring PostgreSQL-specific DBA-signed version/topology attestation and scope decision; U-F02-01/U-F02-04 remain supplementary only.
+
+The audit verified B-01–B-14 all outstanding; all 18 canonical evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30L A-01 NOT PREPARED; A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; P9/B-14 NOT GRANTED; and P6 custody before evidence-producing activity, applicable P7, P8, exact-scope P9, independent global 30N reconsideration, and later P10 review. No source-of-truth file was edited.
+
+This was repository retrieval and textual comparison only, not independent human assurance, technical validation, evidence acceptance, readiness certification or authorization. No scripts, builds, tests, queries, credentials, evidence acquisition, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
+
+Disposition: **31I DOCUMENTARY AUDIT PASS; NO MATERIAL CORRECTIVE ACTION REQUIRED; ALL TECHNICAL/GOVERNANCE BLOCKERS AND AUTHORIZATION STATES UNCHANGED; 30N NO-GO ACTIVE; NO EXECUTION AUTHORITY.**
