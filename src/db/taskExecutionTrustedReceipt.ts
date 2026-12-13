@@ -72,7 +72,8 @@ function validIso(value: string): number {
 }
 
 export class TrustedProviderReceiptKeyRegistry {
-  private readonly keys = new Map<string, { metadata: TrustedProviderReceiptKey; key: KeyObject; revokedAt?: string }>();\n  private readonly fingerprints = new Set<string>();
+  private readonly keys = new Map<string, { metadata: TrustedProviderReceiptKey; key: KeyObject; revokedAt?: string }>();
+  private readonly fingerprints = new Set<string>();
 
   register(input: TrustedProviderReceiptKey): void {
     if (!input || !ID.test(input.providerName) || !ID.test(input.keyId) ||
