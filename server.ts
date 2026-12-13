@@ -223,7 +223,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0039_agent_capability_verification.sql'
+        WHERE migration_name = '10007_seo_publishing_vault_rotation_events.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
