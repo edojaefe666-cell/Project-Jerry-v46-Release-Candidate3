@@ -125,14 +125,14 @@ async function verifyDatabase(database: string) {
     assert.ok(registry.rows.some((row) => row.migration_name === '0023_owner_first_device_recovery.sql'));
 
     const auditTrigger = await pool.query(
-      `SELECT trigger_name FROM information_schema.triggers
+      `SELECT DISTINCT trigger_name FROM information_schema.triggers
        WHERE event_object_table = 'jerry_owner_recovery_audit'
          AND trigger_name = 'jerry_owner_recovery_audit_immutable'`,
     );
     assert.equal(auditTrigger.rowCount, 1, 'Recovery audit must have an append-only trigger');
 
     const challengeTrigger = await pool.query(
-      `SELECT trigger_name FROM information_schema.triggers
+      `SELECT DISTINCT trigger_name FROM information_schema.triggers
        WHERE event_object_table = 'jerry_owner_recovery_challenges'
          AND trigger_name = 'jerry_owner_recovery_challenge_immutable'`,
     );
