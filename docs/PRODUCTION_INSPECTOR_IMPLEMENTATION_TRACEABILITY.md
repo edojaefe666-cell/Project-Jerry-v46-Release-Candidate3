@@ -1,0 +1,145 @@
+# Production Read-Only Inspector — Design-to-Implementation Traceability
+
+Status: planning blueprint only — no implementation or production authorization.
+
+Branch: `work/wp-01-owner-isolation-stage-2ae`  
+Prepared under: Stage 2AZ.3.29I  
+Normative design: `docs/PRODUCTION_READ_ONLY_INSPECTOR_DESIGN.md`  
+Supporting records:
+- `docs/PRODUCTION_READ_ONLY_INSPECTOR_THREAT_MODEL_REVIEW.md`
+- `docs/PRODUCTION_MIGRATION_EVIDENCE_READINESS.md`
+- `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_ACCEPTANCE_REVIEW.md`
+
+## 1. Purpose and boundary
+
+This matrix maps each mandatory production-inspector design control to a future implementation responsibility, minimum positive/negative tests, required independent evidence, and acceptance/failure criteria. It is a planning artifact only.
+
+It does not authorize implementation, production connection, credential provisioning, production queries, database changes, migration, repair, merge, or deployment. Every future implementation stage and every production inspection require separate explicit owner authorization. The existing `scripts/inspect-sql-migration-ledger.ts` must remain restricted to `NODE_ENV=test` and disposable database names; it must not be weakened, bypassed, or repurposed.
+
+No production code is prescribed by this matrix. Component names below are logical responsibilities, not approved source files or a final module layout. Exact implementation boundaries and query templates require a separately approved technical design.
+
+## 2. Traceability status vocabulary
+
+- **Planned:** requirement mapped; no implementation evidence exists.
+- **Verified in disposable tests:** only after future tests run and evidence is independently reviewed against disposable databases.
+- **Accepted for production proposal:** only after implementation, independent security review, DBA review, and owner acceptance; this still does not authorize a production run.
+- **Production inspection authorized:** requires a separate written authorization for the exact target and window. This state is not granted by this document.
+
+All controls in this matrix are currently **Planned**.
+
+## 3. Design-to-implementation traceability matrix
+
+| ID | Design requirement | Future implementation responsibility | Required positive tests | Required negative / adversarial tests | Independent review evidence | Acceptance criteria and failure behavior |
+|---|---|---|---|---|---|---|
+| T-01 | Separate production entry point; preserve disposable-test CLI guard (design §§1,3) | Isolated production-specific entry point and dependency graph; no production mode added to test CLI | Build/package test proves entry points are distinct; test CLI still rejects non-test environment and non-disposable DB names | Attempt production-like configuration through test CLI; import graph attempts migration runner/bootstrap/application startup | Code review of entry points, import graph, package scripts and guard diff | No reachable path from production inspector to migration runner, repair path or startup side effects. Any boundary ambiguity blocks acceptance. |
+| T-02 | Explicit authorization and exact target attestation (design §4) | Authorization parser/validator and target-attestation verifier | Valid, complete, in-window authorization and matching target accepted | Missing, expired, ambiguous, altered or scope-mismatched authorization; target alias/DNS/endpoint mismatch | Owner authorization template review; DBA inventory/attestation review; independent test evidence | Exact environment/database/host/schema/commit/window/operator scope must match. Otherwise abort as INDETERMINATE before evidence queries. |
+| T-03 | Backup/PITR/restore-readiness default gate and controlled exception (design §4.1) | Preflight gate evaluator; evidence freshness and approval validation | Current backup, PITR, retention, restore owner and restore-test evidence satisfy approved thresholds | Missing/stale evidence; one approver absent; exception lacks rationale, risk, compensating safeguards, scope or validity; expired exception | Owner and DBA review of preflight record and any exception; independent evidence checklist | All prerequisites mandatory by default. Exception only with explicit written approval by both owner and DBA before connection/credential provisioning. Otherwise no connection. |
+| T-04 | Dedicated least-privilege identity and effective privilege verification (design §§5,14.2) | Session identity, role membership, elevated attributes, ownership and effective privilege evaluator | Approved DBA privilege matrix exactly matches observed effective privileges | Superuser/role admin/write/ownership capability; inherited elevated role; unexpected grants; inability to resolve effective privileges; privilege change during run | DBA-signed query-to-privilege matrix; independent role/privilege review | Only approved read scope and expected effective privileges permitted. Unexpected capability or unverifiable state aborts as INDETERMINATE. |
+| T-05 | Full TLS peer identity verification (design §§5,14.3) | Connection configuration enforcing approved trust roots, chain validation, hostname verification and expected SNI | Valid chain and exact hostname accepted; expected peer identity recorded | Expired, untrusted, not-yet-valid, hostname mismatch, missing trust root, disabled verification, encryption-only mode, insecure fallback | Security review of driver/client TLS configuration; controlled certificate test report | Equivalent to verify-full semantics. Any TLS identity failure aborts before metadata query; no fallback. |
+| T-06 | Static SQL allowlist and side-effect exclusion (design §§6,14.1) | Versioned query registry of fixed templates, stable IDs/hashes, parameter allowlist and dependency review | Every approved template runs against disposable PostgreSQL with bounded, expected results | Caller SQL, dynamic identifiers/fragments, multi-statement input, unsafe functions, SECURITY DEFINER, extension functions, unreviewed views/helpers, volatile/side-effect expressions | Independent review of exact SQL text, dependency graph, hashes and privilege needs | Only reviewed fixed SELECT templates execute. Unreviewed dependency or query-plan deviation blocks execution; no arbitrary SQL interface. |
+| T-07 | Read-only transaction enforcement (design §6) | Transaction lifecycle manager verifies read-only state before/during/after queries and reliably closes client | Read-only transaction state verified; clean commit/rollback and connection release | Read-write transaction, inability to inspect transaction mode, attempted DDL/DML, transaction-state change, timeout, cleanup failure | Integration test evidence; source review of transaction state checks and cleanup | Read-only state is verified at each required checkpoint. Failure aborts; no attempt to elevate or change session identity. |
+| T-08 | Bounded resources and deterministic cleanup (design §§5,14.4) | Connection pool limit, statement/lock/idle/transaction timeouts, result-size bounds, cleanup path | Queries complete within configured limits and connection is released | Timeout, lock wait, oversized result, pool expansion, retry loop, leaked connection | DBA review of operational bounds; disposable load/timeout tests | Single bounded connection preferred; no automatic retry that changes target/scope. Limit breach stops run with ERROR or INDETERMINATE as appropriate. |
+| T-09 | Replica preference and primary-specific approval (design §14.4) | Source-role detector and replica freshness/lag evaluator; separate primary authorization check | Approved replica within freshness threshold accepted and labeled | Stale/unmeasurable replica; primary selected without separate owner/DBA approval; failover to unapproved endpoint | DBA topology/source-role review and test records | Replica evidence labeled as replica state. Primary requires separate exact-target approval, window and contact. Invalid source state aborts or returns INDETERMINATE; never silently switch. |
+| T-10 | Immutable repository evidence pinning (design §§4,7,14.5) | Repository snapshot resolver pinned to commit SHA; manifest validator and migration file hash collector | Exact commit, manifest and full migration inventory validated reproducibly | Moving branch ref, missing file, manifest mismatch, dirty/unpinned snapshot, hash mismatch | Independent reproduction of manifest validation and file hashes | All repository evidence tied to immutable SHA. Any incomplete or mismatched inventory prevents PASS. |
+| T-11 | Snapshot consistency and completeness (design §§7,14.5) | Snapshot coordinator; deterministic ordering; stable pagination; row-count/page accounting; timestamps/timezone capture | Complete result pages, stable snapshot and matching expected/actual counts | Missing/duplicate pages, truncation, snapshot mixing, concurrent mutation, missing counts, inconsistent timestamps | Test evidence for pagination/snapshot behavior; DBA review of isolation and query behavior | All required evidence complete within documented consistency model. Incomplete/inconsistent collection cannot PASS; classify ERROR or INDETERMINATE. |
+| T-12 | Concurrent endpoint, privilege, migration and deployment detection (design §§4,14.2,14.7) | Pre/post attestation checks and operational change-state gate | Stable endpoint, privileges and migration/deployment state through collection | Endpoint/failover change, grant/role change, migration/deployment begins, post-check mismatch | DBA window attestation, operational evidence, independent review of pre/post checks | Stop immediately; preserve partial evidence with aborted status. Never resume automatically against changed target/state. |
+| T-13 | Narrow evidence scope and minimization (design §7) | Allowlisted ledger/catalog collectors with explicit schema/object scope | Approved ledger/catalog metadata collected with expected fields only | Attempt to collect application rows, personal data, unrelated schemas, secrets or unapproved catalog metadata | Security/privacy review of query outputs and schema scope | Collect only authorized metadata. Scope expansion or sensitive/unrelated content blocks acceptance and requires review. |
+| T-14 | Raw evidence confidentiality and sanitized summary separation (design §§10,14.6) | Evidence packaging separates raw restricted artifacts from minimal summary | Raw artifacts stored encrypted in approved store; summary omits restricted details | Public repo/CI/chat/issue export; unrestricted logs; unauthorized access; missing encryption or key policy | Owner-approved storage/access/retention design; audit evidence; security review | No production evidence collection without approved encrypted store, access controls, retention/deletion and key management. |
+| T-15 | Evidence integrity and auditability (design §§10,14.6) | Hash each artifact and top-level manifest; bind authorization, target, commit, query/tool versions and time; tamper-evident audit | Recomputed hashes match; audit record complete and independently reviewable | Altered artifact, missing manifest member, audit gap, secret in logs, manifest binding mismatch | Independent evidence-hash reproduction and audit-storage review | Integrity chain complete and no secrets/application data in logs. Any unverifiable integrity means INDETERMINATE and no acceptance. |
+| T-16 | Five-state status semantics and precedence (design §8; checklist controlled copy) | Single status evaluator using design §8 semantics and explicit completeness/safety precedence | Fixtures for PASS/WARN/FAIL/ERROR/INDETERMINATE, including non-fatal legacy provenance | Truncated evidence mapped to WARN/PASS; unsafe state mapped to FAIL only; discrepancy triggers auto-repair | Independent review of status truth table and test fixtures | PASS only for complete, verified, scoped comparison. Incomplete/unverifiable controls cannot be WARN/PASS. No status triggers mutation. |
+| T-17 | No historical-execution or schema-equivalence overclaim (design §§2,7,8,14.8) | Report generator emits scope and limitations adjacent to status | Report clearly labels inventory reconciliation and legacy_unverified provenance | Filename/hash/timestamp/CI result presented as proof of execution; PASS represented as release readiness | Independent report-content review | Reports explicitly disclaim historical SQL execution proof, schema correctness and release readiness unless independently established by separate evidence. |
+| T-18 | Stop conditions and fail-closed behavior (design §9) | Central abort coordinator; preserve partial evidence safely; classify reason | Each documented stop condition produces a bounded, auditable abort | Requests to bypass, retry to alternate target, repair, widen privileges, or continue after change | Security review of stop-condition coverage; adversarial test matrix | Stop is immediate and non-mutating. No automatic fix, fallback, alternate target, or resume without fresh review/authorization. |
+| T-19 | Evidence report schema and reviewer sign-off (design §10) | Versioned JSON and human summary schema with scope, IDs, hashes, counts, limitations and unset sign-off fields | Valid complete report serializes and validates against schema | Missing scope, target attestation, versions, hashes, omissions, limitations or false sign-off | Independent schema and sample-report review | Machine and human reports agree; reviewer sign-off remains unset until actual review. |
+| T-20 | Independent verification before production proposal (design §§11,12) | Test suite, CI workflow, code-review checklist and release evidence bundle | Unit/integration/negative tests pass on disposable PostgreSQL versions; independent reproduction succeeds | Any test requires production credentials or targets production; test-only boundary weakened; review evidence absent | Independent code/security review, DBA query/privilege review, CI records and owner acceptance | Disposable CI success is necessary but not sufficient. No production use proposal until all required reviews and evidence are accepted. |
+| T-21 | Separate production authorization and permanent no-mutation boundary (design §§1,2,9,11,12) | Authorization gate independent of build/test status; read-only-only command surface | Valid separate owner authorization for exact target/window is recognized | Attempt to infer authorization from documentation approval, CI success, implementation merge, or operator request; any mutation command | Owner authorization record and independent operational review | No documentation or implementation acceptance grants production access. Migration, repair, grant change, merge and deployment remain separately authorized activities. |
+
+## 4. Minimum test coverage groups
+
+The following groups are mandatory before an implementation can be proposed for production consideration. They must run only against controlled disposable infrastructure.
+
+### TG-1 — Entry-point and boundary isolation
+- Existing test CLI rejects production-like environment/database configuration.
+- Production-specific entry point is separate and cannot invoke migration, repair, bootstrap, or application startup code.
+- No package script or import path silently routes production configuration into the test inspector.
+
+### TG-2 — Authorization and preflight
+- Exact target, schema, repository SHA, operator, reviewer, window and evidence scope are validated.
+- Backup, PITR, retention, restore ownership and restore-test evidence are mandatory by default.
+- Exceptions require both owner and DBA written approval with all required fields and a valid time window.
+- Missing, stale, ambiguous or expired evidence fails closed before connection.
+
+### TG-3 — Identity, TLS and privileges
+- Target attestation mismatch aborts.
+- Untrusted/expired/wrong-hostname certificates abort.
+- Inherited elevated role, ownership, write privileges or unknown effective privilege state abort.
+- Concurrent privilege changes are detected by post-checks.
+
+### TG-4 — Query and transaction safety
+- Only fixed, reviewed query templates can be selected.
+- Unsafe function/view/routine dependencies are rejected by review and tests.
+- Read-only state is checked before, during and after collection.
+- Timeouts, lock limits, result limits and deterministic cleanup are exercised.
+- Negative write attempts prove the inspector does not mutate the database.
+
+### TG-5 — Source role, snapshot and completeness
+- Approved replica freshness is evaluated and disclosed.
+- Primary path requires separate explicit authorization.
+- Stable ordering and pagination tests detect gaps and duplicates.
+- Truncation, snapshot inconsistency, concurrent migration and endpoint change prevent PASS.
+
+### TG-6 — Evidence confidentiality and integrity
+- Raw evidence and sanitized summary are separated.
+- Encryption, access controls, retention, secure deletion and audit policy are verified in the test evidence store.
+- Artifact and manifest hashes are reproducible.
+- Secret scanning covers stdout, stderr, JSON, human summary and audit logs.
+- Public artifact publication paths are absent or blocked.
+
+### TG-7 — Reconciliation and reporting
+- All five statuses and precedence rules have explicit fixtures.
+- Legacy provenance remains `legacy_unverified` absent independent evidence.
+- Reports state scope and limitations and never claim historical execution/schema correctness from filename matching.
+- No report outcome invokes repair or migration.
+
+## 5. Required independent sign-offs
+
+No sign-off is implied by this matrix. Before any implementation is considered accepted for a future production proposal, obtain:
+
+1. **Owner:** confirms purpose, exact scope, authorization model, recovery-readiness policy and evidence retention authority.
+2. **Database owner/DBA:** approves target attestation, source-role policy, query set, exact privilege matrix, operational window, resource limits, backup/PITR/restore evidence and stop contacts.
+3. **Independent security reviewer:** reviews threat coverage, entry-point isolation, SQL dependency safety, TLS identity, secret handling, evidence storage and fail-closed behavior.
+4. **Independent code reviewer:** verifies design-to-code traceability, no mutation paths, test-only guard preservation and complete test evidence.
+5. **Release/operations reviewer:** verifies CI evidence, deployment isolation and that production authorization remains separate and absent until explicitly granted.
+
+One person may not silently substitute for a separately required approval role. Any conflict, missing sign-off or unresolved exception blocks acceptance.
+
+## 6. Global acceptance gates
+
+A future implementation proposal may be prepared only when:
+
+- Every matrix row has an implementation reference, test evidence reference, reviewer and disposition.
+- Every mandatory negative test passes on disposable infrastructure.
+- The existing disposable-test inspector guard remains unchanged and is independently verified.
+- The exact static query set and privilege matrix are approved by the DBA and independently reviewed.
+- Backup/PITR/restore preflight rules and any exception process are implemented and tested.
+- TLS identity, effective privileges, target attestation, snapshot completeness, concurrent-change detection and evidence integrity all fail closed.
+- Reports implement the authoritative status contract and explicit limitations.
+- No unresolved critical/high security finding remains.
+- Independent security, code, DBA, owner and operations reviews are recorded.
+- All evidence is tied to exact commits and versions and is reproducible.
+
+Even if every gate passes, this permits only a separate implementation-acceptance decision or production-inspection proposal. It does not itself authorize a production connection or query.
+
+## 7. Explicit non-authorizations
+
+This matrix does not authorize:
+- Production inspector implementation or code changes.
+- Production credentials, secret-manager provisioning or connection configuration.
+- Production database connection, metadata query or evidence collection.
+- Database grants, role changes, DDL, DML, migration, repair, backup, restore, PITR or failover.
+- Merge, release, deployment, or modification of the existing disposable-test guard.
+
+Each requires a separate scope and explicit approval.
+
+## 8. Current disposition
+
+**Traceability blueprint prepared for owner review only.** All 21 controls remain Planned. No implementation, test execution, production connection, credential provisioning, database query, migration, repair, merge or deployment was performed under this stage.
