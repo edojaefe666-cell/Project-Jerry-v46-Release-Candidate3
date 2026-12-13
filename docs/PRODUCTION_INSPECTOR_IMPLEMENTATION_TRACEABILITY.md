@@ -779,3 +779,17 @@ Stage 31V adds the consolidated documentary protocol at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31V is a documentary crosswalk and future audit protocol only; it does not certify readiness, satisfy P0, close a blocker or authorize activity.
+
+
+## Stage 2AZ.3.31W — P0 governance crosswalk 31K–31V documentary quality-control audit
+
+Stage 31W records the repository-document QC at
+`docs/PRODUCTION_INSPECTOR_P0_GOVERNANCE_CROSSWALK_31K_TO_31V_QUALITY_CONTROL_COVERAGE_AND_CONTRADICTION_AUDIT_31W.md`.
+
+- Scope: retrieval and identity of the 31K–31V artifacts; 31V coverage of 31K–31U; P0-01–P0-12 consistency between 31K and 31N; workflow namespace review (31M R0–R7 versus 31V A0–A9); gate-status presentation; non-execution boundary; and traceability linkage.
+- Result: no critical or high-severity documentary contradiction was identified in the checks performed. Three low-severity advisory observations were recorded: preserve distinct R/A workflow namespaces; retain detailed individual blocker states when using aggregate “outstanding” language; and distinguish repository-document QC from independent human assurance.
+- Assurance boundary: this was repository-text QC only, not an independent human audit, operational evidence review or P0 readiness decision. No actual P0 evidence, owner decision, signature, risk register or independent auditor was received or verified.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain in their existing individual states; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31W is documentary QC only; it does not close blockers, certify readiness, satisfy P0 or authorize activity.
