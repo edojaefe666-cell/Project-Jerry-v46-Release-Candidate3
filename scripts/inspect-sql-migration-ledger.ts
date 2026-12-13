@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMigrationPool } from '../src/db/index.ts';
+import { Pool } from 'pg';
+import { readFile } from 'node:fs/promises';
 import { validateMigrationManifest } from './verify-sql-migration-manifest.ts';
 
 export interface LedgerQueryResult { rows: Array<Record<string, unknown>>; rowCount?: number | null }
@@ -45,7 +46,8 @@ export async function inspectMigrationLedger(options: {
     };
   }
   const repositoryNames = manifestReport.checked.map((entry) => entry.filename).sort();
-  const manifestNames = repositoryNames.slice();
+  const manifestDocument = JSON.parse(await readFile(path.join(rootDir, 'drizzle', 'migration-manifest.json'), 'utf8')) as { migrations: Array<{ filename: string }> };
+  const manifestNames = manifestDocument.migrations.map((entry) => entry.filename).sort();
   const client = await options.pool.connect();
   let transactionOpen = false;
   try {
@@ -146,11 +148,18 @@ async function main(): Promise<void> {
   }
   const migrationUrl = process.env.MIGRATION_DATABASE_URL?.trim();
   if (!migrationUrl) throw new Error('MIGRATION_DATABASE_URL must identify a disposable test database.');
-  const databaseName = new URL(migrationUrl).pathname.replace(/^\\//, '');
-  if (!/(test|ci|disposable|bootstrap)/i.test(databaseName)) {
+  let databaseName: string;
+  try { databaseName = decodeURIComponent(new URL(migrationUrl).pathname.replace(/^\\//, '')); }
+  catch { throw new Error('MIGRATION_DATABASE_URL must be a valid PostgreSQL URL.'); }
+  if (!/^jerry_(?:test|ci|disposable|bootstrap)(?:_|$)/i.test(databaseName)) {
     throw new Error('Refusing ledger inspection: database name does not identify a disposable test database.');
   }
-  const pool = createMigrationPool();
+  const pool = new Pool({
+    connectionString: migrationUrl,
+    ssl: process.env.JERRY_TEST_DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: true },
+    max: 3,
+    connectionTimeoutMillis: 15000,
+  });
   try {
     const report = await inspectMigrationLedger({ pool });
     process.stdout.write(formatLedgerReport(report, process.argv.includes('--format=json')) + '\n');
