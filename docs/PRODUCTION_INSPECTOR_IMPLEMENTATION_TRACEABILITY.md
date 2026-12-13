@@ -397,3 +397,15 @@ Created `docs/PRODUCTION_INSPECTOR_EXIT_GATE_CROSSWALK_INDEPENDENT_VERIFICATION_
 The verification identified two additional source-detail crosswalk gaps and one state-label precision clarification for a subsequent documentation-only correction: (Q-01) explicitly bind package lifecycle scripts and their execution policy into F02 build provenance; (Q-02) explicitly require exact-role tests for every registered query on every supported PostgreSQL major/minor, including direct/inherited/PUBLIC/elevated/ownership/visibility cases; and (Q-03) distinguish 29U evidence rows (all OPEN), A-U-01–A-U-07 (OPEN), and A-U-08/A-U-09 (NOT AUTHORIZED). These are documentation mapping issues, not evidence of a technical failure.
 
 Disposition: **30Q VERIFICATION RECORDED — 30P STRUCTURAL C-01–C-20 MAPPING CONFIRMED; Q-01/Q-02 SOURCE-DETAIL MAPPINGS AND Q-03 STATE-LABEL CLARIFICATION REMAIN; 30N NO-GO PRESERVED; F01/F02/F03 OPEN; NO EVIDENCE, APPROVAL OR EXECUTION AUTHORITY IMPLIED.**
+
+## Stage 2AZ.3.30R — Crosswalk corrective reconciliation
+
+Created `docs/PRODUCTION_INSPECTOR_CROSSWALK_CORRECTIVE_RECONCILIATION_30R.md` to address the three documentation findings recorded by Stage 30Q. Q-01 now explicitly requires F02 provenance to identify package manager and lockfile integrity, dependency graph, build inputs/toolchain, lifecycle hook/script identities and content digests, allow/deny and execution policy, execution status/environment, and binding to the immutable output artifact; unknown or changed lifecycle behavior remains a blocker. No script was run.
+
+Q-02 now explicitly defines the F03 test coverage unit as every registered query ID/SQL hash × every supported PostgreSQL major/minor (or approved minor policy instance) × the exact dedicated non-owner role. It requires stable per-cell test IDs and records, exact server and role identity, direct/inherited/PUBLIC privileges, membership/admin options, elevated attributes, ownership, visibility, catalog fixtures, output schema and completeness. Missing or ambiguous coverage, privilege drift, hidden metadata, unsupported shapes, hash/version/role mismatch or incomplete pagination cannot PASS and remains fail/reject/INDETERMINATE as appropriate. No test was run or authorized.
+
+Q-03 now states the 29U source register states separately: all evidence rows U-F01/U-F02/U-F03/U-ALL are OPEN; A-U-01 through A-U-07 are OPEN; A-U-08 and A-U-09 are NOT AUTHORIZED. No evidence or approval register state was changed.
+
+The 29T, 29R, 29U, 30N, 30O, 30P and 30Q source records were preserved unchanged. This is a documentation crosswalk correction only; it does not create technical evidence, close findings or grant authority.
+
+Disposition: **Q-01/Q-02/Q-03 DOCUMENTATION GAPS ADDRESSED IN 30R; 30N NO-GO PRESERVED; F01/F02/F03 OPEN; ALL 29U EVIDENCE ROWS OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; NO EVIDENCE ACQUISITION, SCRIPT EXECUTION, TESTING, PRODUCTION ACCESS, IMPLEMENTATION, MERGE OR DEPLOYMENT AUTHORIZED.**
