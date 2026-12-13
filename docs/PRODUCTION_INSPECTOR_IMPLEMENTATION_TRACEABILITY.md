@@ -1383,3 +1383,14 @@ The addendum proposes a closed fixture-manifest envelope, error/assertion vocabu
 No code, parser, fixture runner, project tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, reviewer appointment, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve the `NODE_ENV=test` and disposable-database-name guard.
 
 Next: **Stage 2AZ.3.33U — Independent Stage 33T Corrective Addendum Acceptance Audit**, documentary-only; no execution authority.
+
+
+## Stage 2AZ.3.33U — Independent Stage 33T corrective addendum acceptance audit
+
+Added `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_STAGE_33T_CORRECTIVE_ADDENDUM_ACCEPTANCE_AUDIT_33U.md` as a documentary-only independent audit of Stage 33T against re-fetched Stage 33T (blob `5f86bcd61b66919d4b05a8e4ab9b894e15afff43`), Stage 33S (blob `6983d3c525d07728b4f3c2ee7861b29b0805beac`) and the unchanged Stage 32N controlling matrix (blob `6fad5932663e1608a9304f1f6868f191e3e93225`). Audit baseline: `c4503a18a9135cfe8682bc88f4287fe1de1737bf`.
+
+**Disposition: PARTIAL — NOT ACCEPTED FOR ADOPTION, DECISION-RECORD POPULATION, IMPLEMENTATION OR OPERATIONAL RELIANCE.** Stage 33T improves the documentary contracts but does not instantiate the required artifacts or prove runtime behavior. Five findings remain OPEN: (33U-F01 HIGH) manifest schema/canonicalization, exact byte fixtures and state vectors are not frozen/populated; (33U-F02 HIGH) no source schema, generated exhaustive identity registry or equality report exists; (33U-F03 CRITICAL) no selected linearizable authority, proven F1/F2 adapter or complete target inventory exists; (33U-F04 HIGH) uniqueness semantics, concurrency mechanism, trust/key policy, external anchor and bounded retention remain unresolved; (33U-F05 CRITICAL) no visibility authority, publication linearization point, complete reader-path inventory or enforcement proof exists. Stage 32N remains unchanged and controlling; Stage 33J remains documentary mapping only; Stage 33A remains proposal-only.
+
+Governance remains unchanged: B-01–B-14 OUTSTANDING; all 18 canonical U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; T-01–T-10 blank. No tests, scripts, builds, queries, credentials, production access, evidence acquisition, reviewer appointment, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33V — Corrective Evidence-Readiness and Exact Artifact Freeze Specification.** Documentary-only; no execution authority.
