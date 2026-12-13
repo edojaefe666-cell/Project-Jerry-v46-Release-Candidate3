@@ -3,11 +3,11 @@ import type { SeoContentBrief } from './seoKeywordResearch.ts';
 export type CalendarStatus = 'draft' | 'awaiting_owner_approval' | 'approved_for_publishing' | 'published';
 export type ContentPlatform = 'website' | 'linkedin' | 'x' | 'facebook' | 'instagram';
 export interface ContentCalendarInput {
-  briefs: SeoContentBrief[];
+  briefs: readonly SeoContentBrief[];
   startDate: string;
   weeks: 2 | 4;
   postsPerWeek: number;
-  platforms: ContentPlatform[];
+  platforms: readonly ContentPlatform[];
 }
 export interface CalendarItem {
   id: string;
@@ -35,7 +35,7 @@ export function generateSeoContentCalendar(input: ContentCalendarInput): Content
   if (!Array.isArray(input.briefs) || input.briefs.length < 1 || input.briefs.length > 30) throw new Error('Calendar requires 1–30 keyword briefs.');
   if (input.weeks !== 2 && input.weeks !== 4) throw new Error('Calendar duration must be 2 or 4 weeks.');
   if (!Number.isInteger(input.postsPerWeek) || input.postsPerWeek < 1 || input.postsPerWeek > 7) throw new Error('Calendar cadence must be 1–7 posts per week.');
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(input.startDate) || !Number.isFinite(Date.parse(input.startDate + 'T00:00:00.000Z')) || new Date(input.startDate + 'T00:00:00.000Z').toISOString().slice(0, 10) !== input.startDate) throw new Error('Calendar start date is invalid.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate) || !Number.isFinite(Date.parse(input.startDate + 'T00:00:00.000Z')) || new Date(input.startDate + 'T00:00:00.000Z').toISOString().slice(0, 10) !== input.startDate) throw new Error('Calendar start date is invalid.');
   if (!Array.isArray(input.platforms) || input.platforms.length < 1 || input.platforms.length > 5 || new Set(input.platforms).size !== input.platforms.length || input.platforms.some(platform => !['website', 'linkedin', 'x', 'facebook', 'instagram'].includes(platform))) throw new Error('Calendar platforms are invalid.');
   const briefs = input.briefs;
   const platforms = input.platforms;
@@ -47,7 +47,7 @@ export function generateSeoContentCalendar(input: ContentCalendarInput): Content
     const brief = briefs[index % briefs.length];
     const week = Math.floor(index / input.postsPerWeek) + 1;
     const platform = platforms[index % platforms.length];
-    const key = brief.primaryKeyword.normalize('NFKC').toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+    const key = brief.primaryKeyword.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     const overlapWarning = seen.has(key)
       ? 'Repeated primary keyword in this calendar; review for keyword cannibalization.'
       : null;
