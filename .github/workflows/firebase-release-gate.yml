@@ -44,7 +44,6 @@ jobs:
         run: |
           set -euo pipefail
           CREDENTIAL_FILE="$RUNNER_TEMP/firebase-admin-service-account.json"
-          trap 'rm -f "$CREDENTIAL_FILE"' EXIT
           gcloud secrets versions access latest \\
             --secret="jerry-firebase-admin-key" \\
             --project="$JERRY_FIREBASE_PROJECT_ID" \\
@@ -64,7 +63,7 @@ jobs:
 
       - name: Verify real Firebase authentication and revocation
         env:
-          GOOGLE_APPLICATION_CREDENTIALS: "$RUNNER_TEMP/firebase-admin-service-account.json"
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-admin-service-account.json
           JERRY_FIREBASE_INTEGRATION: "1"
           JERRY_FIREBASE_PROJECT_ID: ${{ secrets.JERRY_FIREBASE_PROJECT_ID }}
           JERRY_FIREBASE_WEB_API_KEY: ${{ secrets.JERRY_FIREBASE_WEB_API_KEY }}
