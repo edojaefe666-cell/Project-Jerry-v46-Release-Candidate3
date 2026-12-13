@@ -310,14 +310,28 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
   // until all four rows have been claimed instead of assuming one wave drains
   // more rows than its workers actually acquired.
   let totalProcessed = 0;
+  const drainOutcomes: Array<{ processed: number; retried: number; failed: number }> = [];
   for (let wave = 0; wave < 8 && totalProcessed < 4; wave++) {
     const concurrentDrains = await Promise.all(
       Array.from({ length: 8 }, () => drainWalletJournalOutbox(uid, 1)),
     );
+    drainOutcomes.push(...concurrentDrains);
     totalProcessed += concurrentDrains.reduce((sum, result) => sum + result.processed, 0);
   }
+  const diagnosticRows = await pool.query(
+    `SELECT event_key, status, attempts, last_error, available_at, updated_at
+       FROM wallet_journal_outbox
+      WHERE user_id = $1 AND event_key = ANY($2::text[])
+      ORDER BY event_key`,
+    [user.id, [
+      getWalletJournalEventKey(concurrentTx),
+      getWalletJournalEventKey(staleTx),
+      getWalletJournalEventKey(duplicateDeliveryTx),
+      `duplicate-delivery-replay:${suffix}`,
+    ]],
+  );
   assert.equal(totalProcessed, 4,
-    'Concurrent workers must eventually process pending, stale, and duplicate-delivery events.');
+    `Concurrent workers must eventually process pending, stale, and duplicate-delivery events. Outcomes: ${JSON.stringify(drainOutcomes)}. Rows: ${JSON.stringify(diagnosticRows.rows)}`);
 
   const eventKeys = [getWalletJournalEventKey(concurrentTx), getWalletJournalEventKey(staleTx), getWalletJournalEventKey(duplicateDeliveryTx), `duplicate-delivery-replay:${suffix}`];
   const outboxRows = await pool.query(
