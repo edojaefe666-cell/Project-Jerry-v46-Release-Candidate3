@@ -44,7 +44,7 @@ export function auditResearchSources(
 ): ResearchSourceAudit {
   const now = Date.parse(capturedAt);
   if (!Number.isFinite(now)) throw new Error('Research audit timestamp is invalid.');
-  const provenance = assessResearchSources(sources, capturedAt);
+  const provenance = assessResearchSources([...sources], capturedAt);
   if (provenance.sources.some((source) => source.status === 'inadmissible')) throw new Error('Research audit rejected a source that failed HTTPS or metadata admission.');
   const queryTerms = terms(query);
   const seenContent = new Set<string>();
