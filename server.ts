@@ -2929,7 +2929,6 @@ async function startServer() {
         res.status(400).json({ error: 'A valid Bitcoin transaction hash is required for every settlement.' });
         return;
       }
-      await withSharedExecutionLease(async () => {
       const workspace = await getWorkspaceForUser(uid, email);
       if (!workspace) { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
       const receivingAddresses = (workspace.walletAssets ?? [])
@@ -2941,11 +2940,16 @@ async function startServer() {
         return;
       }
       await reserveExternalServiceOperations(uid, 3);
-      const [detailsResp, statusResp, tipResp] = await Promise.all([
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}`, { signal: AbortSignal.timeout(5000) }),
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [detailsResp, statusResp, tipResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during Bitcoin settlement verification; settlement was not recorded.' });
+        return;
+      }
       if (!detailsResp.ok || !statusResp.ok || !tipResp.ok) {
         res.status(503).json({ error: 'Bitcoin verification service is unavailable; settlement remains unrecorded.' });
         return;
@@ -2964,17 +2968,57 @@ async function startServer() {
         res.status(409).json({ error: `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.` });
         return;
       }
+      const verifiedBlockHeight = Number(verification.blockHeight);
+      const verifiedBlockHash = verification.blockHash ?? '';
+      const verifiedReceivingAddress = payment.receivingAddress;
+      if (!verifiedReceivingAddress || !Number.isSafeInteger(verifiedBlockHeight) || verifiedBlockHeight <= 0 || !verifiedBlockHash) {
+        res.status(409).json({ error: 'Bitcoin settlement lacks complete canonical block or receiving-address evidence; it was not recorded.' });
+        return;
+      }
+      const checkedAt = new Date().toISOString();
+      const canonicalEvidenceFingerprint = fingerprintBitcoinSettlementEvidence({
+        txHash: cleanHash,
+        receivingAddress: verifiedReceivingAddress,
+        amountSats: payment.receivedSatoshis,
+        blockHash: verifiedBlockHash,
+        blockHeight: verifiedBlockHeight,
+      });
+      if (!canonicalEvidenceFingerprint) {
+        res.status(409).json({ error: 'Bitcoin settlement evidence could not be fingerprinted safely; it was not recorded.' });
+        return;
+      }
       const tx: WalletTransaction = {
-        id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
+        id: txId, timestamp: checkedAt, type: 'business_revenue',
         asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
         counterparty: input.counterparty, status: 'pending_approval', note: input.note,
         txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
         confirmationDepth: verification.confirmationDepth || undefined,
-        verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
+        verifiedBlockHeight, verifiedBlockHash,
+        verifiedAmountSats: payment.receivedSatoshis,
+        verifiedReceivingAddress,
+        reconciliationEvidenceFingerprint: canonicalEvidenceFingerprint,
+        reconciliationObservedEvidenceFingerprint: canonicalEvidenceFingerprint,
+        reconciliationState: 'finalized',
+        reconciliationEvidence: {
+          checkedAt,
+          outcome: 'verified_finalized',
+          txHash: cleanHash,
+          source: 'blockstream.status+tx+tip',
+          blockHash: verifiedBlockHash,
+          blockHeight: verifiedBlockHeight,
+          confirmationDepth,
+          receivingAddress: verifiedReceivingAddress,
+          expectedSats: payment.receivedSatoshis,
+          observedSats: payment.receivedSatoshis,
+        },
         settlementMode: 'on_chain', approvalId: approval.id,
       };
       const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
-      const result = await runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
+      const result = await withSharedExecutionLease(async (lease) => {
+        if (lease.epoch !== dispatched.epoch || !(await dispatched.isCurrent())) {
+          throw new Error('Emergency stop or execution epoch changed during Bitcoin settlement verification.');
+        }
+        return runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
         const currentReceivingAddresses = (current.walletAssets ?? [])
           .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
           .map((asset) => asset.address!.trim());
@@ -2986,12 +3030,14 @@ async function startServer() {
         }
         const state = { ...current, approvals: [approval, ...(current.approvals ?? [])], transactions: [tx, ...(current.transactions ?? [])] };
         return { state, response: { transaction: tx, approval, state } };
+        });
       });
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to submit settlement evidence.';
-      res.status(/already been recorded|Idempotency key is already bound/i.test(message) ? 409 : 500).json({ error: message });
+      const status = /emergency stop|execution epoch changed/i.test(message) ? 423
+        : /already been recorded|Idempotency key is already bound/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: status === 500 ? 'Unable to submit settlement evidence.' : message });
     }
   });
 
