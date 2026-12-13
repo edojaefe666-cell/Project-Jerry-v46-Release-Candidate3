@@ -323,3 +323,12 @@ Each decision identifies the required authority and consultation/review roles; a
 F01/F02/F03 remain OPEN. Technical evidence remains NOT SUBMITTED OR ACCEPTED. Protected evidence repository/custodian remain NOT SELECTED. Required approvals are NOT RECORDED. Evidence acquisition, implementation, test execution, credential provisioning, production access, merge and deployment remain NOT AUTHORIZED. No existing test-only guard was changed.
 
 Disposition: **30I BLANK DECISION REGISTER PREPARED — NO DECISIONS OR APPROVALS IMPLIED; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30J — Candidate identification and technical identity worksheet
+
+Created `docs/PRODUCTION_INSPECTOR_CANDIDATE_IDENTIFICATION_AND_TECHNICAL_IDENTITY_WORKSHEET_30J.md`. The blank worksheet defines candidate identity/provenance fields, review status vocabulary, required proof and decision authorities for PKI trust and revocation, runtime/build, PostgreSQL client/TLS path, PostgreSQL compatibility scope, static SQL registry, inspector role, protected evidence repository/custody, and trusted time/signing. It includes a per-candidate controlled-record template and maps all nine F03 privilege dimensions to exact query/object/role/version evidence requirements.
+
+All candidate families remain NOT IDENTIFIED. No candidate, provider, mechanism, version, SQL registry, role, evidence repository or target was selected or approved. Stage 30I decisions D-01 through D-18 remain NOT SELECTED in the decision register. F01/F02/F03 remain OPEN; technical evidence remains NOT SUBMITTED OR ACCEPTED. Evidence acquisition, implementation, test execution, credentials, production access, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard is unchanged.
+
+Disposition: **30J BLANK CANDIDATE-IDENTIFICATION WORKSHEET PREPARED — NO CANDIDATE SELECTION OR APPROVAL; NO EXECUTION AUTHORIZED.**
