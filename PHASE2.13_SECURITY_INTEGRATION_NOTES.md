@@ -74,3 +74,50 @@ Blob SHAs identify the retrieved file contents only. No branch-head identity, ru
 This addendum is based on read-only source inspection only. No code was changed; no test, build, script, database, service, runtime, credential or production environment was accessed or executed. Existing test/build limitations recorded in the original Phase 2.13 checkpoint remain; this addendum does not convert source presence into passing verification.
 
 **Stage 2AZ.4 disposition: BACKLOG RECONCILED AT SOURCE-INSPECTION LEVEL. APPROVAL UI AND FRONTEND IDEMPOTENCY INTEGRATION ARE PRESENT; BACKUP/RESTORE SURFACES ARE PRESENT BUT RECOVERY VERIFICATION REMAINS OPEN; FRESH OWNER RE-AUTHENTICATION FOR APPROVAL DECISIONS IS A CONFIRMED FOLLOW-UP GAP.**
+
+## Stage 2AZ.5 — Fresh owner re-authentication policy decision and implementation-readiness assessment
+
+### Owner policy input recorded
+
+The Project Owner approved a **maximum authentication age of five minutes** for every sensitive approval decision.
+
+Interpretation for implementation:
+- The server must independently verify Firebase's signed ID token and evaluate its signed `auth_time` claim against server time at the approval-decision request.
+- The acceptable interval is no more than 300 seconds. Missing, malformed, non-finite, future-dated or older-than-300-second authentication time must fail closed.
+- Client-provided timestamps, UI state, device clock, a refreshed ID token that merely refreshes token issuance, or device-signature proof alone must not count as fresh user authentication.
+- The server remains authoritative; the check must run after token verification and before approval mutation/lease execution.
+- The rule applies to both approval and rejection decisions, including browser and Android clients.
+- A new Firebase sign-in/reauthentication operation must actually reauthenticate the current user with an enrolled provider; silently refreshing an ID token is insufficient.
+
+This is a recorded conversation-level owner policy approval. It is not a signed P0 Inspector package and does not change Stage33AF/30N governance.
+
+### Readiness findings
+
+1. `src/middleware/authCore.ts` receives Firebase Admin's decoded ID token in `req.user`, but its current owner-auth middleware does not enforce an `auth_time` age.
+2. `src/middleware/approvalDecisionRoute.ts` currently composes `requireAuth`, `requireExecutionEnabled`, and optional device proof. A dedicated recent-auth middleware can be inserted in this shared route composition so every decision is protected server-side.
+3. `src/components/SecurityApprovals.tsx` currently submits decisions directly. It does not first reauthenticate the Firebase user.
+4. `src/lib/AuthContext.tsx` currently handles the Android `jerry-native-auth-result` event by calling `signInWithCredential`. That event is for sign-in and must not be repurposed for reauthentication, because doing so could switch the active Firebase identity instead of proving the current owner's identity.
+5. The inspected native bridge exposes `JerryNativeAuth.postMessage` and the existing Google sign-in command, but the Android native source path/implementation was not located in the inspected branch-file retrieval. A complete Android reauthentication change cannot be safely authored or verified until the actual native bridge source and its callback contract are identified.
+6. Email/password reauthentication can use Firebase `reauthenticateWithCredential`; Google browser reauthentication requires provider-aware Firebase reauthentication (not a normal sign-in); Android Google reauthentication requires a distinct native request/result/error contract that binds the returned Google credential to the already signed-in Firebase user using `reauthenticateWithCredential`.
+
+### Required implementation sequence
+
+1. Add a pure, unit-testable server policy that accepts only a verified Firebase `auth_time` claim and server clock, enforces the 300-second maximum, and rejects missing/invalid/future/expired values.
+2. Add a dedicated middleware to the approval decision route after `requireAuth` and before execution admission, rate/device proof and handler mutation. Preserve existing owner UID verification, execution lease, emergency stop, rate limits and device-proof behavior.
+3. Add an explicit client reauthentication step immediately before submitting either decision. Support email/password and Google provider flows without changing the current Firebase UID.
+4. Extend Android native authentication with a separate reauthentication command and callbacks. The native result must return a Google identity credential only for reauthentication, and the web layer must call Firebase `reauthenticateWithCredential(currentUser, credential)`; cancellation, missing token, provider mismatch, changed UID or bridge failure must abort the decision.
+5. Ensure no ID token, Google credential, password or proof material is logged or persisted. Do not accept client-supplied `auth_time`, freshness flags or timestamps.
+6. Add focused tests for the time policy, middleware ordering, both decision outcomes, provider failures, stale/missing/future timestamps, wrong owner, device-proof rollout combinations and fail-closed behavior.
+7. Run authorized focused tests, type-check/build and Android/browser integration tests; inspect the final diff and regressions before marking the feature complete.
+
+### Current blocker and safe disposition
+
+**IMPLEMENTATION NOT STARTED.** The current retrieval did not identify the Android native bridge source file or its build/test contract. Implementing only the server check or only the browser UI would leave the requested Android path incomplete and could lock out or mishandle the current owner session. Do not mark the feature implemented or verified.
+
+The next action is to identify the exact Android native source tree and supported Google reauthentication flow from the repository checkout/build metadata, then implement the server and client/native path as one coherent change. If the native source is absent from this branch, record that as a concrete repository integration blocker and request the correct source location rather than inventing a replacement bridge.
+
+### Scope and governance separation
+
+This approval-decision security feature is separate from the Production Read-Only Inspector's P0 governance. It does not authorize any Inspector-restricted tests, builds, scripts, database/runtime activity, production access, evidence acquisition, implementation or deployment. Any Jerry application tests/builds must be separately within the application's authorized engineering scope; do not use this feature to bypass Stage33AF.
+
+**Stage 2AZ.5 disposition: FIVE-MINUTE SERVER-VERIFIED AUTHENTICATION-AGE POLICY APPROVED AS CONVERSATION INPUT AND RECORDED. SOURCE REVIEW CONFIRMS SERVER AND CLIENT GAPS. FULL IMPLEMENTATION IS DEFERRED UNTIL THE ANDROID NATIVE REAUTHENTICATION SOURCE/CONTRACT IS LOCATED; NO PARTIAL SECURITY CHANGE IS CLAIMED.**
