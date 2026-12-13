@@ -695,3 +695,17 @@ Stage 31P adds the documentary protocol at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No person, authority, reviewer, custodian or notification recipient was appointed/contacted; no real-world verification, testing, evidence acquisition, production access or execution was performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31P is a documentary protocol only; it does not modify an actual decision, close a finding or gate, accept evidence, or create activity authority.
+
+
+## Stage 2AZ.3.31Q — P0 decision-package authority, signature and trusted-time verification standard
+
+Stage 31Q adds the documentary standard at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_AUTHORITY_SIGNATURE_AND_TRUSTED_TIME_VERIFICATION_STANDARD_31Q.md`.
+
+- Scope: identity proofing; role and decision-specific authority; full delegation-chain validation; exact-artifact signature/digest binding; cryptographic key/credential lifecycle; trusted timestamp and time-source requirements; temporal revocation/compromise analysis; independent A0–A9 verification workflow; verification-record schema; fail-closed outcomes and escalation.
+- Authority boundary: no real person, role, delegation, reviewer, key, certificate, trust root, timestamp source or signature was received or verified. No actual owner decision package was submitted or accepted.
+- Verification distinction: identity, authority, delegation, signature, artifact integrity and trusted time are separate determinations; a successful signature does not establish authority or substantive acceptance.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31Q is a documentary standard only; it does not verify any actual signer or grant owner approval, gate closure or activity authority.
