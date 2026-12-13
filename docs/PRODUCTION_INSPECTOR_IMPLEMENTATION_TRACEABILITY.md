@@ -1016,3 +1016,15 @@ Added ten blank reusable templates covering authority/delegation verification, r
 All fields are intentionally unfilled and all checklist items are NOT PERFORMED. No template was executed, signed, approved or treated as evidence. No candidate/reviewer or authority was selected, verified or appointed; no repository/access or handoff occurred; no evidence was acquired, accepted or reviewed; no gap was closed; no approval or finding closure occurred.
 
 Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 remain open/not ready/blocked as previously recorded; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No tests, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment were performed or authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32P — P0 blank template field-level validation and cross-register consistency audit
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_BLANK_TEMPLATE_FIELD_LEVEL_VALIDATION_AND_CROSS_REGISTER_CONSISTENCY_AUDIT_32P.md`
+
+Re-fetched and audited the ten Stage 32O template sections and master pre-handoff checklist against RV-01–RV-22, B-01–B-14, A-U-01–A-U-09, the 18 canonical U-* evidence IDs and P0–P10. All ten template sections and the master checklist are present; the blank/unexecuted safeguard is present. Explicit identifier coverage is partial: RV IDs 17–21 absent; blockers B-02–B-07 and B-10–B-13 absent; approvals A-U-02–A-U-05 absent; F01/F02/F03 evidence IDs U-F01-01–06, U-F02-01–04 and U-F03-01–06 absent; gates P1–P8 and P10 absent. Ten corrective findings 32P-F01–32P-F10 were recorded. This is an audit of explicit template mapping, not a claim that every identifier must appear in every individual form.
+
+Result: PARTIAL COVERAGE — CORRECTIONS REQUIRED before the template set can be declared cross-register complete. No Stage 32O template was changed or populated; no 32P finding was closed; no reviewer, authority, custodian or approver was appointed; no access, handoff, review, approval or finding closure occurred.
+
+Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 remain open/not ready/blocked as previously recorded; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No operational activity was performed or authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
