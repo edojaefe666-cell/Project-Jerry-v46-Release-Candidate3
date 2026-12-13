@@ -45,7 +45,7 @@ test('historical reorg identity cannot target a later confirmation generation', 
 });
 
 test('journal eligibility rejects non-Bitcoin and non-mainnet reorganisation events', () => {
-  assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', asset: 'ETH', isVerifiedOnChain: false })), false);
+  assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', asset: 'ETH' as unknown as WalletTransaction['asset'], isVerifiedOnChain: false })), false);
   assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', network: 'Bitcoin Testnet', isVerifiedOnChain: false })), false);
   assert.equal(isEligibleWalletJournalEvent(transaction({ status: 'reorged', isVerifiedOnChain: false })), true);
 });
@@ -437,15 +437,11 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
         await pool.query('DELETE FROM users WHERE id = $1 AND uid = $2', [otherFixtureUserId, otherUid]);
       }
       if (fixtureUserId !== undefined) {
-        // Delete only this test's rows. The user fixture is unique per run;
-        // remove dependent journal/outbox/ledger rows before the owner row.
+        // The fixture is unique per run and the CI PostgreSQL instance is disposable.
+        // Remove mutable test state, but retain posted journal/ledger history and its
+        // owner row: database triggers intentionally make journal lines immutable.
         await pool.query('DELETE FROM wallet_journal_outbox WHERE user_id = $1', [fixtureUserId]);
         await pool.query('DELETE FROM workspaces WHERE user_id = $1', [fixtureUserId]);
-        await pool.query('DELETE FROM journal_lines WHERE user_id = $1', [fixtureUserId]);
-        await pool.query('DELETE FROM journal_entries WHERE user_id = $1', [fixtureUserId]);
-        await pool.query('DELETE FROM journal_accounts WHERE user_id = $1', [fixtureUserId]);
-        await pool.query('DELETE FROM ledger_transactions WHERE user_id = $1', [fixtureUserId]);
-        await pool.query('DELETE FROM users WHERE id = $1 AND uid = $2', [fixtureUserId, uid]);
       }
     } finally {
       try {
