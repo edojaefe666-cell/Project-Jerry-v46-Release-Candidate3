@@ -42,7 +42,7 @@ Every submitted artifact must have a unique evidence ID and include, at minimum:
 | Provenance | Source commit/tree, lockfile/build/configuration IDs as applicable |
 | Sensitivity | Classification and approved storage location; no secrets in this dossier |
 | Reviewer | Distinct independent reviewer and review date |
-| Disposition | OPEN / SUBMITTED / ACCEPTED / REJECTED / NOT APPLICABLE — APPROVED |
+| Disposition | OPEN / EVIDENCE SUBMITTED / ACCEPTED / REJECTED / NOT APPLICABLE — APPROVED |
 
 Rules:
 
@@ -64,20 +64,28 @@ All rows start OPEN. Add evidence IDs and digests only when actual artifacts are
 | U-F01-02 | F01 | CRL lifecycle/freshness policy | Distribution, issuer coverage, max age, trusted time, skew, rotation and emergency revocation | OPEN |
 | U-F01-03 | F01/F02 | Pre-connection preflight specification | Ordering proof; path/permissions/parse/signature/issuer/time checks before connection or credentials | OPEN |
 | U-F01-04 | F01/F02 | Exact-runtime revocation configuration | Actual TLS component, effective CRL loading/enforcement, no fallback/cache ambiguity | OPEN |
-| U-F01-05 | F01 | CRL negative-test package | Missing, unreadable, stale, expired, malformed, wrong issuer/signature, revoked peer; rejection before auth | OPEN |
+| U-F01-05 | F01 | CRL negative-test package | Complete test-ID mapping to 29R §3.4: chain, hostname, SAN, validity interval, wrong trust root, revoked leaf and (where supported) intermediate, missing/stale/expired/malformed/wrong-issuer/unreadable CRL, CRL directory indexing/rehash, trust-root and server-certificate rotation, DNS/endpoint mismatch, TLS disabled, GSS preference, runtime/build/config mismatch; rejection before credentials/query | OPEN |
 | U-F01-06 | F01 | Rotation/emergency response evidence | Existing session and authorization invalidation behavior; controlled tests | OPEN |
 | U-F02-01 | F02 | Runtime bill of materials | Node, driver, TLS component, libpq if applicable, OpenSSL, OS/image, versions and digests | OPEN |
 | U-F02-02 | F02 | Dependency/build provenance | Lockfile, transitive graph, build inputs, lifecycle scripts, immutable build identity | OPEN |
 | U-F02-03 | F02 | Connection adapter security review | Effective CA, chain, hostname/SNI and revocation settings; unsupported-option fail-closed behavior | OPEN |
-| U-F02-04 | F02 | TLS positive/negative test package | Valid peer; wrong hostname, untrusted, expired/not-yet-valid, revoked, TLS disabled, ignored option, build mismatch | OPEN |
+| U-F02-04 | F02 | TLS positive/negative test package | Complete test-ID mapping to 29R §3.4, including valid chain/hostname/SAN, validity interval, wrong trust root, revoked leaf/intermediate where supported, CRL source and directory handling, rotations, DNS/endpoint mismatch, TLS disabled, GSS preference, ignored/unsupported option, negotiated transport, and exact driver/libpq/OpenSSL/runtime/configuration mismatch; every result bound to exact build identity | OPEN |
 | U-F03-01 | F03 | Exact SQL registry | Fixed SQL, IDs, digests, dependencies, output schema and per-version support | OPEN |
 | U-F03-02 | F03 | Query dependency/side-effect review | Relations, views, functions, operators, types, extension/user-defined code and no hidden mutation | OPEN |
 | U-F03-03 | F03 | DBA role/grant manifest | Exact non-owner role, direct/inherited/PUBLIC grants, attributes, ownership and membership | OPEN |
 | U-F03-04 | F03 | Query-to-privilege matrix | Per-query effective privilege requirements and catalog visibility assumptions | OPEN |
-| U-F03-05 | F03 | Catalog completeness test package | Per-version fixtures for partitions, inheritance, columns, indexes, constraints, sequences and unknown kinds | OPEN |
-| U-F03-06 | F03 | Visibility and completeness negative tests | Hidden metadata, denied access, truncation, pagination gaps and hash drift => INDETERMINATE/reject | OPEN |
+| U-F03-05 | F03 | Catalog completeness test package | Per-version fixtures and stable test IDs for partitioned objects, inheritance, ordinary/generated/dropped/identity columns, indexes, constraints, sequences, sequence ownership/dependencies, schemas, ownership and unrecognized catalog/object kinds; verify exact result shape and completeness | OPEN |
+| U-F03-06 | F03 | Visibility and completeness negative tests | Hidden metadata, denied access, incomplete role visibility, unknown object/dependency, truncation, missing/duplicate pagination pages, row-count mismatch and hash drift => INDETERMINATE/reject. Prove no sequence mutation: prohibit nextval(), setval() and equivalent mutating sequence operations; no broad privilege grants to force visibility | OPEN |
 | U-ALL-01 | All | Independent consolidated review | Scope, digests, completeness, dependencies, findings and unresolved risks | OPEN |
 | U-ALL-02 | All | Formal finding closure record | Each criterion accepted, exceptions justified, distinct approvers signed | OPEN |
+
+### Canonical test-matrix binding
+
+The dossier evidence packages U-F01-05 and U-F02-04 are subordinate to, and must map every applicable case in, `docs/PRODUCTION_INSPECTOR_POSTGRES_TLS_COMPATIBILITY_DESIGN.md` §3.4 (TLS test fixtures). The evidence register is an index, not a narrowed replacement test plan.
+
+Each test record must carry a stable test ID, case/expected result, exact PostgreSQL version and fixture, exact Node/driver/TLS/libpq/OpenSSL build identity as applicable, configuration and artifact digests, execution timestamp/trusted-time basis, result, reviewer and disposition. Use only local disposable CA/server certificates and isolated local/CI PostgreSQL services. Do not use production credentials, certificates or endpoints.
+
+The F03 packages U-F03-05/U-F03-06 must map all applicable catalog and privilege cases in the closure requirements and 29R design, including partitioning, inheritance, ordinary/generated/dropped/identity columns, indexes, constraints, sequences and ownership/dependencies, unrecognized catalog shapes, role visibility, pagination and completeness. The SQL/dependency review must expressly prohibit `nextval()`, `setval()` and equivalent sequence mutation. An incomplete or hidden metadata result is INDETERMINATE; broadening grants to force visibility is not an acceptable test fix.
 
 ## 5. Finding-by-finding review and approval gates
 
@@ -140,7 +148,7 @@ Do not accept findings independently in a way that breaks their dependencies:
 
 ## 7. Approval register
 
-Approvers must be distinct natural persons where the separation-of-duties contract requires distinct people. Multiple accounts held by one person do not satisfy that rule. No identities are presumed or prefilled.
+Approvers must be distinct natural persons where the separation-of-duties contract requires distinct people. Multiple accounts held by one person do not satisfy that rule. No identities are presumed or prefilled. The detailed role-specific requirements in the technical security contract §§15–16 govern if more stringent.
 
 | Approval ID | Decision to be made | Required approver role(s) | Distinct-person check | State |
 |---|---|---|---|---|
@@ -154,7 +162,11 @@ Approvers must be distinct natural persons where the separation-of-duties contra
 | A-U-08 | Future implementation proposal | Owner, separate explicit decision | Not implied by dossier | NOT AUTHORIZED |
 | A-U-09 | Any production inspection | Owner + DBA, exact target and time window | Separate authorization | NOT AUTHORIZED |
 
-For each completed approval, attach or reference the signed record with evidence ID, digest, scope, decision, rationale, approver natural-person identity/role, timestamp and any expiry/conditions. Do not store signatures, identity documents or secrets in this public repository.
+For each approval, use a normalized approval record with these mandatory fields: approval ID; decision/control; named natural-person approver; verified organizational role and authority for this exact decision; identity-verification method/reference held in protected storage; exact scope and canonical payload/evidence digest; decision and rationale; timestamp with trusted-time basis; conditions, expiry and revocation/supersession status; signed-artifact evidence ID and digest; and distinct-person/separation-of-duties check.
+
+For every production inspection, the accountable owner and DBA approver must be distinct natural persons; separate accounts, signatures, role labels or records held by one person do not satisfy this rule. The operator and independent run reviewer must also be distinct natural persons. An implementer cannot independently approve their own implementation; code/security reviewers must be independent of the authors/implementers for the reviewed work. Apply the technical contract's role-specific separation rules to each approval row. If a required role is not applicable, record the reason and the authority approving that disposition; never silently omit the role. Substitutions require documented authority delegation before approval, including identity, scope, expiry and audit trail. No emergency or multi-role exception is implied.
+
+Owner and DBA approvals must bind the same canonical payload digest. Any scope change invalidates prior approval and requires a new record. Store signed approval artifacts and identity-verification material only in protected, access-controlled storage; this public dossier may contain non-secret references and digests only. Do not store signatures, identity documents, credentials or secrets in this repository.
 
 ## 8. Consolidated status dashboard
 
@@ -214,3 +226,15 @@ A revalidation trigger does not permit an in-place silent update. Record new evi
 This dossier records a review process, not completed proof. At creation, all evidence rows and approval decisions are OPEN; F01, F02 and F03 remain OPEN. Implementation and production inspection remain NOT AUTHORIZED. The existing disposable-test inspector guard must remain unchanged.
 
 **Disposition: CONSOLIDATED EVIDENCE AND APPROVAL DOSSIER CREATED — TEMPLATE ONLY; NO EVIDENCE ACCEPTED, NO FINDING CLOSED, NO IMPLEMENTATION OR PRODUCTION ACCESS AUTHORIZED.**
+
+
+## 12. Stage 2AZ.3.29W reconciliation record
+
+The four documentation-only findings from Stage 2AZ.3.29V are reconciled in this revision:
+
+- **29V-A01 — CLOSED (documentation normalization only):** the disposition vocabulary now uses the exact token EVIDENCE SUBMITTED, matching the 29T closure register. Submission is not acceptance or closure.
+- **29V-A02 — CLOSED (documentation mapping only):** U-F01-05 and U-F02-04 explicitly bind to the complete canonical TLS fixture matrix in 29R §3.4, including chain/hostname/SAN, validity, trust, revocation, CRL file/directory handling, rotation, endpoint, TLS/GSS and exact-runtime cases. The canonical matrix remains authoritative.
+- **29V-A03 — CLOSED (documentation mapping only):** F03 catalog coverage explicitly includes generated/dropped/identity columns, sequence ownership/dependencies, unknown catalog shapes, role visibility and completeness; sequence mutation via nextval(), setval() or equivalent is prohibited.
+- **29V-A04 — CLOSED (documentation normalization only):** approval records now require verified natural-person identity/authority, exact scope and digest, trusted timestamp, decision, protected signed-artifact reference, conditions/expiry, and explicit distinct-person checks under the technical contract.
+
+These closures are limited to documentation completeness and consistency. They do not establish test execution, evidence acceptance, human approval, closure of 29S-F01/F02/F03, implementation authorization or production authorization.
