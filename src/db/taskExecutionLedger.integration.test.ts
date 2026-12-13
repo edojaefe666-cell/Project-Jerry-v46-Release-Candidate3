@@ -59,6 +59,7 @@ test('PostgreSQL task execution ledger binds immutable owner/task/action scope a
       scope: approvalScope,
     });
     task.authorizationId = pendingApproval.id as UUID;
+    task.status = 'waiting_for_approval';
     await new PostgresTaskRepository(pool).create(task);
     const approvedApproval = await decideSharedApproval(pendingApproval.id, 'approved', ownerUid);
     assert.ok(approvedApproval, 'The test approval must be explicitly owner-approved.');
