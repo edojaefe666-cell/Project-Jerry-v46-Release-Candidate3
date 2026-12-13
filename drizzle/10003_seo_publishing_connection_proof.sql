@@ -1,7 +1,7 @@
 ALTER TABLE seo_publishing_oauth_states
   ADD COLUMN IF NOT EXISTS connection_recorded_at timestamptz;
 
-DO $
+DO $jerry$
 BEGIN
   IF NOT EXISTS (
     SELECT 1
@@ -14,4 +14,4 @@ BEGIN
       CHECK (jsonb_typeof(granted_scopes) = 'array');
   END IF;
 END;
-$;
+$jerry$;
