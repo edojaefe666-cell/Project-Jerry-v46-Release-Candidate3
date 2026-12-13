@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequireAuth, type AuthRequest, type OwnerAuthPolicy } from './authCore.ts';
+import { createRequireAuth, createRequireConfiguredOwner, type AuthRequest, type OwnerAuthPolicy } from './authCore.ts';
 import type { Response, NextFunction } from 'express';
 
 function setup(header?: string, verify?: (token: string, checkRevoked: boolean) => Promise<any>, policy: OwnerAuthPolicy = {}) {
