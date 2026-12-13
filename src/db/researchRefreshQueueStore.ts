@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { createPool } from './index.ts';
-type Queryable = Pick<Pool, 'query'>;
+type Queryable = { query: (text: string, values?: unknown[]) => Promise<{ rows: unknown[] }> };
 const pool: Pool = createPool();
 export type ResearchRefreshJobStatus = 'queued' | 'leased' | 'succeeded' | 'failed' | 'cancelled';
 export interface ResearchRefreshJob { id:string; ownerUid:string; reviewId:string; topic:string; idempotencyKey:string; status:ResearchRefreshJobStatus; attemptCount:number; maxAttempts:number; availableAt:string; leaseUntil:string|null; lastError:string|null; createdAt:string; updatedAt:string; }
