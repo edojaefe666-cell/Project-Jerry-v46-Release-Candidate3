@@ -1490,3 +1490,26 @@ Governance unchanged: Stage32N sole controlling matrix; RV-01–RV-22 not closed
 No code, tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
 
 Next: **Stage 2AZ.3.33AD — Corrective Decision-Record Schema, Exact Stage32N Decision Crosswalk, Typed Dependency Edges and Per-Decision Role Matrix.** Documentary-only; no execution authority.
+
+
+## Stage 2AZ.3.33AD — Corrective decision-record schema, exact Stage32N decision crosswalk, typed edges and per-decision role matrix
+
+Added `docs/PRODUCTION_INSPECTOR_P0_CORRECTIVE_DECISION_RECORD_SCHEMA_CROSSWALK_TYPED_EDGES_AND_ROLE_MATRIX_33AD.md` as a documentary-only corrective addendum to Stage33AC-F01–F04. It defines a closed logical decision-record envelope, per-decision Stage32N RV/U/B/A-U/P mappings for all 14 D-33AB decisions, typed PREREQUISITE/SUPPORTING/INVALIDATES/AUTHORITY_GATE edges and per-decision proposer/authority/reviewer roles with incompatibility rules.
+
+**Disposition: LOGICAL DECISION-CONTROL CONTRACT ONLY — NOT A MACHINE-READABLE SCHEMA; NO DECISION APPROVED; NO PERSON APPOINTED.** Stage32N remains sole controlling matrix and unchanged. D-33AB-01–14 remain UNDECIDED. No authority or execution permission created.
+
+No tests, scripts, builds, queries, databases, runtime, credentials, production access, evidence acquisition, reviewer appointment, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33AE — Independent Stage 33AD Decision-Control Contract Acceptance Audit**, documentary-only.
+
+## Stage 2AZ.3.33AE — Independent Stage 33AD decision-control contract acceptance audit
+
+Added `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_STAGE_33AD_DECISION_CONTROL_CONTRACT_ACCEPTANCE_AUDIT_33AE.md` as a documentary desk audit of Stage33AD against Stage33AB, Stage33AC, Stage33Z and unchanged Stage32N. Stage33AD blob: `bcf0557c2b13b544775560ca50b367d157074b24`; Stage32N blob remains `6fad5932663e1608a9304f1f6868f191e3e93225`.
+
+**Disposition: PARTIAL — DOCUMENTARY DESK AUDIT COMPLETE.** The logical decision-record envelope, all 14 decision-to-Stage32N crosswalk rows, typed dependency edges and per-decision role matrix pass at documentary level. The machine-validatable schema is not supplied; no decision has been approved or signed. 33AC-F02–F04 are documentarily addressed but formally OPEN; 33AC-F01 remains OPEN. 33W-F01/F04 remain OPEN; 33W-F02/F03 have documentary coverage but remain formally OPEN; 33W-F05 remains documentarily addressed but formally OPEN. This is not an appointed RV-19 review or formal approval.
+
+Governance unchanged: D-33AB-01–14 UNDECIDED; RV-01–RV-22 not closed; B-01–B-14 OUTSTANDING; all 18 canonical U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8 NOT PREPARED; P10 NOT PREPARED / NOT AUTHORIZED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; T-01–T-10 blank. No reviewer appointed, evidence accepted, decision approved, finding closed or authority granted.
+
+No code, tests, scripts, builds, queries, databases, services, runtime, credentials, production access, evidence acquisition, implementation, CI/database changes, migration, merge or deployment occurred or was authorized. Preserve `NODE_ENV=test` and the disposable-database-name guard.
+
+Next: **Stage 2AZ.3.33AF — Machine-Readable Decision-Schema Readiness and Reserved-Policy Gate Assessment**, documentary-only; no execution authority.
