@@ -48,6 +48,19 @@ test('wallet journal review audit enforces owner binding, uniqueness and immutab
     );
     assert.equal(crossOwner.rowCount, 0, 'owner A must not acknowledge owner B event');
 
+    // Even a direct SQL insert that pairs owner A's event with owner B's UID
+    // must fail at the database constraint, independently of application SQL.
+    await client.query('SAVEPOINT reviewer_owner_mismatch');
+    await assert.rejects(
+      client.query(
+        `INSERT INTO wallet_journal_outbox_reviews (user_id, outbox_id, reviewed_by_uid)
+         VALUES ($1, $2, $3)`,
+        [userA.id, eventA.id, uidB],
+      ),
+      /foreign key constraint/i,
+    );
+    await client.query('ROLLBACK TO SAVEPOINT reviewer_owner_mismatch');
+
     const acknowledged = await client.query(
       `INSERT INTO wallet_journal_outbox_reviews (user_id, outbox_id, reviewed_by_uid)
        SELECT u.id, o.id, u.uid FROM users u
