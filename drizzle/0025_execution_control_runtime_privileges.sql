@@ -57,7 +57,8 @@ BEGIN
       JOIN pg_catalog.pg_roles app_role ON app_role.oid = m.member
      WHERE m.roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
        AND (
-         app_role.rolsuper OR app_role.rolcreatedb OR app_role.rolcreaterole
+         NOT app_role.rolcanlogin OR NOT app_role.rolinherit OR NOT m.inherit_option
+         OR app_role.rolsuper OR app_role.rolcreatedb OR app_role.rolcreaterole
          OR app_role.rolreplication OR app_role.rolbypassrls
          OR EXISTS (
            SELECT 1 FROM pg_catalog.pg_auth_members nested
