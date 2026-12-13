@@ -162,8 +162,9 @@ BEGIN
         RAISE EXCEPTION 'Runtime login role % must not own protected objects or have public-schema CREATE.', runtime_member.rolname;
       END IF;
 
-      EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.jerry_execution_control FROM %I', runtime_member.rolname);
-      EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.jerry_execution_control_audit FROM %I', runtime_member.rolname);
+      EXECUTE format('REVOKE ALL ON TABLE public.jerry_execution_control FROM %I', runtime_member.rolname);
+      EXECUTE format('REVOKE ALL ON TABLE public.jerry_execution_control_audit FROM %I', runtime_member.rolname);
+      EXECUTE format('REVOKE ALL ON TABLE public.jerry_emergency_stop_requests FROM %I', runtime_member.rolname);
       EXECUTE format('REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq FROM %I', runtime_member.rolname);
       EXECUTE format('REVOKE ALL ON FUNCTION public.audit_jerry_execution_control_transition() FROM %I', runtime_member.rolname);
     END LOOP;
