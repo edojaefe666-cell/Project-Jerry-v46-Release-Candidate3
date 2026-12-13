@@ -36,7 +36,7 @@ test('execution lease holds a shared row lock until release', async () => {
   const lease = await acquireSharedExecutionLease(async () => client as unknown as PoolClient);
   assert.equal(lease.epoch, 4);
   assert.ok(calls.includes('BEGIN'));
-  assert.ok(calls.some((query) => query.includes('FOR SHARE')));
+  assert.ok(calls.some((query) => query.includes('jerry_acquire_execution_lease')));
   assert.equal(calls.includes('COMMIT'), false);
   await lease.release();
   await lease.release();
@@ -70,7 +70,7 @@ test('owner resume increments the shared epoch and audits in one transaction', a
   const client = {
     query: async (query: string, values?: unknown[]) => {
       calls.push({ query, values });
-      if (query.includes('jerry_acquire_execution_lease')) {
+      if (query.includes('jerry_lock_execution_control')) {
         return { rows: [{ stopped: true, epoch: '7', reason: 'stop', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       if (query.includes('jerry_update_execution_control')) {
@@ -233,7 +233,7 @@ test('shared control write rolls back and releases the client on audit failure',
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('jerry_acquire_execution_lease')) {
+      if (query.includes('jerry_lock_execution_control')) {
         return { rows: [{ stopped: true, epoch: '2', reason: 'stop', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       if (query.includes('jerry_update_execution_control')) throw new Error('audit trigger unavailable');
@@ -625,7 +625,7 @@ test('shared-control database read failure rolls back admission and never starts
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) throw new Error('shared control database unavailable');
+      if (query.includes('jerry_acquire_execution_lease')) throw new Error('shared control database unavailable');
       return { rows: [] };
     },
     release: () => { calls.push('RELEASE'); },
