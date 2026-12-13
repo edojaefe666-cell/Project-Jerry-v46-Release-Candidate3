@@ -16,10 +16,14 @@ export const createMigrationPool = () => {
 
   if (!migrationDatabaseUrl) return createPool();
 
+  const isolatedTestDatabase = process.env.NODE_ENV === 'test'
+    && process.env.JERRY_TEST_DATABASE_SSL === 'disable';
+
   return new Pool({
     connectionString: migrationDatabaseUrl,
-    // Keep TLS certificate verification enabled for the direct Neon connection.
-    ssl: { rejectUnauthorized: true },
+    // Production always verifies TLS. Plaintext is permitted only for disposable
+    // PostgreSQL integration tests running with NODE_ENV=test.
+    ssl: isolatedTestDatabase ? false : { rejectUnauthorized: true },
     max: 3,
     connectionTimeoutMillis: 15000,
   });
