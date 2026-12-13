@@ -9,7 +9,7 @@ Stage 33C blob: `8910cd593eb1d67c42b3d0173eba07da6c98a55a`; Stage 33A: `7de687ed
 91 unique nodes: 22 RV parents; 13 RV components; 14 blockers; 19 evidence sequencing/artifact nodes (including U-ALL-02A/B split); nine A-U decisions; 11 P gates; and ACT-RV19/ACT-IMPL/ACT-PROD. U-ALL-02A/B are decomposition nodes for the one canonical U-ALL-02 item, not new accepted evidence.
 
 ## Machine-readable register
-The exact 91 node IDs, 113 finite typed edge tuples, source-clause references, validation outputs and unresolved gaps are included in this JSON. Each edge has all five fields.
+The exact 91 node IDs, 111 finite typed edge tuples, source-clause references, validation outputs and unresolved gaps are included in this JSON. Each edge has all five fields.
 
 ```json
 {
@@ -905,11 +905,11 @@ The exact 91 node IDs, 113 finite typed edge tuples, source-clause references, v
 ```
 
 ## Independent cycle results
-Kahn and Tarjan ran against the same 91-node/113-edge set:
+Kahn and Tarjan ran against the same 91-node/111-edge set:
 - unique nodes 91; unknown endpoints 0;
 - Kahn processed 91/91; residual 0;
 - Tarjan nontrivial SCCs 0.
-This is a **PASS only for the enumerated subset**. It is not a full-graph DAG proof because the edge set is incomplete. The 113 edges consist of finite RV edges listed in Stage 32Y §5 plus the Stage 33C correction edges. They do not establish full cross-register coverage.
+This is a **PASS only for the enumerated subset**. It is not a full-graph DAG proof because the edge set is incomplete. The 111 edges consist of finite RV edges listed in Stage 32Y §5 plus the Stage 33C correction edges. They do not establish full cross-register coverage.
 
 ## Unresolved completeness gaps
 1. Stage 32Y §5 RV-17/RV-19 shorthand “RV-02–RV-16 as applicable” remains unexpanded into finite tuples. Applicability must be determined clause-by-clause against Stage 32N; no edge is guessed.
