@@ -1,5 +1,5 @@
 import type { WalletTransaction } from '../lib/types.ts';
-import { getWalletJournalIdentity } from '../lib/walletJournalPolicy.ts';
+import { canUseLegacyWalletJournalFallback, getWalletJournalIdentity, isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { btcToSatoshis, buildWalletJournalLines } from '../lib/btcUnits.ts';
 import { createPool } from './index.ts';
 import { postJournalEntry, reversePostedJournalEntry } from './journal.ts';
