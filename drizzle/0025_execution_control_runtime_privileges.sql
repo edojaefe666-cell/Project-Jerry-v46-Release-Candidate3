@@ -1,0 +1,213 @@
+-- Stage 2AZ.3.8C: enforce a restricted runtime boundary for shared execution control.
+-- Provision jerry_runtime (LOGIN) and jerry_execution_control_owner (NOLOGIN)
+-- before applying this migration. The migration principal must be able to
+-- assume the function-owner role. Production role provisioning is deliberately
+-- external to SQL migrations so credentials are never created or stored here.
+
+DO $$
+DECLARE
+  runtime_role record;
+  owner_role record;
+BEGIN
+  SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
+    INTO runtime_role
+    FROM pg_catalog.pg_roles
+   WHERE rolname = 'jerry_runtime';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Stage 2AZ.3.8C prerequisite: provision login role jerry_runtime before applying migrations.';
+  END IF;
+  IF NOT runtime_role.rolcanlogin OR runtime_role.rolsuper OR runtime_role.rolcreatedb
+     OR runtime_role.rolcreaterole OR runtime_role.rolreplication OR runtime_role.rolbypassrls THEN
+    RAISE EXCEPTION 'jerry_runtime must be a LOGIN role without superuser, createdb, createrole, replication, or bypassrls privileges.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_auth_members
+     WHERE member = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+  ) THEN
+    RAISE EXCEPTION 'jerry_runtime must not inherit privileges from other roles.';
+  END IF;
+
+  SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
+    INTO owner_role
+    FROM pg_catalog.pg_roles
+   WHERE rolname = 'jerry_execution_control_owner';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Stage 2AZ.3.8C prerequisite: provision NOLOGIN role jerry_execution_control_owner before applying migrations.';
+  END IF;
+  IF owner_role.rolcanlogin OR owner_role.rolsuper OR owner_role.rolcreatedb
+     OR owner_role.rolcreaterole OR owner_role.rolreplication OR owner_role.rolbypassrls THEN
+    RAISE EXCEPTION 'jerry_execution_control_owner must be NOLOGIN and have no elevated role attributes.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_auth_members
+     WHERE member = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_owner')
+  ) THEN
+    RAISE EXCEPTION 'jerry_execution_control_owner must not inherit privileges from other roles.';
+  END IF;
+  IF NOT pg_catalog.pg_has_role(current_user, 'jerry_execution_control_owner', 'MEMBER')
+     AND NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'Migration principal must be a member of jerry_execution_control_owner to transfer function ownership.';
+  END IF;
+END;
+$$;
+
+-- Runtime can inspect the latch and maintain request receipts, but cannot
+-- mutate the authoritative latch or its append-only audit stream directly.
+REVOKE ALL ON TABLE public.jerry_execution_control FROM PUBLIC;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE public.jerry_execution_control FROM jerry_runtime;
+GRANT SELECT ON TABLE public.jerry_execution_control TO jerry_runtime;
+
+REVOKE ALL ON TABLE public.jerry_execution_control_audit FROM PUBLIC;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE public.jerry_execution_control_audit FROM jerry_runtime;
+
+REVOKE ALL ON TABLE public.jerry_emergency_stop_requests FROM PUBLIC;
+REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE public.jerry_emergency_stop_requests FROM jerry_runtime;
+GRANT SELECT, INSERT ON TABLE public.jerry_emergency_stop_requests TO jerry_runtime;
+
+GRANT USAGE ON SCHEMA public TO jerry_runtime;
+GRANT USAGE, CREATE ON SCHEMA public TO jerry_execution_control_owner;
+GRANT SELECT, UPDATE ON TABLE public.jerry_execution_control TO jerry_execution_control_owner;
+
+CREATE OR REPLACE FUNCTION public.jerry_lock_execution_control()
+RETURNS TABLE (
+  stopped boolean,
+  epoch bigint,
+  reason text,
+  updated_by text,
+  updated_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  control_row public.jerry_execution_control%ROWTYPE;
+BEGIN
+  SELECT * INTO control_row
+    FROM public.jerry_execution_control
+   WHERE id = 1
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Shared Jerry execution-control row is missing; execution must fail closed.';
+  END IF;
+  RETURN QUERY SELECT control_row.stopped, control_row.epoch, control_row.reason,
+                      control_row.updated_by, control_row.updated_at;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.jerry_update_execution_control(
+  p_stopped boolean,
+  p_actor_uid text,
+  p_reason text,
+  p_advance_epoch_when_unchanged boolean DEFAULT false,
+  p_require_stopped_for_resume boolean DEFAULT false,
+  p_expected_epoch bigint DEFAULT NULL
+)
+RETURNS TABLE (
+  stopped boolean,
+  epoch bigint,
+  reason text,
+  updated_by text,
+  updated_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  control_row public.jerry_execution_control%ROWTYPE;
+BEGIN
+  IF length(btrim(coalesce(p_actor_uid, ''))) = 0
+     OR length(btrim(coalesce(p_reason, ''))) < 5
+     OR length(btrim(p_reason)) > 1000 THEN
+    RAISE EXCEPTION 'A valid owner UID and reason are required for shared execution control.';
+  END IF;
+
+  SELECT * INTO control_row
+    FROM public.jerry_execution_control
+   WHERE id = 1
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Shared Jerry execution-control row is missing; execution must fail closed.';
+  END IF;
+
+  IF p_require_stopped_for_resume THEN
+    IF p_stopped OR NOT control_row.stopped THEN
+      RAISE EXCEPTION 'RESUME rejected because shared execution is already running; a fresh STOP is required.';
+    END IF;
+    IF p_expected_epoch IS NULL OR control_row.epoch <> p_expected_epoch THEN
+      RAISE EXCEPTION 'RESUME rejected because its confirmed STOP epoch is stale; reconfirm the latest STOP.';
+    END IF;
+  END IF;
+
+  IF control_row.stopped = p_stopped
+     AND control_row.reason = btrim(p_reason)
+     AND control_row.updated_by = btrim(p_actor_uid)
+     AND NOT coalesce(p_advance_epoch_when_unchanged, false) THEN
+    RETURN QUERY SELECT control_row.stopped, control_row.epoch, control_row.reason,
+                        control_row.updated_by, control_row.updated_at;
+    RETURN;
+  END IF;
+
+  UPDATE public.jerry_execution_control
+     SET stopped = p_stopped,
+         epoch = epoch + 1,
+         reason = btrim(p_reason),
+         updated_by = btrim(p_actor_uid),
+         updated_at = now()
+   WHERE id = 1
+   RETURNING * INTO control_row;
+
+  RETURN QUERY SELECT control_row.stopped, control_row.epoch, control_row.reason,
+                      control_row.updated_by, control_row.updated_at;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.jerry_acquire_execution_lease()
+RETURNS TABLE (
+  stopped boolean,
+  epoch bigint,
+  reason text,
+  updated_by text,
+  updated_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  control_row public.jerry_execution_control%ROWTYPE;
+BEGIN
+  -- The row lock survives function return and remains held until the caller's
+  -- surrounding transaction commits or rolls back.
+  SELECT * INTO control_row
+    FROM public.jerry_execution_control
+   WHERE id = 1
+   FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Shared Jerry execution-control row is missing; execution must fail closed.';
+  END IF;
+  IF control_row.stopped THEN
+    RAISE EXCEPTION 'Jerry shared emergency stop is engaged.';
+  END IF;
+  RETURN QUERY SELECT control_row.stopped, control_row.epoch, control_row.reason,
+                      control_row.updated_by, control_row.updated_at;
+END;
+$$;
+
+-- Transfer SECURITY DEFINER execution to the non-login, least-privilege owner.
+ALTER FUNCTION public.jerry_lock_execution_control() OWNER TO jerry_execution_control_owner;
+ALTER FUNCTION public.jerry_update_execution_control(boolean, text, text, boolean, boolean, bigint)
+  OWNER TO jerry_execution_control_owner;
+ALTER FUNCTION public.jerry_acquire_execution_lease() OWNER TO jerry_execution_control_owner;
+
+REVOKE CREATE ON SCHEMA public FROM jerry_execution_control_owner;
+REVOKE ALL ON FUNCTION public.jerry_lock_execution_control() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jerry_update_execution_control(boolean, text, text, boolean, boolean, bigint) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jerry_acquire_execution_lease() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.jerry_lock_execution_control() TO jerry_runtime;
+GRANT EXECUTE ON FUNCTION public.jerry_update_execution_control(boolean, text, text, boolean, boolean, bigint) TO jerry_runtime;
+GRANT EXECUTE ON FUNCTION public.jerry_acquire_execution_lease() TO jerry_runtime;
