@@ -7,26 +7,30 @@ export type OpportunityScanRequestResult =
   | { ok: true; value: OpportunityScanRequest }
   | { ok: false; error: string };
 
-/** Normalize and validate the public Opportunity Radar request before any provider call. */
-export function parseOpportunityScanRequest(body: {
+/** Validates the owner-supplied Opportunity Radar scope before any paid provider call. */
+export function parseOpportunityScanRequest(input: {
   interests?: unknown;
   availableCapitalUsd?: unknown;
 }): OpportunityScanRequestResult {
-  const interests = Array.isArray(body.interests)
-    ? body.interests
-        .filter((value): value is string => typeof value === 'string')
-        .map((value) => value.trim())
-        .filter(Boolean)
-        .slice(0, 5)
-    : [];
-  if (interests.length === 0) {
-    return { ok: false, error: 'Specify at least one area of interest to scan.' };
+  if (!Array.isArray(input.interests) || input.interests.length < 1 || input.interests.length > 20) {
+    return { ok: false, error: 'Provide 1–20 areas of interest.' };
   }
-  const availableCapitalUsd = body.availableCapitalUsd === undefined
-    ? 1500
-    : Number(body.availableCapitalUsd);
-  if (!Number.isFinite(availableCapitalUsd) || availableCapitalUsd < 0 || availableCapitalUsd > 1_000_000_000) {
-    return { ok: false, error: 'Available capital must be a finite amount between 0 and 1,000,000,000 USD.' };
+  const interests: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of input.interests) {
+    if (typeof raw !== 'string') return { ok: false, error: 'Every interest must be text.' };
+    const value = raw.trim();
+    if (!value || value.length > 100) return { ok: false, error: 'Each interest must contain 1–100 characters.' };
+    const key = value.toLocaleLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      interests.push(value);
+    }
   }
-  return { ok: true, value: { interests, availableCapitalUsd } };
+  if (interests.length === 0) return { ok: false, error: 'At least one valid interest is required.' };
+  const capital = input.availableCapitalUsd;
+  if (typeof capital !== 'number' || !Number.isFinite(capital) || capital < 0 || capital > 1_000_000_000) {
+    return { ok: false, error: 'Available capital must be a finite USD amount between 0 and 1,000,000,000.' };
+  }
+  return { ok: true, value: { interests, availableCapitalUsd: capital } };
 }

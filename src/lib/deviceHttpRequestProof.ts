@@ -42,12 +42,18 @@ function fromBase64Url(value: string): Uint8Array {
   return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
 }
 
-/** Only the encrypted-memory collection and a single opaque record are signable. */
+/** Only encrypted-memory operations and the owner-authorized device-revocation command are signable. */
 export function isAllowedEncryptedMemoryTarget(method: string, path: string): boolean {
   if (typeof path !== 'string' || path.includes('?') || path.includes('#') ||
       path.includes('\\') || path.includes('%') || path.includes('//') ||
       path.split('/').some((part) => part === '.' || part === '..')) return false;
+  if (path === '/api/security/emergency-stop') return method === 'POST';
   if (path === '/api/memory/encrypted') return method === 'GET' || method === 'POST';
+  if (/^\/api\/memory\/encrypted\/page\/(?:start|[A-Za-z0-9_-]{8,768})$/.test(path)) return method === 'GET';
+  if (path === '/api/memory/rotation-snapshots') return method === 'POST';
+  if (/^\/api\/memory\/rotation-snapshots\/[0-9a-f-]{36}\/\d{1,6}$/i.test(path)) return method === 'GET';
+  if (/^\/api\/memory\/rotation-snapshots\/[0-9a-f-]{36}\/abort$/i.test(path)) return method === 'POST';
+  if (/^\/api\/devices\/[A-Za-z0-9_-]{16,128}\/revoke$/.test(path)) return method === 'POST';
   if (path === '/api/memory/key-envelopes') return method === 'POST';
   if (/^\/api\/memory\/key-envelopes\/[1-9][0-9]{0,8}$/.test(path)) return method === 'GET';
   return /^\/api\/memory\/encrypted\/[A-Za-z0-9_-]{16,128}$/.test(path) &&
