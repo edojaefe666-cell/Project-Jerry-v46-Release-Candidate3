@@ -88,3 +88,13 @@ No actual evidence has been submitted or accepted. 29S-F01/F02/F03 remain OPEN. 
 Stage 2AZ.3.29Y — reconcile only 29X-A01 and 29X-A02 in the evidence dossier and traceability records, then perform a fetched-back focused acceptance check. Do not select a real PKI mechanism, grant set, runtime, provider or production target in that documentation-only stage.
 
 **Stage 2AZ.3.29X review complete — CONDITIONAL ACCEPT; TWO DOSSIER COMPLETENESS ITEMS OPEN; ALL THREE TECHNICAL FINDINGS REMAIN OPEN; NO IMPLEMENTATION OR PRODUCTION ACCESS AUTHORIZED.**
+
+
+## 7. Stage 2AZ.3.29Y follow-up — documentation findings reconciled
+
+The two open dossier-completeness findings were reconciled in the dossier's §13 and the implementation traceability record:
+
+- **29X-A01 — CLOSED (documentation requirement reconciled only):** U-F01-01/A-U-02 now require an explicit signed/versioned CRL-only or specifically named supported alternative/additional revocation-mechanism decision, with exact-stack support and fail-closed evidence. No mechanism is selected; OCSP support is not assumed.
+- **29X-A02 — CLOSED (documentation mapping reconciled only):** U-F03-03/U-F03-04 now enumerate the full 29T §5.2 privilege dimensions and require exact query/dependency/role/version mapping plus disposable positive/negative tests.
+
+The focused fetched-back review must still confirm the updated text against 29T §3.1 and §5.2. These are documentation-only closures. The evidence rows/approvals remain OPEN, and original 29S-F01/F02/F03 remain OPEN.
