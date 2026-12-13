@@ -361,3 +361,12 @@ Interpretation safeguard: although the 30H title uses “Independent”, its bod
 F01/F02/F03 remain OPEN; D-01 through D-18 remain NOT SELECTED; C-01 through C-09 remain NOT IDENTIFIED; repository/custodian remain NOT SELECTED/NOT APPOINTED; activity runbooks and authorizations remain NOT PREPARED/NOT ISSUED; evidence remains NONE SUBMITTED OR ACCEPTED. Evidence acquisition, credentials, production access/queries, implementation, test execution, database changes, migration, repair, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard must remain unchanged.
 
 Disposition: **30M DOCUMENTATION CONSISTENCY REVIEW RECORDED — NO MATERIAL CONTRADICTION IDENTIFIED; NO APPROVAL OR EXECUTION AUTHORITY GRANTED.**
+
+
+## Stage 2AZ.3.30N — Consolidated evidence-acquisition readiness exit-gate report
+
+Created `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_ACQUISITION_READINESS_EXIT_GATE_REPORT_30N.md`. The report consolidates the 30H readiness NO-GO, 30I unresolved owner/DBA/PKI decisions, 30J unidentified candidate families, 30K unselected protected repository and unappointed custodian, 30L activity-specific authorization prerequisites, and 30M documentation consistency result.
+
+The report records a consolidated blocker/proof register with accountable authority roles and minimum documentary proof for owner scope/risk, F01 PKI/revocation policy and enforcement, F02 exact runtime/TLS/build and PostgreSQL compatibility, F03 static SQL registry and least-privilege/catalog visibility, protected custody, collection/runbook readiness, operational readiness, distinct-person approvals, separate test authority, independent evidence review and finding closure. It defines the documentary conditions for a future reconsideration of the NO-GO decision and explicitly states that passing a future documentary review would not itself authorize execution.
+
+Disposition: **30N DOCUMENTATION-ONLY CONSOLIDATED EXIT-GATE REPORT RECORDED — EVIDENCE ACQUISITION REMAINS NO-GO; F01/F02/F03 REMAIN OPEN; NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; NO CANDIDATE OR AUTHORITY SELECTED/APPOINTED; NO CREDENTIALS, PRODUCTION ACCESS/QUERY, IMPLEMENTATION, TEST EXECUTION, DATABASE CHANGE, MERGE OR DEPLOYMENT AUTHORIZED. EXISTING DISPOSABLE-TEST GUARD MUST REMAIN UNCHANGED.**
