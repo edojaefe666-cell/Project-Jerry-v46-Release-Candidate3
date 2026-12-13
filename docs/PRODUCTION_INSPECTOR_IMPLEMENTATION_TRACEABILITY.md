@@ -1224,3 +1224,17 @@ Defined evidence lifecycle states SPECIFIED → SUBMITTED → PROVENANCE-VERIFIE
 **Graph not yet independently validated.** The 87-node register is a top-level control model; subordinate criterion/test-case/identity/signature nodes may still be required. No topological-pass or adoption-readiness claim is made. Stage 32N remains controlling. B-01–B-14 outstanding; 18 U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8/P10 not prepared or not authorized as applicable; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No reviewer appointment, access, evidence acquisition/acceptance, testing, production activity or implementation authorized/performed. Preserve test-only inspector guard.
 
 Next: Stage 2AZ.3.33B — independent 87-node/typed-edge graph reconstruction, bidirectional cross-register coverage audit and state-machine transition verification. Proposal-only; no Stage 32N adoption or 30N change.
+
+
+## Stage 2AZ.3.33B — Independent 87-node graph, cross-register and state-transition audit
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_87_NODE_GRAPH_CROSS_REGISTER_AND_STATE_TRANSITION_AUDIT_33B.md`
+
+Independent inventory reconciles 87 top-level IDs: 35 RV parent/component, 14 B blockers, 18 U evidence, nine A-U approvals and 11 P gates. Audit found material proposal defects: P6 outgoing edges point backward into repository/custody controls that P6 requires; P10 outgoing edges point backward into review/closure records that are prerequisites to P10; final U-ALL-02 is incorrectly represented as a prerequisite of A-U-07 even though RV-20B is produced after RV-18/A-U-07; evidence artifact existence is conflated with acceptance disposition; RV-19 activity authorization needs a distinct ACT-RV19 node. “As applicable” and range shorthand still prevent a fully reproducible edge set.
+
+Defined correction set: gate decisions downstream of their prerequisite controls; split U-ALL-02A pre-decision disposition from U-ALL-02B final signed closure; split evidence artifact from acceptance-state nodes; separate ACT-RV19 activity authorization; type every edge with finite endpoints and applicability rationale; add expiry/revocation propagation/atomic-freeze/reopen guards.
+
+**Result: 87-node inventory reconciles; cross-register coverage PARTIAL; edge-consistency FAIL; state-machine guards incomplete; no DAG pass claimed.** Stage 33B does not adopt or amend Stage 32N. B-01–B-14 outstanding; 18 U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8/P10 not prepared or not authorized as applicable; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No appointment, access, evidence acquisition/acceptance, testing, production activity or implementation authorized/performed. Preserve test-only inspector guard.
+
+Next: Stage 2AZ.3.33C — corrected typed-edge register and independent cycle re-run. Proposal-only; no Stage 32N adoption or 30N change.
