@@ -839,3 +839,70 @@ This addendum supersedes only the conflicting Stage 32S explanatory statements; 
 4. **Source precedence:** current canonical register controls its own domain; Stage 32M is a historical RV baseline unless superseded by an authorized RV revision; Stage 32N supplies dependency/closure criteria; crosswalks and templates cannot redefine canonical IDs or statuses. Conflicts remain unresolved and are never resolved by selecting a permissive value. Every reconciliation must be commit/blob/version bound.
 
 All templates remain blank. No evidence item, blocker, approval, gap or gate status changes. 30N FAIL / NO-GO remains active.
+
+
+---
+
+# Stage 2AZ.3.32W — Proposed RV dependency amendment and canonical A-U-01–A-U-05 approval profile completion
+
+**Status: proposed, unadopted schema/matrix amendment.** This addendum does not amend the canonical registers, change any status, appoint a role or grant authority. It is subordinate to the canonical consolidated evidence/approval dossier.
+
+## A. Proposed Stage 32N parent-gap dependency amendment
+
+This proposal may replace the circular prerequisite interpretation only after competent authority approves and incorporates it into a versioned Stage 32N revision. Until adoption, Stage 32N remains controlling and its RV-13/RV-16 parent cycle remains unresolved.
+
+| Parent gap | Component acceptance states | Proposed prerequisites |
+|---|---|---|
+| RV-13 — acceptance criteria and review protocol | RV-13A baseline criteria accepted; RV-13B reviewer-specific protocol conformance accepted; parent RV-13 closes only when both are accepted | RV-13A: RV-01, RV-04, RV-21 and defined technical scope. RV-13B: RV-13A, RV-16B, effective RV-05 appointment, exact reviewer scope and frozen applicable evidence manifest. |
+| RV-16 — report/escalation route | RV-16A baseline reporting/escalation requirements accepted; RV-16B reviewer-specific route accepted; parent RV-16 closes only when both are accepted | RV-16A: RV-13A. RV-16B: RV-16A, RV-13A, effective RV-05 appointment and RV-06 identity/authority verification. |
+| RV-02 — competence | Candidate-specific competence assessment | RV-01, RV-05 scope definition and RV-13A baseline criteria; not reviewer-specific RV-13B or parent RV-13 closure. |
+| RV-03 — independence | Candidate-specific independence/conflict assessment | RV-01, RV-04, defined RV-05 scope and conflict rules. |
+| RV-05 — appointment | Effective signed appointment | RV-01, RV-02, RV-03, RV-04, RV-13A and RV-16A; not parent RV-13/RV-16 closure. |
+
+Proposed directed sequence:
+1. RV-21 and RV-01/RV-04 governance foundations.
+2. RV-13A baseline measurable criteria, sufficiency/rejection rules and review method.
+3. RV-16A baseline report/escalation requirements derived from RV-13A.
+4. RV-02 and RV-03 candidate-specific competence/independence assessments.
+5. RV-05 appointment after RV-01/RV-02/RV-03/RV-04/RV-13A/RV-16A.
+6. RV-06 identity/authority verification and other existing appointment protections.
+7. RV-16B reviewer-specific report/escalation route after appointment and identity verification.
+8. RV-13B reviewer-specific protocol conformance after RV-16B and frozen scope/manifest.
+9. Parent RV-13 and RV-16 close only after both component records are accepted.
+10. Downstream access/review/approval/finding/global-gate steps retain all other applicable Stage 32N prerequisites and separate authorizations.
+
+Proposed edges: RV-13A → RV-16A; RV-13A/RV-16A → RV-02; RV-13A/RV-16A plus RV-01/RV-02/RV-03/RV-04 → RV-05; RV-05/RV-06/RV-16A → RV-16B; RV-16B/RV-13A/frozen scope → RV-13B. Parent RV-13/RV-16 are roll-up states, not prerequisites for their own components. No parent edge RV-13 → RV-16 or RV-16 → RV-13.
+
+Each component requires a versioned record, exact criteria/scope, immutable evidence references/digests, criterion-level results, limitations/exceptions, decision, competent authority/delegation, signature/trusted time, expiry/revocation and source-register reference. Parent closure requires both component decisions. A rejected, deferred, expired or revoked component keeps its parent OPEN/BLOCKED. Adoption requires an approved Stage 32N amendment and impact review of RV-02, RV-05, RV-13, RV-16, RV-17–RV-20 and affected crosswalks. Until then the parent-level cycle is still live.
+
+## B. Canonical A-U-01–A-U-05 role, digest and threshold requirements
+
+Common mandatory fields: canonical approval ID/subject; exact policy version and immutable digest; environment/scope/exclusions; criterion IDs/version and measurable pass/fail thresholds; evidence IDs/source versions/digests and sufficiency rules; per-criterion results; APPROVE/REJECT/DEFER/CONDITIONAL outcome; rationale/conditions/exceptions/residual-risk owner; competent authority/delegation proof; each signer's verified identity, role, distinct-person check and signature; trusted time; effective/expiry/review trigger; revocation/supersession; change-control triggers; canonical register update reference.
+
+| Approval | Mandatory roles and independence | Minimum acceptance thresholds |
+|---|---|---|
+| A-U-01 PostgreSQL major/minor support/update | Owner + DBA; record verified identities/authority and satisfy applicable distinct-person rules; any reviewer independent of author/implementer | Every candidate/deployed major/minor explicitly supported/unsupported/conditional; authoritative lifecycle/EOL basis; topology/compatibility evidence; patch cadence, emergency update, rollback, deprecation and bounded exceptions/expiry. Unknown versions cannot be supported by assumption; bind to exact runtime manifest. |
+| A-U-02 trust-root/revocation/CRL/time/rotation | PKI/security authority + DBA + owner; distinct approvers as required; all sign-offs bind the identical immutable canonical policy digest | Explicit signed/versioned choice of CRL-only OR specifically named supported additional/alternative mechanism; issuer hierarchy/trust roots/source; CRL authenticity/freshness/max-age/next-update; trusted-time source/tolerance; fail-closed/outage semantics; rotation/emergency compromise/revocation; exact-stack compatibility and negative-case thresholds. U-F01-01 is the approved decision artifact and carries owner + DBA + PKI/security approval bound to the same digest. A draft proposal is not U-F01-01. |
+| A-U-03 Node/driver/TLS/OpenSSL stack/update | Runtime owner + security reviewer + DBA + owner; security reviewer independent of runtime implementer and policy author | Exact immutable Node/driver/libpq/TLS/OpenSSL/OS/container/image/build identity; supported combination matrix; minimum versions; provenance; vulnerability/patch cadence; TLS downgrade rejection; positive/negative compatibility evidence; expiry/retest triggers. Unknown components fail acceptance. |
+| A-U-04 exact SQL registry/dependency scope | Schema owner + DBA + security reviewer + owner; security reviewer independent of SQL authors/implementers | 100% of in-scope query IDs/text digests registered; direct/transitive dependencies, parameter/output schema, catalog reads, side effects, transaction/resource/timeout behavior and exclusions explicit; no unregistered/ad hoc query; change/reapproval triggers. U-F03-01/U-F03-02 complete and cross-consistent; unmatched query/dependency fails acceptance. |
+| A-U-05 dedicated role/effective privilege matrix | DBA + security reviewer + owner; security reviewer independent of grant author/role implementer | Exact role identity, memberships/inheritance, grants, ownership/default privileges, PUBLIC/object privileges enumerated; effective privileges/role-chain assessment for every registered query; visibility/RLS/catalog completeness and negative cases; no superuser/owner leakage; least-privilege exceptions expressly approved and bounded. U-F03-03–U-F03-06 reconcile without unexplained privilege/visibility gaps. |
+
+A consolidated instrument is permissible only if it records every mandatory distinct approval and binds every sign-off to the same immutable policy digest. No individual may fill multiple signatory roles where the canonical dossier requires distinct persons. No exception may override a canonical distinct-person requirement. These profiles do not authorize A-U-08/A-U-09, P9/B-14, testing, evidence acquisition, production access or implementation.
+
+## C. Exact source manifest and precedence
+
+| Source | Exact path | Blob SHA | Authority/use |
+|---|---|---|---|
+| Canonical consolidated evidence/approval dossier | `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md` | `c3b75383a0245f5130fdac1b0050f7bd7fa7ed2f` | Canonical evidence definitions and approval role/digest requirements |
+| Canonical ID reconciliation | `docs/PRODUCTION_INSPECTOR_CANONICAL_EVIDENCE_APPROVAL_ID_CORRECTIVE_RECONCILIATION_30V.md` | `91f0eb61d0f2ae78124911f3341a276ea32741f3` | Confirms canonical dossier authority and unchanged ID semantics |
+| RV dependency matrix | `docs/PRODUCTION_INSPECTOR_P0_REVIEWER_HANDOFF_GAP_DEPENDENCY_OWNERSHIP_AND_CLOSURE_CRITERIA_MATRIX_32N.md` | `6fad5932663e1608a9304f1f6868f191e3e93225` | Current documented parent prerequisites pending authorized amendment |
+| RV gap/status baseline | `docs/PRODUCTION_INSPECTOR_P0_INDEPENDENT_REVIEWER_APPOINTMENT_AND_EVIDENCE_HANDOFF_READINESS_GAP_REGISTER_32M.md` | `57cccdd385250dae56fe24a524b024087cb30324` | Historical per-RV snapshot |
+| Stage 32U design | `docs/PRODUCTION_INSPECTOR_P0_DEPENDENCY_CYCLE_CANONICAL_EVIDENCE_SEMANTICS_AND_APPROVAL_PROFILES_32U.md` | `3f34bdf26c0f4468e4313b0731af23d24752e0a7` | Derivative proposed design |
+| Stage 32V audit | `docs/PRODUCTION_INSPECTOR_P0_DEPENDENCY_GRAPH_CANONICAL_CROSSWALK_AND_APPROVAL_PROFILE_REVALIDATION_32V.md` | `90beaaf2fd4d391905bced3a4b3aff3fceed7333` | Prior internal audit |
+
+Canonical dossier controls evidence IDs/definitions and approval roles. Current authorized blocker/evidence/approval/gate registers control their respective statuses. Stage 32N controls RV dependencies until an authorized amendment is adopted; Stage 32M remains historical status baseline unless superseded by authorized revision. Stage 32U/32V/32W cannot override canonical sources. Conflicts remain CONFLICT/UNRESOLVED; never select a more permissive state. Every future snapshot must record branch, commit, blob, retrieval time, source version and competent authority. A blob change invalidates this snapshot.
+
+## D. Status preservation
+
+The amendment is NOT ADOPTED. Stage 32N remains controlling; RV-13/RV-16 parent cycle remains unresolved. RV-01–RV-22 retain existing states. All 18 canonical evidence items remain OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No appointment, access, handoff, evidence acquisition/acceptance, test, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
