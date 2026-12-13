@@ -958,3 +958,13 @@ Gate status unchanged: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-1
 The Stage 32K documentary reconciliation identified three canonical evidence items that were present in the Stage 32J inventory but were not explicitly linked in its finding-category matrix: U-F01-03 (preconnection preflight specification), U-F02-03 (connection adapter security review), and U-F03-02 (query dependency/side-effect review). Stage 32J was corrected additively: U-F01-03 is explicitly linked to IA/EB/SG; U-F02-03 to IA/EB/PR; and U-F03-02 to EB/SG/PR. The remaining canonical evidence items and the category mappings were rechecked. This is a documentary completeness correction only; it does not establish any technical result or change any evidence status.
 
 No actual finding, canonical evidence item, blocker, approval, roadmap gate or authorization status changed. All 18 evidence items remain OPEN; B-01–B-14 remain outstanding; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; P0 remains NOT SATISFIED; 30N remains FAIL / NO-GO. No operational activity or evidence acquisition was performed or authorized.
+
+
+## Stage 2AZ.3.32K — P0 consolidated findings/evidence/gate register reconciliation and contradiction audit
+
+Added audit record:
+- `docs/PRODUCTION_INSPECTOR_P0_CONSOLIDATED_FINDINGS_EVIDENCE_GATE_REGISTER_RECONCILIATION_CONTRADICTION_AUDIT_32K.md`
+
+Result: CONDITIONAL DOCUMENTARY PASS AFTER CORRECTION. The audit found three canonical evidence items listed in the Stage 32J inventory but omitted from its category-level matrix: U-F01-03, U-F02-03 and U-F03-02. Stage 32J was corrected at commit `dac7d45e6e2cf42a777efcefa8ad0feac0d2434d`; explicit category links are IA/EB/SG for U-F01-03, IA/EB/PR for U-F02-03, and EB/SG/PR for U-F03-02. All 18 identifiers were then accounted for in the category-level mapping. All 12 taxonomy categories, 14 blockers, nine approvals and P0–P10 gates were checked for representation.
+
+No actual finding, canonical evidence item, blocker, approval, roadmap gate or authorization state changed. P0 remains NOT SATISFIED; all 18 evidence items remain OPEN; B-01–B-14 remain outstanding; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO. No tests, evidence acquisition, production access, implementation or deployment occurred or was authorized.
