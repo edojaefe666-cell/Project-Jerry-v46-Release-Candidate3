@@ -121,3 +121,52 @@ The next action is to identify the exact Android native source tree and supporte
 This approval-decision security feature is separate from the Production Read-Only Inspector's P0 governance. It does not authorize any Inspector-restricted tests, builds, scripts, database/runtime activity, production access, evidence acquisition, implementation or deployment. Any Jerry application tests/builds must be separately within the application's authorized engineering scope; do not use this feature to bypass Stage33AF.
 
 **Stage 2AZ.5 disposition: FIVE-MINUTE SERVER-VERIFIED AUTHENTICATION-AGE POLICY APPROVED AS CONVERSATION INPUT AND RECORDED. SOURCE REVIEW CONFIRMS SERVER AND CLIENT GAPS. FULL IMPLEMENTATION IS DEFERRED UNTIL THE ANDROID NATIVE REAUTHENTICATION SOURCE/CONTRACT IS LOCATED; NO PARTIAL SECURITY CHANGE IS CLAIMED.**
+
+## Stage 2AZ.6 — Android native authentication source discovery (2026-12-13)
+
+### Discovery result
+
+The Android native implementation was located in the existing repository. The earlier Stage 2AZ.5 note that the native source path had not been located is superseded by this discovery; the source is present under `android-native/`, not the initially guessed `android/` path.
+
+### Verified native and web source map
+
+| File | Retrieved blob SHA | Finding |
+|---|---|---|
+| `android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt` | `430042b9f8e5d3483b6b6dd96bb5f9258c587879` | Existing Credential Manager Google sign-in, trusted-origin WebMessageListener, and native auth result/error dispatch |
+| `android-native/app/src/main/java/com/projectjerry/android/bridge/BridgeProtocol.kt` | `8ac214f31fdfab6704c854087a0ca27b8b2b5018` | Existing separate versioned device/call bridge protocol; approval reauthentication can be added to the existing WebView auth bridge without overloading this unrelated call-control protocol |
+| `android-native/app/build.gradle.kts` | `8823ba3b8bb6892a9297326604c14efb08063a01` | Android minSdk 29 (Android 10); Credential Manager 1.5.0, Play Services auth adapter 1.5.0, Google ID 1.1.1 already present |
+| `android-native/app/src/main/AndroidManifest.xml` | `7bf63c7aca5f9d8e1cad596072d2893369fe7811` | MainActivity is the native WebView host; no additional authentication activity currently declared |
+| `android-native/app/src/test/java/com/projectjerry/android/bridge/BridgeProtocolTest.kt` | inspected | Existing Kotlin unit-test conventions and fail-closed bridge policy tests |
+| `.github/workflows/android-native.yml` | `d909ca4db3eeb8afa959aaff65bc8352b7014ffd` | CI already runs Android debug/release assembly, unit tests, lint and Android 10 emulator smoke test |
+| `src/lib/AuthContext.tsx` | `d72d4fe126cc1df2c113f5648d0c2b365835b177` | Current native sign-in result listener calls `signInWithCredential`; this changes/signs in the active Firebase identity and is not a reauthentication flow |
+| `src/components/SecurityApprovals.tsx` | `e52f39c81e6c89103fe1aa94855f9a7fc8ca5724` | Approval decision action currently submits directly after optional native device-signing proof; no fresh reauthentication step |
+| `src/middleware/authCore.ts` | `1208998bd77995a65ccd7381ff3c2ae19c00301a` | Verified Firebase Admin decoded token is stored on `req.user`; owner UID check exists, but no `auth_time` age check |
+| `src/middleware/approvalDecisionRoute.ts` | `c685c153a30f2ef3d172b2e9ed8fb1de51c5bf13` | Shared approval route middleware order currently starts with `requireAuth`, then execution admission, then optional device-proof/rate-limit middleware |
+
+### Exact existing Android bridge behavior
+
+- `MainActivity.beginNativeGoogleSignIn()` invokes Android Credential Manager with `GetGoogleIdOption` and the configured web client ID.
+- The WebMessageListener is restricted to main-frame messages from `https://localhost`; the existing command string is exactly `signInWithGoogle`.
+- The native callback emits `jerry-native-auth-result` with an `idToken`, or `jerry-native-auth-error`.
+- `AuthContext` consumes that event and invokes Firebase `signInWithCredential`.
+- Therefore the existing sign-in route must remain unchanged. Reauthentication needs a separate command, result event and error event, with no fallback to `signInWithCredential`.
+
+### Implementation design now unblocked
+
+1. **Server policy:** add a pure, independently tested recent-auth policy for Firebase Admin's verified `DecodedIdToken.auth_time`. Use server time and a 300-second maximum; reject missing, malformed, non-finite, future-dated and older-than-window values. Do not trust client time or `iat`.
+2. **Server enforcement:** add a dedicated middleware to the shared approval decision route after `requireAuth` and before execution admission/handler mutation. It must cover both `approved` and `rejected` outcomes and preserve owner UID, execution lease, emergency-stop, rate-limit and device-proof controls.
+3. **Browser Firebase flow:** use provider-aware Firebase reauthentication for the currently signed-in user. For email/password use `reauthenticateWithCredential`; for Google use a reauthentication flow that produces a credential and calls `reauthenticateWithCredential(currentUser, credential)`, not a new sign-in. Verify the UID is unchanged.
+4. **Android Google flow:** add a distinct native command such as `reauthenticateWithGoogle`, separate result/error event names, and a pending-request guard. Use the existing Credential Manager dependencies and configured web client ID. The web layer must bind the returned Google ID token to `GoogleAuthProvider.credential(idToken)` and call `reauthenticateWithCredential(currentUser, credential)`. Firebase must reject a credential that does not belong to the current Firebase account. Recheck the current UID before and after reauthentication; cancellation, missing token, native failure or UID mismatch aborts the decision.
+5. **Bridge safety:** preserve the trusted-origin/main-frame checks, emergency-stop behavior and single-request concurrency. Do not expose credentials through logs, persistent storage, generic device bridge payloads or unrelated bridge protocol events.
+6. **Tests:** server policy boundary tests (exactly 300 seconds, older than 300, missing, malformed, future, invalid); middleware ordering and both decision outcomes; browser/native credential cancellation and failure; UID stability; no decision request after failed reauthentication; native command/result/error dispatch; existing sign-in regression.
+7. **Verification:** run the focused server tests and TypeScript checks, then Android unit tests/lint/build and Android 10 emulator smoke tests in the separately authorized application engineering scope. Do not run Inspector-restricted scripts, tests, database, service, runtime or production activities under this workstream.
+
+### Scope and verification status
+
+This was a read-only source and repository-tree inspection. The branch head was independently fetched and confirmed as `643836740a4d97d11ab7edde22c4d8fbf1beef9d` before inspection. No source code, Android build files, workflows, tests or configuration were changed in this stage. No Gradle build, test, lint, emulator, browser, Firebase or server runtime was executed. No credentials or production services were accessed.
+
+The missing-native-source blocker is **CLOSED**: the native source and its CI/test contract are now identified. The five-minute policy remains approved as conversation-level owner input. The implementation itself remains **NOT STARTED / NOT VERIFIED**.
+
+### Stage 2AZ.6 disposition
+
+**SOURCE DISCOVERY COMPLETE. EXISTING ANDROID CREDENTIAL MANAGER BRIDGE CONFIRMED. NEXT STAGE: STAGE 2AZ.7 — IMPLEMENT SERVER-ENFORCED FIVE-MINUTE RECENT AUTHENTICATION AND PROVIDER-COMPATIBLE BROWSER/ANDROID REAUTHENTICATION AS ONE COHERENT SECURITY CHANGE.**
