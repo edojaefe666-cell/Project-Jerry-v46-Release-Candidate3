@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -24,7 +26,7 @@ val configuredBackendOrigin = (System.getenv("JERRY_BACKEND_ORIGIN")
     ?: System.getenv("VITE_API_BASE_URL")
     ?: "").trim().trimEnd('/')
 if (configuredBackendOrigin.isNotEmpty()) {
-    val backendUri = java.net.URI(configuredBackendOrigin)
+    val backendUri = URI(configuredBackendOrigin)
     require(
         backendUri.scheme == "https" && !backendUri.host.isNullOrBlank() &&
             backendUri.userInfo == null &&
