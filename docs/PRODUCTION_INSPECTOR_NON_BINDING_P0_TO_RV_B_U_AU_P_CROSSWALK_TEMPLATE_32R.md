@@ -29,28 +29,30 @@ A mapping means “traceability relationship to assess,” not “satisfied,” 
 
 If any source is amended, refresh its exact branch reference and blob SHA before relying on this crosswalk. A stale SHA is not evidence that the current source has the same content.
 
-## 3. P0-to-RV traceability matrix — proposed links, not closure
+## 3. P0-to-RV traceability matrix — reconciled proposed links, not closure
+
+The row-level orientation below reconciles the specific dependency observations in Stage 32P §5 with the full prerequisite/closure criteria in Stage 32N. The Stage 32P mapping is an orientation aid; Stage 32N's exact edges and closure criteria remain controlling. Relationships do not assert that the relevant activity is authorized.
 
 | P0 field | Primary RV relationship | Additional RV relationship(s) | Traceability rationale / limits | Current P0 status |
 |---|---|---|---|---|
-| P0-01 Accountable owner and delegation | RV-21 | RV-01, RV-06 | RV-21 requires the owner-signed governance decision; RV-01 requires verified appointing authority; RV-06 requires identity/authority verification. Conversation declaration is not independent verification. | Conversation declaration only; NOT FORMALLY VERIFIED |
-| P0-02 Purpose and assurance question | RV-21 | RV-13, RV-16 | Purpose must be bounded by owner governance; acceptance criteria and reporting protocol must later reflect the approved purpose. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-03 Environment scope | RV-21 | RV-12, RV-14, RV-22 | Owner scope is prerequisite to a frozen baseline and any separately authorized access; global no-go reconsideration remains distinct. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-04 Systems and boundary | RV-21 | RV-12, RV-13, RV-14, RV-22 | Exact targets and dependencies must be explicitly scoped before baseline, criteria or access; discovery does not approve a target. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-05 Permitted activities and outputs | RV-21 | RV-13, RV-14, RV-16, RV-22 | Activity permission is not inferred from purpose; criteria, access and reporting remain separate and conditional. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-06 Exclusions and prohibitions | RV-21 | RV-13, RV-14, RV-22 | Exclusions must bind scope, review criteria and access controls; production and disposable-test authorization remain separate. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-07 Risk ownership and decision rights | RV-21 | RV-04, RV-17, RV-18, RV-20 | Owner governance and role separation precede any risk/approval/closure decision; no person is appointed by the wording. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-08 Target-selection authority | RV-21 | RV-12, RV-13, RV-14 | Target selection authority and independent boundary checking precede frozen baseline, criteria application and access. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-09 Residual-risk process | RV-21 | RV-17, RV-18, RV-20, RV-22 | Risk treatment/acceptance must be explicit and by competent authority; closure and global no-go decisions remain separate. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-10 Constraints and prohibited inferences | RV-21 | RV-13, RV-14, RV-22 | Constraints must be reconciled into approved criteria/access/gate controls; no inferred approval or false PASS. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-11 Decision identity and lifecycle | RV-21 | RV-12, RV-15, RV-16, RV-17, RV-20, RV-22 | Version/status traceability binds baseline, trusted-time/signature, reporting, approvals and gate decisions; no lifecycle policy is created here. | Conversation wording adopted; NOT FORMAL DECISION |
-| P0-12 Authenticity, integrity and authority verification | RV-21 | RV-08, RV-09, RV-10, RV-12, RV-15, RV-17, RV-19, RV-20, RV-22 | Integrity, custody, trusted time, independent verification and final decision binding are distinct prerequisites; technical policy remains for competent authorities. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-01 Accountable owner and delegation | RV-21 | RV-01, RV-04 | RV-21 requires the owner-signed governance decision; RV-01 requires verified appointing authority; RV-04 addresses role separation. The user's conversation declaration does not independently verify identity, authority or delegation. | User declaration in conversation; NOT INDEPENDENTLY VERIFIED; NOT FORMAL DECISION |
+| P0-02 Purpose and assurance question | RV-21 | RV-05, RV-11, RV-13, RV-16 | Purpose bounds reviewer appointment/scope, canonical package completeness, acceptance criteria and reporting protocol. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-03 Environment scope | RV-21 | RV-05, RV-11, RV-12, RV-14 | Environment class must bind appointment/scope, evidence completeness, frozen source baseline and any separately authorized least-privilege access. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-04 Systems and boundary | RV-21 | RV-05, RV-11, RV-12, RV-13 | System/data/interface/dependency boundaries must be explicit and coherent before appointment, evidence package completeness, frozen baseline and criteria approval. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-05 Permitted activities and outputs | RV-21 | RV-05, RV-11, RV-13, RV-14 | Exact activity scope and exclusions constrain appointment, evidence completeness, review criteria and separately authorized access. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-06 Exclusions and prohibitions | RV-21 | RV-04, RV-05, RV-13, RV-14, RV-22 | Exclusions constrain role separation, appointment, review methods, access and eventual global no-go reconsideration. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-07 Risk ownership and decision rights | RV-21 | RV-01, RV-04, RV-22 | Risk-owner identity/authority and acceptance decision rights depend on owner governance, appointing authority and role separation; global no-go reconsideration remains separate. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-08 Target-selection authority | RV-21 | RV-05, RV-12, RV-13, RV-14, RV-22 | No target is selected or authorized; selection rules must bind appointment scope, frozen baseline, criteria, separate access and any later no-go reconsideration. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-09 Residual-risk process | RV-21 | RV-13, RV-17, RV-18, RV-20, RV-22 | Risk method and acceptance authority must be explicit; criteria, consolidated approval, formal closure and global gate decisions remain distinct. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-10 Constraints and prohibited inferences | RV-21 | RV-05, RV-07, RV-13, RV-14, RV-22 | Constraints must bind appointment restrictions, confidentiality/data handling, criteria, access and eventual no-go reconsideration; no inferred approval or false PASS. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-11 Decision identity and lifecycle | RV-21 | RV-05, RV-10, RV-12, RV-15, RV-17, RV-18, RV-19, RV-20, RV-22 | Version/status traceability affects appointment scope, provenance manifest, frozen baseline, trusted-time/signature, independent review, approval, closure and global gate records. | Conversation wording adopted; NOT FORMAL DECISION |
+| P0-12 Authenticity, integrity and authority verification | RV-21 | RV-08, RV-09, RV-10, RV-12, RV-15, RV-19 | Protected custody, custodian controls, provenance/integrity manifest, frozen baseline, trusted-time/signature validation and independent review are distinct prerequisites. | Conversation wording adopted; NOT FORMAL DECISION |
 
-**Important:** Every P0 field contributes to RV-21's owner-governance prerequisite, but conversational adoption of wording does not satisfy RV-21. RV-21 closure requires the owner-signed, version-bound decision and required authority/evidence verification specified by Stage 32N.
+**Important:** Every P0 field contributes to RV-21's owner-governance prerequisite, but conversational adoption/declaration does not satisfy RV-21. RV-21 closure requires the owner-signed, version-bound decision and required authority/evidence verification specified by Stage 32N. The above rows do not replace any prerequisite edge or closure criterion in Stage 32N.
 
 ## 4. Blocker and roadmap-gate crosswalk
 
-The following relationships are inherited from Stage 32N §6 and remain subject to the full dependency criteria in that matrix.
+The following group-level relationships are inherited from Stage 32N §6 and remain subject to its full per-gap prerequisite and closure criteria. Stage 32P's field-level observations do not create new blocker assignments or override the Stage 32N grouping.
 
 | RV group | Blocker relationships | Roadmap gate relationships | Interpretation |
 |---|---|---|---|
@@ -63,7 +65,13 @@ The following relationships are inherited from Stage 32N §6 and remain subject 
 
 B-14/P9 disposable-test authority and A-U-09 production-inspection authority remain separate and are not implied by this crosswalk. A-U-08 implementation proposal authority is also separate.
 
-## 5. P0 versus canonical U-* evidence — strict non-substitution rule
+## 5. Blocker, approval and roadmap-gate crosswalk limits
+
+The Stage 32N §6 groupings are summarized above, not expanded into invented one-to-one P0-to-blocker assignments. In particular, B-01 is the owner-governance blocker associated with RV-21; B-02–B-07 are technical-evidence prerequisites associated with RV-11/RV-13 and P1–P5; B-08/B-09 are evidence repository/custody prerequisites associated with RV-08/RV-09 and P6; B-12 is role-governance context for RV-02–RV-07 and P8; B-13 is associated with review/closure dependencies and P10; and B-14/P9 remains a separate disposable-test authorization. The full B-01–B-14 disposition and criteria remain in their controlling records; this template does not assign unprovided individual B-IDs to each P0 row.
+
+A-U-01–A-U-07 remain distinct canonical technical/independent review approvals; A-U-08 implementation proposal and A-U-09 production inspection remain separate and NOT AUTHORIZED. The canonical subjects and approver-role requirements are controlled by 29U and the exact ID reconciliation in 30V. The P0-to-RV table is not an A-U approval assignment.
+
+## 6. P0 versus canonical U-* evidence — strict non-substitution rule
 
 P0 owner-governance evidence and the 18 canonical technical/review U-* evidence items are separate evidence classes. Do not assign a U-* ID to a P0 owner declaration, conversation message, draft, or signature placeholder. Do not treat P0 completion as technical evidence acceptance, or technical evidence as owner authorization.
 
@@ -76,7 +84,7 @@ The canonical U-* inventory is exactly:
 
 All 18 remain OPEN. Their canonical definitions, minimum content and dispositions are controlled by the 29U dossier and its authorized amendments. This template does not reproduce, alter, accept or close those items.
 
-## 6. Canonical A-U-* approval separation
+## 7. Canonical A-U-* approval separation
 
 The canonical approval IDs and roles are:
 
@@ -94,7 +102,7 @@ The canonical approval IDs and roles are:
 
 These are not substitutes for the P0 owner-governance decision. P0-12 does not decide the cryptographic details in A-U-02 or RV-15. P0-01 does not appoint the independent reviewer or satisfy A-U-06/A-U-07. A-U-08 and A-U-09 remain explicitly unauthorized.
 
-## 7. Blank record fields for future authorized reconciliation
+## 8. Blank record fields for future authorized reconciliation
 
 Complete only when the applicable authority has supplied a valid, version-bound record and the relevant activity is authorized.
 
@@ -115,7 +123,7 @@ Complete only when the applicable authority has supplied a valid, version-bound 
 | Verification result, limitations and dissent | NOT PERFORMED |
 | Authorized disposition and decision-maker | NOT RECEIVED |
 
-## 8. Current status and permitted work
+## 9. Current status and permitted work
 
 - P0: NOT SATISFIED; conversation-level wording adoption does not constitute formal owner decision evidence.
 - RV-01–RV-22: remain OPEN / NOT READY / BLOCKED as recorded by Stage 32N.
@@ -134,7 +142,7 @@ Under Stage 33AF, permitted work remains limited to documentary reconciliation, 
 
 Preserve `NODE_ENV=test` and the disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`; do not weaken, bypass or repurpose them.
 
-## 9. Completion statement
+## 10. Completion statement
 
 **STAGE 2AZ.3.32R TEMPLATE PREPARED AS A NON-BINDING TRACEABILITY AID ONLY. NO OWNER DECISION FORMALIZED; NO EVIDENCE ACCEPTED; NO RV/B/U/A-U/P ITEM CLOSED; NO REVIEWER APPOINTED; NO ACCESS OR ACTIVITY AUTHORIZED; P0 NOT SATISFIED; 30N FAIL / NO-GO UNCHANGED.**
 
