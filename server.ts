@@ -414,9 +414,9 @@ async function startServer() {
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
 
-  // Bounded, redundant-safe task recovery sweep. Every candidate is recovered
-  // under its owner's PostgreSQL advisory transaction lock; replicas may poll
-  // independently without creating a global single-worker dependency.
+  // Bounded, redundant-safe task recovery sweep for the configured owner only.
+  // Candidate selection is owner-filtered in SQL and recovery retains the
+  // owner's PostgreSQL advisory transaction lock across replicas.
   let taskRecoverySweepInFlight = false;
   const runTaskRecoverySweep = async (): Promise<void> => {
     if (taskRecoverySweepInFlight) return;
