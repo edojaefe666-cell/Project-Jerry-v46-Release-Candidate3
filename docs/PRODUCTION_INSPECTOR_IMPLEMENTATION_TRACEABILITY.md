@@ -1096,3 +1096,18 @@ Re-fetched Stage 32M, Stage 32N, Stage 32R and Stage 32S source documents. Compa
 Stage 32R re-review: F02, F03 and F06 pass at documentary/schema level; F01, F04 partial; F05 fail; F07 passes as a historical per-RV snapshot. Template package acceptance readiness is NOT ACCEPTED. This is an internal documentary comparison, not independent human review/sign-off.
 
 Status unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. All templates remain blank; no reviewer appointment, access, handoff, evidence acquisition/acceptance, test, production activity, implementation or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32U — P0 dependency-cycle resolution, canonical U-F01-01/A-U-02 semantics reconciliation and approval-specific decision profile design
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_DEPENDENCY_CYCLE_CANONICAL_EVIDENCE_SEMANTICS_AND_APPROVAL_PROFILES_32U.md`
+- Appended Stage 32U correction addendum to `docs/PRODUCTION_INSPECTOR_P0_REVIEWER_HANDOFF_CLOSURE_EVIDENCE_RECORD_TEMPLATES_AND_VERIFICATION_CHECKLIST_32O.md`; previous material retained.
+
+Stage 32U defines a proposed non-circular RV-13/RV-16 sequence using baseline CRP-B0 criteria/protocol requirements, baseline RTE-B0 reporting/escalation requirements, reviewer eligibility/appointment, reviewer-specific RTE-R1, then reviewer-specific CRP-R1 conformance confirmation. Both parent controls remain; neither RV gap is closed.
+
+Restored canonical U-F01-01 meaning as the approved PKI/trust/revocation mechanism decision. A proposal, if needed, uses a non-canonical working reference and cannot satisfy U-F01-01. A-U-02 remains the approval gate; the signed A-U-02 instrument may serve as the U-F01-01 artifact when it satisfies the canonical evidence criteria. U-F01-01 and A-U-02 remain OPEN.
+
+Defined five approval-specific decision profiles for A-U-01 through A-U-05, including mandatory scope, criteria, evidence inputs, decision outcomes, exceptions/conditions, trusted signature/time, expiry/revocation and change-control requirements. Added source-of-truth precedence: each current canonical register controls its own domain; Stage 32M is a historical RV baseline unless superseded by authorized revision; Stage 32N supplies dependency/closure criteria; crosswalks/templates cannot redefine IDs or statuses.
+
+Stage 32T findings are addressed at design/schema/documentation level only; authoritative closure and independent re-review remain outstanding. All templates blank. Status unchanged: P0 NOT SATISFIED; all 18 evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No appointment, access, handoff, evidence acquisition/acceptance, testing, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
