@@ -14,6 +14,7 @@ export async function ensureWalletTransactionJournaled(uid: string, transaction:
   action: 'posted' | 'already-posted' | 'reversed' | 'not-eligible';
   journalEntryId?: string;
 }> {
+  if (!isEligibleWalletJournalEvent(transaction)) return { action: 'not-eligible' };
   const identity = getWalletJournalIdentity(transaction);
   const baseKey = `wallet-tx:${transaction.id}:confirmed:${identity}`;
   const client = createPool();
@@ -26,7 +27,7 @@ export async function ensureWalletTransactionJournaled(uid: string, transaction:
     );
     let originalEntryId: string | undefined = original.rows[0]?.id;
     // Preserve compatibility with journal entries posted before cycle-aware keys.
-    if (!originalEntryId) {
+    if (!originalEntryId && canUseLegacyWalletJournalFallback(transaction)) {
       const legacy = await client.query(
         `SELECT id::text FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1)
          AND idempotency_key = $2 AND status = 'posted'`,
