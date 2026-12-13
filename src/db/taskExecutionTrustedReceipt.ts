@@ -1,4 +1,5 @@
 import {
+  createHash,
   createPublicKey,
   verify as verifySignature,
   type KeyObject,
