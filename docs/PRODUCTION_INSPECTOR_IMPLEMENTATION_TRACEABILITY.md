@@ -751,3 +751,17 @@ Stage 31T adds the documentary standard at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31T is a documentary standard only; it does not assess or accept actual risk, satisfy P0, close a blocker or authorize activity.
+
+
+## Stage 2AZ.3.31U — P0 decision log, approval conditions, expiry and reconsideration protocol
+
+Stage 31U adds the documentary protocol at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_DECISION_LOG_APPROVAL_CONDITIONS_EXPIRY_AND_RECONSIDERATION_PROTOCOL_31U.md`.
+
+- Scope: immutable decision register; decision taxonomy and outcomes; controlled decision lifecycle; exact package/evidence binding; identity, authority, delegation, signature and trusted-time verification; preconditions and continuing conditions; effective time and expiry; monitoring; suspension, withdrawal, revocation and invalidation; reconsideration, amendment, supersession and audit integrity.
+- Authority boundary: no actual owner decision or approval was received, signed, verified or recorded. No approver, signer, reviewer or custodian was appointed. No actual condition was accepted or monitored, and no activity authorization was created.
+- Decision boundary: submission is not approval; conditional approval cannot take effect before preconditions; a decision applies only to its exact scope and artifact revision; expiry, suspension or invalidation prohibits reliance as current authority; reconsideration does not automatically reinstate approval.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31U is a documentary protocol only; it does not create an owner decision, validate a real approval, satisfy P0, close a blocker or authorize activity.
