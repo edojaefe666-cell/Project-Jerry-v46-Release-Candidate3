@@ -1207,3 +1207,20 @@ Completed a row-by-row RV-01–RV-22 preservation audit. The RV-05S, RV-10A/B, R
 **Not ready for adoption/authority submission.** Stage 32N remains controlling. All 18 evidence IDs OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 blank. No reviewer appointment, access, handoff, evidence acquisition/acceptance, testing, production activity or implementation authorized/performed. Preserve existing test-only inspector guard.
 
 Next: Stage 2AZ.3.33A — external prerequisite node expansion, exact RV-17/RV-19 edge closure, evidence freeze/digest state machine and amendment-ready full dependency register. Remain proposal-only; do not adopt Stage 32N amendment or change 30N.
+
+
+## Stage 2AZ.3.33A — External prerequisite register, exact RV-17/RV-19 edges and evidence freeze state machine
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_EXTERNAL_PREREQUISITE_REGISTER_AND_EVIDENCE_FREEZE_STATE_MACHINE_33A.md`
+- Stage 33A schema/lifecycle addendum to `docs/PRODUCTION_INSPECTOR_P0_REVIEWER_HANDOFF_CLOSURE_EVIDENCE_RECORD_TEMPLATES_AND_VERIFICATION_CHECKLIST_32O.md`; T-01–T-10 remain blank.
+
+Registered 87 top-level control nodes: 35 proposed RV parent/component nodes, 14 blockers B-01–B-14, 18 canonical U-* evidence nodes, nine approvals A-U-01–A-U-09 and 11 roadmap gates P0–P10. Each register identifies scope/acceptance boundaries, role-level accountability, cross-register links and current state. Added typed edge vocabulary and external edge register.
+
+Expanded RV-19 prerequisites row-by-row: authority/scope, competence, independence, RACI, appointment, identity, confidentiality, repository/custody, provenance, complete package, frozen snapshot, criteria/protocol, separate least-privilege access, trusted time/signature and reporting/escalation. RV-19 produces U-ALL-01; RV-17/A-U-06 is a distinct subsequent approval. RV-20A/RV-18/RV-20B maintain pre-decision package/domain decision/final U-ALL-02 separation.
+
+Defined evidence lifecycle states SPECIFIED → SUBMITTED → PROVENANCE-VERIFIED → SCOPE-VERIFIED → REVIEW-PENDING → ACCEPTED, with REJECTED/INDETERMINATE and controlled SUPERSEDED/REVOKED states. Defined RV-10A/B, RV-11A/B, RV-12A/B and RV-20A/B digest/freeze order, anti-self-reference constraints, and change-triggered downstream invalidation rules.
+
+**Graph not yet independently validated.** The 87-node register is a top-level control model; subordinate criterion/test-case/identity/signature nodes may still be required. No topological-pass or adoption-readiness claim is made. Stage 32N remains controlling. B-01–B-14 outstanding; 18 U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8/P10 not prepared or not authorized as applicable; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No reviewer appointment, access, evidence acquisition/acceptance, testing, production activity or implementation authorized/performed. Preserve test-only inspector guard.
+
+Next: Stage 2AZ.3.33B — independent 87-node/typed-edge graph reconstruction, bidirectional cross-register coverage audit and state-machine transition verification. Proposal-only; no Stage 32N adoption or 30N change.
