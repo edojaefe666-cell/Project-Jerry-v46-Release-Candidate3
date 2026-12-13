@@ -33,7 +33,7 @@ const databases = [
   `jerry_bootstrap_existing_${suffix}`,
 ];
 const migrationFiles = (await (await import('node:fs/promises')).readdir('drizzle'))
-  .filter((name) => /^\d{4}_.+\.sql$/.test(name))
+  .filter((name) => /^\d+_.+\.sql$/.test(name))
   .sort();
 const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
 
