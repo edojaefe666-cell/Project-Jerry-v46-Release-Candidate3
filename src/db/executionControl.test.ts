@@ -88,7 +88,8 @@ test('owner resume increments the shared epoch and audits in one transaction', a
   assert.equal(result.stopped, false);
   assert.equal(result.epoch, 8);
   assert.ok(calls.some((call) => call.query.includes('FOR UPDATE')));
-  assert.ok(calls.some((call) => call.query.includes('INSERT INTO jerry_execution_control_audit')));
+  assert.equal(calls.some((call) => call.query.includes('INSERT INTO jerry_execution_control_audit')), false,
+    'The database transition trigger, not application code, owns audit insertion.');
   assert.equal(calls.at(-2)?.query, 'COMMIT');
   assert.equal(calls.at(-1)?.query, 'RELEASE');
 });
@@ -101,10 +102,7 @@ test('shared control write rolls back and releases the client on audit failure',
       if (query.includes('SELECT stopped')) {
         return { rows: [{ stopped: true, epoch: '2', reason: 'stop', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
-      if (query.includes('UPDATE jerry_execution_control')) {
-        return { rows: [{ stopped: false, epoch: '3', reason: 'owner resume', updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
-      }
-      if (query.includes('INSERT INTO jerry_execution_control_audit')) throw new Error('audit unavailable');
+      if (query.includes('UPDATE jerry_execution_control')) throw new Error('audit trigger unavailable');
       return { rows: [] };
     },
     release: () => { calls.push('RELEASE'); },
@@ -595,3 +593,74 @@ test('shared execution lease keeps result persistence and response handoff befor
   assert.ok(events.indexOf('COMMIT') < events.indexOf('RELEASE'));
 });
 
+
+
+test('PostgreSQL emergency STOP transitions are audited atomically and audit rows are immutable', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Execution-control integration requires a disposable PostgreSQL database name containing test/tenant.');
+  const { createPool } = await import('./index.ts');
+  const pool = createPool();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const before = await client.query(
+      'SELECT stopped, epoch, reason, updated_by FROM jerry_execution_control WHERE id = 1 FOR UPDATE',
+    );
+    assert.equal(before.rowCount, 1);
+    const prior = before.rows[0];
+    const nextStopped = !prior.stopped;
+    const nextReason = 'database audit trigger integration transition';
+    const nextActor = 'execution-control-audit-integration';
+    const updated = await client.query(
+      `UPDATE jerry_execution_control
+          SET stopped = $1, epoch = epoch + 1, reason = $2,
+              updated_by = $3, updated_at = now()
+        WHERE id = 1
+        RETURNING epoch, stopped`,
+      [nextStopped, nextReason, nextActor],
+    );
+    const epoch = updated.rows[0].epoch;
+    const audit = await client.query(
+      'SELECT epoch, stopped, actor_uid, reason FROM jerry_execution_control_audit WHERE epoch = $1',
+      [epoch],
+    );
+    assert.equal(audit.rowCount, 1, 'A direct SQL state transition must create exactly one audit row.');
+    assert.equal(audit.rows[0].actor_uid, nextActor);
+    assert.equal(audit.rows[0].reason, nextReason);
+    assert.equal(audit.rows[0].stopped, nextStopped);
+
+    await client.query('SAVEPOINT audit_update_rejected');
+    await assert.rejects(
+      client.query('UPDATE jerry_execution_control_audit SET reason = $1 WHERE epoch = $2', ['tampered', epoch]),
+      /append-only/i,
+    );
+    await client.query('ROLLBACK TO SAVEPOINT audit_update_rejected');
+
+    await client.query('SAVEPOINT audit_delete_rejected');
+    await assert.rejects(
+      client.query('DELETE FROM jerry_execution_control_audit WHERE epoch = $1', [epoch]),
+      /append-only/i,
+    );
+    await client.query('ROLLBACK TO SAVEPOINT audit_delete_rejected');
+
+    await client.query('SAVEPOINT audit_truncate_rejected');
+    await assert.rejects(
+      client.query('TRUNCATE jerry_execution_control_audit'),
+      /append-only/i,
+    );
+    await client.query('ROLLBACK TO SAVEPOINT audit_truncate_rejected');
+
+    await client.query('ROLLBACK');
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+});
