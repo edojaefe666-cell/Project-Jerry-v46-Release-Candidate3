@@ -33,6 +33,7 @@ function isAndroidNativeBridgeAvailable(): boolean {
 export function DeviceManagement() {
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -56,7 +57,9 @@ export function DeviceManagement() {
     try {
       const result = await apiJson<{ devices: DeviceRecord[] }>('/api/devices');
       setDevices(result.devices);
+      setDevicesLoaded(true);
     } catch (cause) {
+      setDevicesLoaded(false);
       setError(cause instanceof Error ? cause.message : 'Could not load registered devices.');
     } finally {
       setLoading(false);
@@ -98,7 +101,7 @@ export function DeviceManagement() {
   };
 
   const recoverFirstDevice = async () => {
-    if (!user?.uid || !currentDeviceId || !nativeAvailable || devices.length !== 0) {
+    if (!devicesLoaded || !user?.uid || !currentDeviceId || !nativeAvailable || devices.length !== 0) {
       setError('First-device recovery is available only for the authenticated owner on an Android device when no device registrations exist.');
       return;
     }
@@ -285,7 +288,7 @@ export function DeviceManagement() {
           <button type="button" onClick={() => void verifySignedBodyRequest()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-sky-500/40 px-4 py-2 text-xs font-semibold text-sky-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify signed request body'}</button>
           {signedBodyCheck && <p role="status" className="text-xs text-sky-300">{signedBodyCheck}</p>}
         </div>}
-        {!loading && !currentRecord && currentDeviceId && devices.length === 0 && (
+        {devicesLoaded && !loading && !currentRecord && currentDeviceId && devices.length === 0 && (
           <div className="mt-4 space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
             <div>
               <h3 className="text-xs font-semibold text-amber-100">Recover the first trusted device</h3>
@@ -302,13 +305,13 @@ export function DeviceManagement() {
               placeholder="43-character offline recovery code"
               className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-slate-100"
             />
-            <button type="button" onClick={() => void recoverFirstDevice()} disabled={busy || !nativeAvailable || !user || recoveryCode.length !== 43} className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40">
+            <button type="button" onClick={() => void recoverFirstDevice()} disabled={busy || !devicesLoaded || !nativeAvailable || !user || recoveryCode.length !== 43} className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40">
               {busy ? 'Recovering… confirm on this phone' : 'Recover and enroll this first device'}
             </button>
             <p className="text-[11px] text-slate-500">Android will ask you to confirm enrollment. Emergency STOP is not released by this recovery process.</p>
           </div>
         )}
-        {!loading && !currentRecord && currentDeviceId && devices.length > 0 && !devices.some((device) => device.status === 'active') && (
+        {devicesLoaded && !loading && !currentRecord && currentDeviceId && devices.length > 0 && !devices.some((device) => device.status === 'active') && (
           <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">No active trusted device is available to approve a new enrollment, and existing device records prevent first-device recovery. Do not create another pending registration; owner review is required.</p>
         )}
         {!currentRecord && currentDeviceId && devices.some((device) => device.status === 'active') && <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
