@@ -563,3 +563,17 @@ Created `docs/PRODUCTION_INSPECTOR_31D_GATE_REGISTER_CORRECTIVE_RECONCILIATION_3
 All canonical states remain unchanged: F01/F02/F03 and all 18 evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30L A-01 NOT PREPARED; A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; P9 NOT GRANTED. Historical 31D, 31E and controlling sources remain unchanged. No tests, queries, evidence acquisition, credentials, production access, implementation, merge or deployment occurred or was authorized.
 
 Disposition: **31F ADDITIVE CORRECTION RECORDED; Q-03/Q-04 AWAIT INDEPENDENT VERIFICATION; NO-GO AND ALL EXECUTION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.31G — Independent documentary verification of Stage 31F
+
+Created `docs/PRODUCTION_INSPECTOR_31F_CORRECTIVE_RECONCILIATION_INDEPENDENT_VERIFICATION_31G.md`. The verifier re-fetched the canonical 29U dossier, 30L, 30N, 31D, 31E, 31F, and the prior 30V/30W canonical crosswalk records.
+
+Result: **DOCUMENTARY VERIFICATION PASS — Q-03 AND Q-04 CLOSED AS DOCUMENTARY CROSSWALK DEFECTS ONLY.**
+- Q-03: exact 30L A-01 activity is “Identify candidate source and authoritative owner,” state NOT PREPARED. P0/B-01 owner purpose/scope/environment/risk remains separate under 30N §6.
+- Q-04: canonical A-U-01 remains PostgreSQL major/minor support and update policy, OPEN. 30L A-04 remains the PostgreSQL compatibility evidence plan, BLOCKED — F02 OPEN, requiring DBA-signed version/topology attestation and scope decision. Canonical U-F02-01 (runtime BOM) and U-F02-04 (TLS fixture package) rows match 29U exactly and are supplementary only, not substitutes for PostgreSQL-specific proof.
+- 31D and 31E content identities are unchanged; canonical 29U, 30L and 30N were read only.
+
+F01/F02/F03 remain OPEN; all 18 canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; 30N remains FAIL / NO-GO; P9 remains NOT GRANTED. No evidence, tests, queries, credentials, production access, implementation, merge or deployment occurred or was authorized.
+
+Disposition: **31G DOCUMENTARY VERIFICATION PASS; Q-03/Q-04 CLOSED AS CROSSWALK DEFECTS ONLY; NO TECHNICAL FINDING, READINESS OR EXECUTION AUTHORITY IMPLIED.**
