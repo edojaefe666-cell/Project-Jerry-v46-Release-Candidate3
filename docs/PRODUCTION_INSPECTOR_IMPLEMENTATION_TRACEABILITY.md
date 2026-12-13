@@ -439,3 +439,16 @@ Result: **PARTIAL COVERAGE — MATERIAL CANONICAL ID MAPPING ERRORS IDENTIFIED.*
 The audit records the exact canonical mappings and recommends a separate corrective addendum. 30T and 29U are preserved unchanged. No evidence was acquired or accepted; no approval state changed; no person/candidate was appointed/selected; no scripts/tests, production access, implementation, merge or deployment occurred or was authorized.
 
 Disposition: **30U DOCUMENTATION AUDIT RECORDED — PARTIAL COVERAGE; CANONICAL ID MAPPING CORRECTION REQUIRED; 29U REMAINS AUTHORITATIVE; 30N NO-GO UNCHANGED; F01/F02/F03 OPEN; ALL EVIDENCE ROWS OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30V — Canonical evidence and approval ID corrective reconciliation
+
+Created `docs/PRODUCTION_INSPECTOR_CANONICAL_EVIDENCE_APPROVAL_ID_CORRECTIVE_RECONCILIATION_30V.md` as an additive correction following 30U findings 30U-A01/A02/A03. It restates the canonical 29U evidence index U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01–02, including the exact U-F01-03 pre-connection preflight specification and U-F01-04 exact-runtime revocation configuration mappings. It also restores the exact A-U-01–A-U-09 decision and approver-role mapping defined by 29U.
+
+The addendum separates 30N/30L prerequisites (owner scope/risk, candidate identification, repository/custody, operational readiness, runbook and activity-specific authorization) from canonical 29U approval IDs; these prerequisites are not relabelled as A-U approvals. It preserves the 29R §3.4 test-matrix binding, cross-finding dependencies, distinct-person rules and separate evidence submission/acceptance/finding-closure boundaries.
+
+The addendum does not modify the historical 30T handoff, 30U audit or canonical 29U dossier. No evidence was acquired/submitted/accepted; no approval or appointment was made; no script/test, credential provisioning, production access, implementation, merge or deployment occurred or was authorized.
+
+Canonical states remain all evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; F01/F02/F03 OPEN; 30N NO-GO unchanged.
+
+Disposition: **30V CANONICAL ID CORRECTIVE RECONCILIATION RECORDED; 29U AUTHORITATIVE AND UNCHANGED; 30T/30U PRESERVED; NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
