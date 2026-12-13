@@ -20,7 +20,7 @@ test('lists only distinct due queued owner identities with a bounded batch',asyn
  assert.match(db.calls[0].sql,/available_at<=now\(\)/);
  assert.match(db.calls[0].sql,/j\\.attempt_count<j\\.max_attempts/);
  assert.match(db.calls[0].sql,/status IN \\(\\'active\\',\\'consumed\\'\\)/);
- assert.equal(db.calls[0].values[0],10);
+ assert.equal(db.calls[0].values?.[0],10);
 });
 test('rejects unbounded or invalid queued-owner discovery limits',async()=>{
  await assert.rejects(()=>listDueResearchRefreshOwnerUids(0,fakeDb([])),/batch limit/);
