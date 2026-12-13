@@ -20,6 +20,9 @@ BEGIN
      OR runtime_role.rolcreaterole OR runtime_role.rolreplication OR runtime_role.rolbypassrls THEN
     RAISE EXCEPTION 'jerry_runtime must be a LOGIN role without superuser, createdb, createrole, replication, or bypassrls privileges.';
   END IF;
+  IF current_user = 'jerry_runtime' THEN
+    RAISE EXCEPTION 'Migrations must use MIGRATION_DATABASE_URL with a principal separate from jerry_runtime.';
+  END IF;
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_auth_members
      WHERE member = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
