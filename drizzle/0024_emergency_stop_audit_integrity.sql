@@ -18,6 +18,9 @@ $$;
 CREATE UNIQUE INDEX IF NOT EXISTS jerry_execution_control_audit_epoch_unique
   ON jerry_execution_control_audit(epoch);
 
+-- Do not expose audit-table mutation privileges through PUBLIC grants.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE jerry_execution_control_audit FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION enforce_jerry_execution_control_transition()
 RETURNS trigger
 LANGUAGE plpgsql
