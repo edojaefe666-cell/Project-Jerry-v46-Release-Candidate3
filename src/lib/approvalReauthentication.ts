@@ -7,11 +7,6 @@ import {
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
 
-declare global {
-  interface Window {
-    JerryNativeAuth?: { postMessage: (message: string) => void };
-  }
-}
 
 function requestNativeGoogleReauthentication(): Promise<string> {
   return new Promise((resolve, reject) => {
