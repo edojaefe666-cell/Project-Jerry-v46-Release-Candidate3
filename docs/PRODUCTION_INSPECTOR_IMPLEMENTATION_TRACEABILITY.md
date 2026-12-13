@@ -1183,3 +1183,13 @@ Next: Stage 2AZ.3.32Z — independent reproduction of all 33 nodes/edges and top
 
 A full closure-record cross-check found that RV-18 requires U-ALL-02 while RV-20 is the final U-ALL-02 record and depends on RV-18. The Stage 32Y proposal now splits RV-20 into RV-20A pre-decision finding disposition package and RV-20B final signed U-ALL-02 record. RV-18 depends on RV-20A, not final RV-20; RV-20B depends on RV-20A/RV-17/RV-18/RV-19; parent RV-20 rolls up both. The graph and topological sequence are updated to 35 nodes. Independent topological recomputation yields all 35 nodes with no residual indegree. This repairs the proposed graph only; Stage 32N remains controlling and the final U-ALL-02 record remains OPEN/not created.
 
+
+
+### Stage 32Y final deliverable identity after RV-20 cycle correction
+
+The final Stage 32Y report was re-issued after adding the RV-20A/RV-20B component split:
+- Report commit: `2b3e2a18510f2c667a23e9584e2186c9cc250239`
+- Report blob: `b3b73de7c9c71be13a3820b606d7979dcde41a34`
+- Updated template package blob after the RV-18/RV-20 correction: `f65ea81152455ebc6f26c0a0a929dad252f3844b`
+
+The final proposed graph contains 35 nodes, including RV-20A and RV-20B. Topological sequence is updated to place RV-20A before RV-18, followed by RV-20B and parent RV-20. The Stage 32N source matrix was re-fetched and confirmed unchanged. These identities record documentary proposal state only; no adoption or status transition.
