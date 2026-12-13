@@ -1,10 +1,17 @@
-import { eq, desc, sql } from 'drizzle-orm';
+import { and, eq, desc, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
+import {
+  verifyTaskArtifactPayload,
+  verifyTaskExecutionEvidence,
+  verifyStoredTaskExecutionResult,
+  type TaskExecutionEvidence,
+} from '../lib/taskExecutionEvidence.ts';
+import { canCompleteTaskExecution, canRetryInterruptedTask } from '../lib/taskExecutionLifecyclePolicy.ts';
 import crypto from 'node:crypto';
 
 export async function getOrCreateUser(uid: string, email: string) {
