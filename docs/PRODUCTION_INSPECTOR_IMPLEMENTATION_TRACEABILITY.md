@@ -1156,3 +1156,24 @@ Approval profile revalidation: A-U-02 passes at schema level for canonical role 
 Decision: **NOT ADOPTION-READY — CORRECTIONS REQUIRED.** Stage 32N remains controlling; no amendment adopted and no status changed. All 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; P0 NOT SATISFIED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No appointments, access, handoff, evidence acquisition/acceptance, testing, production activity or implementation authorized. Preserve existing `NODE_ENV=test` and disposable-database-name guard.
 
 Next: Stage 2AZ.3.32Y repairs dependency cycles without dropping original prerequisites, enumerates all affected RV-01–RV-22 edges/impact, supplies a verifiable DAG proof, completes canonical role/identity/digest/evidence crosswalks, and reconciles normative sources with exact commit/blob/time/authority metadata. Stage 32Y remains design-only and cannot adopt the amendment or alter 30N.
+
+
+## Stage 2AZ.3.32Y — Proposed full RV dependency graph repair, approval crosswalk and normative source manifest
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_FULL_RV_DEPENDENCY_GRAPH_REPAIR_AND_APPROVAL_CROSSWALK_32Y.md`
+- Stage 32Y component graph and acceptance addendum to `docs/PRODUCTION_INSPECTOR_P0_REVIEWER_HANDOFF_CLOSURE_EVIDENCE_RECORD_TEMPLATES_AND_VERIFICATION_CHECKLIST_32O.md`; prior template contents retained and T-01–T-10 remain blank.
+
+Re-fetched source manifest includes normative design, detailed technical security contract, compatibility closure requirements, canonical evidence/approval dossier, controlling Stage 32N matrix, Stage 32X audit, traceability and template package. Blob identities and retrieval timestamp are recorded in the Stage 32Y report. Branch snapshot commit is explicitly a retrieval baseline, not misrepresented as each file's last-change commit. Human authority/delegation provenance remains unverified and must be verified before adoption.
+
+Dependency repair:
+- RV-05S is a separately controlled pre-appointment candidate-review scope artifact, distinct from RV-05 appointment. RV-02/RV-03 depend on RV-05S, not on RV-05.
+- RV-10/RV-11/RV-12 are componentized into preliminary and final manifest, evidence inventory/package and crosswalk/freeze records. RV-10B binds RV-12A, while RV-12B binds RV-10B/RV-11B; no final artifact depends on its own final snapshot.
+- RV-13A retains RV-01/RV-04 and final RV-11B package prerequisites; RV-16A retains RV-01/RV-04 and depends on RV-13A. Reviewer-specific RV-16B/RV-13B follow effective RV-05 appointment and RV-06 identity verification. Parent states are roll-ups.
+- Full proposed 33-node/edge register covers RV-01–RV-22. Independent topological analysis returned all 33 nodes with no residual indegree. This proves only the proposed graph, not current Stage 32N.
+
+A-U-01–A-U-05 profiles bind canonical role sets, distinct-person and reviewer-independence rules, canonical U-* evidence IDs, criterion-level acceptance and immutable policy/build/query/privilege digests. A-U-02 preserves U-F01-01 as the approved PKI/trust/revocation decision with explicit CRL-only or specifically named supported alternative/additional mechanism and distinct PKI/security, DBA and owner approvals bound to the same digest.
+
+**Not adopted:** Stage 32N remains controlling. No RV gap, evidence, approval or gate status changed. All 18 canonical evidence IDs OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 blank. No reviewer appointment, access, handoff, evidence acquisition/acceptance, testing, production activity or implementation authorized. Preserve existing `NODE_ENV=test` and disposable-database-name guard.
+
+Next: Stage 2AZ.3.32Z — independent reproduction of all 33 nodes/edges and topological proof, requirement-by-requirement Stage 32N preservation audit, component freeze/digest flow review, and authority-submission package readiness. It must not adopt the amendment or alter 30N.
