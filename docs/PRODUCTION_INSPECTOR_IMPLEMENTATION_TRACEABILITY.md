@@ -274,3 +274,12 @@ The documentation-only protocol is recorded in `docs/PRODUCTION_INSPECTOR_EVIDEN
 It operationalizes the 30A source inventory and 30B blank manifest/custody template by defining activity-specific authorization boundaries, required preconditions, distinct-person approvals, a gated future collection sequence, artifact sealing and independent review, revalidation triggers, and mandatory stop/abort conditions. It preserves the normative F01/F02/F03 closure criteria, primary-only and TLS/revocation constraints, exact SQL/least-privilege requirements, trusted-time and custody controls, and the distinction between artifact disposition and finding closure.
 
 Disposition: **PROTOCOL DOCUMENTED ONLY — NO COLLECTION OR TEST EXECUTION PERFORMED; NO EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; IMPLEMENTATION, PRODUCTION ACCESS, MERGE AND DEPLOYMENT NOT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30D — Evidence protocol documentation audit
+
+The read-only audit is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_PROTOCOL_DOCUMENTATION_AUDIT_30D.md`.
+
+Disposition: **CONDITIONAL ACCEPT — CORE CONTROL ALIGNMENT CONFIRMED; ONE DOCUMENTATION RECONCILIATION ITEM OPEN.** The audit confirmed alignment of the 30A evidence-source mapping, 30B manifest/custody controls, 30C authorization/separation-of-duties and stop conditions with the formal F01/F02/F03 closure requirements, compatibility design and consolidated dossier. It identified **30D-A01**: 30B and 30C use RECEIVED as an alternate or separate artifact state, while the formal closure register and dossier use the canonical token EVIDENCE SUBMITTED. The required follow-up is to normalize 30B/30C to EVIDENCE SUBMITTED only, preserving that submission is not acceptance and artifact acceptance is not finding closure.
+
+No reconciliation was performed under this read-only audit. F01/F02/F03 remain OPEN; no evidence was submitted or accepted; no implementation, test execution, evidence collection, production access, merge or deployment is authorized.
