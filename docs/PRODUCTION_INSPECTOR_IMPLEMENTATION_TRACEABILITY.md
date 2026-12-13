@@ -211,3 +211,17 @@ Disposition: **CONDITIONAL ACCEPT — CORE POLICY ALIGNMENT CONFIRMED; FOUR DOCU
 - 29V-A04: normalize approval identity, authority, scope, digest, timestamp and distinct-person/separation-of-duties recording.
 
 The audit confirms the existing test-only CLI guard, future five-state status boundary, primary-only SERIALIZABLE READ ONLY DEFERRABLE profile, mandatory TLS/revocation policy and separate implementation/production authorization boundaries remain intact. The four audit items do not close original findings 29S-F01/F02/F03. No implementation or production access is authorized.
+
+
+## Stage 2AZ.3.29W — Reconciliation of documentation audit findings
+
+The 29V audit findings have been reconciled in the consolidated evidence dossier:
+
+`docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`
+
+- **29V-A01 — CLOSED (documentation normalization only):** exact evidence state token is EVIDENCE SUBMITTED.
+- **29V-A02 — CLOSED (documentation mapping only):** F01/F02 evidence packages explicitly map to every applicable TLS/CRL fixture in 29R §3.4, including chain, hostname/SAN, validity, trust, leaf/intermediate revocation, CRL file/directory handling, rotation, endpoint, TLS/GSS and exact runtime/build/configuration.
+- **29V-A03 — CLOSED (documentation mapping only):** F03 evidence packages explicitly cover generated/dropped/identity columns, sequence ownership/dependencies, unknown catalog shapes, visibility/completeness, and prohibit nextval(), setval() or equivalent sequence mutation.
+- **29V-A04 — CLOSED (documentation normalization only):** approval records require verified natural-person identity/authority, exact scope and payload digest, trusted timestamp, decision/rationale, protected signed-artifact reference, conditions/expiry, delegation records where applicable, and explicit distinct-person checks.
+
+These closures do not represent executed tests, accepted evidence, independent human approval, or closure of 29S-F01/F02/F03. The existing test-only inspector guard and all production/implementation authorization boundaries remain unchanged.
