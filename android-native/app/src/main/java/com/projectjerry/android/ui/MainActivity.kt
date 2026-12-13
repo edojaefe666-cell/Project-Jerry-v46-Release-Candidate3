@@ -45,12 +45,14 @@ import com.twilio.voice.RegistrationListener
 import com.twilio.voice.Voice
 import com.projectjerry.android.call.JerryTwilioMessagingService
 import com.projectjerry.android.call.PendingJerryCallInvites
+import com.projectjerry.android.policy.isAllowedPublicReadinessProbe
 import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopActiveException
 import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -1201,6 +1203,27 @@ class MainActivity : AppCompatActivity() {
                     val response = assetLoader.shouldInterceptRequest(request.url)
                     if (request.url.host == "localhost") {
                         Log.d("JerryWebView", "Asset ${request.url.encodedPath}: ${if (response == null) "not found" else "served"}")
+                        return response
+                    }
+                    // Only the exact public readiness GET is permitted while
+                    // local STOP is engaged; all owner-data and other network
+                    // requests are blocked at the WebView boundary.
+                    if (emergencyStopController.isStopped() &&
+                        !isAllowedPublicReadinessProbe(
+                            request.method,
+                            request.url.toString(),
+                            com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
+                        )
+                    ) {
+                        val body = "Emergency STOP is engaged.".toByteArray()
+                        return android.webkit.WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            403,
+                            "Emergency STOP",
+                            mapOf("Cache-Control" to "no-store"),
+                            ByteArrayInputStream(body)
+                        )
                     }
                     return response
                 }
