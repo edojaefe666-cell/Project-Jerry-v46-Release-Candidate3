@@ -37,6 +37,7 @@ jobs:
         run: bun run check:release-lock
       - run: bun install --frozen-lockfile
       - name: Prepare disposable PostgreSQL schema
+        id: prepare_db
         env:
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
@@ -48,8 +49,10 @@ jobs:
       - name: TypeScript lint verification
         run: bun run lint
       - name: WP-01 approval decision verification
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         run: bun run test:wp01:approval
       - name: WP-01 wallet outbox owner-isolation verification
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         env:
           NODE_ENV: test
           JERRY_JOURNAL_TEST_DATABASE: "1"
@@ -59,6 +62,7 @@ jobs:
           SQL_DB_NAME: jerry_tenant_test
         run: bun run test:wp01:outbox
       - name: WP-01 stale task recovery owner-isolation verification
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         env:
           NODE_ENV: test
           JERRY_TASK_RECOVERY_TEST_DATABASE: "1"
