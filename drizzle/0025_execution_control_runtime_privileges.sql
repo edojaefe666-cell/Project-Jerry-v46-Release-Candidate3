@@ -1,27 +1,71 @@
 -- Stage 2AZ.3.8C: enforce a restricted runtime boundary for shared execution control.
--- Provision jerry_runtime (LOGIN) and jerry_execution_control_owner (NOLOGIN)
--- before applying this migration. The migration principal must be able to
--- assume the function-owner role. Production role provisioning is deliberately
--- external to SQL migrations so credentials are never created or stored here.
+-- jerry_runtime is a NOLOGIN group role; production application login roles
+-- must be provisioned as members. jerry_execution_control_owner is NOLOGIN.
+-- A superuser may create these credential-free roles in disposable CI databases;
+-- production migration principals must use pre-provisioned roles.
 
 DO $$
 DECLARE
   runtime_role record;
   owner_role record;
+  migration_is_superuser boolean;
 BEGIN
+  SELECT rolsuper INTO migration_is_superuser
+    FROM pg_catalog.pg_roles
+   WHERE rolname = current_user;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') THEN
+    IF migration_is_superuser THEN
+      CREATE ROLE jerry_runtime NOLOGIN;
+    ELSE
+      RAISE EXCEPTION 'Stage 2AZ.3.8C prerequisite: provision NOLOGIN group role jerry_runtime and grant the application login role membership before applying migrations.';
+    END IF;
+  END IF;
+
   SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
     INTO runtime_role
     FROM pg_catalog.pg_roles
    WHERE rolname = 'jerry_runtime';
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Stage 2AZ.3.8C prerequisite: provision login role jerry_runtime before applying migrations.';
-  END IF;
-  IF NOT runtime_role.rolcanlogin OR runtime_role.rolsuper OR runtime_role.rolcreatedb
+  IF runtime_role.rolcanlogin OR runtime_role.rolsuper OR runtime_role.rolcreatedb
      OR runtime_role.rolcreaterole OR runtime_role.rolreplication OR runtime_role.rolbypassrls THEN
-    RAISE EXCEPTION 'jerry_runtime must be a LOGIN role without superuser, createdb, createrole, replication, or bypassrls privileges.';
+    RAISE EXCEPTION 'jerry_runtime must be a NOLOGIN group role without elevated role attributes.';
   END IF;
-  IF current_user = 'jerry_runtime' THEN
-    RAISE EXCEPTION 'Migrations must use MIGRATION_DATABASE_URL with a principal separate from jerry_runtime.';
+  IF current_user = 'jerry_runtime'
+     OR (NOT migration_is_superuser AND pg_catalog.pg_has_role(current_user, 'jerry_runtime', 'MEMBER')) THEN
+    RAISE EXCEPTION 'Migrations must use MIGRATION_DATABASE_URL with a principal separate from the jerry_runtime role.';
+  END IF;
+  IF NOT migration_is_superuser AND NOT EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_auth_members m
+      JOIN pg_catalog.pg_roles app_role ON app_role.oid = m.member
+     WHERE m.roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+       AND app_role.rolcanlogin
+       AND app_role.rolinherit
+       AND m.inherit_option
+       AND NOT app_role.rolsuper
+       AND NOT app_role.rolcreatedb
+       AND NOT app_role.rolcreaterole
+       AND NOT app_role.rolreplication
+       AND NOT app_role.rolbypassrls
+  ) THEN
+    RAISE EXCEPTION 'At least one non-privileged INHERIT login role must be a member of jerry_runtime.';
+  END IF;
+  IF NOT migration_is_superuser AND EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_auth_members m
+      JOIN pg_catalog.pg_roles app_role ON app_role.oid = m.member
+     WHERE m.roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+       AND (
+         app_role.rolsuper OR app_role.rolcreatedb OR app_role.rolcreaterole
+         OR app_role.rolreplication OR app_role.rolbypassrls
+         OR EXISTS (
+           SELECT 1 FROM pg_catalog.pg_auth_members nested
+            WHERE nested.member = app_role.oid
+              AND nested.roleid <> (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+         )
+       )
+  ) THEN
+    RAISE EXCEPTION 'Application login members of jerry_runtime must not have elevated attributes or additional role memberships.';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_auth_members
@@ -53,13 +97,18 @@ BEGIN
     RAISE EXCEPTION 'jerry_runtime must not own an application database.';
   END IF;
 
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_owner') THEN
+    IF migration_is_superuser THEN
+      CREATE ROLE jerry_execution_control_owner NOLOGIN;
+    ELSE
+      RAISE EXCEPTION 'Stage 2AZ.3.8C prerequisite: provision NOLOGIN role jerry_execution_control_owner and grant membership to the migration principal.';
+    END IF;
+  END IF;
+
   SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
     INTO owner_role
     FROM pg_catalog.pg_roles
    WHERE rolname = 'jerry_execution_control_owner';
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Stage 2AZ.3.8C prerequisite: provision NOLOGIN role jerry_execution_control_owner before applying migrations.';
-  END IF;
   IF owner_role.rolcanlogin OR owner_role.rolsuper OR owner_role.rolcreatedb
      OR owner_role.rolcreaterole OR owner_role.rolreplication OR owner_role.rolbypassrls THEN
     RAISE EXCEPTION 'jerry_execution_control_owner must be NOLOGIN and have no elevated role attributes.';
