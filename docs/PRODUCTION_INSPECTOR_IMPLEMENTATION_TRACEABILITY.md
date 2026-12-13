@@ -737,3 +737,17 @@ Stage 31S adds the documentary standard at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31S is a documentary standard only; it does not establish actual evidence completeness, resolve an actual contradiction, satisfy P0, close a blocker or authorize activity.
+
+
+## Stage 2AZ.3.31T — P0 risk, assumption, dependency and residual-risk traceability standard
+
+Stage 31T adds the documentary standard at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_RISK_ASSUMPTION_DEPENDENCY_AND_RESIDUAL_RISK_TRACEABILITY_STANDARD_31T.md`.
+
+- Scope: structured risk statements and register; inherent versus residual exposure; assumption validation and expiry; dependency register and graph; control design/operating-effectiveness evidence; treatment outcomes; explicit decision-maker identity/authority/delegation; time-bounded residual-risk acceptance; revocation/reassessment; escalation; immutable change history and bidirectional traceability.
+- Authority boundary: no actual risk, assumption, dependency, control effectiveness or residual exposure was assessed. No risk owner, action owner or reviewer was appointed. No residual risk was accepted or rejected on behalf of the owner.
+- Decision boundary: proposed mitigations are not verified controls; unvalidated assumptions remain visible; unknown/blocked dependencies cannot be silently treated as satisfied; acceptance requires verified authority, exact risk/package revision, evidence basis, scope, conditions and expiry.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31T is a documentary standard only; it does not assess or accept actual risk, satisfy P0, close a blocker or authorize activity.
