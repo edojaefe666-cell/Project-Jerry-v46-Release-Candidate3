@@ -14,7 +14,11 @@ try {
   )`);
   const files = (await fs.readdir(migrationDirectory))
     .filter((name) => /^\d+_.+\.sql$/.test(name))
-    .sort();
+  .sort((left, right) => {
+    const leftNumber = Number(left.match(/^\d+/)?.[0] ?? 0);
+    const rightNumber = Number(right.match(/^\d+/)?.[0] ?? 0);
+    return leftNumber - rightNumber || left.localeCompare(right);
+  });
 
   for (const name of files) {
     const client = await pool.connect();
