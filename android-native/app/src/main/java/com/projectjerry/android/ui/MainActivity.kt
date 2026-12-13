@@ -81,7 +81,7 @@ class MainActivity : AppCompatActivity() {
     // Prevent overlapping native HTTPS submissions for the same action/request within this Activity.
     private val emergencyStopSyncInFlight = ConcurrentHashMap.newKeySet<String>()
     private val stopSyncRetryHandler = Handler(Looper.getMainLooper())
-    private var stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
+    private var stopSyncRetryAttempt = 0
     private val stopSyncRetryRunnable = Runnable { dispatchPendingStopSync() }
     private var pendingAudioPermission: PermissionRequest? = null
 
@@ -672,6 +672,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        stopSyncRetryAttempt = stopSyncPreferences.getInt("retry_attempt", 0).coerceAtLeast(0)
 
         // A crash can occur after local release but before resume_pending is cleared.
         // Restore STOP before constructing the WebView or exposing any remote UI.
