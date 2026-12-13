@@ -3597,7 +3597,7 @@ async function startServer() {
             observation = {
               checkedAt, outcome: 'temporarily_unconfirmed', txHash: cleanHash,
               source: 'blockstream.mainnet',
-              receivingAddress: outputProof.receivingAddress,
+              receivingAddress: existing.verifiedReceivingAddress,
               observedSats: outputProof.receivedSatoshis,
               confirmationDepth,
               blockHash: chainStatus.block_hash,
@@ -3614,7 +3614,7 @@ async function startServer() {
               outcome: blockChanged ? 'remined' : 'verified_finalized',
               txHash: cleanHash,
               source: 'blockstream.mainnet',
-              receivingAddress: outputProof.receivingAddress,
+              receivingAddress: existing.verifiedReceivingAddress,
               observedSats: outputProof.receivedSatoshis,
               confirmationDepth,
               blockHash: chainStatus.block_hash,
