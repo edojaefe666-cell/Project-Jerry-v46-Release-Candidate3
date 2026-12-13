@@ -328,3 +328,49 @@ test('reserves a USD cost ceiling independently for each failed and fallback pro
     else process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD = previousLimit;
   }
 });
+
+test('owner authorization reservation runs before each hosted model fallback request', async () => {
+  const previousTokenLimit=process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT;
+  const previousCostLimit=process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD;
+  process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT='100000';
+  process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD='1000000';
+  const events:string[]=[];
+  try {
+    const result=await generateWithModelFallback({
+      task:'research',prompt:'authorized evidence review',ownerUid:'owner-authorized',
+      configuration:{openai:{apiKey:'test-key',model:'gpt-authorized'}},
+      pricing:{'openai/gpt-authorized':{inputMicroUsdPerMillionTokens:2_000_000,outputMicroUsdPerMillionTokens:4_000_000}},
+      reserveAuthorizedOperation:async input=>{events.push('grant:'+input.provider+':'+input.model+':'+input.estimatedCostMicroUsd);},
+      reserveTokens:async input=>({reservationId:'token-auth',ownerUid:input.ownerUid,day:'2026-11-29',reservedTokens:input.reserveTokens,dailyLimitTokens:input.dailyLimitTokens}),
+      settleTokens:async()=>{},reserveOperation:async()=>{},
+      reserveCost:async input=>({reservationId:'cost-auth',ownerUid:input.ownerUid,day:'2026-11-29',reservedMicroUsd:input.reserveMicroUsd,dailyLimitMicroUsd:input.dailyLimitMicroUsd}),
+      settleCost:async()=>{},withExecutionLease:async work=>work(),
+      fetchImpl:async()=>{events.push('fetch');return jsonResponse({choices:[{message:{content:'authorized'}}],usage:{prompt_tokens:10,completion_tokens:5,total_tokens:15}});},
+    });
+    assert.equal(result.text,'authorized');
+    assert.equal(events.length,2);
+    assert.match(events[0],/^grant:openai:gpt-authorized:/);
+    assert.equal(events[1],'fetch');
+  } finally {
+    if(previousTokenLimit===undefined)delete process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT;else process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT=previousTokenLimit;
+    if(previousCostLimit===undefined)delete process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD;else process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD=previousCostLimit;
+  }
+});
+test('owner authorization denial prevents any hosted model request', async () => {
+  const previousTokenLimit=process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT;
+  process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT='100000';
+  let fetched=false;
+  try {
+    await assert.rejects(()=>generateWithModelFallback({
+      task:'research',prompt:'blocked',ownerUid:'owner-authorized',
+      configuration:{openai:{apiKey:'test-key',model:'gpt-authorized'}},
+      pricing:{'openai/gpt-authorized':{inputMicroUsdPerMillionTokens:2_000_000,outputMicroUsdPerMillionTokens:4_000_000}},
+      reserveAuthorizedOperation:async()=>{throw new Error('owner cost ceiling exceeded');},
+      reserveTokens:async input=>({reservationId:'token-denied',ownerUid:input.ownerUid,day:'2026-11-29',reservedTokens:input.reserveTokens,dailyLimitTokens:input.dailyLimitTokens}),
+      fetchImpl:async()=>{fetched=true;return jsonResponse({});},
+    }),/owner cost ceiling exceeded/);
+    assert.equal(fetched,false);
+  } finally {
+    if(previousTokenLimit===undefined)delete process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT;else process.env.JERRY_DAILY_PROVIDER_TOKEN_LIMIT=previousTokenLimit;
+  }
+});
