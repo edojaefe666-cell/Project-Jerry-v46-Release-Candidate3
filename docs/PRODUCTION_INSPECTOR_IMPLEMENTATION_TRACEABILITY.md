@@ -1142,3 +1142,17 @@ Completed A-U-01–A-U-05 profile requirements against canonical roles and subje
 Recorded exact source paths/blob SHAs for the canonical consolidated dossier, Stage 30V reconciliation, Stage 32N dependency matrix, Stage 32M historical RV baseline, and Stage 32U/32V derivative reports. Precedence and re-fetch/version rules are documented.
 
 Stage 32W is a design package only; it does not amend the controlling matrix or canonical registers. No authority, person or reviewer appointed; no evidence status, blocker, approval, RV gap or gate changed. Status unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No access, handoff, evidence acquisition/acceptance, testing, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32X — Independent proposed-DAG proof, canonical approval-profile crosswalk and adoption-readiness audit
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_PROPOSED_DAG_INDEPENDENT_PROOF_AND_ADOPTION_READINESS_AUDIT_32X.md`
+
+Re-fetched Stage 32W proposal, controlling Stage 32N matrix, canonical consolidated evidence/approval dossier and detailed technical security contract. Stage 32W's proposed graph **FAILS acyclicity proof**: RV-02 and RV-03 depend on an RV-05-defined scope while RV-05 itself depends on RV-02 and RV-03. No separately controlled pre-appointment candidate-scope artifact is defined. Stage 32W also fails prerequisite preservation: original RV-13 dependency on RV-11 is not explicitly retained by RV-13A, and original RV-16 dependencies on RV-01/RV-04 are omitted from RV-16A.
+
+Approval profile revalidation: A-U-02 passes at schema level for canonical role set, distinct approvers, explicit CRL-only/named alternative choice and same immutable policy digest. A-U-01/A-U-03/A-U-04/A-U-05 remain partial for explicit identity/authority/independence and exact evidence crosswalk requirements. Source manifest remains partial: normative design, detailed technical security contract and compatibility closure requirements are absent; per-source commit SHA, retrieval timestamp and authority/delegation provenance are not recorded. Dossier precedence must remain subordinate to its named normative design and technical security contract.
+
+Decision: **NOT ADOPTION-READY — CORRECTIONS REQUIRED.** Stage 32N remains controlling; no amendment adopted and no status changed. All 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; P0 NOT SATISFIED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No appointments, access, handoff, evidence acquisition/acceptance, testing, production activity or implementation authorized. Preserve existing `NODE_ENV=test` and disposable-database-name guard.
+
+Next: Stage 2AZ.3.32Y repairs dependency cycles without dropping original prerequisites, enumerates all affected RV-01–RV-22 edges/impact, supplies a verifiable DAG proof, completes canonical role/identity/digest/evidence crosswalks, and reconciles normative sources with exact commit/blob/time/authority metadata. Stage 32Y remains design-only and cannot adopt the amendment or alter 30N.
