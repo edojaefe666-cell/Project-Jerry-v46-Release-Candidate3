@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOpportunityScanRequest } from './opportunityScanRequest';
+import { parseOpportunityScanRequest } from './opportunityScanRequest.ts';
 
 test('accepts bounded interests and finite non-negative capital', () => {
   assert.deepEqual(
