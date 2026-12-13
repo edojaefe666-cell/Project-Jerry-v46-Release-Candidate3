@@ -312,3 +312,14 @@ F01/F02/F03 remain OPEN. Actual technical evidence remains NOT SUBMITTED OR ACCE
 Safe next work is limited to blank decision/authority registers, candidate-identification worksheets, protected-custody selection criteria and later preparation of a versioned collection plan for separate review. No candidate is preselected. Passing a future documentary readiness review would not itself authorize collection or execution.
 
 Disposition: **30H READINESS GATE RECORDED — NO-GO; NO EVIDENCE ACQUISITION, IMPLEMENTATION, TEST EXECUTION, CREDENTIAL PROVISIONING, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30I — Owner / DBA / PKI decision register
+
+Created `docs/PRODUCTION_INSPECTOR_OWNER_DBA_PKI_DECISION_REGISTER_30I.md`. The document is a blank, documentation-only register of 18 decisions covering owner scope/risk, target policy, F01 revocation policy and trust/freshness decisions, F02 runtime/TLS/build identity, F03 PostgreSQL version/query/role/privilege decisions, protected evidence custody, disposable-test and live-acquisition authorization, production recovery/operations, formal finding closure and separate release activities.
+
+Each decision identifies the required authority and consultation/review roles; all decisions remain NOT SELECTED. The register defines decision-state vocabulary, immutable decision-record fields, distinct-person/separation-of-duties rules, dependency order and stop conditions. It makes no candidate selection and does not assert that any named authority or approver has been appointed or verified.
+
+F01/F02/F03 remain OPEN. Technical evidence remains NOT SUBMITTED OR ACCEPTED. Protected evidence repository/custodian remain NOT SELECTED. Required approvals are NOT RECORDED. Evidence acquisition, implementation, test execution, credential provisioning, production access, merge and deployment remain NOT AUTHORIZED. No existing test-only guard was changed.
+
+Disposition: **30I BLANK DECISION REGISTER PREPARED — NO DECISIONS OR APPROVALS IMPLIED; NO EXECUTION AUTHORIZED.**
