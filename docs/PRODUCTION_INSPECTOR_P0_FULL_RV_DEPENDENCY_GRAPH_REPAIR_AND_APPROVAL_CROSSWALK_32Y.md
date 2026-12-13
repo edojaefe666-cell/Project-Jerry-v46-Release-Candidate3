@@ -33,7 +33,7 @@ A source's competent-authority/delegation provenance is not established by its p
 |---|---|---|
 | 32X-F01 — RV-02/RV-03 scope-to-appointment cycle | Introduces separately controlled pre-appointment candidate-scope record RV-05S, before competence/independence assessment and distinct from appointment RV-05 | DESIGN CORRECTED |
 | 32X-F02 — RV-11 prerequisite omitted from RV-13A; RV-01/RV-04 omitted from RV-16A | Explicitly restores RV-11 final package prerequisite to RV-13A and RV-01/RV-04 to RV-16A | DESIGN CORRECTED |
-| 32X-F03 — incomplete graph | Provides full 33-node component/roll-up graph covering all RV-01–RV-22 parent gaps and every explicit proposed edge | ENUMERATED; DAG PROOF PASS |
+| 32X-F03 — incomplete graph | Provides full 35-node component/roll-up graph covering all RV-01–RV-22 parent gaps and every explicit proposed edge | ENUMERATED; DAG PROOF PASS |
 | 32X-F04 — approval identity/independence | Applies distinct natural-person owner/DBA requirement, approval-specific reviewer independence and same-digest binding to each A-U-01–A-U-05 profile | SCHEMA COMPLETED |
 | 32X-F05 — incomplete normative manifest | Adds normative design, technical contract and compatibility closure requirements, with blob and retrieval snapshot metadata | CONTENT MANIFEST COMPLETED; authority provenance still requires human verification |
 | 32X-F06 — evidence mapping not criterion-bound | Maps each approval to canonical evidence IDs and requires criterion-to-artifact/build/policy digest bindings | SCHEMA COMPLETED; no evidence submitted |
@@ -121,11 +121,13 @@ Edge convention: **A → B means A is a prerequisite of B.** Parent component na
 | RV-16A, RV-16B | Parent RV-16 roll-up |
 | RV-02–RV-16 parent gaps as applicable, including RV-10/RV-11/RV-12/RV-13/RV-14/RV-15/RV-16; plus RV-21 and completed U-ALL-01 | RV-17 |
 | RV-02–RV-16 parent gaps as applicable, including RV-10/RV-11/RV-12/RV-13/RV-14/RV-15/RV-16; plus RV-21 and authorized access | RV-19 |
-| RV-11, RV-13, RV-16, RV-17, U-ALL-02 and relevant blocker dispositions | RV-18 |
-| RV-19 (U-ALL-01 review), RV-17 (A-U-06 decision), RV-18 (A-U-07 decision) | RV-20 |
+| RV-11, RV-13, RV-16, RV-17, RV-20A pre-decision package and relevant blocker dispositions | RV-18 |
+| RV-17, RV-19 and completed remediation/verification evidence | RV-20A
+| RV-20A, RV-17, RV-18 and RV-19 | RV-20B
+| RV-20A, RV-20B | Parent RV-20 roll-up |
 | RV-01–RV-21 applicable parent/component closure states and all P0–P10/B-01–B-14 dispositions | RV-22 |
 
-For RV-17 and RV-19, the shorthand “RV-02–RV-16 as applicable” means each applicable prerequisite gap in that interval must be verified against its controlling closure record; it does not waive any specific dependency. RV-19 is the producer of U-ALL-01 and therefore precedes RV-17's A-U-06 consolidated package decision. RV-18 remains a distinct formal closure decision; RV-20 records final finding dispositions. RV-22 remains the separate global gate decision.
+For RV-17 and RV-19, the shorthand “RV-02–RV-16 as applicable” means each applicable prerequisite gap in that interval must be verified against its controlling closure record; it does not waive any specific dependency. RV-19 is the producer of U-ALL-01 and therefore precedes RV-17's A-U-06 consolidated package decision. RV-18 remains a distinct formal closure decision; RV-20A is the pre-decision package and RV-20B records the final signed U-ALL-02 disposition. RV-22 remains the separate global gate decision.
 
 ### 5.1 Parent-gap impact register
 
@@ -147,20 +149,20 @@ For RV-17 and RV-19, the shorthand “RV-02–RV-16 as applicable” means each 
 | RV-14 | Preserve separately approved least-privilege access after appointment, identity, confidentiality, repository, custody and final snapshot | RV-17/19 |
 | RV-15 | Preserve trusted-time/signature validation after repository/custody controls | RV-10A/10B and all trusted receipts |
 | RV-16 | Split baseline reporting/escalation from reviewer-specific route | RV-05/13/17/18/19 |
-| RV-17 | Preserve A-U-06 decision after U-ALL-01 and applicable prerequisite closures | RV-18/20 |
+| RV-17 | Preserve A-U-06 decision after U-ALL-01 and applicable prerequisite closures | RV-18/20B |
 | RV-18 | Preserve A-U-07 formal F01/F02/F03 closure decision | RV-20/22 |
-| RV-19 | Preserve independent consolidated review producing U-ALL-01 | RV-17/20 |
-| RV-20 | Preserve formal finding closure record | RV-22 |
+| RV-19 | Preserve independent consolidated review producing U-ALL-01 | RV-17/20A |
+| RV-20 | Split pre-decision package RV-20A from final signed U-ALL-02 record RV-20B; parent roll-up requires both | RV-22 |
 | RV-21 | Preserve owner-reserved P0/B-01 governance foundation | all applicable downstream governance and gate decisions |
 | RV-22 | Preserve last-stage global no-go reconsideration | no downstream step; no automatic authorization |
 
 ## 6. DAG proof
 
-The proposed graph contains 33 nodes: RV-01–RV-22 parent states, the component nodes RV-05S, RV-10A/B, RV-11A/B, RV-12A/B, RV-13A/B and RV-16A/B. Edges use the prerequisite-to-dependent convention in §5. A topological sort over the enumerated graph produced all 33 nodes with no residual indegree and no unprocessed node.
+The proposed graph contains 35 nodes: RV-01–RV-22 parent states, the component nodes RV-05S, RV-10A/B, RV-11A/B, RV-12A/B, RV-13A/B and RV-16A/B. Edges use the prerequisite-to-dependent convention in §5. A topological sort over the enumerated graph produced all 35 nodes with no residual indegree and no unprocessed node.
 
 One valid topological order is:
 
-`RV-21 → RV-01 → RV-04 → RV-08 → RV-05S → RV-09 → RV-03 → RV-15 → RV-11A → RV-10A → RV-12A → RV-10B → RV-11B → RV-10 → RV-13A → RV-12B → RV-11 → RV-16A → RV-02 → RV-12 → RV-05 → RV-06 → RV-07 → RV-16B → RV-14 → RV-13B → RV-16 → RV-13 → RV-19 → RV-17 → RV-18 → RV-20 → RV-22`
+`RV-21 → RV-01 → RV-04 → RV-08 → RV-05S → RV-09 → RV-03 → RV-15 → RV-11A → RV-10A → RV-12A → RV-10B → RV-11B → RV-10 → RV-13A → RV-12B → RV-11 → RV-16A → RV-02 → RV-12 → RV-05 → RV-06 → RV-07 → RV-16B → RV-14 → RV-13B → RV-16 → RV-13 → RV-19 → RV-17 → RV-20A → RV-18 → RV-20B → RV-20 → RV-22`
 
 The order is a graph property, not an execution instruction or authorization. The DAG proof is conditional on adoption of the component definitions and edges exactly as written. Stage 32N itself remains unchanged and its original parent-level cycles remain controlling until a competent authority adopts a versioned amendment. No claim is made that the current controlling graph is acyclic.
 
@@ -190,7 +192,7 @@ The Stage 32Y source manifest includes all normative and controlling source file
 
 ## 9. Adoption-readiness decision and required next controls
 
-**Stage 32Y graph design: INTERNAL DAG PROOF PASS. Adoption readiness: NOT YET ESTABLISHED.** Remaining prerequisites before any adoption decision:
+**Stage 32Y graph design: INTERNAL DAG PROOF PASS (35 nodes). Adoption readiness: NOT YET ESTABLISHED.** Remaining prerequisites before any adoption decision:
 1. Independent human review of this proposed graph and every retained Stage 32N requirement.
 2. Verify competent authority identity/delegation and approval scope outside repository authorship.
 3. Reconcile the full 22-row matrix and all affected crosswalks/registers, with no omitted prerequisite or status weakening.
@@ -217,6 +219,6 @@ No parent gap is closed by a component proposal. No evidence is submitted or acc
 
 **Stage 2AZ.3.32Z — Independent Full-Graph Reproduction, Stage 32N Requirement-by-Requirement Preservation Audit, Component Freeze Semantics Review and Authority Submission Package Readiness.**
 
-The next stage should independently reconstruct all 33 nodes/edges from this report, reproduce the topological proof, compare every Stage 32N row and downstream effect, validate RV-10/11/12 freeze boundaries and evidence digest flow, and verify that the source manifest is complete. It should prepare an authority-submission package only if the audit passes; it must not adopt the amendment or change 30N.
+The next stage should independently reconstruct all 35 nodes/edges from this report, reproduce the topological proof, compare every Stage 32N row and downstream effect, validate RV-10/11/12 freeze boundaries and evidence digest flow, and verify that the source manifest is complete. It should prepare an authority-submission package only if the audit passes; it must not adopt the amendment or change 30N.
 
-**STAGE 2AZ.3.32Y COMPLETE — PROPOSED 33-NODE GRAPH TOPOSORT PASSES; RV-05S REMOVES APPOINTMENT/SCOPE CYCLE; RV-10/11/12 MUTUAL DEPENDENCIES COMPONENTIZED; ORIGINAL RV-13/RV-16 PREREQUISITES PRESERVED IN PROPOSAL; A-U-01–A-U-05 ROLE/INDEPENDENCE/EVIDENCE/DIGEST SCHEMA COMPLETED; NORMATIVE SOURCE MANIFEST RECORDED; NOT ADOPTED; ALL GOVERNING STATUSES UNCHANGED; 30N FAIL / NO-GO REMAINS ACTIVE.**
+**STAGE 2AZ.3.32Y COMPLETE — PROPOSED 35-NODE GRAPH TOPOSORT PASSES; RV-05S REMOVES APPOINTMENT/SCOPE CYCLE; RV-10/11/12 MUTUAL DEPENDENCIES COMPONENTIZED; ORIGINAL RV-13/RV-16 PREREQUISITES PRESERVED IN PROPOSAL; A-U-01–A-U-05 ROLE/INDEPENDENCE/EVIDENCE/DIGEST SCHEMA COMPLETED; NORMATIVE SOURCE MANIFEST RECORDED; NOT ADOPTED; ALL GOVERNING STATUSES UNCHANGED; 30N FAIL / NO-GO REMAINS ACTIVE.**
