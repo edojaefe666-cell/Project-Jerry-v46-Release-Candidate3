@@ -16,7 +16,7 @@ The future design must identify authoritative systems of record for human identi
 
 ## 3. R-02 — TLS revocation
 
-Certificate chain, exact hostname/SNI, approved trust root and certificate revocation status are mandatory. The selected client stack must implement approved CRL/OCSP or equivalent authoritative PKI checks, including responder identity and freshness. Missing, stale, unavailable, revoked or unverifiable status is a hard abort; soft-fail is prohibited. Certificate/trust-root rotation requires a new DBA target attestation and new owner/DBA authorization. No silent mid-run trust update.
+Certificate chain, exact hostname/SNI, approved trust root and current certificate revocation status are mandatory. The selected client/PKI profile must enforce a reviewed revocation mechanism and maximum status age; missing, stale, unavailable, revoked or unverifiable status is a hard abort and soft-fail is prohibited. PostgreSQL libpq documents CRL configuration through `sslcrl` / `sslcrldir` or `PGSSLCRL` / `PGSSLCRLDIR`; exact build enforcement and freshness behavior must be validated. Do not assume libpq supports OCSP. Use OCSP only if the chosen client stack explicitly supports and validates responder identity and freshness. Certificate/trust-root rotation requires a new DBA target attestation and new owner/DBA authorization; no silent mid-run trust update.
 
 ## 4. R-03 — Credential and privilege binding
 
@@ -28,7 +28,7 @@ A separately administered watchdog detects stale sessions using a non-secret exe
 
 ## 6. R-05 — PostgreSQL snapshot and concurrency
 
-Proposed baseline is one bounded PostgreSQL transaction using `SERIALIZABLE READ ONLY DEFERRABLE` for the complete approved catalog/ledger collection, one safe snapshot and no mixed snapshots. Exact behavior must be validated for each supported PostgreSQL version and query set. Failure to obtain a safe snapshot within the approved bound aborts without fallback to weaker isolation. Deterministic keyset pagination stays inside the transaction. MVCC does not prove absence of transient grants, role, DDL, deployment or failover events; DBA-approved external change-control/role-grant monitoring or enforceable freeze must cover the interval. Unobservable changes mean INDETERMINATE.
+The initial supported consistency profile is primary-only and uses one bounded `SERIALIZABLE READ ONLY DEFERRABLE` transaction for the complete approved catalog/ledger collection. PostgreSQL 16 documentation states that SERIALIZABLE is unavailable in hot standby; REPEATABLE READ is the strictest available level there. Hot standby is therefore out of scope; no automatic downgrade is permitted. A future standby profile requires a separate technical design, explicit limitations and acceptance semantics, exact version/query validation, and owner/DBA approval. Failure to obtain a safe snapshot within the approved bound aborts. Deterministic keyset pagination stays within the one transaction. MVCC does not prove absence of transient grants, role, DDL, deployment or failover events; DBA-approved external change-control/role-grant monitoring or enforceable freeze must cover the interval. Unobservable changes mean INDETERMINATE.
 
 ## 7. R-06 — Evidence and audit crash consistency
 
