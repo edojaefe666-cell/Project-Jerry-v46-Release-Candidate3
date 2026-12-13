@@ -25,7 +25,7 @@ test('execution lease holds a shared row lock until release', async () => {
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: false, epoch: '4', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -49,7 +49,7 @@ test('execution lease refuses stopped state and rolls back', async () => {
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: true, epoch: '5', reason: 'owner stop', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -70,10 +70,10 @@ test('owner resume increments the shared epoch and audits in one transaction', a
   const client = {
     query: async (query: string, values?: unknown[]) => {
       calls.push({ query, values });
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: true, epoch: '7', reason: 'stop', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
-      if (query.includes('UPDATE jerry_execution_control')) {
+      if (query.includes('jerry_update_execution_control')) {
         return { rows: [{ stopped: false, epoch: '8', reason: 'owner resume after review', updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -88,7 +88,7 @@ test('owner resume increments the shared epoch and audits in one transaction', a
 
   assert.equal(result.stopped, false);
   assert.equal(result.epoch, 8);
-  assert.ok(calls.some((call) => call.query.includes('FOR UPDATE')));
+  assert.ok(calls.some((call) => call.query.includes('jerry_lock_execution_control')));
   assert.equal(calls.some((call) => call.query.includes('INSERT INTO jerry_execution_control_audit')), false,
     'The database transition trigger, not application code, owns audit insertion.');
   assert.equal(calls.at(-2)?.query, 'COMMIT');
@@ -100,10 +100,10 @@ test('emergency STOP requests use the shared transition path and rely on the aud
   const client = {
     query: async (query: string, values?: unknown[]) => {
       calls.push({ query, values });
-      if (query.includes('FOR UPDATE')) {
+      if (query.includes('jerry_lock_execution_control')) {
         return { rows: [{ stopped: false, epoch: '10', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
-      if (query.includes('UPDATE jerry_execution_control')) {
+      if (query.includes('jerry_update_execution_control')) {
         return { rows: [{ stopped: true, epoch: '11', reason: 'emergency request stop', updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -121,7 +121,7 @@ test('emergency STOP requests use the shared transition path and rely on the aud
   assert.equal(result.control.stopped, true);
   assert.equal(result.control.epoch, 11);
   assert.equal(result.replayed, false);
-  assert.ok(calls.some((call) => call.query.includes('FOR UPDATE')),
+  assert.ok(calls.some((call) => call.query.includes('jerry_lock_execution_control')),
     'Emergency requests must use the shared locked transition implementation.');
   assert.ok(calls.some((call) => call.query.includes('INSERT INTO jerry_emergency_stop_requests')),
     'The request receipt must commit with the control transition.');
@@ -141,7 +141,8 @@ test('emergency STOP request replay is idempotent and does not create another tr
     query: async (query: string) => {
       calls.push(query);
       if (query.includes('SELECT payload_sha256')) return { rows: [{ payload_sha256: fingerprint }] };
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('SELECT stopped')) return { rows: [{ stopped: true, epoch: '12', reason, updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: true, epoch: '12', reason, updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -158,8 +159,8 @@ test('emergency STOP request replay is idempotent and does not create another tr
 
   assert.equal(result.replayed, true);
   assert.equal(result.control.epoch, 12);
-  assert.equal(calls.some((query) => query.includes('FOR UPDATE')), false);
-  assert.equal(calls.some((query) => query.includes('UPDATE jerry_execution_control')), false);
+  assert.equal(calls.some((query) => query.includes('jerry_lock_execution_control')), false);
+  assert.equal(calls.some((query) => query.includes('jerry_update_execution_control')), false);
   assert.equal(calls.some((query) => query.includes('INSERT INTO jerry_emergency_stop_requests')), false);
   assert.ok(calls.includes('COMMIT'));
 });
@@ -169,7 +170,7 @@ test('emergency resume rejects a stale epoch before updating shared control', as
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('FOR UPDATE')) {
+      if (query.includes('jerry_lock_execution_control')) {
         return { rows: [{ stopped: true, epoch: '14', reason: 'latest stop', updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -187,7 +188,7 @@ test('emergency resume rejects a stale epoch before updating shared control', as
     }, async () => client as unknown as PoolClient),
     /confirmed STOP epoch is stale/,
   );
-  assert.equal(calls.some((query) => query.includes('UPDATE jerry_execution_control')), false);
+  assert.equal(calls.some((query) => query.includes('jerry_update_execution_control')), false);
   assert.ok(calls.includes('ROLLBACK'));
   assert.equal(calls.at(-1), 'RELEASE');
 });
@@ -197,10 +198,10 @@ test('emergency resume validates the current STOP epoch and invokes confirmation
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('FOR UPDATE')) {
+      if (query.includes('jerry_lock_execution_control')) {
         return { rows: [{ stopped: true, epoch: '15', reason: 'owner stop', updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
       }
-      if (query.includes('UPDATE jerry_execution_control')) {
+      if (query.includes('jerry_update_execution_control')) {
         return { rows: [{ stopped: false, epoch: '16', reason: 'resume after review', updated_by: 'owner-uid', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -222,7 +223,7 @@ test('emergency resume validates the current STOP epoch and invokes confirmation
   assert.equal(result.control.stopped, false);
   assert.equal(result.control.epoch, 16);
   assert.equal(result.replayed, false);
-  assert.ok(calls.indexOf('UPDATE jerry_execution_control') > calls.indexOf('SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE'));
+  assert.ok(calls.indexOf('SELECT * FROM jerry_update_execution_control') > calls.indexOf('SELECT * FROM jerry_lock_execution_control()'));
   assert.equal(calls.some((query) => query.includes('INSERT INTO jerry_execution_control_audit')), false);
   assert.ok(calls.includes('COMMIT'));
 });
@@ -232,10 +233,10 @@ test('shared control write rolls back and releases the client on audit failure',
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: true, epoch: '2', reason: 'stop', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
-      if (query.includes('UPDATE jerry_execution_control')) throw new Error('audit trigger unavailable');
+      if (query.includes('jerry_update_execution_control')) throw new Error('audit trigger unavailable');
       return { rows: [] };
     },
     release: () => { calls.push('RELEASE'); },
@@ -255,7 +256,7 @@ test('withSharedExecutionLease releases the database lease when protected work r
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: false, epoch: '12', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -654,7 +655,7 @@ test('dispatch lease releases the shared row lock before the provider response s
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: false, epoch: '21', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -685,7 +686,7 @@ test('dispatch lease releases the shared row lock when request initiation throws
   const client = {
     query: async (query: string) => {
       calls.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: false, epoch: '20', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
@@ -708,7 +709,7 @@ test('shared execution lease keeps result persistence and response handoff befor
   const client = {
     query: async (query: string) => {
       events.push(query);
-      if (query.includes('SELECT stopped')) {
+      if (query.includes('jerry_acquire_execution_lease')) {
         return { rows: [{ stopped: false, epoch: '21', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
       }
       return { rows: [] };
