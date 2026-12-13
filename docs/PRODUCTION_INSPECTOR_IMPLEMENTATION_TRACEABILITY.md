@@ -951,3 +951,10 @@ Scope mapped: Stage 32I finding categories to all 18 canonical evidence items; B
 Status: documentation-only. No finding, evidence item, blocker, approval, roadmap gate or authorization status was changed. No evidence was collected, submitted, accepted or closed. No authority is conferred.
 
 Gate status unchanged: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain their individual outstanding states; all 18 canonical evidence items OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO. Preserve the existing `NODE_ENV=test` and disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
+
+
+### Stage 32J crosswalk completeness correction — Stage 32K audit finding
+
+The Stage 32K documentary reconciliation identified three canonical evidence items that were present in the Stage 32J inventory but were not explicitly linked in its finding-category matrix: U-F01-03 (preconnection preflight specification), U-F02-03 (connection adapter security review), and U-F03-02 (query dependency/side-effect review). Stage 32J was corrected additively: U-F01-03 is explicitly linked to IA/EB/SG; U-F02-03 to IA/EB/PR; and U-F03-02 to EB/SG/PR. The remaining canonical evidence items and the category mappings were rechecked. This is a documentary completeness correction only; it does not establish any technical result or change any evidence status.
+
+No actual finding, canonical evidence item, blocker, approval, roadmap gate or authorization status changed. All 18 evidence items remain OPEN; B-01–B-14 remain outstanding; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; P0 remains NOT SATISFIED; 30N remains FAIL / NO-GO. No operational activity or evidence acquisition was performed or authorized.
