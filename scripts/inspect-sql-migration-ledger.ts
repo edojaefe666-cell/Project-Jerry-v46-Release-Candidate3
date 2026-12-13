@@ -141,8 +141,14 @@ export function formatLedgerReport(report: LedgerReport, json = false): string {
 }
 
 async function main(): Promise<void> {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('The migration ledger inspector is disabled in production.');
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('The migration ledger inspector CLI is restricted to NODE_ENV=test.');
+  }
+  const migrationUrl = process.env.MIGRATION_DATABASE_URL?.trim();
+  if (!migrationUrl) throw new Error('MIGRATION_DATABASE_URL must identify a disposable test database.');
+  const databaseName = new URL(migrationUrl).pathname.replace(/^\\//, '');
+  if (!/(test|ci|disposable|bootstrap)/i.test(databaseName)) {
+    throw new Error('Refusing ledger inspection: database name does not identify a disposable test database.');
   }
   const pool = createMigrationPool();
   try {
