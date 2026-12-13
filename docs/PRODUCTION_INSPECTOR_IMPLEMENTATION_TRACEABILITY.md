@@ -577,3 +577,16 @@ Result: **DOCUMENTARY VERIFICATION PASS — Q-03 AND Q-04 CLOSED AS DOCUMENTARY 
 F01/F02/F03 remain OPEN; all 18 canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; 30N remains FAIL / NO-GO; P9 remains NOT GRANTED. No evidence, tests, queries, credentials, production access, implementation, merge or deployment occurred or was authorized.
 
 Disposition: **31G DOCUMENTARY VERIFICATION PASS; Q-03/Q-04 CLOSED AS CROSSWALK DEFECTS ONLY; NO TECHNICAL FINDING, READINESS OR EXECUTION AUTHORITY IMPLIED.**
+
+
+## Stage 2AZ.3.31H — Consolidated gate register acceptance and residual blocker reconciliation
+
+Created `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_GATE_REGISTER_ACCEPTANCE_AND_RESIDUAL_BLOCKER_RECONCILIATION_31H.md` as an additive current-state reconciliation of 31D, 31F and 31G against canonical 29U, 30L, 30N and the previously verified 30V/30W crosswalk.
+
+Disposition: **31D ACCEPTED ONLY WHEN READ WITH THE ADDITIVE 31F CORRECTIONS AND 31G DOCUMENTARY VERIFICATION. Q-03 AND Q-04 CLOSED AS DOCUMENTARY CROSSWALK DEFECTS ONLY.** Q-03 keeps P0/B-01 owner purpose/scope/environment/risk governance distinct from 30L A-01 “Identify candidate source and authoritative owner,” which remains NOT PREPARED. Q-04 maps B-05 primarily to canonical A-U-01 (PostgreSQL major/minor support and update policy, OPEN) and 30L A-04 (PostgreSQL compatibility evidence plan, BLOCKED — F02 OPEN), requiring PostgreSQL-specific DBA-signed version/topology attestation and scope decision. U-F02-01 runtime BOM and U-F02-04 TLS fixtures remain supplementary and are not PostgreSQL proof substitutes.
+
+The consolidated register preserves all B-01–B-14 as outstanding; all 18 canonical evidence IDs U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01/02 as OPEN; A-U-01–A-U-07 as OPEN; A-U-08/A-U-09 as NOT AUTHORIZED; 30L A-01 as NOT PREPARED; A-04 as BLOCKED — F02 OPEN; 30N as FAIL / NO-GO; and P9/B-14 as NOT GRANTED. The corrected P6 + applicable P7 + P8 + P9 conjunction and independent global 30N reconsideration requirement remain explicit. No technical blocker, evidence, human approval, readiness condition or execution authority was closed or granted.
+
+The new 31H report was fetched back at its creation commit and checked for its completion disposition, Q-03/Q-04 treatment, B-01–B-14 outstanding status and active 30N NO-GO. Source content hashes for 31D, 31E, 31F, 31G, canonical 29U, 30L, 30N, 30V and 30W were re-fetched and recorded in 31H; no source file was edited. No scripts, builds, tests, queries, credentials, evidence acquisition, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
+
+Disposition: **31H CONSOLIDATED DOCUMENTARY ACCEPTANCE RECORDED; Q-03/Q-04 CLOSED AS DOCUMENTARY DEFECTS ONLY; B-01–B-14 AND ALL CANONICAL EVIDENCE/APPROVAL STATES PRESERVED; 30N FAIL / NO-GO ACTIVE; NO TECHNICAL, HUMAN OR EXECUTION AUTHORITY IMPLIED.**
