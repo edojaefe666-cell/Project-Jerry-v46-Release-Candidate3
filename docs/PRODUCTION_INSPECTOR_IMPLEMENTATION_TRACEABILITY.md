@@ -1331,3 +1331,8 @@ The proposal defines: (1) complete consumer inventory requirements, durable deny
 Stage 32N remains controlling. RV-19 full RV-02–RV-16 dependency, exact conditional limits, RV-22 P0–P10/B-01–B-14 and canonical inventories are preserved. No governance state, authority, evidence, access or execution permission changed. B-01–B-14 remain outstanding; all 18 U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; T-01–T-10 blank. No tests, scripts, builds, queries, credentials, production access, evidence acquisition, appointment, approval, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the `NODE_ENV=test` and disposable-database-name guard.
 
 Next: **Stage 2AZ.3.33Q — Independent Stage 33P Corrective Specification Acceptance Audit.** Documentary only; no execution authority.
+
+
+### Stage 33P fixture erratum — escaped-key parse-only vector
+
+The Stage 33P RAW-10 parse-only fixture was corrected before stage close. Its exact raw bytes now encode the escaped object member name `"\\u0069d"` with value `"a"` (hex `7b225c753030363964223a2261227d`), so the assertion correctly tests that the escaped member name decodes to `id`. RAW-11 remains the escaped-equivalent duplicate-key rejection fixture. This is a documentation correction only; no parser was executed. Updated Stage 33P blob: `4f41cd48616724c2776dc135e4ad5a862676f2e5`. The Stage 33Q audit must verify the exact bytes independently.
