@@ -135,3 +135,10 @@ Preserve `NODE_ENV=test` and the disposable-database-name guard in `scripts/insp
 - [ ] 30N reconsidered only through the controlling authorized process.
 
 **End of non-binding working draft.**
+
+
+## Conversation-level owner input update — P0-12 (not a formal decision)
+
+The user answered “Yes” to the explicit question asking whether they adopt the P0-12 authenticity and integrity wording. This records conversation-level adoption only: every formal P0 owner decision package must be preserved as an exact, uniquely identified version; integrity must be protected using a cryptographic digest and signature process approved by competent security and governance authorities; the decision-maker's identity, appointment and authority must be independently verified; trusted-time basis, signature validity, signer authority, package revision and integrity binding must be verifiable; protected custody, access restrictions, retention, revocation, invalidation, alteration detection and auditability must be defined; no digest algorithm, signature profile, key, trust root, trusted-time provider, custodian or verification authority is selected or invented by this statement; and any missing, invalid, expired, revoked or unverifiable element leaves the decision NOT ESTABLISHED and prevents it from being treated as effective authorization.
+
+**Status:** USER-ADOPTED CONVERSATION INPUT — NOT A FORMAL SIGNED OR SUBMITTED P0 DECISION. No signature, cryptographic configuration, trust authority or evidence intake is created. D-33AB-01 through D-33AB-14 remain UNDECIDED. Stage 33AF restrictions remain controlling.
