@@ -186,6 +186,81 @@ export async function createSharedApproval(input: {
  * A transaction-scoped advisory lock serializes concurrent submissions for
  * the same owner/proposal ID; the uniqueness check and insert share a txn.
  */
+/**
+ * Atomically attach a pending, task-scoped approval to a persisted task.
+ * The task remains waiting_for_approval; only the owner's later decision
+ * can move it to queued. No execution ledger row or provider call is created.
+ */
+export async function createTaskExecutionApproval(input: {
+  ownerUid: string;
+  tenantId: string;
+  taskId: string;
+  action: SharedHighImpactAction;
+  summary: string;
+  amountUsd?: number;
+  scope: Record<string, unknown>;
+}): Promise<SharedApproval> {
+  const ownerUid = input.ownerUid.trim();
+  const summary = input.summary.trim();
+  if (!ownerUid || ownerUid.length > 256 || !summary || summary.length > 1000 ||
+      input.scope.kind !== 'jerry_task_execution' ||
+      input.scope.ownerUid !== ownerUid || input.scope.tenantId !== input.tenantId ||
+      input.scope.taskId !== input.taskId || input.scope.action !== input.action) {
+    throw new Error('A bounded summary and exact owner/task/action approval scope are required.');
+  }
+  validate(input.action, input.amountUsd, input.scope);
+  const id = randomUUID();
+  return transaction(async (client) => {
+    const locked = await client.query(
+      'SELECT task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2 FOR UPDATE',
+      [input.taskId, input.tenantId],
+    );
+    const task = locked.rows[0]?.task_json;
+    const current = typeof task === 'string' ? JSON.parse(task) : task;
+    if (!current || current.entityType !== 'task' || current.status !== 'waiting_for_approval' ||
+        current.authorizationId !== null || current.archivedAt !== null) {
+      throw new Error('Task must be active, waiting for approval, and not already linked to an authorization.');
+    }
+    const now = new Date();
+    const next = {
+      ...current,
+      authorizationId: id,
+      version: Number(current.version) + 1,
+      updatedAt: now.toISOString(),
+      updatedBy: current.createdBy,
+    };
+    if (!Number.isInteger(next.version) || next.version < 2) {
+      throw new Error('Persisted task version is invalid.');
+    }
+    const inserted = await client.query(
+      `INSERT INTO jerry_security_approvals
+       (id,owner_uid,action,summary,amount_usd,scope_json,scope_hash,status,created_at)
+       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,'pending',$8) RETURNING *`,
+      [id,ownerUid,input.action,summary,input.amountUsd ?? null,
+        JSON.stringify(canonicalize(input.scope)),scopeHash(input.scope),now],
+    );
+    const updated = await client.query(
+      `UPDATE jerry_tasks SET status=$3,version=$4,task_json=$5::jsonb,updated_at=$6
+       WHERE task_id=$1 AND tenant_id=$2 AND version=$7 AND status='waiting_for_approval'
+       RETURNING task_id`,
+      [input.taskId,input.tenantId,next.status,next.version,JSON.stringify(next),now,current.version],
+    );
+    if (updated.rowCount !== 1) throw new Error('Task changed while its owner approval was being created.');
+    await client.query(
+      `INSERT INTO jerry_task_transition_audit
+       (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+       VALUES($1,$2,$3,$4,'task.authorization_requested',$5,$5,$6,$7)`,
+      [input.tenantId,input.taskId,next.version,current.updatedBy?.id ?? current.createdBy?.id,
+        current.status,now,'Exact owner approval requested; task remains non-executable'],
+    );
+    await audit(client,ownerUid,ownerUid,'task.execution_approval_requested',{
+      approvalId:id,taskId:input.taskId,tenantId:input.tenantId,action:input.action,
+      scopeHash:scopeHash(input.scope),status:'pending',
+    });
+    return mapRow(inserted.rows[0])!;
+  });
+}
+
 export async function createSelfDevelopmentApproval(input: {
   ownerUid: string;
   proposalId: string;
@@ -253,8 +328,119 @@ export async function decideSharedApproval(id: string, decision: 'approved'|'rej
        WHERE id=$3 AND owner_uid=$2 AND status='pending' AND created_at >= $4 RETURNING *`,
       [decision,actorUid,id,cutoff]);
     if (!result.rows[0]) return null;
-    await audit(client, actorUid, actorUid, 'approval.decided', { id, decision, decidedAt: result.rows[0].decided_at });
-    return mapRow(result.rows[0]);
+    const approvalRow = result.rows[0];
+    const approvalScope = approvalRow.scope_json as Record<string, unknown> | null;
+    if (approvalScope?.kind === 'jerry_task_execution') {
+      const taskId = String(approvalScope.taskId ?? '');
+      const tenantId = String(approvalScope.tenantId ?? '');
+      if (!taskId || !tenantId || approvalScope.ownerUid !== actorUid ||
+          typeof approvalScope.taskDefinitionSha256 !== 'string') {
+        throw new Error('Task approval scope is malformed; decision was rolled back.');
+      }
+      const lockedTask = await client.query(
+        'SELECT task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2 FOR UPDATE',
+        [taskId,tenantId],
+      );
+      const rawTask = lockedTask.rows[0]?.task_json;
+      const task = typeof rawTask === 'string' ? JSON.parse(rawTask) : rawTask;
+      if (!task || task.authorizationId !== id || task.status !== 'waiting_for_approval' ||
+          task.archivedAt !== null || !Number.isInteger(task.version)) {
+        throw new Error('Linked task no longer matches this approval; decision was rolled back.');
+      }
+      const now = new Date();
+      const nextStatus = decision === 'approved' ? 'queued' : 'rejected';
+      const nextTask = {
+        ...task, status: nextStatus, version: task.version + 1,
+        updatedAt: now.toISOString(), updatedBy: task.createdBy,
+      };
+      const changed = await client.query(
+        `UPDATE jerry_tasks SET status=$3,version=$4,task_json=$5::jsonb,updated_at=$6
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$7 AND status='waiting_for_approval'
+         RETURNING task_id`,
+        [taskId,tenantId,nextStatus,nextTask.version,JSON.stringify(nextTask),now,task.version],
+      );
+      if (changed.rowCount !== 1) throw new Error('Linked task changed during owner decision; decision was rolled back.');
+      await client.query(
+        `INSERT INTO jerry_task_transition_audit
+         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [tenantId,taskId,nextTask.version,task.updatedBy?.id ?? task.createdBy?.id,
+          decision === 'approved' ? 'task.owner_approved' : 'task.owner_rejected',
+          task.status,nextStatus,now,'Owner decision applied atomically with approval record'],
+      );
+    }
+    await audit(client, actorUid, actorUid, 'approval.decided', { id, decision, decidedAt: approvalRow.decided_at });
+    return mapRow(approvalRow);
+  });
+}
+
+/**
+ * Revoke an approved owner authorization before it is consumed. A reservation
+ * may exist on a queued or claimed execution; it is deliberately retained
+ * until that execution's guarded pre-start cancellation releases it. The
+ * execution-start transaction and this update serialize on the approval row:
+ * whichever commits first determines whether execution began or revocation won.
+ */
+export async function revokeSharedApproval(id: string, actorUid: string): Promise<SharedApproval | null> {
+  const ownerUid = actorUid.trim();
+  if (!ownerUid || ownerUid.length > 256 || !id.trim() || id.length > 256) {
+    throw new Error('A valid owner and approval ID are required for revocation.');
+  }
+  return transaction(async (client) => {
+    const result = await client.query(
+      `UPDATE jerry_security_approvals
+       SET status='rejected',decided_at=clock_timestamp(),decided_by=$2
+       WHERE id=$1 AND owner_uid=$2 AND status='approved' AND consumed_at IS NULL
+       RETURNING *`,
+      [id,ownerUid],
+    );
+    if (!result.rows[0]) return null;
+    const approvalRow = result.rows[0];
+    const approvalScope = approvalRow.scope_json as Record<string, unknown> | null;
+    if (approvalScope?.kind === 'jerry_task_execution') {
+      const taskId = String(approvalScope.taskId ?? '');
+      const tenantId = String(approvalScope.tenantId ?? '');
+      if (!taskId || !tenantId || approvalScope.ownerUid !== ownerUid) {
+        throw new Error('Revoked task approval scope is malformed; revocation was rolled back.');
+      }
+      const lockedTask = await client.query(
+        'SELECT task_json FROM jerry_tasks WHERE task_id=$1 AND tenant_id=$2 FOR UPDATE',
+        [taskId,tenantId],
+      );
+      const rawTask = lockedTask.rows[0]?.task_json;
+      const task = typeof rawTask === 'string' ? JSON.parse(rawTask) : rawTask;
+      if (!task || task.authorizationId !== id || task.status !== 'queued' ||
+          task.archivedAt !== null || !Number.isInteger(task.version)) {
+        throw new Error('Linked queued task no longer matches this approval; revocation was rolled back.');
+      }
+      const now = new Date();
+      const nextTask = {
+        ...task,status:'rejected',version:task.version+1,
+        updatedAt:now.toISOString(),updatedBy:task.createdBy,
+      };
+      const changedTask = await client.query(
+        `UPDATE jerry_tasks SET status='rejected',version=$3,task_json=$4::jsonb,updated_at=$5
+         WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'
+         RETURNING task_id`,
+        [taskId,tenantId,nextTask.version,JSON.stringify(nextTask),now,task.version],
+      );
+      if (changedTask.rowCount !== 1) {
+        throw new Error('Linked task changed during owner revocation; revocation was rolled back.');
+      }
+      await client.query(
+        `INSERT INTO jerry_task_transition_audit
+         (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+         VALUES($1,$2,$3,$4,'task.owner_approval_revoked','queued','rejected',$5,$6)`,
+        [tenantId,taskId,nextTask.version,task.updatedBy?.id ?? task.createdBy?.id,
+          now,'Owner revoked the unconsumed execution approval'],
+      );
+    }
+    await audit(client,ownerUid,ownerUid,'approval.revoked',{
+      id, reservationId:approvalRow.reservation_id ?? null,
+      revokedAt:approvalRow.decided_at,
+      executionAuthorizationInvalidated:true,
+    });
+    return mapRow(approvalRow);
   });
 }
 
@@ -292,16 +478,32 @@ export async function finalizeSharedApprovalReservation(id: string, ownerUid: st
   });
 }
 
+/**
+ * Release an exact, still-unconsumed reservation inside the caller's
+ * transaction. Execution cancellation and approval release must commit or
+ * roll back together; callers must not release before proving their own
+ * guarded state transition succeeded.
+ */
+export async function releaseSharedApprovalReservationInTransaction(
+  client: PoolClient,
+  id: string,
+  ownerUid: string,
+  reservationId: string,
+): Promise<boolean> {
+  await ensureSchema(client);
+  const result = await client.query(
+    `UPDATE jerry_security_approvals SET reservation_id=NULL,reserved_at=NULL
+     WHERE id=$1 AND owner_uid=$2 AND consumed_at IS NULL AND reservation_id=$3
+     RETURNING id`,
+    [id,ownerUid,reservationId],
+  );
+  if (!result.rows[0]) return false;
+  await audit(client,ownerUid,ownerUid,'approval.reservation_released',{id,reservationId});
+  return true;
+}
+
 export async function releaseSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<boolean> {
-  return transaction(async (client) => {
-    const result = await client.query(
-      `UPDATE jerry_security_approvals SET reservation_id=NULL,reserved_at=NULL
-       WHERE id=$1 AND owner_uid=$2 AND consumed_at IS NULL AND reservation_id=$3 RETURNING id`,
-      [id,ownerUid,reservationId]);
-    if (!result.rows[0]) return false;
-    await audit(client, ownerUid, ownerUid, 'approval.reservation_released', { id, reservationId });
-    return true;
-  });
+  return transaction(client => releaseSharedApprovalReservationInTransaction(client,id,ownerUid,reservationId));
 }
 
 export async function consumeSharedApproval(
@@ -442,6 +644,17 @@ export async function verifySharedSecurityAudit(ownerUid: string): Promise<{vali
   }
   return {valid:true,count:result.rows.length};
 }
+export async function appendSharedSecurityAuditInTransaction(
+  client: PoolClient, ownerUid: string, event: string, details: unknown,
+): Promise<void> {
+  const normalizedOwnerUid = ownerUid.trim();
+  if (!normalizedOwnerUid || normalizedOwnerUid.length > 256) {
+    throw new Error('A valid owner identity is required for the security audit.');
+  }
+  await ensureSchema(client);
+  await appendSharedSecurityAudit(client,normalizedOwnerUid,normalizedOwnerUid,event,details);
+}
+
 export async function auditSharedSecurityEvent(ownerUid: string, event: string, details: unknown): Promise<void> {
   await transaction(async client => appendSharedSecurityAudit(client,ownerUid,ownerUid,event,details));
 }
@@ -482,6 +695,7 @@ export async function consumeReservedApprovalInTransaction(
     action: SharedHighImpactAction;
     reservationId: string;
     scopeHash: string;
+    expectedScope: Record<string, unknown>;
   },
 ): Promise<boolean> {
   const result = await client.query(
@@ -489,9 +703,11 @@ export async function consumeReservedApprovalInTransaction(
      SET consumed_at=clock_timestamp(),reservation_id=NULL,reserved_at=NULL
      WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved'
        AND consumed_at IS NULL AND reservation_id=$4 AND scope_hash=$5
+       AND scope_json=$6::jsonb
        AND created_at >= clock_timestamp()-interval '15 minutes'
      RETURNING id`,
-    [input.id,input.ownerUid,input.action,input.reservationId,input.scopeHash],
+    [input.id,input.ownerUid,input.action,input.reservationId,input.scopeHash,
+      JSON.stringify(canonicalize(input.expectedScope))],
   );
   if (result.rowCount !== 1) return false;
   await audit(client,input.ownerUid,input.ownerUid,'approval.consumed',{
