@@ -65,12 +65,13 @@ export function researchSeoKeywords(input: KeywordResearchInput): KeywordResearc
   const clusters: KeywordCluster[] = [...groups.entries()].map(([key, keywords], index) => {
     const intent = intentFor(keywords[0]);
     const label = key.split('::')[0] || keywords[0];
+    const priority: KeywordCluster['priority'] = keywords.some(item => priorityFor(intentFor(item), item) === 'high') ? 'high' : keywords.some(item => priorityFor(intentFor(item), item) === 'medium') ? 'medium' : 'low';
     return {
       id: 'cluster-' + (index + 1),
       label,
       intent,
       keywords,
-      priority: keywords.some(item => priorityFor(intentFor(item), item) === 'high') ? 'high' : keywords.some(item => priorityFor(intentFor(item), item) === 'medium') ? 'medium' : 'low',
+      priority,
       rationale: intent === 'mixed'
         ? 'Intent is not explicit in the supplied phrase; validate against live search results and audience language.'
         : 'Phrase modifiers suggest ' + intent + ' intent; confirm with live search-result patterns before prioritizing.',
