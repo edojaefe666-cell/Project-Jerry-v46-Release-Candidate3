@@ -139,6 +139,7 @@ export interface ClaimTaskExecutionOptions {
   workerId: string;
   leaseDurationMs?: number;
   now?: Date;
+  allowedActions?: readonly string[];
 }
 
 /**
@@ -163,6 +164,15 @@ export async function claimNextTaskExecution(
   }
   const now = options.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new Error('A valid claim timestamp is required.');
+  const allowedActions = options.allowedActions;
+  if (allowedActions !== undefined &&
+      (!Array.isArray(allowedActions) || allowedActions.length > 64 ||
+       allowedActions.some(action => typeof action !== 'string' ||
+         !/^[a-z][a-z0-9_.:-]{0,127}$/i.test(action)) ||
+       new Set(allowedActions).size !== allowedActions.length)) {
+    throw new Error('Task execution action allowlist is invalid.');
+  }
+  if (allowedActions?.length === 0) return null;
 
   // Worker polling is also the lease-recovery trigger after process restarts.
   // Recovery only cancels pre-dispatch work or quarantines uncertain dispatches;
@@ -208,10 +218,11 @@ export async function claimNextTaskExecution(
               attempt_count,max_attempts
        FROM jerry_task_executions
        WHERE status='admitted' AND stop_epoch=$1 AND attempt_count < max_attempts
+         AND ($2::text[] IS NULL OR action=ANY($2::text[]))
        ORDER BY created_at,execution_id
        LIMIT 1
        FOR UPDATE SKIP LOCKED`,
-      [stopEpoch],
+      [stopEpoch, allowedActions ?? null],
     );
     if (candidate.rowCount !== 1) {
       await client.query('COMMIT');
