@@ -58,7 +58,7 @@ export function produceSeoContentDraft(input: ProductionInput): SeoContentDraft 
     .filter(page => [page.label, page.topic].some(value => [...keywords].some(term => term.length > 2 && value.toLowerCase().includes(term))))
     .slice(0, 5)
     .map(page => ({ url: page.url, label: page.label, reason: 'Owner-supplied page has a topic overlap; verify the link is relevant in context.' }));
-  const draft = {
+  const draft: Omit<SeoContentDraft, 'qualityAssessment'> = {
     topicId: input.topic.id,
     primaryKeyword: keyword,
     status: 'draft',
