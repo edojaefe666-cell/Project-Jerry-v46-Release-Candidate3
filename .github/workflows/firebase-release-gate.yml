@@ -44,9 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           CREDENTIAL_FILE="$RUNNER_TEMP/firebase-admin-service-account.json"
-          gcloud secrets versions access latest \\
-            --secret="jerry-firebase-admin-key" \\
-            --project="$JERRY_FIREBASE_PROJECT_ID" \\
+          gcloud secrets versions access latest \
+            --secret="jerry-firebase-admin-key" \
+            --project="$JERRY_FIREBASE_PROJECT_ID" \
             --out-file="$CREDENTIAL_FILE"
           chmod 600 "$CREDENTIAL_FILE"
           node -e '
