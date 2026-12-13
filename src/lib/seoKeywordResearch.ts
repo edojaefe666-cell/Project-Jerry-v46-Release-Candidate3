@@ -66,6 +66,7 @@ export function researchSeoKeywords(input: KeywordResearchInput): KeywordResearc
     const intent = intentFor(keywords[0]);
     const label = key.split('::')[0] || keywords[0];
     const priority: KeywordCluster['priority'] = keywords.some(item => priorityFor(intentFor(item), item) === 'high') ? 'high' : keywords.some(item => priorityFor(intentFor(item), item) === 'medium') ? 'medium' : 'low';
+    const evidenceStatus: KeywordCluster['evidenceStatus'] = 'seed-derived';
     return {
       id: 'cluster-' + (index + 1),
       label,
@@ -75,7 +76,7 @@ export function researchSeoKeywords(input: KeywordResearchInput): KeywordResearc
       rationale: intent === 'mixed'
         ? 'Intent is not explicit in the supplied phrase; validate against live search results and audience language.'
         : 'Phrase modifiers suggest ' + intent + ' intent; confirm with live search-result patterns before prioritizing.',
-      evidenceStatus: 'seed-derived',
+      evidenceStatus,
     };
   }).sort((a,b) => ({high:0,medium:1,low:2}[a.priority] - {high:0,medium:1,low:2}[b.priority]));
   const briefs = clusters.map(cluster => {
