@@ -8,6 +8,7 @@ import { webcrypto } from 'node:crypto';
 import { requireDeviceRequestProof } from '../middleware/deviceRequestAuth.ts';
 import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from '../middleware/approvalDecisionRoute.ts';
 import { createRequireAuth } from '../middleware/authCore.ts';
+import { createRequireRecentAuth } from '../middleware/recentAuth.ts';
 import { canonicalDeviceRequest, sha256Hex } from '../lib/deviceRequestProof.ts';
 
 const execFileAsync = promisify(execFile);
@@ -207,7 +208,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
       if (checkRevoked !== true || token !== 'jerry-disposable-owner-token') {
         throw new Error('Invalid or revoked disposable Firebase identity.');
       }
-      return { uid, email } as never;
+      return { uid, email, auth_time: Math.floor(Date.now() / 1000) } as never;
     }, { ownerUid: uid, requireOwner: true });
     const approvalFetch = (url: string, init: RequestInit = {}) => fetch(url, {
       ...init,
@@ -219,6 +220,7 @@ test('PostgreSQL device nonce replay, revocation race and rollback recovery', {
     const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
       deviceProofRequired: true,
       requireAuth: testOwnerAuth,
+      requireRecentAuth: createRequireRecentAuth(),
       requireExecutionEnabled: (_req, _res, next) => next(),
       deviceApprovalRateLimit: (_req, _res, next) => next(),
       requireDeviceRequestProof,
