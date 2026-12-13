@@ -1236,6 +1236,10 @@ class MainActivity : AppCompatActivity() {
                     val trustedLocalOrigin = uri.scheme == "https" &&
                         uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
                     if (trustedLocalOrigin) return false
+                    if (emergencyStopController.isStopped()) {
+                        Log.w("JerryWebView", "External navigation blocked while Emergency STOP is engaged")
+                        return true
+                    }
                     if (uri.scheme == "https") {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
                     }
