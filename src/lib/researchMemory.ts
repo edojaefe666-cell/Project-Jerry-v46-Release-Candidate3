@@ -117,7 +117,8 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
     if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > 5) {
       throw new Error('Research provenance requires 1–5 retrieved sources.');
     }
-    return input.sources.map((source, index) => {
+    const sources = input.sources as NonNullable<ResearchMemoryInput['sources']>;
+    return sources.map((source, index) => {
       if (!source || typeof source.title !== 'string' || !source.title.trim() || source.title.length > 240 ||
           typeof source.url !== 'string' || source.url.length > 2048 ||
           typeof source.content !== 'string' || !source.content.trim() || source.content.length > 6_000 ||
@@ -142,7 +143,8 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       };
     }).sort((a, b) => a.url.localeCompare(b.url));
   })();
-  const claims = input.claims.map((claim, index) => {
+  const claimInputs = input.claims as readonly FactVerificationResult[];
+  const claims = claimInputs.map((claim, index) => {
     if (!claim || typeof claim.claim !== 'string' || !claim.claim.trim() ||
         !['corroborated', 'conflicted', 'insufficient'].includes(claim.assessment) ||
         !['low', 'moderate', 'high'].includes(claim.confidence) ||
