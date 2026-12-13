@@ -6,6 +6,7 @@ type ApprovalDecision = 'approved' | 'rejected';
 export type ApprovalDecisionMiddlewarePolicy = {
   deviceProofRequired: boolean;
   requireAuth: RequestHandler;
+  requireRecentAuth: RequestHandler;
   requireExecutionEnabled: RequestHandler;
   deviceApprovalRateLimit: RequestHandler;
   requireDeviceRequestProof: RequestHandler;
@@ -21,6 +22,7 @@ export function createApprovalDecisionMiddlewares(
 ): RequestHandler[] {
   const middlewares: RequestHandler[] = [
     policy.requireAuth,
+    policy.requireRecentAuth,
     policy.requireExecutionEnabled,
   ];
   if (policy.deviceProofRequired) {
