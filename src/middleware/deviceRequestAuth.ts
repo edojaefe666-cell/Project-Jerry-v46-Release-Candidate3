@@ -63,7 +63,7 @@ export async function requireDeviceRequestProof(
     const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
     const bodyBytes = rawBody ?? new Uint8Array();
     if (bodyBytes.byteLength > 1_048_576 ||
-        (bodyBytes.byteLength > 0 && !/^application\\/json(?:;|$)/i.test(String(req.headers['content-type'] ?? '')))) {
+        (bodyBytes.byteLength > 0 && !/^application\/json(?:;|$)/i.test(String(req.headers['content-type'] ?? '')))) {
       res.status(400).json({ error: 'Device-proof requests require JSON bodies no larger than 1 MiB.' });
       return;
     }
