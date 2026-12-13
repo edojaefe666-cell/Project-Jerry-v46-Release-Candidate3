@@ -141,7 +141,7 @@ export function GoalRevenuePortfolioPanel(props: {
       apiFetch('/api/wallet/provider-revenue-attribution', { method: 'GET', cache: 'no-store' }),
       apiFetch('/api/payments/paystack/refunds/review', { method: 'GET', cache: 'no-store' }),
     ]).then(async ([portfolioResponse, attributionResponse, providerResponse, refundResponse]) => {
-      const [portfolioPayload, attributionPayload, providerPayload] = await Promise.all([
+      const [portfolioPayload, attributionPayload, providerPayload, refundPayload] = await Promise.all([
         portfolioResponse.json().catch(() => ({})),
         attributionResponse.json().catch(() => ({})),
         providerResponse.json().catch(() => ({})),
