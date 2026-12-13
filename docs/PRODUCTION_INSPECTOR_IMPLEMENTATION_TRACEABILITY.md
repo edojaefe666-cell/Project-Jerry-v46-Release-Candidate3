@@ -867,3 +867,15 @@ Stage 32C adds `docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_CONTRADICTION_AMBI
 - Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
 - No owner/reviewer contact or appointment, identity/authority/signature/evidence verification, evidence collection, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment occurred or was authorized.
 - Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32C is documentation-only and creates no authority.
+
+
+## Stage 2AZ.3.32D — P0 owner package controlled submission, receipt and version-integrity protocol
+
+Stage 32D adds `docs/PRODUCTION_INSPECTOR_P0_OWNER_PACKAGE_CONTROLLED_SUBMISSION_RECEIPT_AND_VERSION_INTEGRITY_PROTOCOL_32D.md`.
+
+- Scope: future-submission preconditions; role separation; package/manifest identity; controlled transmission; receiving and acknowledgement; receipt state machine; digest/signature/version integrity; custody records; exception handling; independent-review referral.
+- Receipt, transport delivery, integrity checks, referral and substantive owner/governance acceptance are explicitly distinct states. No acknowledgement or digest is treated as approval.
+- Outcome: procedure documented only. No package was submitted, received, frozen, hashed, signed, verified or referred; no channel, repository, custodian or reviewer was created or appointed.
+- Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
+- No owner/submitter contact, evidence collection, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment occurred or was authorized.
+- Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32D is documentation-only and creates no authority.
