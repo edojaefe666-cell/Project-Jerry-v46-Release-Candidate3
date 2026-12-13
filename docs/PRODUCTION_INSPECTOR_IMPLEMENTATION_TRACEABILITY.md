@@ -176,3 +176,16 @@ Disposition: **CONDITIONAL ACCEPT — DESIGN QUALITY ONLY**. The 29R compatibili
 - **29S-F03 — Catalog visibility and privilege completeness:** produce the exact SQL/dependency registry and per-query DBA-approved role/privilege/visibility matrix, then test with the exact dedicated role on each supported disposable PostgreSQL version.
 
 These are acceptance gates, not claims that the behaviors have been implemented or tested. PostgreSQL 16/17 remain candidate versions only. No source-code, test, CI or production work is authorized by this review.
+
+
+## Stage 2AZ.3.29T — Formal compatibility finding closure register
+
+Closure requirements are recorded in `docs/PRODUCTION_INSPECTOR_COMPATIBILITY_FINDING_CLOSURE_REQUIREMENTS.md`.
+
+The register defines evidence, objective acceptance criteria, rejection conditions, accountable approver roles and closure records for:
+
+- **29S-F01:** pre-connection CRL validation, exact-runtime revocation enforcement, freshness and emergency rotation behavior.
+- **29S-F02:** exact Node/driver/TLS/libpq/OpenSSL runtime selection, pinned build identity and positive/negative peer-validation tests.
+- **29S-F03:** immutable catalog SQL registry, dependency and side-effect review, version compatibility, catalog visibility, and DBA-approved least-privilege query matrix.
+
+All three findings remain **OPEN**. No provider, PKI, runtime, PostgreSQL minor, production query set or production role has been selected. The register does not authorize implementation, tests, CI changes, credentials, production connections or production queries.
