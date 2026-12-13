@@ -12,17 +12,16 @@ export type ApprovalDecisionMiddlewarePolicy = {
 };
 
 /**
- * Shared production/test middleware composition for the opt-in device-bound
- * approval decision pilot. The compatibility path remains Firebase-auth only
- * until the owner explicitly enables the server-side rollout flag.
+ * Shared production/test middleware composition for approval decisions.
+ * Execution admission is mandatory for every decision; device proof is an
+ * additional authentication factor when the rollout flag is enabled.
  */
 export function createApprovalDecisionMiddlewares(
   policy: ApprovalDecisionMiddlewarePolicy,
 ): RequestHandler[] {
-  const passThrough: RequestHandler = (_req, _res, next) => next();
   const middlewares: RequestHandler[] = [
     policy.requireAuth,
-    policy.deviceProofRequired ? policy.requireExecutionEnabled : passThrough,
+    policy.requireExecutionEnabled,
   ];
   if (policy.deviceProofRequired) {
     middlewares.push(policy.deviceApprovalRateLimit, policy.requireDeviceRequestProof);
@@ -33,7 +32,8 @@ export function createApprovalDecisionMiddlewares(
 export type ApprovalDecisionHandlerDependencies<T> = {
   decide: (approvalId: string, decision: ApprovalDecision, ownerUid: string) => Promise<T | null>;
   runWithExecutionLease: <R>(work: () => Promise<R>) => Promise<R>;
-  deviceProofRequired: boolean;
+  /** @deprecated Retained for call-site compatibility; the execution lease is unconditional. */
+  deviceProofRequired?: boolean;
 };
 
 /**
@@ -57,9 +57,7 @@ export function createApprovalDecisionHandler<T>(
     }
     try {
       const decide = () => dependencies.decide(req.params.id, decision, ownerUid);
-      const approval = dependencies.deviceProofRequired
-        ? await dependencies.runWithExecutionLease(decide)
-        : await decide();
+      const approval = await dependencies.runWithExecutionLease(decide);
       if (!approval) {
         response.status(409).json({
           error: 'Approval is missing, already resolved, expired, or belongs to another owner.',
