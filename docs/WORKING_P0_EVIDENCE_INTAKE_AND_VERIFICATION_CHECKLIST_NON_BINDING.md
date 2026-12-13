@@ -1,0 +1,132 @@
+# P0 Evidence Intake and Verification Checklist — Non-Binding Working Aid
+
+**Status: DOCUMENTARY WORKING AID ONLY — NOT EVIDENCE — NOT AN OWNER DECISION — NOT AN ACCEPTANCE — NOT AN AUTHORIZATION**
+
+Repository: `edojaefe666-cell/Project-Jerry-v46-Release-Candidate3`  
+Branch: `work/wp-01-owner-isolation-stage-2ae`  
+Related controlling materials:
+- Stage 32B: `PRODUCTION_INSPECTOR_P0_OWNER_DECISION_PACKAGE_SUBMISSION_READINESS_TEMPLATE_AND_FIELD_TO_EVIDENCE_BINDING_MATRIX_32B.md`
+- Stage 32A: `PRODUCTION_INSPECTOR_P0_OWNER_GOVERNANCE_DECISION_READINESS_GAP_REGISTER_AND_EXACT_OWNER_INPUT_HANDOFF_32A.md`
+- Stage 33AF: `PRODUCTION_INSPECTOR_P0_MACHINE_SCHEMA_READINESS_AND_RESERVED_POLICY_GATE_ASSESSMENT_33AF.md`
+- Discussion reconciliation: `WORKING_P0_DECISION_PACKAGE_RECONCILIATION_NOT_OWNER_DECISION_DRAFT.md`
+
+## 1. Purpose and strict limits
+
+This checklist translates the Stage 32A/32B evidence requirements into an intake and verification work aid. It does not collect evidence, assert that any evidence exists, authenticate a person, verify authority, appoint any role, approve policy, accept risk, close B-01, satisfy P0, or authorize access, testing, implementation or production activity.
+
+Evidence must be provided through the authorized secure evidence process after the relevant custody, access and collection permissions exist. Do not place identity documents, credentials, private keys, tokens, confidential records or other sensitive evidence in ordinary chat or an unapproved repository location.
+
+If any item is absent, ambiguous, contradictory, stale, unverifiable or not authorized for collection, record **NOT RECEIVED**, **NOT ESTABLISHED**, **CONFLICT**, or **COLLECTION NOT AUTHORIZED** as appropriate. Never fabricate a reference, digest, timestamp, signature, custodian, collector or review result.
+
+## 2. Intake status vocabulary
+
+| Status | Meaning |
+|---|---|
+| NOT REQUESTED | No authorized evidence request has been issued. |
+| COLLECTION NOT AUTHORIZED | Required permission/custody controls are absent; do not collect. |
+| NOT RECEIVED | No evidence item has been supplied through the approved process. |
+| RECEIVED — UNVERIFIED | An item arrived, but provenance, integrity, authority or relevance is not yet verified. |
+| UNDER REVIEW | Authorized reviewer is examining the item. |
+| VERIFIED FOR LIMITED PURPOSE | Verification succeeded only for the explicitly recorded purpose and scope. |
+| NOT ESTABLISHED | Evidence does not establish the required fact or authority. |
+| CONFLICT | Sources materially disagree; do not choose one without authorized resolution. |
+| REJECTED | Item fails an identified requirement; preserve the reason and review trail. |
+| ACCEPTED BY AUTHORIZED REVIEW | Only when the designated independent/competent authority records a reasoned acceptance. |
+
+## 3. Minimum evidence metadata for every item
+
+Do not accept an evidence item into the formal package without a record containing, where applicable:
+
+- Unique evidence ID and linked P0 field(s).
+- Evidence title and type.
+- Issuing/source authority and source system.
+- Source owner and authorized custodian.
+- Exact source location/reference and access classification.
+- Source document/record ID, revision and effective date.
+- Observation/acquisition time with timezone and trusted-time basis where required.
+- Authorized collector identity/role and collection authorization reference, if collection occurs.
+- Acquisition method and scope/limitations.
+- Exact artifact digest and approved algorithm, once the competent policy decision exists.
+- Signature/approval reference and validation result, where applicable.
+- Chain-of-custody/transfer references and every custody transition.
+- Known limitations, gaps, contradictions and retention restrictions.
+- Reviewer identity/role, competence/conflict check, review date and reasoned disposition.
+
+The D-33AB policy decisions governing schema, canonicalization, digest/signature, keys, trusted time and protected custody remain undecided. Do not populate algorithm/provider/key fields with guesses.
+
+## 4. P0 field-to-evidence intake checklist
+
+| Field | Evidence category required by Stage 32B | Verification question | Current intake disposition |
+|---|---|---|---|
+| P0-01 — Decision-maker and authority | Owner appointment/role record; identity reference; valid decision-specific delegation only if one exists. | Is the natural-person decision-maker's identity verified? Does the issuer have authority? Does the current authority cover this exact decision, scope and period? | NOT RECEIVED / NOT ESTABLISHED; user declaration in chat is not independent evidence. |
+| P0-02 — Business purpose | Owner-authored purpose/rationale; business requirement or mandate; assurance question. | Is the purpose specific, legitimate, necessary, bounded and consistent with the mandate and exclusions? | NOT RECEIVED as formal owner-authored evidence; discussion wording only. |
+| P0-03 — Environment class | Authoritative environment inventory and environment-owner attestation. | Is every contemplated environment explicitly classified by an authoritative source, without inference from hostname, label or network placement? | NOT RECEIVED; discussion proposal only. |
+| P0-04 — System boundary | Controlled architecture/system inventory; systems/services/components, data domains, interfaces, dependencies, trust boundaries and relevant owner attestations. | Are included and excluded systems/dependencies explicit, complete enough for the purpose, coherent and contradiction-free? | NOT RECEIVED; discussion proposal only. |
+| P0-05 — Exact scope | Owner-authored scope statement; purpose-to-scope mapping; policy-level activity and data-category limits. | Is scope necessary, bounded and consistent with purpose, boundaries, exclusions and separate authorization gates? | NOT RECEIVED as formal evidence; discussion proposal only. |
+| P0-06 — Exclusions | Owner-approved negative-scope register; prohibited environment/system/data/operation/access-method/activity constraints. | Are exclusions explicit, enforceable in later design and consistent with threat model, policy and governing gates? | NOT RECEIVED as formal owner-approved register; discussion proposal only. |
+| P0-07 — Risk ownership | Verified risk-owner appointments/delegations; responsibility and escalation matrix. | Is each material risk assigned to a competent accountable owner? Are acceptance rights distinct and authorized? | NOT RECEIVED; no risk owner is appointed. |
+| P0-08 — Target-selection policy | Owner-approved target-selection criteria, prohibited target classes, change control and independent verification rules. | Does the policy prevent inferred targets and require exact separate authorization for each target/activity? | NOT RECEIVED; no target or policy is authorized by this checklist. |
+| P0-09 — Residual-risk process | Approved risk methodology, appetite/threshold source if one exists, escalation and acceptance procedure, and any separate exact risk decision. | Is the method approved? Is acceptance performed by a competent authority with documented rationale, conditions, review/expiry and revocation? | NOT RECEIVED; no risk threshold or acceptance authority is established. |
+| P0-10 — Constraints and prohibited inferences | Owner-approved constraints register mapped to governing policy and 30L/30N restrictions. | Are prohibited activities and inferences explicit, consistent and not weakened by labels such as “read-only”? | NOT RECEIVED as formal owner-approved evidence; discussion wording only. |
+| P0-11 — Decision lifecycle | Controlled decision record, change history, supersession/withdrawal records and review/expiry records. | Can the decision be uniquely identified at any time, with immutable version history and current status? | NOT RECEIVED; no formal decision record established. |
+| P0-12 — Integrity and signer verification | Exact final artifact, approved digest, signature/approval record, signer identity/authority evidence and trusted-time record. | Does the signature bind the exact final revision? Are digest, signature, authority and time independently verifiable under approved policy? | NOT RECEIVED; D-33AB-01–14 unresolved, signature and integrity policy not established. |
+
+## 5. Role and segregation checks
+
+The following are role categories to be established by the authorized governance process; this checklist appoints nobody:
+
+- Accountable owner / decision-maker.
+- Issuer or authority validating the owner's appointment.
+- Risk owner(s) for relevant risk domains.
+- Evidence source owner and custodian.
+- Authorized evidence collector, if and when collection is separately permitted.
+- Package preparer.
+- Independent reviewer.
+- Technical/security policy decision authorities.
+- Evidence repository/freeze authority.
+
+For each actual appointment, record identity/role, source of authority, scope, effective period, expiry/revocation, competence, conflict-of-interest assessment and independent verification. Do not infer that one person may perform multiple roles unless the controlling policy explicitly permits it and required segregation is satisfied.
+
+## 6. Evidence custody and integrity prerequisites
+
+Before evidence acquisition or formal intake, the competent authorities must establish the applicable approved controls, including:
+- Protected repository and access-control policy.
+- Named custodian and deputy appointments with authority.
+- Authorized collection and transfer procedure.
+- Chain-of-custody requirements.
+- Integrity and trusted-time policy.
+- Retention, access, confidentiality and deletion/hold rules.
+- Incident, mismatch, corruption and revocation handling.
+- Independent verification and audit trail.
+
+Stage 33AF records D-33AB-01 through D-33AB-14 as UNDECIDED and evidence custody/freeze/reviewer readiness as not prepared. Therefore this checklist does not authorize evidence collection, repository intake, package freeze or reviewer access.
+
+## 7. Package readiness decision — not yet eligible
+
+A future authorized reviewer should assess at minimum:
+
+- [ ] Every P0-01 through P0-12 field contains an explicit competent owner decision or a reasoned UNRESOLVED disposition.
+- [ ] Each factual assertion is bound to a relevant, authoritative source record.
+- [ ] Owner identity and decision authority are independently verified.
+- [ ] Environment and system boundaries are explicit and supported.
+- [ ] Risk owners, acceptance authority and escalation paths are verified.
+- [ ] Exclusions and constraints reconcile with controlling policies and gates.
+- [ ] Decision version, effective period, expiry/review and revocation are explicit.
+- [ ] D-33AB technical/policy decisions are made by competent authorities in the required order.
+- [ ] Evidence custody, integrity, signature and trusted-time controls are approved and operationally established before use.
+- [ ] Exact package digest/signature/time binding is independently verified.
+- [ ] Independent reviewer is properly appointed, competent, conflict-checked and separately authorized.
+- [ ] Findings and contradictions are dispositioned with traceable evidence.
+- [ ] Stage 32N gate criteria are met; no gate is inferred from this checklist.
+
+No package should be marked READY, ACCEPTED, P0 SATISFIED or B-01 CLOSED solely because this checklist is complete.
+
+## 8. Current disposition and permitted work
+
+**Current disposition remains: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; D-33AB-01–14 UNDECIDED; reviewer not appointed; evidence custody/freeze not prepared; 30N FAIL / NO-GO.**
+
+Under Stage 33AF, continue only documentary reconciliation, read-only repository inspection, traceability updates and non-binding proposals. Do not collect evidence, access credentials, execute scripts/tests/builds, query databases, start services/runtime, implement, change CI/database, migrate, merge or deploy unless the controlling Stage 32N gates separately authorize the exact activity.
+
+Preserve `NODE_ENV=test` and the disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
+
+**End of non-binding evidence intake and verification working aid.**
