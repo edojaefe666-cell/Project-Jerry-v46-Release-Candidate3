@@ -43,6 +43,21 @@ Before a future production run, require separate written authorization naming:
 - Permitted evidence categories and retention/access policy.
 - Explicit prohibition on mutation, remediation, migration, privilege changes, merge, and deployment.
 
+### 4.1 Recovery-readiness preflight gate
+
+Before any separately authorized production inspection, the default go/no-go prerequisite is documented evidence of:
+
+- A recent successful backup appropriate to the target database and inspection window.
+- Confirmed point-in-time recovery (PITR) coverage and the applicable recovery window.
+- Backup retention and accountable restore ownership.
+- A recorded restore test demonstrating that the backup/recovery process is usable; a backup-success signal alone is not restore-test evidence.
+
+The accountable database owner and DBA must verify and record these items in the inspection authorization/preflight package. If any item is absent, stale, unverifiable, or outside the owner-approved threshold, the inspection must not proceed under the default policy.
+
+An exception is possible only through a separate, explicit, written decision by both the accountable owner and DBA, recorded in the inspection authorization before any connection or credential provisioning. The decision must identify each waived or modified prerequisite, provide a reason specific to the strictly read-only inspection, document the risk assessment and compensating safeguards, name the approvers, and state its scope and validity window. Silence, schedule pressure, an operator's judgment, or this design document alone cannot waive the gate. If either approver declines or the decision is ambiguous, the default mandatory gate remains in force.
+
+This preflight is a readiness control, not authorization to initiate a backup, restore, PITR operation, failover, or other database change. Those activities are outside the inspector's scope and require their own approvals.
+
 Confirm target identity independently against an approved inventory/DBA attestation. At connection time, compare the attested identity with server-reported values such as database name, server address/port where available, server version, and authenticated database role. Do not log connection strings or secret-bearing values.
 
 Any mismatch, ambiguity, unavailable identity field, or unexpected endpoint/failover change must abort with INDETERMINATE. No retry against another target is permitted without a new review.
