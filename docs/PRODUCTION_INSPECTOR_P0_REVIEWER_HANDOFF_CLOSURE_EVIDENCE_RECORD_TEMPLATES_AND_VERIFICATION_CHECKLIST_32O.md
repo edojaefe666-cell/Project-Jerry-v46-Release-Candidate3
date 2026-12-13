@@ -906,3 +906,57 @@ Canonical dossier controls evidence IDs/definitions and approval roles. Current 
 
 The amendment is NOT ADOPTED. Stage 32N remains controlling; RV-13/RV-16 parent cycle remains unresolved. RV-01–RV-22 retain existing states. All 18 canonical evidence items remain OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No appointment, access, handoff, evidence acquisition/acceptance, test, production activity, implementation, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
 
+
+
+---
+
+# Stage 2AZ.3.32Y — Proposed full RV dependency graph and component acceptance addendum
+
+**Status: proposed, unadopted.** This addendum does not amend Stage 32N, close any RV gap, populate any T-01–T-10 record, appoint a reviewer, or grant access/authority.
+
+## 1. Component records
+
+| Parent | Proposed component | Required acceptance content |
+|---|---|---|
+| RV-05 | RV-05S pre-appointment candidate scope | Independently approved bounded reviewer remit, F01/F02/F03 domains, methods, evidence classes, exclusions, prohibited actions, competence/conflict categories, version/digest, owner authority and change triggers. It is not an appointment or access grant. |
+| RV-10 | RV-10A preliminary provenance schema; RV-10B final provenance/integrity manifest | RV-10A defines fields/identity plan; RV-10B binds final artifact IDs, origins, versions, digests, transformations, trusted times and verification results to RV-12A/RV-11A and final artifacts. |
+| RV-11 | RV-11A preliminary evidence inventory; RV-11B final canonical package completeness | RV-11A inventories expected/submitted artifacts without acceptance; RV-11B reconciles all 18 U-* items to required provenance, scope, version, digest and item-specific disposition. Missing evidence stays OPEN. |
+| RV-12 | RV-12A preliminary crosswalk; RV-12B final frozen snapshot | RV-12A supports final provenance binding; RV-12B freezes final crosswalk/status against RV-10B/RV-11B. RV-10B must not depend on RV-12B, avoiding a final-manifest/final-snapshot self-cycle. |
+| RV-13 | RV-13A baseline measurable criteria; RV-13B reviewer-specific protocol conformance | RV-13A retains RV-01/RV-04/RV-11 final package and RV-21 governance prerequisites; RV-13B requires RV-13A, RV-16B, RV-05, RV-12B. |
+| RV-16 | RV-16A baseline report/escalation requirements; RV-16B reviewer-specific report route | RV-16A retains RV-01/RV-04 and depends on RV-13A; RV-16B requires RV-13A/RV-16A/RV-05/RV-06. |
+
+Parent roll-up acceptance requires all listed components to be separately accepted. Rejected, deferred, expired, revoked or inconsistent components keep the parent OPEN/BLOCKED.
+
+## 2. Proposed prerequisite sequence
+
+A → B means A is a prerequisite of B.
+
+- RV-21 → RV-01, RV-04, RV-08, RV-09 and RV-17/RV-19/RV-22 governance.
+- RV-01/RV-04 → RV-05S; RV-05S → RV-02/RV-03.
+- RV-01/RV-04/RV-11B → RV-13A; RV-01/RV-04/RV-13A → RV-16A.
+- RV-01/RV-02/RV-03/RV-04/RV-13A/RV-16A → RV-05; RV-05 → RV-06/RV-07.
+- RV-08 → RV-09/RV-07; RV-08/RV-09 → RV-15.
+- RV-08/RV-09/RV-15 → RV-10A; RV-08/RV-09 → RV-11A.
+- RV-10A/RV-11A/RV-08/RV-09 → RV-12A.
+- RV-11A/RV-12A/RV-15 → RV-10B; RV-10B/RV-11A → RV-11B.
+- RV-10B/RV-11B/RV-12A → RV-12B.
+- RV-05/RV-06/RV-07/RV-08/RV-09/RV-12B → RV-14.
+- RV-13A/RV-16A/RV-05/RV-06 → RV-16B; RV-13A/RV-16B/RV-05/RV-12B → RV-13B.
+- Component pairs roll up to RV-10/RV-11/RV-12/RV-13/RV-16 respectively.
+- RV-19 (U-ALL-01 independent review) → RV-17 (A-U-06 decision); RV-17/RV-18/RV-19 → RV-20; applicable RV-01–RV-21 states → RV-22.
+
+This is a proposal only. Stage 32N remains controlling until a competent authority approves and adopts a versioned amendment. Do not use this proposed order as authorization to perform any prerequisite activity.
+
+## 3. Approval profile binding
+
+For A-U-01–A-U-05, every record must bind the exact canonical policy/evidence digest, criterion version, scope, source version/digest, per-criterion result and decision to the verified identity/authority/signature of each required approver. Owner and DBA must be distinct natural persons for production inspection; multiple accounts do not satisfy separation. Security reviewers must be independent of the relevant implementer, SQL author or grant author. Delegation must be verified before approval and cannot waive distinct-person rules.
+
+- A-U-01: U-F02-01–U-F02-04; owner + DBA.
+- A-U-02: U-F01-01–U-F01-06 and exact-runtime U-F02-01/U-F02-03; PKI/security + DBA + owner; explicit signed/versioned CRL-only or specifically named supported alternative/additional mechanism; all approvals same immutable policy digest.
+- A-U-03: U-F02-01–U-F02-04 plus applicable F01 runtime evidence; runtime owner + independent security reviewer + DBA + owner; one coherent immutable BOM/build identity.
+- A-U-04: U-F03-01/U-F03-02 plus applicable U-F03-05/U-F03-06; schema owner + DBA + independent security reviewer + owner; every query and dependency digest mapped.
+- A-U-05: U-F03-03–U-F03-06; DBA + independent security reviewer + owner; every role, grant, query, version and effective privilege result bound to the same matrix digest.
+
+## 4. Status preservation
+
+No component is accepted. No parent gap is closed. All 18 evidence IDs remain OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. T-01–T-10 remain blank. No test, evidence acquisition, reviewer appointment, access, handoff, production activity or implementation is authorized. Preserve the existing test-only inspector guard.
