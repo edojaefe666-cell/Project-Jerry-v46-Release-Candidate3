@@ -85,6 +85,18 @@ RV-05S does not identify or appoint a reviewer, authorize disclosure, create rep
 
 RV-02 competence assessment depends on RV-01, RV-05S and RV-13A. RV-03 independence/conflict assessment depends on RV-01, RV-04 and RV-05S. RV-05 appointment depends on RV-01/RV-02/RV-03/RV-04/RV-13A/RV-16A. No assessment depends on the appointment it is intended to qualify. Parent RV-13/RV-16 are roll-up states only; no parent-to-parent prerequisite is retained.
 
+
+
+### 4.3 RV-20A/RV-20B — pre-decision package and final U-ALL-02 record
+
+Stage 32N RV-18 requires U-ALL-02, while RV-20 is the final U-ALL-02 formal finding-closure record and itself depends on RV-18. That parent-level relationship is circular. The proposal splits RV-20:
+- **RV-20A:** pre-decision finding disposition package; depends on RV-17, RV-19 and completed remediation/independent verification evidence. It records unique findings, criteria, evidence, remediation, independent verification, exceptions, residual-risk ownership and proposed disposition. It is not final closure approval.
+- **RV-18:** A-U-07 domain closure decision depends on RV-20A plus RV-11/RV-13/RV-16/RV-17 and relevant blocker dispositions; it does not depend on final parent RV-20/U-ALL-02.
+- **RV-20B:** final signed U-ALL-02 record depends on RV-20A, RV-17, RV-18 and RV-19.
+- Parent RV-20 rolls up RV-20A and RV-20B only after both components are accepted.
+
+This split preserves the final formal closure requirement without requiring a final closure record before the decision it records. It does not weaken evidence criteria or authorize closure.
+
 ## 5. Full RV-01–RV-22 node and edge register
 
 Edge convention: **A → B means A is a prerequisite of B.** Parent component names are explicit. The following is the complete proposed edge register; existing Stage 32N requirements not affected by cycle removal remain in place.
@@ -149,8 +161,8 @@ For RV-17 and RV-19, the shorthand “RV-02–RV-16 as applicable” means each 
 | RV-14 | Preserve separately approved least-privilege access after appointment, identity, confidentiality, repository, custody and final snapshot | RV-17/19 |
 | RV-15 | Preserve trusted-time/signature validation after repository/custody controls | RV-10A/10B and all trusted receipts |
 | RV-16 | Split baseline reporting/escalation from reviewer-specific route | RV-05/13/17/18/19 |
-| RV-17 | Preserve A-U-06 decision after U-ALL-01 and applicable prerequisite closures | RV-18/20B |
-| RV-18 | Preserve A-U-07 formal F01/F02/F03 closure decision | RV-20/22 |
+| RV-17 | Preserve A-U-06 decision after U-ALL-01 and applicable prerequisite closures | RV-20B |
+| RV-18 | Preserve A-U-07 formal F01/F02/F03 closure decision after RV-20A pre-decision package | RV-20B/22 |
 | RV-19 | Preserve independent consolidated review producing U-ALL-01 | RV-17/20A |
 | RV-20 | Split pre-decision package RV-20A from final signed U-ALL-02 record RV-20B; parent roll-up requires both | RV-22 |
 | RV-21 | Preserve owner-reserved P0/B-01 governance foundation | all applicable downstream governance and gate decisions |
@@ -158,7 +170,7 @@ For RV-17 and RV-19, the shorthand “RV-02–RV-16 as applicable” means each 
 
 ## 6. DAG proof
 
-The proposed graph contains 35 nodes: RV-01–RV-22 parent states, the component nodes RV-05S, RV-10A/B, RV-11A/B, RV-12A/B, RV-13A/B and RV-16A/B. Edges use the prerequisite-to-dependent convention in §5. A topological sort over the enumerated graph produced all 35 nodes with no residual indegree and no unprocessed node.
+The proposed graph contains 35 nodes: RV-01–RV-22 parent states, the component nodes RV-05S, RV-10A/B, RV-11A/B, RV-12A/B, RV-13A/B, RV-16A/B and RV-20A/B. Edges use the prerequisite-to-dependent convention in §5. A topological sort over the enumerated graph produced all 35 nodes with no residual indegree and no unprocessed node.
 
 One valid topological order is:
 
