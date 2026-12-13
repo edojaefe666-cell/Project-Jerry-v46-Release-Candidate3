@@ -33,7 +33,7 @@ const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
 );
 if (!existingRuntimeRole.rowCount) {
-  await admin.query('CREATE ROLE jerry_runtime LOGIN');
+  await admin.query('CREATE ROLE jerry_runtime NOLOGIN');
   createdRuntimeRole = true;
 }
 const existingControlOwnerRole = await admin.query(
