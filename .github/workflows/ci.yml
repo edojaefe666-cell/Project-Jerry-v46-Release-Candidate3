@@ -162,11 +162,11 @@ jobs:
           trap cleanup EXIT
 
           # Production must remain live but not ready until the owner UID is configured.
-          docker run -d --name "$UNCONFIGURED_CONTAINER" --network host \\
-            -e NODE_ENV=production -e PORT=3000 \\
-            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \\
-            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \\
-            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \\
+          docker run -d --name "$UNCONFIGURED_CONTAINER" --network host \
+            -e NODE_ENV=production -e PORT=3000 \
+            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \
+            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \
+            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \
             jerry-backend:ci >/dev/null
           for attempt in $(seq 1 30); do
             if curl --silent --fail http://127.0.0.1:3000/healthz >/dev/null; then break; fi
@@ -180,11 +180,11 @@ jobs:
 
           # With the owner UID configured and the complete migration registry present,
           # the exact same image must become ready without exposing diagnostics.
-          docker run -d --name "$READY_CONTAINER" --network host \\
-            -e NODE_ENV=production -e PORT=3000 -e JERRY_OWNER_UID=ci-owner-only-test \\
-            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \\
-            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \\
-            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \\
+          docker run -d --name "$READY_CONTAINER" --network host \
+            -e NODE_ENV=production -e PORT=3000 -e JERRY_OWNER_UID=ci-owner-only-test \
+            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \
+            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \
+            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \
             jerry-backend:ci >/dev/null
           READY=0
           for attempt in $(seq 1 30); do
