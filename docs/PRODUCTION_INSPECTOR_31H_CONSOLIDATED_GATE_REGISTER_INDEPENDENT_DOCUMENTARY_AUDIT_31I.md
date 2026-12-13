@@ -47,17 +47,11 @@ The re-fetched 30L A-04 row requires supported-version scope, topology/source-ro
 
 ### 31I-03 — Blocker register completeness and residual states
 
-**PASS.** 31H contains every blocker identifier B-01 through B-14 and retains all as outstanding. The current disposition is not converted to PASS or closure by a documentary crosswalk correction. B-08/B-09 remain BLOCKED; B-10/B-11/B-12/B-13 remain NOT PREPARED or NOT AUTHORIZED as stated; B-14 remains NOT GRANTED. The 31H blocker table preserves the individual residual requirements and does not assert appointments, candidate identity, custody readiness or runbook completion.
+**PASS.** 31H contains every blocker identifier B-01 through B-14 and retains all as outstanding. The identifier set checked was B-01, B-02, B-03, B-04, B-05, B-06, B-07, B-08, B-09, B-10, B-11, B-12, B-13 and B-14. The current disposition is not converted to PASS or closure by a documentary crosswalk correction. B-08/B-09 remain BLOCKED; B-10/B-11/B-12/B-13 remain NOT PREPARED or NOT AUTHORIZED as stated; B-14 remains NOT GRANTED. The 31H blocker table preserves the individual residual requirements and does not assert appointments, candidate identity, custody readiness or runbook completion.
 
 ### 31I-04 — Canonical evidence and approval integrity
 
-**PASS.** The 31H evidence table contains all 18 canonical IDs:
-- U-F01-01 through U-F01-06;
-- U-F02-01 through U-F02-04;
-- U-F03-01 through U-F03-06; and
-- U-ALL-01 and U-ALL-02.
-
-Each is recorded OPEN. The canonical 29U dossier remains the authority for full artifact content and acceptance criteria. The 31H approval table preserves all nine IDs and decision roles: A-U-01 through A-U-07 are OPEN; A-U-08 and A-U-09 are NOT AUTHORIZED. No 30L activity ID is substituted for a canonical A-U approval.
+**PASS.** The 31H evidence table contains all 18 canonical IDs: U-F01-01, U-F01-02, U-F01-03, U-F01-04, U-F01-05, U-F01-06, U-F02-01, U-F02-02, U-F02-03, U-F02-04, U-F03-01, U-F03-02, U-F03-03, U-F03-04, U-F03-05, U-F03-06, U-ALL-01 and U-ALL-02. Each is recorded OPEN. The canonical 29U dossier remains the authority for full artifact content and acceptance criteria. The 31H approval table preserves all nine IDs and decision roles: A-U-01, A-U-02, A-U-03, A-U-04, A-U-05, A-U-06 and A-U-07 are OPEN; A-U-08 and A-U-09 are NOT AUTHORIZED. No 30L activity ID is substituted for a canonical A-U approval.
 
 ### 31I-05 — 30L activity-state fidelity
 
