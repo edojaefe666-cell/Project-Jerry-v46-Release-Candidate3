@@ -40,6 +40,15 @@ BEGIN
        = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') THEN
     RAISE EXCEPTION 'jerry_runtime must not own the public schema.';
   END IF;
+  IF pg_catalog.has_schema_privilege('jerry_runtime', 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'jerry_runtime must not have CREATE privilege on the public schema; remove direct or PUBLIC CREATE grants first.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_database
+     WHERE datdba = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime')
+  ) THEN
+    RAISE EXCEPTION 'jerry_runtime must not own an application database.';
+  END IF;
 
   SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
     INTO owner_role
