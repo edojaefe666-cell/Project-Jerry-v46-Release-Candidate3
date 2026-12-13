@@ -55,10 +55,10 @@ Reconfirm the branch, commit, manifest validation result, and CI run links at th
 
 ### C. Recovery and operational safety
 
-- [ ] **Conservative default: mandatory go/no-go prerequisite pending explicit owner/DBA decision.** Confirm a recent successful backup and point-in-time recovery coverage with the database owner.
-- [ ] Confirm backup retention and restore ownership.
-- [ ] Record the latest restore-test evidence and date; a backup-success status alone is not a restore test.
-- [ ] Obtain an explicit documented owner/DBA decision on whether backup/PITR and restore-test evidence are mandatory for this strictly read-only inspection. Until that decision is recorded in the approved inspection authorization, retain all three checks above as mandatory; do not waive them by assumption.
+- [ ] **Mandatory default go/no-go gate:** confirm a recent successful backup appropriate to the target and inspection window, verified PITR coverage/recovery window, backup retention, and named restore ownership.
+- [ ] Record recent restore-test evidence and its date; a backup-success status alone is not a restore test.
+- [ ] If any prerequisite is absent or an exception is sought, do not proceed under the default gate. An exception requires a separate, explicit written decision by both the accountable owner and DBA, recorded in the inspection authorization before connection or credential provisioning. The record must identify each waived/modified item, inspection-specific rationale, risk assessment, compensating safeguards, approvers, scope, and validity window. Silence, schedule pressure, or operator judgment is not a waiver. If the decision is absent, ambiguous, or not approved by both parties, all prerequisites remain mandatory.
+- [ ] Do not initiate a backup, restore, PITR operation, failover, or other database change as part of this read-only inspection. Such activity is outside scope and requires separate approval.
 - [ ] Prefer an owner/DBA-approved read replica/standby when suitable; record source role/state and replay position/lag/freshness, and apply an owner-approved freshness threshold. Label replica evidence as replica evidence, not instantaneous primary state.
 - [ ] If primary inspection is necessary, obtain separate explicit owner and DBA approval for that exact target, an agreed maintenance/change window, and a named operational contact. Apply stricter resource bounds and confirm no migration, deployment, failover, incident response, or operational alert makes inspection unsafe.
 - [ ] Define how endpoint/failover changes, grants/role changes, and migration/deployment activity are prevented or detected during the full inspection window; check before and after collection.
@@ -93,7 +93,7 @@ The existing ledger inspector compares repository filenames, manifest inventory,
 
 ## Reconciliation rules
 
-The status contract in `docs/PRODUCTION_READ_ONLY_INSPECTOR_DESIGN.md`, section 8 (as clarified by sections 14.5 and 14.8), is authoritative. The following definitions are aligned to that contract; any future status-contract change must be reviewed across all documents and versioned together.
+The status contract in `docs/PRODUCTION_READ_ONLY_INSPECTOR_DESIGN.md`, section 8 (as clarified by sections 14.5 and 14.8), is the sole normative definition. The five-state definitions reproduced below are a controlled operational copy for checklist users, not an independent or competing contract. Whenever design section 8 changes, this copy must be updated in the same coordinated documentation change and reviewed for exact semantic equivalence. If any wording differs or conflicts, design section 8 governs; do not resolve a conflict by weakening its controls or status precedence.
 
 - **PASS** — required evidence was collected completely, target/access/read-only controls were verified, and the defined comparison found no unexplained discrepancy. PASS is limited to the specifically authorized comparison, query set, evidence scope, and snapshot; it is not production-readiness, historical-execution, or schema-correctness certification.
 - **WARN** — evidence is complete enough to report, but legacy provenance remains unverified or a documented non-fatal ambiguity requires human interpretation.
