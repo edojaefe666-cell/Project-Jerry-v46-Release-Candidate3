@@ -200,3 +200,10 @@ No named approver or provider is assumed. Record the natural person, organizatio
 All three findings remain OPEN at creation of this register. No actual production provider, PKI, driver, server minor, query set or role has been selected. No test has been executed by this stage. The existing test-only inspector guard remains unchanged.
 
 **Disposition: FORMAL CLOSURE REQUIREMENTS RECORDED — NO FINDING CLOSED; IMPLEMENTATION AND PRODUCTION ACCESS NOT AUTHORIZED.**
+
+
+## Stage 2AZ.3.29U — Consolidated evidence and approval dossier
+
+The single evidence index and approval record for F01/F02/F03 is maintained in `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`. That dossier provides artifact provenance/digest requirements, review order, distinct-person approval checks, cross-finding dependencies, revalidation triggers and a blank closure decision template.
+
+This index does not replace the detailed acceptance criteria in this document. All evidence and approvals remain OPEN; no finding is closed and no implementation or production access is authorized.
