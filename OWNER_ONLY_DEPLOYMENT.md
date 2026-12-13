@@ -80,6 +80,74 @@ Required production configuration includes `JERRY_OWNER_UID`, Firebase Admin App
 
 This adds reproducible packaging only. No cloud provider has been selected, no database has been provisioned, no secrets have been configured, and no production deployment has occurred. Hosting costs and production deployment require explicit owner approval.
 
+## PostgreSQL runtime and migration role provisioning
+
+Migration `0025_execution_control_runtime_privileges.sql` requires two distinct non-login roles and separate application and migration login principals. This section is a runbook only; it does not create roles or change a database.
+
+### Required identities
+
+- `jerry_runtime`: `NOLOGIN` group role. The application login is a member and inherits only this role's intended runtime grants.
+- `jerry_execution_control_owner`: `NOLOGIN` owner of the three SECURITY DEFINER functions. It must not inherit privileges from other roles.
+- Application login: a dedicated, non-privileged `LOGIN INHERIT` role that is a member of `jerry_runtime`, with no additional role memberships, elevated attributes, protected-table ownership, database ownership, or `public` schema CREATE privilege.
+- Migration login: a separate login used only by the release migration job. It must be a member of `jerry_execution_control_owner`, must not be a member of `jerry_runtime`, and must own the protected execution-control tables when migration 0025 revokes runtime grants and transfers function ownership.
+
+### Provisioning sequence (database administrator; after owner approval)
+
+1. Confirm the target database, backup/recovery plan, and the exact migration image. Do not use production until separately authorized.
+2. Create `jerry_runtime NOLOGIN` and `jerry_execution_control_owner NOLOGIN` if absent. Do not grant either role LOGIN, SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS.
+3. Create a dedicated application login and grant it membership in `jerry_runtime`. Do not grant it any other role memberships or direct privileges beyond the approved application baseline.
+4. Create a separate migration login and grant it membership in `jerry_execution_control_owner`. Do not grant it membership in `jerry_runtime`.
+5. Verify the migration login owns `public.jerry_execution_control`, `public.jerry_execution_control_audit`, and `public.jerry_emergency_stop_requests`. If ownership differs, stop and prepare a separately reviewed ownership-transfer plan; do not casually transfer objects or run the migration as a superuser to bypass the checks.
+6. Store the application login connection only in `DATABASE_URL`; store the migration login connection only in `MIGRATION_DATABASE_URL`. Keep both credentials in the hosting secret manager. Never put either URL in source control, Android assets, build arguments, or logs.
+7. Run the migration command once, using the release image and the migration principal: `bun run db:migrate`. Do not run it from each web replica or use the application login.
+8. Start/restart the web service with only the application principal in `DATABASE_URL`. Verify readiness and the runtime privilege tests before routing traffic.
+
+### Read-only preflight queries
+
+Run these using an authorized database inspection principal before migration. Review the returned rows; do not treat an empty result as proof that every deployment prerequisite is met.
+
+```sql
+SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole,
+       rolreplication, rolbypassrls, rolinherit
+FROM pg_catalog.pg_roles
+WHERE rolname IN (
+  'jerry_runtime', 'jerry_execution_control_owner',
+  '<APPLICATION_LOGIN>', '<MIGRATION_LOGIN>'
+)
+ORDER BY rolname;
+
+SELECT parent.rolname AS granted_role,
+       member.rolname AS member_role,
+       m.inherit_option, m.set_option
+FROM pg_catalog.pg_auth_members AS m
+JOIN pg_catalog.pg_roles AS parent ON parent.oid = m.roleid
+JOIN pg_catalog.pg_roles AS member ON member.oid = m.member
+WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner')
+   OR member.rolname IN ('<APPLICATION_LOGIN>', '<MIGRATION_LOGIN>')
+ORDER BY granted_role, member_role;
+
+SELECT c.relname AS protected_table, owner.rolname AS table_owner
+FROM pg_catalog.pg_class AS c
+JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_roles AS owner ON owner.oid = c.relowner
+WHERE n.nspname = 'public'
+  AND c.relname IN (
+    'jerry_execution_control',
+    'jerry_execution_control_audit',
+    'jerry_emergency_stop_requests'
+  )
+ORDER BY c.relname;
+
+SELECT has_schema_privilege('jerry_runtime', 'public', 'CREATE')
+       AS runtime_can_create_in_public;
+```
+
+The migration itself performs additional fail-closed checks, including runtime role membership, elevated attributes, protected object ownership, schema/database ownership, and required function-owner membership. Passing these read-only queries is not authorization to run a production migration.
+
+### Deployment command boundary
+
+The Render web service must start the application only; its start command must not run SQL migrations. The repository's Dockerfile already starts `bun server.ts`. Execute `bun run db:migrate` as a separate, explicitly authorized, one-off release operation using the same image and the migration-only environment. Do not route traffic until migrations complete and `/readyz` reports ready. No production hosting job or credentials are configured by this documentation change.
+
 ## Jerry Brain model providers
 
 The authenticated chat route `POST /api/jerry/chat` and the provider-neutral generation route `POST /api/brain/generate` use server-side model adapters. They do not expose provider credentials to the browser or Android APK.
