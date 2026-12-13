@@ -283,7 +283,15 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
         has_table_privilege('jerry_runtime', 'public.jerry_emergency_stop_requests', 'INSERT') AS can_insert_receipt,
         has_function_privilege('jerry_runtime', 'public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
         has_function_privilege('jerry_runtime', 'public.jerry_update_execution_control(boolean,text,text,boolean,boolean,bigint)', 'EXECUTE') AS can_transition_control,
-        has_function_privilege('jerry_runtime', 'public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease
+        has_function_privilege('jerry_runtime', 'public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease,
+        has_function_privilege('jerry_runtime', 'public.audit_jerry_execution_control_transition()', 'EXECUTE') AS can_call_audit_trigger,
+        (SELECT count(*) = 3
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public'
+            AND p.proname IN ('jerry_lock_execution_control', 'jerry_update_execution_control', 'jerry_acquire_execution_lease')
+            AND pg_catalog.pg_get_userbyid(p.proowner) = 'jerry_execution_control_owner') AS functions_have_restricted_owner,
+        has_schema_privilege('jerry_runtime', 'public', 'CREATE') AS can_create_public_objects
     `);
     assert.deepEqual(runtimePrivileges.rows[0], {
       can_read_control: true,
