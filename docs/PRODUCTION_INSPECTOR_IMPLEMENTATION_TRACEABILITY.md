@@ -509,3 +509,21 @@ The audit recommends separating planning from execution, requiring P6 protected 
 This was read-only repository retrieval and documentary comparison only. No scripts, builds, tests, database queries, credentials, production access, evidence generation/submission, human appointments/approvals, implementation, CI/database change, merge or deployment occurred or was authorized. F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30N evidence-acquisition NO-GO unchanged.
 
 Disposition: **31A DOCUMENTARY AUDIT RECORDED — PARTIAL PASS; Q-01/Q-02 OPEN; NO EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31B — Additive corrective reconciliation of 30Z
+
+Created `docs/PRODUCTION_INSPECTOR_30Z_ROADMAP_CORRECTIVE_RECONCILIATION_31B.md` in response to Stage 31A findings Q-01 and Q-02. The original Stage 30Z roadmap remains unchanged and preserved as historical evidence.
+
+Corrective dependency controls:
+- P3 and P5 are explicitly split into non-executing planning/design and separately gated test-execution/evidence-generation portions.
+- P6 protected repository, intake, custodian/deputy, trusted-time, integrity and custody readiness is mandatory before any evidence-producing P3/P5 test activity.
+- Applicable P7 operational readiness, P8 activity-specific runbook/reviews/approvals, and P9 separate exact-scope disposable-test authorization must all be satisfied before each test execution.
+- P9 authorization must bind the exact disposable environment, plan/revision/digest, identities, reviewer, custodian, approved evidence destination, scope, stop conditions and time window.
+- P10 review/closure follows only after authorized activity and protected custody intake; production inspection remains a separate authorization and is not enabled by disposable-test authority.
+
+31B is an additive documentary correction only. Q-01/Q-02 are addressed in the correction text but remain pending independent documentary re-verification; no human assurance or execution authorization is inferred. F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30N remains FAIL / NO-GO; 30L activity states remain unchanged.
+
+No scripts, builds, tests, database operations/queries, credentials, certificates, production access, evidence acquisition/submission, human appointments/approvals, implementation, CI/database change, migration, merge or deployment occurred or was authorized.
+
+Disposition: **31B CORRECTIVE DOCUMENT RECORDED; ORIGINAL 30Z PRESERVED; Q-01/Q-02 PENDING INDEPENDENT RE-VERIFICATION; NO EXECUTION AUTHORITY.**
