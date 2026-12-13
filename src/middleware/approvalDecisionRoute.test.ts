@@ -61,6 +61,7 @@ test('approval middleware always enforces execution admission; device proof rema
   const enabled = createApprovalDecisionMiddlewares({
     deviceProofRequired: true,
     requireAuth: ownerAuth,
+    requireRecentAuth: pass,
     requireExecutionEnabled: gate,
     deviceApprovalRateLimit: rate,
     requireDeviceRequestProof: proof,
