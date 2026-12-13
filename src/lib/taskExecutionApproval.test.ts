@@ -132,3 +132,64 @@ test('persisted execution snapshot rehashes payload, task definition and exact a
     ...snapshot, approval: { ...snapshot.approval, reservationId: 'different-reservation' },
   }), /not active/i);
 });
+
+test('financial task approval binds exact USD amount recipient and purpose', () => {
+  const t = task({ kind: 'purchase', resourceBudget: { maxUsdMinor: 5000, maxDurationSeconds: 60, maxAttempts: 1, allowedScopes: ['purchase.submit'] } });
+  const ownerUid = 'firebase-owner-uid';
+  const payload = {
+    amountUsd: 42.5,
+    recipient: 'vendor@example.invalid',
+    purpose: 'Purchase approved replacement parts',
+    item: 'replacement parts',
+  };
+  const scope = buildTaskExecutionApprovalScope({
+    task: t, ownerUid, action: 'purchase', payload,
+  });
+  assert.equal(scope.amountUsd, 42.5);
+  assert.equal(scope.recipient, 'vendor@example.invalid');
+  assert.equal(scope.purpose, 'Purchase approved replacement parts');
+  const valid = {
+    ...approved(scope, ownerUid),
+    action: 'purchase' as const,
+    amountUsd: 42.5,
+  };
+  assertTaskExecutionApprovalMatches(valid, scope, ownerUid, 'purchase');
+  assert.throws(() => assertTaskExecutionApprovalMatches(
+    { ...valid, amountUsd: 43 }, scope, ownerUid, 'purchase',
+  ), /does not exactly match/i);
+  const changed = buildTaskExecutionApprovalScope({
+    task: t, ownerUid, action: 'purchase',
+    payload: { ...payload, recipient: 'different@example.invalid' },
+  });
+  assert.throws(() => assertTaskExecutionApprovalMatches(valid, changed, ownerUid, 'purchase'), /does not exactly match/i);
+  assert.throws(() => buildTaskExecutionApprovalScope({
+    task: t, ownerUid, action: 'purchase',
+    payload: { amountUsd: 42.5, recipient: 'vendor@example.invalid', purpose: 'short' },
+  }), /exact USD amount, recipient and purpose/i);
+  assert.throws(() => buildTaskExecutionApprovalScope({
+    task: { ...t, resourceBudget: { ...t.resourceBudget, maxUsdMinor: 1000 } },
+    ownerUid, action: 'purchase', payload,
+  }), /exceeds or lacks an explicit owner-approved task budget/i);
+  assert.throws(() => buildTaskExecutionApprovalScope({
+    task: { ...t, resourceBudget: { ...t.resourceBudget, maxUsdMinor: null } },
+    ownerUid, action: 'purchase', payload,
+  }), /exceeds or lacks an explicit owner-approved task budget/i);
+});
+
+test('bitcoin task approval binds exact asset network destination amount and fee', () => {
+  const t = task({ kind: 'financial' });
+  const ownerUid = 'firebase-owner-uid';
+  const payload = {
+    asset: 'BTC', network: 'Bitcoin Mainnet',
+    destination: 'bc1qexampledestinationthatmustnotbeusedforfunds',
+    amount: 0.01, fee: 0.0001,
+  };
+  const scope = buildTaskExecutionApprovalScope({
+    task: t, ownerUid, action: 'bitcoin_transfer', payload,
+  });
+  assert.equal(scope.asset, 'BTC');
+  assert.equal(scope.network, 'Bitcoin Mainnet');
+  assert.equal(scope.destination, payload.destination);
+  assert.equal(scope.amount, payload.amount);
+  assert.equal(scope.fee, payload.fee);
+});
