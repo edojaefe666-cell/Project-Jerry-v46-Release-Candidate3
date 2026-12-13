@@ -5480,20 +5480,6 @@ async function startServer() {
   });
 
   // Jerry Daily Discovery: Find & Learn Easier/Faster Ways to Make More Money Than Previous Day
-
-  app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
-    try {
-      const uid = req.user!.uid;
-      const email = req.user!.email ?? 'owner@jerry.workspace';
-      const result = await withSharedExecutionLease(() => recoverStaleTaskExecutions(uid, email));
-      res.json({ recoveredCount: result.recoveredCount, tasks: result.state.tasks });
-    } catch (error) {
-      console.error('Internal server error:', error);
-      res.status(500).json({ error: 'Internal server error.' });
-    }
-  });
-
-  // Jerry Daily Discovery: Find & Learn Easier/Faster Ways to Make More Money Than Previous Day
   app.post('/api/jerry/discover-daily-ways', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     const body = req.body as {
       focusHint?: unknown;
