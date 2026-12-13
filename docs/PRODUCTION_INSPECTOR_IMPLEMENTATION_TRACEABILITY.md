@@ -417,3 +417,14 @@ Created `docs/PRODUCTION_INSPECTOR_FINAL_CONSOLIDATED_CROSSWALK_VERIFICATION_30S
 Documentation-mapping disposition: **PASS AT THE DOCUMENTATION-MAPPING LEVEL**. This is not technical control validation or independent human security/PKI/DBA approval. 30N NO-GO remains in force; F01/F02/F03 remain OPEN; all 29U evidence rows remain OPEN; A-U-01 through A-U-07 remain OPEN; A-U-08 and A-U-09 remain NOT AUTHORIZED. No scripts, tests, production access, evidence acquisition or implementation were performed or authorized.
 
 Stage 30S is additive; 29T/29R/29U, 30N, 30O, 30P and 30Q remain preserved.
+
+
+## Stage 2AZ.3.30T — Documentation-to-evidence readiness handoff
+
+Created `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_TO_EVIDENCE_READINESS_HANDOFF_30T.md`. This documentation-only handoff organizes the canonical 29U evidence IDs U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01–02 into a minimum-content inventory with required source authorities and prerequisite dependencies. It separately maps approval IDs A-U-01–A-U-09 to their decision categories without appointing individuals or changing their states.
+
+The handoff records the ordered dependency sequence: owner scope/risk; candidate identity; exact F02 runtime/build/TLS identity; F01 revocation policy and exact-runtime enforcement; F03 versioned SQL/query/role/visibility contract; protected evidence repository and custody; activity-specific runbook; separate disposable-test authorization; independent evidence review/acceptance; finding-specific closure; and, only through separate later decisions, implementation proposal and production inspection authorization. It also records blockers, stop rules and a documentary reconsideration checklist.
+
+This handoff is additive and does not amend 29T, 29R, 29U, 30N, 30O, 30P, 30Q, 30R or 30S. No evidence was acquired, created, submitted or accepted; no individual or candidate was appointed/selected; no scripts or tests were run; no credentials or production data were accessed; no execution authority was granted. The canonical state remains: 30N NO-GO; F01/F02/F03 OPEN; all 29U evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED.
+
+Disposition: **30T DOCUMENTATION-TO-EVIDENCE READINESS HANDOFF RECORDED; CANONICAL IDS/STATES PRESERVED; NO-GO UNCHANGED; NO EVIDENCE ACQUISITION, TESTING, IMPLEMENTATION OR PRODUCTION ACTIVITY AUTHORIZED.**
