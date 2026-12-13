@@ -15,7 +15,7 @@ The Stage 32B template remains controlling for the package's required fields. Ev
 ## 2. Reconciliation of conversation inputs
 
 The user has confirmed the following in conversation:
-- P0-01: no unambiguous answer to the direct owner/delegation question was received; the generic instruction to continue was not treated as an owner declaration. Status: NOT CONFIRMED / NOT ESTABLISHED pending explicit clarification and independent verification.
+- P0-01: the user explicitly answered “Yes” to the direct question asking whether they are the accountable natural-person owner of Project Jerry v46 and whether no P0 decision-making authority is delegated to another person at this stage. Record this strictly as a conversation-level owner declaration. Status: DECLARED BY USER — NOT INDEPENDENTLY VERIFIED / NOT ESTABLISHED for formal governance closure. Identity, appointment/authority, issuer authority and any required independent verification remain outstanding.
 - P0-02 through P0-12: confirmed proposed wording/frameworks presented in the conversation.
 
 These confirmations are recorded only as conversation inputs. They are not formal owner-authored decisions, verified authority evidence, signatures, trusted timestamps, risk acceptances or activity authorizations.
@@ -24,7 +24,7 @@ These confirmations are recorded only as conversation inputs. They are not forma
 
 | Field | Discussion input | Formal status / evidence still required |
 |---|---|---|
-| P0-01 — Decision-maker and authority | No unambiguous owner/delegation answer received. | NOT CONFIRMED / NOT ESTABLISHED pending explicit clarification, identity, appointment/role authority, issuer authority and independent verification. |
+| P0-01 — Decision-maker and authority | User explicitly declared “Yes” to being the accountable natural-person owner and that no P0 decision-making authority is delegated at this stage. | DECLARED BY USER — NOT INDEPENDENTLY VERIFIED / NOT ESTABLISHED for formal closure. Identity, appointment/role authority, issuer authority and independent verification remain required. |
 | P0-02 — Business purpose | Proposed purpose: Project Jerry v46 supports authorized planning, research, software engineering, project management, information analysis and controlled task execution; Inspector purpose is separately governed assurance over specifically approved migration-ledger/database-schema evidence without modifying inspected environments. | Conversation confirmation only. Owner-authored purpose/rationale and mandate/source evidence required. |
 | P0-03 — Environment class | Proposed Inspector scope limited to non-production environments; production excluded absent separate valid authorization. | Conversation confirmation only. Exact environment classes and authoritative environment-owner/inventory evidence required. |
 | P0-04 — System boundary | Proposed boundary limited to specifically identified, owner-approved migration-ledger and database-schema evidence in authorized non-production environments; unidentified systems/dependencies excluded. | Conversation confirmation only. Controlled system inventory, data-domain, interface, dependency and trust-boundary evidence required. |
