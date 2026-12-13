@@ -903,3 +903,15 @@ Stage 32F adds `docs/PRODUCTION_INSPECTOR_P0_GOVERNANCE_WORKFLOW_GATE_TRANSITION
 - Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
 - No external contact, role appointment/delegation/identity verification, evidence acquisition, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, role/grant changes, merge or deployment occurred or was authorized.
 - Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32F is documentation-only and creates no authority.
+
+
+## Stage 2AZ.3.32G — P0 state-transition evidence and audit-event schema
+
+Stage 32G adds `docs/PRODUCTION_INSPECTOR_P0_STATE_TRANSITION_EVIDENCE_AND_AUDIT_EVENT_SCHEMA_32G.md`.
+
+- Scope: versioned event envelope; actor identity and authority binding; package/revision/digest binding; transition and guard result objects; typed evidence references; decision records; event-chain integrity; rejection/blocked-attempt records; idempotency and replay/duplicate consistency; validation invariants; privacy, classification and retention; non-operational field-shape illustration and adoption checklist.
+- Outcome: schema requirements documented only. No real event was created, signed, hashed, stored, validated, processed or transmitted. No schema/service/database/table/endpoint or cryptographic control was deployed or implemented.
+- The event schema cannot establish truth or authority, close B-01, satisfy P0, change 30N, or authorize evidence acquisition, testing, implementation or production inspection.
+- Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
+- No owner/custodian/reviewer contact or appointment, evidence acquisition, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, role/grant changes, merge or deployment occurred or was authorized.
+- Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32G is documentation-only and creates no authority.
