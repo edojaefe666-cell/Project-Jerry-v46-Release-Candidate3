@@ -225,3 +225,15 @@ The 29V audit findings have been reconciled in the consolidated evidence dossier
 - **29V-A04 — CLOSED (documentation normalization only):** approval records require verified natural-person identity/authority, exact scope and payload digest, trusted timestamp, decision/rationale, protected signed-artifact reference, conditions/expiry, delegation records where applicable, and explicit distinct-person checks.
 
 These closures do not represent executed tests, accepted evidence, independent human approval, or closure of 29S-F01/F02/F03. The existing test-only inspector guard and all production/implementation authorization boundaries remain unchanged.
+
+
+## Stage 2AZ.3.29X — Final evidence-dossier acceptance review
+
+The final read-only acceptance review is recorded in `docs/PRODUCTION_INSPECTOR_FINAL_EVIDENCE_DOSSIER_ACCEPTANCE_REVIEW_29X.md`.
+
+Disposition: **CONDITIONAL ACCEPT — DOSSIER STRUCTURE AND CORE TRACEABILITY ACCEPTABLE; TWO EVIDENCE-MAPPING GAPS REMAIN OPEN**.
+
+- **29X-A01:** F01 must explicitly record a signed, versioned choice of CRL-only or a specifically supported alternative/additional revocation mechanism. No mechanism is selected by the review; OCSP support must not be assumed.
+- **29X-A02:** F03 U-F03-03/U-F03-04 must enumerate and map CONNECT, schema USAGE/CREATE, table SELECT/write, sequence privileges, routine EXECUTE, role membership/admin options, ownership, PUBLIC grants and elevated role attributes to exact query/object/role/version tests.
+
+The dossier is acceptable as a structured evidence-intake framework but not yet a fully complete closure checklist. F01/F02/F03 remain OPEN; no evidence is accepted; no implementation or production access is authorized.
