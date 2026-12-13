@@ -170,3 +170,46 @@ The missing-native-source blocker is **CLOSED**: the native source and its CI/te
 ### Stage 2AZ.6 disposition
 
 **SOURCE DISCOVERY COMPLETE. EXISTING ANDROID CREDENTIAL MANAGER BRIDGE CONFIRMED. NEXT STAGE: STAGE 2AZ.7 — IMPLEMENT SERVER-ENFORCED FIVE-MINUTE RECENT AUTHENTICATION AND PROVIDER-COMPATIBLE BROWSER/ANDROID REAUTHENTICATION AS ONE COHERENT SECURITY CHANGE.**
+
+
+## Stage 2AZ.7 — Five-minute recent-authentication implementation and verification record
+
+**Implementation checkpoint: 2026-12-13.** This section records the implementation and the actual CI state; it does not claim final stage acceptance.
+
+### Implemented changes
+
+- Added `src/middleware/recentAuth.ts` with a 300-second maximum age for the server-verified Firebase `auth_time` claim. Missing, malformed, unsafe, future-dated and stale timestamps fail closed with `401 RECENT_AUTH_REQUIRED`.
+- Added `src/middleware/recentAuth.test.ts` for the exact boundary, stale/missing/malformed/future values, invalid windows and middleware behavior.
+- Added `requireRecentAuth` to the shared approval-decision middleware contract and ordered it after verified authentication and before execution admission / mutation. Updated route tests and the nonce-store integration fixture to supply a recent verified test claim.
+- Added `src/lib/approvalReauthentication.ts` to reauthenticate the existing Firebase user with a supported Google or email/password provider. It checks UID stability and does not call Firebase sign-in to switch accounts.
+- Updated `src/components/SecurityApprovals.tsx` so approval and rejection first require successful reauthentication, then submit the existing approval decision request.
+- Extended `android-native/app/src/main/java/com/projectjerry/android/ui/MainActivity.kt` with a separate Google reauthentication command and separate result/error events using the existing Credential Manager bridge. The ordinary Google sign-in command remains separate.
+- Updated the focused test command to include the recent-authentication tests.
+
+### Android build diagnosis and repairs
+
+The first Android workflow run for commit `a05b3c4978aaaec1576129eef26fdafa3372e422` failed during Kotlin compilation. The diagnostics identified:
+1. `DeviceSigningKeyStore.kt` serialized JWK fields from the `ECPublicKey` instead of the already constructed `PublicJwk`.
+2. `MainActivity.kt` used two emergency-stop response validators without importing them.
+
+Repairs were committed:
+- `c0622b5e8a3cde9afe5fca89951959a029e80b75`: serialize `publicJwk.kty/crv/x/y`.
+- `2bf86445ad2c5ebe739baa1b801310f61ddb49c1`: import `matchesEmergencyStopRequestId` and `confirmsEmergencyStopResumeReadback`.
+
+### Verification evidence and current status
+
+- Commit `a05b3c4978aaaec1576129eef26fdafa3372e422`: Jerry CI and PostgreSQL bootstrap passed; Android verification failed on the Kotlin errors recorded above.
+- Latest implementation commit at this checkpoint: `2bf86445ad2c5ebe739baa1b801310f61ddb49c1`.
+- Workflow run `49175403963` (PostgreSQL bootstrap) completed successfully for the latest commit, including PostgreSQL 16 and 17.
+- Workflow run `49175403913` (Jerry CI) was still in progress at the time of this record. Its TypeScript lint, WP-01 approval verification, wallet outbox owner-isolation, stale-task recovery owner-isolation and double-entry journal checks had passed; tenant-isolation and production backend container steps were progressing.
+- Workflow run `49175403924` (Android Native Verification) was still in progress at the time of this record. The web build, connected-release configuration guard, Java/Android SDK setup and Gradle setup had passed; the diagnostic debug APK / unit test / lint step had not yet reported a final result.
+- No Android 10 emulator smoke test, signed release build or APK artifact is claimed as complete at this checkpoint.
+- No CI result is inferred from a running job. Final acceptance remains pending the terminal workflow results and any required repair/retest.
+
+### Scope and safeguards
+
+This is the separately authorized Phase 2.13 application security integration workstream. No Production Read-Only Inspector-restricted activity was performed. The Inspector's Stage33AF documentary/read-only boundary and 30N NO-GO disposition remain unchanged. No production access, credentials, deployment, merge or release signing was performed. No approval decision was sent by this implementation work.
+
+### Stage 2AZ.7 disposition
+
+**IMPLEMENTED; VERIFICATION IN PROGRESS; NOT YET ACCEPTED.** Continue by obtaining terminal CI and Android workflow results, repairing any new failures, rerunning the affected checks, and verifying the Android 10 emulator smoke test before marking this stage complete.
