@@ -422,7 +422,9 @@ async function startServer() {
     if (taskRecoverySweepInFlight) return;
     taskRecoverySweepInFlight = true;
     try {
-      await withSharedExecutionLease(() => recoverAllStaleTaskExecutions(10 * 60 * 1000, 20));
+      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+      if (!ownerUid) throw new Error('JERRY_OWNER_UID is required for the task recovery worker.');
+      await withSharedExecutionLease(() => recoverAllStaleTaskExecutions(ownerUid, 10 * 60 * 1000, 20));
     } catch (error) {
       console.error('Durable task recovery sweep deferred; owner records remain unchanged:', error);
     } finally {
@@ -3772,6 +3774,8 @@ async function startServer() {
   if (process.env.JERRY_DISABLE_JOURNAL_OUTBOX_WORKER !== '1') {
     let outboxDrainInFlight = false;
     const drainOutboxWithStop = async () => {
+      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+      if (!ownerUid) throw new Error('JERRY_OWNER_UID is required for the wallet journal outbox worker.');
       // Prevent overlapping timer ticks from creating redundant drain loops.
       // PostgreSQL SKIP LOCKED remains the cross-process concurrency control.
       if (outboxDrainInFlight) return;
@@ -3792,7 +3796,7 @@ async function startServer() {
       }
       outboxDrainInFlight = true;
       try {
-        await drainWalletJournalOutbox(undefined, 50, execution.signal);
+        await drainWalletJournalOutbox(ownerUid, 50, execution.signal);
       } finally {
         outboxDrainInFlight = false;
         execution.release();
