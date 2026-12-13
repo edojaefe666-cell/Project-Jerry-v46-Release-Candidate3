@@ -281,9 +281,9 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'DELETE') AS can_delete_audit,
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'TRUNCATE') AS can_truncate_audit,
         has_table_privilege('jerry_runtime', 'public.jerry_emergency_stop_requests', 'INSERT') AS can_insert_receipt,
-        has_function_privilege('jerry_runtime', 'public.public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
+        has_function_privilege('jerry_runtime', 'public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
         has_function_privilege('jerry_runtime', 'public.jerry_update_execution_control(boolean,text,text,boolean,boolean,bigint)', 'EXECUTE') AS can_transition_control,
-        has_function_privilege('jerry_runtime', 'public.public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease
+        has_function_privilege('jerry_runtime', 'public.jerry_acquire_execution_lease()', 'EXECUTE') AS can_acquire_lease
     `);
     assert.deepEqual(runtimePrivileges.rows[0], {
       can_read_control: true,
