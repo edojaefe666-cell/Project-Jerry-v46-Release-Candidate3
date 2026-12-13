@@ -430,21 +430,24 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
   assert.equal(otherOwnerRow.rows[0].status, 'pending',
     'a worker for one owner must not claim another owner\'s event');
 
-  // Emergency stop after claim but before execution must preserve the row
-  // and return it to pending rather than losing or falsely processing it.
+  // An already-aborted signal must fail closed before claiming work.
+  // The pending row remains untouched; the worker must not report a successful
+  // empty drain or manufacture a retry for work it never claimed.
   const pausedTx = makeTransaction(`paused-${suffix}`, 'd');
   await insertOutbox(pausedTx, 'pending');
   const stopController = new AbortController();
   stopController.abort(new Error('Owner emergency stop'));
-  const pausedResult = await drainWalletJournalOutbox(uid, 10, stopController.signal);
-  assert.equal(pausedResult.processed, 0);
+  await assert.rejects(
+    () => drainWalletJournalOutbox(uid, 10, stopController.signal),
+    /emergency stop interrupted the outbox before claiming work/i,
+  );
   const pausedRow = await pool.query(
     'SELECT status, last_error FROM wallet_journal_outbox WHERE user_id = $1 AND event_key = $2',
     [user.id, getWalletJournalEventKey(pausedTx)],
   );
   assert.equal(pausedRow.rowCount, 1);
   assert.equal(pausedRow.rows[0].status, 'pending');
-  assert.match(pausedRow.rows[0].last_error, /emergency stop/i);
+  assert.equal(pausedRow.rows[0].last_error, null);
   } finally {
     try {
       if (otherFixtureUserId !== undefined) {
