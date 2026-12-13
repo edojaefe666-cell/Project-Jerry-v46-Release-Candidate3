@@ -80,6 +80,14 @@ test('journal event identity changes across block generations and reorg cycles',
 });
 
 
+test('outbox drain rejects a missing owner UID before opening a database connection', async () => {
+  const { drainWalletJournalOutbox } = await import('./walletJournalOutbox.ts');
+  await assert.rejects(
+    () => drainWalletJournalOutbox(''),
+    /verified owner UID is required/i,
+  );
+});
+
 test('PostgreSQL outbox workers claim each event once and recover stale processing rows', {
   skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
     ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
@@ -98,7 +106,9 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
   const pool = createPool();
   const suffix = randomUUID();
   const uid = `outbox-test-${suffix}`;
+  const otherUid = `outbox-other-owner-${suffix}`;
   let fixtureUserId: number | undefined;
+  let otherFixtureUserId: number | undefined;
   let priorControl: { stopped: boolean; reason: string | null; updated_by: string | null } | undefined;
 
   try {
@@ -113,6 +123,8 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
     await pool.query("UPDATE jerry_execution_control SET stopped=false, epoch=epoch+1, reason='outbox integration fixture enabled', updated_by='test-fixture', updated_at=now() WHERE id=1");
   const user = await getOrCreateUser(uid, `outbox-${suffix}@example.invalid`);
   fixtureUserId = user.id;
+  const otherUser = await getOrCreateUser(otherUid, `outbox-other-${suffix}@example.invalid`);
+  otherFixtureUserId = otherUser.id;
   const makeTransaction = (id: string, block: string): WalletTransaction => ({
     id,
     timestamp: new Date().toISOString(),
@@ -384,6 +396,25 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
     [user.id, fencedEventKey, newClaimToken],
   );
 
+  // An owner-scoped drain may process this owner's pending work but must
+  // leave another owner's eligible event untouched.
+  const otherOwnerEventKey = `owner-isolation:${suffix}`;
+  const otherOwnerTransaction = makeTransaction(`other-owner-${suffix}`, 'f');
+  await pool.query(
+    `INSERT INTO wallet_journal_outbox
+      (user_id, event_key, tx_ref, payload_json, status, available_at)
+     VALUES ($1, $2, $3, $4::jsonb, 'pending', now())`,
+    [otherUser.id, otherOwnerEventKey, otherOwnerTransaction.id, JSON.stringify(otherOwnerTransaction)],
+  );
+  await drainWalletJournalOutbox(uid, 50);
+  const otherOwnerRow = await pool.query(
+    'SELECT status FROM wallet_journal_outbox WHERE user_id = $1 AND event_key = $2',
+    [otherUser.id, otherOwnerEventKey],
+  );
+  assert.equal(otherOwnerRow.rowCount, 1);
+  assert.equal(otherOwnerRow.rows[0].status, 'pending',
+    'a worker for one owner must not claim another owner\'s event');
+
   // Emergency stop after claim but before execution must preserve the row
   // and return it to pending rather than losing or falsely processing it.
   const pausedTx = makeTransaction(`paused-${suffix}`, 'd');
@@ -401,6 +432,10 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
   assert.match(pausedRow.rows[0].last_error, /emergency stop/i);
   } finally {
     try {
+      if (otherFixtureUserId !== undefined) {
+        await pool.query('DELETE FROM wallet_journal_outbox WHERE user_id = $1', [otherFixtureUserId]);
+        await pool.query('DELETE FROM users WHERE id = $1 AND uid = $2', [otherFixtureUserId, otherUid]);
+      }
       if (fixtureUserId !== undefined) {
         // Delete only this test's rows. The user fixture is unique per run;
         // remove dependent journal/outbox/ledger rows before the owner row.
