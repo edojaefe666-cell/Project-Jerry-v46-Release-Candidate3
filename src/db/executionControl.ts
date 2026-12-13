@@ -36,39 +36,67 @@ export async function readSharedExecutionControl(queryable: Queryable = pool): P
   return mapControl(result.rows[0] as Record<string, unknown> | undefined);
 }
 
-export async function updateSharedExecutionControl(input: {
+export async function transitionSharedExecutionControl(client: Pick<PoolClient, 'query'>, input: {
   stopped: boolean;
   actorUid: string;
   reason: string;
-}, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<SharedExecutionControl> {
+  advanceEpochWhenUnchanged?: boolean;
+  requireStoppedForResume?: boolean;
+  expectedEpoch?: number;
+  beforeResumeCommit?: () => void;
+}): Promise<SharedExecutionControl> {
   const actorUid = input.actorUid.trim();
   const reason = input.reason.trim();
   if (!actorUid || reason.length < 5 || reason.length > 1000) {
     throw new Error('A valid owner UID and reason are required for shared execution control.');
   }
+
+  // Both ordinary owner transitions and idempotent emergency requests use
+  // this single lock-and-update path. The caller owns the surrounding
+  // transaction so request receipts and the trigger-written audit stay atomic.
+  const locked = await client.query(
+    'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE',
+  );
+  const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
+
+  if (input.requireStoppedForResume) {
+    if (input.stopped || !current.stopped) {
+      throw new Error('RESUME rejected because shared execution is already running; a fresh STOP is required.');
+    }
+    if (!Number.isSafeInteger(input.expectedEpoch) || current.epoch !== input.expectedEpoch) {
+      throw new Error('RESUME rejected because its confirmed STOP epoch is stale; reconfirm the latest STOP.');
+    }
+    input.beforeResumeCommit?.();
+  }
+
+  const unchanged = current.stopped === input.stopped
+    && current.reason === reason
+    && current.updatedBy === actorUid;
+  if (unchanged && !input.advanceEpochWhenUnchanged) return current;
+
+  const updated = await client.query(
+    `UPDATE jerry_execution_control
+     SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now()
+     WHERE id=1
+     RETURNING stopped, epoch, reason, updated_by, updated_at`,
+    [input.stopped, reason, actorUid],
+  );
+  return mapControl(updated.rows[0] as Record<string, unknown> | undefined);
+}
+
+export async function updateSharedExecutionControl(input: {
+  stopped: boolean;
+  actorUid: string;
+  reason: string;
+}, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<SharedExecutionControl> {
   const client = await connect();
   try {
     await client.query('BEGIN');
-    const locked = await client.query(
-      'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE',
-    );
-    const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
-    if (current.stopped !== input.stopped || current.reason !== reason || current.updatedBy !== actorUid) {
-      const updated = await client.query(
-        `UPDATE jerry_execution_control
-         SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now()
-         WHERE id=1
-         RETURNING stopped, epoch, reason, updated_by, updated_at`,
-        [input.stopped, reason, actorUid],
-      );
-      const next = mapControl(updated.rows[0] as Record<string, unknown> | undefined);
-      // The PostgreSQL AFTER UPDATE trigger writes the immutable audit row
-      // in this same transaction. Do not insert a duplicate application row.
-      await client.query('COMMIT');
-      return next;
-    }
+    const next = await transitionSharedExecutionControl(client, input);
+    // The PostgreSQL AFTER UPDATE trigger writes the immutable audit row
+    // in this same transaction. Do not insert a duplicate application row.
     await client.query('COMMIT');
-    return current;
+    return next;
   } catch (error) {
     try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
     throw error;
