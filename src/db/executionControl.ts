@@ -56,7 +56,7 @@ export async function transitionSharedExecutionControl(client: Pick<PoolClient, 
   // transaction so request receipts and the trigger-written audit stay atomic.
   // The SECURITY DEFINER lock function owns the narrow UPDATE privilege needed
   // by FOR UPDATE. Its row lock remains held until this transaction completes.
-  const locked = await client.query('SELECT * FROM jerry_lock_execution_control()');
+  const locked = await client.query('SELECT * FROM public.jerry_lock_execution_control()');
   const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
 
   if (input.requireStoppedForResume) {
@@ -75,7 +75,7 @@ export async function transitionSharedExecutionControl(client: Pick<PoolClient, 
   if (unchanged && !input.advanceEpochWhenUnchanged) return current;
 
   const updated = await client.query(
-    'SELECT * FROM jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
+    'SELECT * FROM public.jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
     [
       input.stopped,
       actorUid,
@@ -135,7 +135,7 @@ export async function acquireSharedExecutionLease(
     await client.query('BEGIN');
     // The controlled function acquires FOR SHARE as its restricted owner.
     // PostgreSQL retains that lock until this transaction commits or rolls back.
-    const result = await client.query('SELECT * FROM jerry_acquire_execution_lease()');
+    const result = await client.query('SELECT * FROM public.jerry_acquire_execution_lease()');
     const control = mapControl(result.rows[0] as Record<string, unknown> | undefined);
     if (control.stopped) {
       throw new Error('Jerry shared emergency stop is engaged.');
