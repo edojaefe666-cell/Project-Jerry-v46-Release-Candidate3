@@ -1,0 +1,569 @@
+# Production Read-Only Inspector — Design-to-Implementation Traceability
+
+Status: planning blueprint only — no implementation or production authorization.
+
+Branch: `work/wp-01-owner-isolation-stage-2ae`  
+Prepared under: Stage 2AZ.3.29I  
+Normative design: `docs/PRODUCTION_READ_ONLY_INSPECTOR_DESIGN.md`  
+Supporting records:
+- `docs/PRODUCTION_READ_ONLY_INSPECTOR_THREAT_MODEL_REVIEW.md`
+- `docs/PRODUCTION_MIGRATION_EVIDENCE_READINESS.md`
+- `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_ACCEPTANCE_REVIEW.md`
+
+## 1. Purpose and boundary
+
+This matrix maps each mandatory production-inspector design control to a future implementation responsibility, minimum positive/negative tests, required independent evidence, and acceptance/failure criteria. It is a planning artifact only.
+
+It does not authorize implementation, production connection, credential provisioning, production queries, database changes, migration, repair, merge, or deployment. Every future implementation stage and every production inspection require separate explicit owner authorization. The existing `scripts/inspect-sql-migration-ledger.ts` must remain restricted to `NODE_ENV=test` and disposable database names; it must not be weakened, bypassed, or repurposed.
+
+No production code is prescribed by this matrix. Component names below are logical responsibilities, not approved source files or a final module layout. Exact implementation boundaries and query templates require a separately approved technical design.
+
+## 2. Traceability status vocabulary
+
+- **Planned:** requirement mapped; no implementation evidence exists.
+- **Verified in disposable tests:** only after future tests run and evidence is independently reviewed against disposable databases.
+- **Accepted for production proposal:** only after implementation, independent security review, DBA review, and owner acceptance; this still does not authorize a production run.
+- **Production inspection authorized:** requires a separate written authorization for the exact target and window. This state is not granted by this document.
+
+All controls in this matrix are currently **Planned**.
+
+## 3. Design-to-implementation traceability matrix
+
+| ID | Design requirement | Future implementation responsibility | Required positive tests | Required negative / adversarial tests | Independent review evidence | Acceptance criteria and failure behavior |
+|---|---|---|---|---|---|---|
+| T-01 | Separate production entry point; preserve disposable-test CLI guard (design §§1,3) | Isolated production-specific entry point and dependency graph; no production mode added to test CLI | Build/package test proves entry points are distinct; test CLI still rejects non-test environment and non-disposable DB names | Attempt production-like configuration through test CLI; import graph attempts migration runner/bootstrap/application startup | Code review of entry points, import graph, package scripts and guard diff | No reachable path from production inspector to migration runner, repair path or startup side effects. Any boundary ambiguity blocks acceptance. |
+| T-02 | Explicit authorization and exact target attestation (design §4) | Authorization parser/validator and target-attestation verifier | Valid, complete, in-window authorization and matching target accepted | Missing, expired, ambiguous, altered or scope-mismatched authorization; target alias/DNS/endpoint mismatch | Owner authorization template review; DBA inventory/attestation review; independent test evidence | Exact environment/database/host/schema/commit/window/operator scope must match. Otherwise abort as INDETERMINATE before evidence queries. |
+| T-03 | Backup/PITR/restore-readiness default gate and controlled exception (design §4.1) | Preflight gate evaluator; evidence freshness and approval validation | Current backup, PITR, retention, restore owner and restore-test evidence satisfy approved thresholds | Missing/stale evidence; one approver absent; exception lacks rationale, risk, compensating safeguards, scope or validity; expired exception | Owner and DBA review of preflight record and any exception; independent evidence checklist | All prerequisites mandatory by default. Exception only with explicit written approval by both owner and DBA before connection/credential provisioning. Otherwise no connection. |
+| T-04 | Dedicated least-privilege identity and effective privilege verification (design §§5,14.2) | Session identity, role membership, elevated attributes, ownership and effective privilege evaluator | Approved DBA privilege matrix exactly matches observed effective privileges | Superuser/role admin/write/ownership capability; inherited elevated role; unexpected grants; inability to resolve effective privileges; privilege change during run | DBA-signed query-to-privilege matrix; independent role/privilege review | Only approved read scope and expected effective privileges permitted. Unexpected capability or unverifiable state aborts as INDETERMINATE. |
+| T-05 | Full TLS peer identity and mandatory revocation verification (design §§5,14.3) | Connection configuration enforcing approved trust roots, chain validation, hostname verification, expected SNI and current revocation status | Valid chain, exact hostname and current non-revoked status accepted; peer identity and revocation-source freshness recorded | Expired, revoked, stale/unavailable/unverifiable revocation status, untrusted/not-yet-valid cert, hostname mismatch, missing trust root, disabled verification, encryption-only mode, insecure fallback | Security review of exact driver/client and PKI configuration; controlled certificate and stale/missing-CRL tests | Equivalent to verify-full identity semantics plus mandatory fail-closed revocation checking. PostgreSQL libpq CRL support and exact build behavior must be validated; no assumed OCSP support. Any failure aborts before metadata query; no soft-fail.
+| T-06 | Static SQL allowlist and side-effect exclusion (design §§6,14.1) | Versioned query registry of fixed templates, stable IDs/hashes, parameter allowlist and dependency review | Every approved template runs against disposable PostgreSQL with bounded, expected results | Caller SQL, dynamic identifiers/fragments, multi-statement input, unsafe functions, SECURITY DEFINER, extension functions, unreviewed views/helpers, volatile/side-effect expressions | Independent review of exact SQL text, dependency graph, hashes and privilege needs | Only reviewed fixed SELECT templates execute. Unreviewed dependency or query-plan deviation blocks execution; no arbitrary SQL interface. |
+| T-07 | Read-only transaction enforcement (design §6) | Transaction lifecycle manager verifies read-only state before/during/after queries and reliably closes client | Read-only transaction state verified; clean commit/rollback and connection release | Read-write transaction, inability to inspect transaction mode, attempted DDL/DML, transaction-state change, timeout, cleanup failure | Integration test evidence; source review of transaction state checks and cleanup | Read-only state is verified at each required checkpoint. Failure aborts; no attempt to elevate or change session identity. |
+| T-08 | Bounded resources and deterministic cleanup (design §§5,14.4) | Connection pool limit, statement/lock/idle/transaction timeouts, result-size bounds, cleanup path | Queries complete within configured limits and connection is released | Timeout, lock wait, oversized result, pool expansion, retry loop, leaked connection | DBA review of operational bounds; disposable load/timeout tests | Single bounded connection preferred; no automatic retry that changes target/scope. Limit breach stops run with ERROR or INDETERMINATE as appropriate. |
+| T-09 | Primary-only source-role policy; standby excluded pending separate profile (design §14.4) | Source-role detector proves primary/not-in-recovery at pre/during/post checkpoints; separate exact-primary authorization check | Exact approved primary identity and primary state remain stable throughout the run | Standby/hot-standby target, recovery state, failover/switchover, endpoint change or ambiguous source role | DBA topology/source-role attestation and disposable test records | Initial SERIALIZABLE profile is primary-only. Reject standby before collection; no isolation downgrade or target fallback. A standby profile requires separate design and owner/DBA approval.
+| T-10 | Immutable repository evidence pinning (design §§4,7,14.5) | Repository snapshot resolver pinned to commit SHA; manifest validator and migration file hash collector | Exact commit, manifest and full migration inventory validated reproducibly | Moving branch ref, missing file, manifest mismatch, dirty/unpinned snapshot, hash mismatch | Independent reproduction of manifest validation and file hashes | All repository evidence tied to immutable SHA. Any incomplete or mismatched inventory prevents PASS. |
+| T-11 | Primary-only SERIALIZABLE snapshot consistency and completeness (design §§7,14.5) | Snapshot coordinator enforces one bounded SERIALIZABLE READ ONLY DEFERRABLE transaction on verified primary; deterministic ordering/pagination and completeness accounting | Complete result pages from one verified snapshot; exact PostgreSQL-version/query profile validated | Standby/recovery target, weaker-isolation fallback, missing/duplicate pages, truncation, snapshot mixing, concurrent DDL/role/grant change, inconsistent counts | Disposable version-matrix tests and DBA review of each catalog/ledger query and operational change-monitoring evidence | No standby use or silent downgrade. Incomplete/unverifiable snapshot or unobservable required concurrent change is INDETERMINATE; never PASS.
+| T-12 | Concurrent endpoint, privilege, migration and deployment detection (design §§4,14.2,14.7) | Pre/post attestation checks and operational change-state gate | Stable endpoint, privileges and migration/deployment state through collection | Endpoint/failover change, grant/role change, migration/deployment begins, post-check mismatch | DBA window attestation, operational evidence, independent review of pre/post checks | Stop immediately; preserve partial evidence with aborted status. Never resume automatically against changed target/state. |
+| T-13 | Narrow evidence scope and minimization (design §7) | Allowlisted ledger/catalog collectors with explicit schema/object scope | Approved ledger/catalog metadata collected with expected fields only | Attempt to collect application rows, personal data, unrelated schemas, secrets or unapproved catalog metadata | Security/privacy review of query outputs and schema scope | Collect only authorized metadata. Scope expansion or sensitive/unrelated content blocks acceptance and requires review. |
+| T-14 | Raw evidence confidentiality and sanitized summary separation (design §§10,14.6) | Evidence packaging separates raw restricted artifacts from minimal summary | Raw artifacts stored encrypted in approved store; summary omits restricted details | Public repo/CI/chat/issue export; unrestricted logs; unauthorized access; missing encryption or key policy | Owner-approved storage/access/retention design; audit evidence; security review | No production evidence collection without approved encrypted store, access controls, retention/deletion and key management. |
+| T-15 | Evidence integrity and auditability (design §§10,14.6) | Hash each artifact and top-level manifest; bind authorization, target, commit, query/tool versions and time; tamper-evident audit | Recomputed hashes match; audit record complete and independently reviewable | Altered artifact, missing manifest member, audit gap, secret in logs, manifest binding mismatch | Independent evidence-hash reproduction and audit-storage review | Integrity chain complete and no secrets/application data in logs. Any unverifiable integrity means INDETERMINATE and no acceptance. |
+| T-16 | Five-state status semantics and precedence (design §8; checklist controlled copy) | Single status evaluator using design §8 semantics and explicit completeness/safety precedence | Fixtures for PASS/WARN/FAIL/ERROR/INDETERMINATE, including non-fatal legacy provenance | Truncated evidence mapped to WARN/PASS; unsafe state mapped to FAIL only; discrepancy triggers auto-repair | Independent review of status truth table and test fixtures | PASS only for complete, verified, scoped comparison. Incomplete/unverifiable controls cannot be WARN/PASS. No status triggers mutation. |
+| T-17 | No historical-execution or schema-equivalence overclaim (design §§2,7,8,14.8) | Report generator emits scope and limitations adjacent to status | Report clearly labels inventory reconciliation and legacy_unverified provenance | Filename/hash/timestamp/CI result presented as proof of execution; PASS represented as release readiness | Independent report-content review | Reports explicitly disclaim historical SQL execution proof, schema correctness and release readiness unless independently established by separate evidence. |
+| T-18 | Stop conditions and fail-closed behavior (design §9) | Central abort coordinator; preserve partial evidence safely; classify reason | Each documented stop condition produces a bounded, auditable abort | Requests to bypass, retry to alternate target, repair, widen privileges, or continue after change | Security review of stop-condition coverage; adversarial test matrix | Stop is immediate and non-mutating. No automatic fix, fallback, alternate target, or resume without fresh review/authorization. |
+| T-19 | Evidence report schema and reviewer sign-off (design §10) | Versioned JSON and human summary schema with scope, IDs, hashes, counts, limitations and unset sign-off fields | Valid complete report serializes and validates against schema | Missing scope, target attestation, versions, hashes, omissions, limitations or false sign-off | Independent schema and sample-report review | Machine and human reports agree; reviewer sign-off remains unset until actual review. |
+| T-20 | Independent verification before production proposal (design §§11,12) | Test suite, CI workflow, code-review checklist and release evidence bundle | Unit/integration/negative tests pass on disposable PostgreSQL versions; independent reproduction succeeds | Any test requires production credentials or targets production; test-only boundary weakened; review evidence absent | Independent code/security review, DBA query/privilege review, CI records and owner acceptance | Disposable CI success is necessary but not sufficient. No production use proposal until all required reviews and evidence are accepted. |
+| T-21 | Separate production authorization and permanent no-mutation boundary (design §§1,2,9,11,12) | Authorization gate independent of build/test status; read-only-only command surface | Valid separate owner authorization for exact target/window is recognized | Attempt to infer authorization from documentation approval, CI success, implementation merge, or operator request; any mutation command | Owner authorization record and independent operational review | No documentation or implementation acceptance grants production access. Migration, repair, grant change, merge and deployment remain separately authorized activities. |
+
+## 4. Minimum test coverage groups
+
+The following groups are mandatory before an implementation can be proposed for production consideration. They must run only against controlled disposable infrastructure.
+
+### TG-1 — Entry-point and boundary isolation
+- Existing test CLI rejects production-like environment/database configuration.
+- Production-specific entry point is separate and cannot invoke migration, repair, bootstrap, or application startup code.
+- No package script or import path silently routes production configuration into the test inspector.
+
+### TG-2 — Authorization and preflight
+- Exact target, schema, repository SHA, operator, reviewer, window and evidence scope are validated.
+- Backup, PITR, retention, restore ownership and restore-test evidence are mandatory by default.
+- Exceptions require both owner and DBA written approval with all required fields and a valid time window.
+- Missing, stale, ambiguous or expired evidence fails closed before connection.
+
+### TG-3 — Identity, TLS and privileges
+- Target attestation mismatch aborts.
+- Untrusted/expired/wrong-hostname certificates abort.
+- Inherited elevated role, ownership, write privileges or unknown effective privilege state abort.
+- Concurrent privilege changes are detected by post-checks.
+
+### TG-4 — Query and transaction safety
+- Only fixed, reviewed query templates can be selected.
+- Unsafe function/view/routine dependencies are rejected by review and tests.
+- Read-only state is checked before, during and after collection.
+- Timeouts, lock limits, result limits and deterministic cleanup are exercised.
+- Negative write attempts prove the inspector does not mutate the database.
+
+### TG-5 — Source role, snapshot and completeness
+- Approved replica freshness is evaluated and disclosed.
+- Primary path requires separate explicit authorization.
+- Stable ordering and pagination tests detect gaps and duplicates.
+- Truncation, snapshot inconsistency, concurrent migration and endpoint change prevent PASS.
+
+### TG-6 — Evidence confidentiality and integrity
+- Raw evidence and sanitized summary are separated.
+- Encryption, access controls, retention, secure deletion and audit policy are verified in the test evidence store.
+- Artifact and manifest hashes are reproducible.
+- Secret scanning covers stdout, stderr, JSON, human summary and audit logs.
+- Public artifact publication paths are absent or blocked.
+
+### TG-7 — Reconciliation and reporting
+- All five statuses and precedence rules have explicit fixtures.
+- Legacy provenance remains `legacy_unverified` absent independent evidence.
+- Reports state scope and limitations and never claim historical execution/schema correctness from filename matching.
+- No report outcome invokes repair or migration.
+
+## 5. Required independent sign-offs
+
+No sign-off is implied by this matrix. Before any implementation is considered accepted for a future production proposal, obtain:
+
+1. **Owner:** confirms purpose, exact scope, authorization model, recovery-readiness policy and evidence retention authority.
+2. **Database owner/DBA:** approves target attestation, source-role policy, query set, exact privilege matrix, operational window, resource limits, backup/PITR/restore evidence and stop contacts.
+3. **Independent security reviewer:** reviews threat coverage, entry-point isolation, SQL dependency safety, TLS identity, secret handling, evidence storage and fail-closed behavior.
+4. **Independent code reviewer:** verifies design-to-code traceability, no mutation paths, test-only guard preservation and complete test evidence.
+5. **Release/operations reviewer:** verifies CI evidence, deployment isolation and that production authorization remains separate and absent until explicitly granted.
+
+One person may not silently substitute for a separately required approval role. Any conflict, missing sign-off or unresolved exception blocks acceptance.
+
+## 6. Global acceptance gates
+
+A future implementation proposal may be prepared only when:
+
+- Every matrix row has an implementation reference, test evidence reference, reviewer and disposition.
+- Every mandatory negative test passes on disposable infrastructure.
+- The existing disposable-test inspector guard remains unchanged and is independently verified.
+- The exact static query set and privilege matrix are approved by the DBA and independently reviewed.
+- Backup/PITR/restore preflight rules and any exception process are implemented and tested.
+- TLS identity, effective privileges, target attestation, snapshot completeness, concurrent-change detection and evidence integrity all fail closed.
+- Reports implement the authoritative status contract and explicit limitations.
+- No unresolved critical/high security finding remains.
+- Independent security, code, DBA, owner and operations reviews are recorded.
+- All evidence is tied to exact commits and versions and is reproducible.
+
+Even if every gate passes, this permits only a separate implementation-acceptance decision or production-inspection proposal. It does not itself authorize a production connection or query.
+
+## 7. Explicit non-authorizations
+
+This matrix does not authorize:
+- Production inspector implementation or code changes.
+- Production credentials, secret-manager provisioning or connection configuration.
+- Production database connection, metadata query or evidence collection.
+- Database grants, role changes, DDL, DML, migration, repair, backup, restore, PITR or failover.
+- Merge, release, deployment, or modification of the existing disposable-test guard.
+
+Each requires a separate scope and explicit approval.
+
+## 8. Current disposition
+
+**Traceability blueprint prepared for owner review only.** All 21 controls remain Planned. No implementation, test execution, production connection, credential provisioning, database query, migration, repair, merge or deployment was performed under this stage.
+
+
+## Stage 2AZ.3.29R — Compatibility-design traceability addendum
+
+The concrete PostgreSQL/TLS compatibility requirements are defined in:
+
+`docs/PRODUCTION_INSPECTOR_POSTGRES_TLS_COMPATIBILITY_DESIGN.md`
+
+The following existing controls remain **Planned**, not implemented or passed:
+
+- **T-05 TLS peer identity:** exact driver/libpq/OpenSSL runtime identification; verify-full semantics; mandatory fail-closed CRL validation; current-status policy; revocation, stale/missing/malformed CRL, wrong issuer, hostname and trust-root negative tests.
+- **T-06 Static SQL allowlist:** per-query stable ID/hash, object scope, output schema, version compatibility, side-effect/dependency review, bounds and DBA-approved privilege requirements.
+- **T-04 Effective privileges:** exact query-to-role matrix, inherited memberships, PUBLIC grants, ownership and effective privilege checks for every query dependency.
+- **T-09 Source role:** initial profile primary-only; reject standby and failover/source-role ambiguity.
+- **T-11 Snapshot/completeness:** PostgreSQL 16/17 candidate matrix, exact minor/image and query-set validation, one primary-only SERIALIZABLE READ ONLY DEFERRABLE snapshot, no weaker fallback.
+- **T-20 Independent acceptance:** disposable per-version compatibility and negative-test evidence, independent security review and DBA approval.
+
+The existing PostgreSQL 16/17 bootstrap workflow remains evidence only for its current disposable migration/bootstrap tests. It does not satisfy the new inspector compatibility matrix. PostgreSQL 18 remains out of scope until the workflow and complete inspector test matrix are explicitly expanded and reviewed.
+
+No implementation, test or CI execution is claimed by this addendum.
+
+
+## Stage 2AZ.3.29S — Compatibility review disposition
+
+Review record: `docs/PRODUCTION_INSPECTOR_POSTGRES_TLS_COMPATIBILITY_DESIGN_REVIEW.md`
+
+Disposition: **CONDITIONAL ACCEPT — DESIGN QUALITY ONLY**. The 29R compatibility design is aligned with the existing technical security contract, but the following remain open pre-implementation acceptance gates:
+
+- **29S-F01 — CRL preflight and freshness proof:** validate CRL presence, authenticity, issuer applicability, validity/freshness and trusted-time uncertainty before opening the database connection; prove exact runtime enforcement and fail-closed negative cases.
+- **29S-F02 — Exact client/runtime path:** select and pin the Node driver, TLS implementation, OpenSSL/libpq path and supported options; prove the actual runtime rejects invalid peer identity and revoked certificates.
+- **29S-F03 — Catalog visibility and privilege completeness:** produce the exact SQL/dependency registry and per-query DBA-approved role/privilege/visibility matrix, then test with the exact dedicated role on each supported disposable PostgreSQL version.
+
+These are acceptance gates, not claims that the behaviors have been implemented or tested. PostgreSQL 16/17 remain candidate versions only. No source-code, test, CI or production work is authorized by this review.
+
+
+## Stage 2AZ.3.29T — Formal compatibility finding closure register
+
+Closure requirements are recorded in `docs/PRODUCTION_INSPECTOR_COMPATIBILITY_FINDING_CLOSURE_REQUIREMENTS.md`.
+
+The register defines evidence, objective acceptance criteria, rejection conditions, accountable approver roles and closure records for:
+
+- **29S-F01:** pre-connection CRL validation, exact-runtime revocation enforcement, freshness and emergency rotation behavior.
+- **29S-F02:** exact Node/driver/TLS/libpq/OpenSSL runtime selection, pinned build identity and positive/negative peer-validation tests.
+- **29S-F03:** immutable catalog SQL registry, dependency and side-effect review, version compatibility, catalog visibility, and DBA-approved least-privilege query matrix.
+
+All three findings remain **OPEN**. No provider, PKI, runtime, PostgreSQL minor, production query set or production role has been selected. The register does not authorize implementation, tests, CI changes, credentials, production connections or production queries.
+
+
+## Stage 2AZ.3.29U — Consolidated evidence and approval dossier
+
+The consolidated evidence index, artifact-integrity rules, finding-by-finding review sequence, approval register, cross-finding dependencies, revalidation triggers and blank closure decision record are maintained in:
+
+`docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`
+
+The dossier is a template only. No evidence is submitted or accepted; 29S-F01/F02/F03 remain OPEN. It does not supersede the normative design or closure requirements, and does not authorize implementation, tests, CI changes, production credentials, connections or queries.
+
+## Stage 2AZ.3.29V — Consolidated documentation consistency audit
+
+The read-only consistency audit is recorded in `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_DOCUMENTATION_CONSISTENCY_AUDIT.md`.
+
+Disposition: **CONDITIONAL ACCEPT — CORE POLICY ALIGNMENT CONFIRMED; FOUR DOCUMENTATION RECONCILIATION ITEMS OPEN**.
+
+- 29V-A01: normalize the evidence-state token (“EVIDENCE SUBMITTED” versus “SUBMITTED”).
+- 29V-A02: bind the dossier TLS/CRL evidence index to the complete canonical 29R test matrix, including applicable SAN, intermediate-revocation, CRL directory, rotation, endpoint and runtime cases.
+- 29V-A03: explicitly preserve generated/dropped-column and sequence non-mutation coverage in the F03 evidence index.
+- 29V-A04: normalize approval identity, authority, scope, digest, timestamp and distinct-person/separation-of-duties recording.
+
+The audit confirms the existing test-only CLI guard, future five-state status boundary, primary-only SERIALIZABLE READ ONLY DEFERRABLE profile, mandatory TLS/revocation policy and separate implementation/production authorization boundaries remain intact. The four audit items do not close original findings 29S-F01/F02/F03. No implementation or production access is authorized.
+
+
+## Stage 2AZ.3.29W — Reconciliation of documentation audit findings
+
+The 29V audit findings have been reconciled in the consolidated evidence dossier:
+
+`docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`
+
+- **29V-A01 — CLOSED (documentation normalization only):** exact evidence state token is EVIDENCE SUBMITTED.
+- **29V-A02 — CLOSED (documentation mapping only):** F01/F02 evidence packages explicitly map to every applicable TLS/CRL fixture in 29R §3.4, including chain, hostname/SAN, validity, trust, leaf/intermediate revocation, CRL file/directory handling, rotation, endpoint, TLS/GSS and exact runtime/build/configuration.
+- **29V-A03 — CLOSED (documentation mapping only):** F03 evidence packages explicitly cover generated/dropped/identity columns, sequence ownership/dependencies, unknown catalog shapes, visibility/completeness, and prohibit nextval(), setval() or equivalent sequence mutation.
+- **29V-A04 — CLOSED (documentation normalization only):** approval records require verified natural-person identity/authority, exact scope and payload digest, trusted timestamp, decision/rationale, protected signed-artifact reference, conditions/expiry, delegation records where applicable, and explicit distinct-person checks.
+
+These closures do not represent executed tests, accepted evidence, independent human approval, or closure of 29S-F01/F02/F03. The existing test-only inspector guard and all production/implementation authorization boundaries remain unchanged.
+
+
+## Stage 2AZ.3.29X — Final evidence-dossier acceptance review
+
+The final read-only acceptance review is recorded in `docs/PRODUCTION_INSPECTOR_FINAL_EVIDENCE_DOSSIER_ACCEPTANCE_REVIEW_29X.md`.
+
+Disposition: **CONDITIONAL ACCEPT — DOSSIER STRUCTURE AND CORE TRACEABILITY ACCEPTABLE; TWO EVIDENCE-MAPPING GAPS REMAIN OPEN**.
+
+- **29X-A01:** F01 must explicitly record a signed, versioned choice of CRL-only or a specifically supported alternative/additional revocation mechanism. No mechanism is selected by the review; OCSP support must not be assumed.
+- **29X-A02:** F03 U-F03-03/U-F03-04 must enumerate and map CONNECT, schema USAGE/CREATE, table SELECT/write, sequence privileges, routine EXECUTE, role membership/admin options, ownership, PUBLIC grants and elevated role attributes to exact query/object/role/version tests.
+
+The dossier is acceptable as a structured evidence-intake framework but not yet a fully complete closure checklist. F01/F02/F03 remain OPEN; no evidence is accepted; no implementation or production access is authorized.
+
+
+## Stage 2AZ.3.29Y — Reconciliation of dossier acceptance findings
+
+The consolidated evidence dossier was updated at `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`, §13.
+
+- **29X-A01 — CLOSED (documentation requirement reconciled only):** U-F01-01 and A-U-02 now require an explicit signed/versioned choice of CRL-only or a specifically named additional/alternative revocation mechanism. Any alternative must be supported and validated by the exact candidate stack, including identity, freshness, outage and fail-closed behavior. No OCSP support is assumed and no real mechanism is selected by this stage.
+- **29X-A02 — CLOSED (documentation mapping reconciled only):** U-F03-03/U-F03-04 enumerate CONNECT; schema USAGE/CREATE; table SELECT and write privileges; sequence privileges; routine EXECUTE; direct/inherited membership and admin options; ownership; PUBLIC grants; and superuser/elevated role attributes. Every dimension must map to exact query/dependency/role/PostgreSQL-version evidence and disposable positive/negative tests.
+
+All evidence and approval states remain OPEN pending actual artifacts and independent review. Original 29S-F01/F02/F03 remain OPEN. No implementation, tests, CI changes, credentials, production connection/query, database mutation, merge or deployment is authorized.
+
+
+## Stage 2AZ.3.30A — Evidence acquisition readiness and source inventory
+
+The documentation-only source inventory is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_ACQUISITION_READINESS_AND_SOURCE_INVENTORY_30A.md`.
+
+It maps each F01/F02/F03 evidence family to its expected source/producer, required authority/reviewer, safe preparation route, and dependency. It distinguishes repository planning documents and previously recorded disposable-only CI/test work from actual PKI, runtime, catalog, privilege and production evidence. It also records the nine F03 privilege dimensions, acquisition order, stop conditions and separate authorization gates.
+
+Disposition: **SOURCE INVENTORY RECORDED — NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30B — Evidence manifest and chain-of-custody template
+
+The blank manifest, custody-event and artifact-acceptance templates are recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_MANIFEST_AND_CHAIN_OF_CUSTODY_TEMPLATE_30B.md`.
+
+The template defines stable evidence IDs, finding/requirement mapping, artifact version and SHA-256 digest, producer/source, collection method, UTC timestamp and trusted-time basis, exact scope/build identity, protected custody reference, completeness/redaction/dependency fields, reviewer disposition, signed approval reference and supersession history. It distinguishes artifact lifecycle states from finding closure and requires append-only/tamper-evident custody events. It prohibits secrets in Git and preserves separation-of-duties requirements.
+
+Disposition: **BLANK MANIFEST AND CUSTODY CONTROLS DEFINED — NO EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION OR PRODUCTION ACCESS AUTHORIZED.**
+
+
+## Stage 2AZ.3.30C — Evidence collection protocol and execution boundaries
+
+The documentation-only protocol is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_COLLECTION_PROTOCOL_AND_EXECUTION_BOUNDARIES_30C.md`.
+
+It operationalizes the 30A source inventory and 30B blank manifest/custody template by defining activity-specific authorization boundaries, required preconditions, distinct-person approvals, a gated future collection sequence, artifact sealing and independent review, revalidation triggers, and mandatory stop/abort conditions. It preserves the normative F01/F02/F03 closure criteria, primary-only and TLS/revocation constraints, exact SQL/least-privilege requirements, trusted-time and custody controls, and the distinction between artifact disposition and finding closure.
+
+Disposition: **PROTOCOL DOCUMENTED ONLY — NO COLLECTION OR TEST EXECUTION PERFORMED; NO EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; IMPLEMENTATION, PRODUCTION ACCESS, MERGE AND DEPLOYMENT NOT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30D — Evidence protocol documentation audit
+
+The read-only audit is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_PROTOCOL_DOCUMENTATION_AUDIT_30D.md`.
+
+Disposition: **CONDITIONAL ACCEPT — CORE CONTROL ALIGNMENT CONFIRMED; ONE DOCUMENTATION RECONCILIATION ITEM OPEN.** The audit confirmed alignment of the 30A evidence-source mapping, 30B manifest/custody controls, 30C authorization/separation-of-duties and stop conditions with the formal F01/F02/F03 closure requirements, compatibility design and consolidated dossier. It identified **30D-A01**: 30B and 30C use RECEIVED as an alternate or separate artifact state, while the formal closure register and dossier use the canonical token EVIDENCE SUBMITTED. The required follow-up is to normalize 30B/30C to EVIDENCE SUBMITTED only, preserving that submission is not acceptance and artifact acceptance is not finding closure.
+
+No reconciliation was performed under this read-only audit. F01/F02/F03 remain OPEN; no evidence was submitted or accepted; no implementation, test execution, evidence collection, production access, merge or deployment is authorized.
+
+
+## Stage 2AZ.3.30E — Reconcile documentation finding 30D-A01
+
+Finding **30D-A01 — Evidence-submission state token is not fully normalized** is **CLOSED (documentation terminology reconciliation only)**. The 30B manifest lifecycle and selectable artifact-state field now use **EVIDENCE SUBMITTED** as the sole canonical state for an artifact received into protected custody pending review. The 30C protocol status vocabulary now uses the same single token. RECEIVED is no longer an alternate or independent artifact state in either document; ordinary descriptive wording such as “artifact received” is not a workflow state.
+
+The semantic boundaries remain unchanged: EVIDENCE SUBMITTED is not ACCEPTED; artifact ACCEPTED is not finding CLOSED. The 30D audit record remains a historical account of the issue as observed at audit time; this 30E entry records its subsequent reconciliation.
+
+Disposition: **30D-A01 CLOSED AT DOCUMENTATION LEVEL ONLY; TOKEN NORMALIZATION VERIFIED AFTER FETCH-BACK; NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION, EVIDENCE COLLECTION, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30G — Post-reconciliation consistency verification recorded
+
+Stage 2AZ.3.30F completed as a read-only post-reconciliation review. The corrected 30B manifest lifecycle and selectable artifact-state list use **EVIDENCE SUBMITTED** as the single canonical submission state; 30C §7 uses the same token and preserves distinct UNDER REVIEW and artifact disposition states. The formal finding closure requirements and consolidated evidence dossier use the same EVIDENCE SUBMITTED terminology. The 30D audit is retained as a historical record of the discrepancy found at audit time; the 30E traceability entry records the subsequent correction and documentation-level closure of 30D-A01.
+
+The review confirmed the semantic boundaries: EVIDENCE SUBMITTED is not ACCEPTED; artifact ACCEPTED is not finding CLOSED; F01/F02/F03 remain OPEN pending their complete formal evidence and approval requirements. No additional blocking inconsistency was identified within the documents and sections reviewed for Stage 30F. This is a documentation consistency result only, not independent human security/DBA/PKI approval, technical evidence acceptance, implementation validation or production-readiness determination.
+
+Disposition: **30F READ-ONLY CONSISTENCY REVIEW RECORDED; 30D-A01 CLOSED AT DOCUMENTATION TERMINOLOGY LEVEL ONLY; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION, EVIDENCE COLLECTION, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30H — Independent evidence-acquisition readiness gate review
+
+Created `docs/PRODUCTION_INSPECTOR_INDEPENDENT_EVIDENCE_ACQUISITION_READINESS_GATE_REVIEW_30H.md`. The documentation-level gate decision is **NO-GO FOR EVIDENCE ACQUISITION**. The evidence framework (30A/30B/30C), reconciled terminology (30E), consistency review (30F) and traceability record (30G) are available as planning controls, but key prerequisites remain unmet: no approved F01 PKI/revocation policy and source; no pinned F02 runtime/build/TLS path; no approved F03 SQL registry, supported database scope or DBA role/privilege matrix; no selected protected evidence store or custodian; no complete scope-specific collection plan; and no required distinct-person owner/DBA/PKI/independent approvals. Separate test authorization is also absent. Applicable production recovery/operational prerequisites are not established.
+
+F01/F02/F03 remain OPEN. Actual technical evidence remains NOT SUBMITTED OR ACCEPTED. Existing PostgreSQL 16/17 disposable CI and the test-only migration-ledger inspector remain limited to their documented disposable-test scope and are not production proof. The test-only guard remains unchanged and must not be bypassed or repurposed.
+
+Safe next work is limited to blank decision/authority registers, candidate-identification worksheets, protected-custody selection criteria and later preparation of a versioned collection plan for separate review. No candidate is preselected. Passing a future documentary readiness review would not itself authorize collection or execution.
+
+Disposition: **30H READINESS GATE RECORDED — NO-GO; NO EVIDENCE ACQUISITION, IMPLEMENTATION, TEST EXECUTION, CREDENTIAL PROVISIONING, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+
+## Stage 2AZ.3.30I — Owner / DBA / PKI decision register
+
+Created `docs/PRODUCTION_INSPECTOR_OWNER_DBA_PKI_DECISION_REGISTER_30I.md`. The document is a blank, documentation-only register of 18 decisions covering owner scope/risk, target policy, F01 revocation policy and trust/freshness decisions, F02 runtime/TLS/build identity, F03 PostgreSQL version/query/role/privilege decisions, protected evidence custody, disposable-test and live-acquisition authorization, production recovery/operations, formal finding closure and separate release activities.
+
+Each decision identifies the required authority and consultation/review roles; all decisions remain NOT SELECTED. The register defines decision-state vocabulary, immutable decision-record fields, distinct-person/separation-of-duties rules, dependency order and stop conditions. It makes no candidate selection and does not assert that any named authority or approver has been appointed or verified.
+
+F01/F02/F03 remain OPEN. Technical evidence remains NOT SUBMITTED OR ACCEPTED. Protected evidence repository/custodian remain NOT SELECTED. Required approvals are NOT RECORDED. Evidence acquisition, implementation, test execution, credential provisioning, production access, merge and deployment remain NOT AUTHORIZED. No existing test-only guard was changed.
+
+Disposition: **30I BLANK DECISION REGISTER PREPARED — NO DECISIONS OR APPROVALS IMPLIED; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30J — Candidate identification and technical identity worksheet
+
+Created `docs/PRODUCTION_INSPECTOR_CANDIDATE_IDENTIFICATION_AND_TECHNICAL_IDENTITY_WORKSHEET_30J.md`. The blank worksheet defines candidate identity/provenance fields, review status vocabulary, required proof and decision authorities for PKI trust and revocation, runtime/build, PostgreSQL client/TLS path, PostgreSQL compatibility scope, static SQL registry, inspector role, protected evidence repository/custody, and trusted time/signing. It includes a per-candidate controlled-record template and maps all nine F03 privilege dimensions to exact query/object/role/version evidence requirements.
+
+All candidate families remain NOT IDENTIFIED. No candidate, provider, mechanism, version, SQL registry, role, evidence repository or target was selected or approved. Stage 30I decisions D-01 through D-18 remain NOT SELECTED in the decision register. F01/F02/F03 remain OPEN; technical evidence remains NOT SUBMITTED OR ACCEPTED. Evidence acquisition, implementation, test execution, credentials, production access, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard is unchanged.
+
+Disposition: **30J BLANK CANDIDATE-IDENTIFICATION WORKSHEET PREPARED — NO CANDIDATE SELECTION OR APPROVAL; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30K — Protected evidence repository and custodian readiness worksheet
+
+Created `docs/PRODUCTION_INSPECTOR_PROTECTED_EVIDENCE_REPOSITORY_AND_CUSTODIAN_READINESS_WORKSHEET_30K.md`. The blank worksheet defines configuration-specific repository selection criteria for identity/provenance, access control, encryption/key management, immutability, audit integrity, trusted time, backup/restore, data location, retention/legal hold/deletion and export/exit. It records candidate comparison fields, custodian appointment and separation-of-duties requirements, role-based access boundaries, intake/digest/signature/custody controls, readiness evidence, and stop conditions.
+
+No repository provider or configuration is selected or approved. No custodian or deputy is appointed; no access is granted; no retention, legal-hold or deletion policy is approved; no evidence is submitted or accepted. F01/F02/F03 remain OPEN. Evidence acquisition, implementation, test execution, credentials, production access, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard remains unchanged.
+
+Disposition: **30K PROTECTED-CUSTODY READINESS CRITERIA DOCUMENTED — NO REPOSITORY OR CUSTODIAN SELECTED; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30L — Evidence acquisition plan readiness and authorization matrix
+
+Created `docs/PRODUCTION_INSPECTOR_EVIDENCE_ACQUISITION_PLAN_READINESS_AND_AUTHORIZATION_MATRIX_30L.md`. The blank activity-by-activity matrix defines prerequisites, accountable operator, independent reviewer, applicable owner/DBA/PKI/system/security/records approvals, exact scope to bind, stop conditions and required authorization evidence for source identification, F01 PKI/revocation, F02 runtime/TLS and PostgreSQL compatibility, F03 SQL registry and privilege evidence, repository/custodian readiness, runbook preparation, operational readiness, temporary access, acquisition, custody intake, independent review and finding closure. It also provides a blank activity-specific authorization record, separation-of-duties rules, global preflight gate and mandatory stop conditions.
+
+All activity records remain NOT PREPARED or NOT AUTHORIZED. F01/F02/F03 remain OPEN; no source, target, operator, reviewer, custodian, method or window was selected. No evidence was acquired, submitted or accepted. Credential provisioning, production access/connection/query execution, implementation, test execution, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard remains unchanged.
+
+Disposition: **30L BLANK EVIDENCE-ACQUISITION READINESS AND AUTHORIZATION MATRIX PREPARED — NO APPROVAL OR EXECUTION AUTHORITY GRANTED.**
+
+
+## Stage 2AZ.3.30M — Documentation consistency review of Stages 30H–30L
+
+Created `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_CONSISTENCY_REVIEW_30M.md`. The review checked stage identity/sequence, F01/F02/F03 status, 30I decisions D-01–D-18, 30J candidate families C-01–C-09, 30K repository/custodian boundaries, 30L activity authorization and evidence lifecycle, separation of duties, fail-closed/INDETERMINATE handling, preservation of the disposable-test guard and traceability continuity. No material cross-document contradiction was identified in the reviewed files.
+
+Interpretation safeguard: although the 30H title uses “Independent”, its body explicitly says it is not an independent human security, PKI or DBA approval. It remains a documentation-level readiness review; required human/domain approvals have not been obtained. “Independent reviewer” references in later documents describe a future required role, not an appointed reviewer or completed review.
+
+F01/F02/F03 remain OPEN; D-01 through D-18 remain NOT SELECTED; C-01 through C-09 remain NOT IDENTIFIED; repository/custodian remain NOT SELECTED/NOT APPOINTED; activity runbooks and authorizations remain NOT PREPARED/NOT ISSUED; evidence remains NONE SUBMITTED OR ACCEPTED. Evidence acquisition, credentials, production access/queries, implementation, test execution, database changes, migration, repair, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard must remain unchanged.
+
+Disposition: **30M DOCUMENTATION CONSISTENCY REVIEW RECORDED — NO MATERIAL CONTRADICTION IDENTIFIED; NO APPROVAL OR EXECUTION AUTHORITY GRANTED.**
+
+
+## Stage 2AZ.3.30N — Consolidated evidence-acquisition readiness exit-gate report
+
+Created `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_ACQUISITION_READINESS_EXIT_GATE_REPORT_30N.md`. The report consolidates the 30H readiness NO-GO, 30I unresolved owner/DBA/PKI decisions, 30J unidentified candidate families, 30K unselected protected repository and unappointed custodian, 30L activity-specific authorization prerequisites, and 30M documentation consistency result.
+
+The report records a consolidated blocker/proof register with accountable authority roles and minimum documentary proof for owner scope/risk, F01 PKI/revocation policy and enforcement, F02 exact runtime/TLS/build and PostgreSQL compatibility, F03 static SQL registry and least-privilege/catalog visibility, protected custody, collection/runbook readiness, operational readiness, distinct-person approvals, separate test authority, independent evidence review and finding closure. It defines the documentary conditions for a future reconsideration of the NO-GO decision and explicitly states that passing a future documentary review would not itself authorize execution.
+
+Disposition: **30N DOCUMENTATION-ONLY CONSOLIDATED EXIT-GATE REPORT RECORDED — EVIDENCE ACQUISITION REMAINS NO-GO; F01/F02/F03 REMAIN OPEN; NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; NO CANDIDATE OR AUTHORITY SELECTED/APPOINTED; NO CREDENTIALS, PRODUCTION ACCESS/QUERY, IMPLEMENTATION, TEST EXECUTION, DATABASE CHANGE, MERGE OR DEPLOYMENT AUTHORIZED. EXISTING DISPOSABLE-TEST GUARD MUST REMAIN UNCHANGED.**
+
+
+## Stage 2AZ.3.30O — Exit-gate report documentation completeness audit
+
+Created `docs/PRODUCTION_INSPECTOR_EXIT_GATE_REPORT_DOCUMENTATION_COMPLETENESS_AUDIT_30O.md`. The documentation-only audit compared the 30N consolidated exit-gate report with the 29T formal F01/F02/F03 closure requirements, 29R PostgreSQL/TLS compatibility design, 29U consolidated evidence/approval dossier reference, and the 30H–30N readiness/traceability records.
+
+The audit confirms that 30N correctly preserves the NO-GO decision, open finding states, non-authorization boundaries, and the requirement that unknown or unverifiable proof cannot be treated as PASS. It also identifies material detail omissions in 30N as a complete requirements crosswalk: full CRL lifecycle/pre-connection ordering and emergency invalidation; exact TLS transport and negative-test constraints; explicit PostgreSQL version/source-role/transaction boundaries; per-query/catalog completeness requirements; exact SQL safety and role restrictions; pre/post privilege and concurrency checks; crash/replay/finalization and watchdog/cleanup controls; formal evidence state/closure semantics; and reconciliation to the 29U evidence/approval dossier.
+
+The 30N report was not modified by this audit. Its NO-GO decision remains correct and unchanged; F01/F02/F03 remain OPEN. A subsequent documentation-only correction is required before 30N can be treated as a complete technical requirements checklist. No evidence was acquired or accepted; no human/domain approval was obtained; no technical candidate was selected; no execution authority was granted. The existing disposable-test inspector guard remains unchanged.
+
+Disposition: **30O COMPLETENESS AUDIT RECORDED — MATERIAL DOCUMENTATION DETAIL OMISSIONS IDENTIFIED; 30N NO-GO PRESERVED; F01/F02/F03 OPEN; NO TEST, EVIDENCE ACQUISITION, PRODUCTION ACCESS, IMPLEMENTATION, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+## Stage 2AZ.3.30P — Exit-gate report documentation completeness reconciliation
+
+Created `docs/PRODUCTION_INSPECTOR_EXIT_GATE_REPORT_DOCUMENTATION_COMPLETENESS_RECONCILIATION_30P.md` as a documentation-only corrective addendum to the Stage 30O completeness audit. The addendum maps all 20 audit checks C-01–C-20 to explicit sections covering the canonical evidence-state/closure model; F01 CRL policy, pre-connection order, lifecycle, negative cases and emergency invalidation; F02 complete runtime BOM, TLS-only/full-identity/no-downgrade profile, negative tests and PostgreSQL version/source-role/transaction boundaries; F03 per-query contract, catalog coverage, SQL safety, exact role restrictions, identity/privilege rechecks and deterministic completeness; concurrency, crash/replay/finalization, watchdog/cleanup; canonical 29U dossier reconciliation; and ordered cross-finding dependencies and distinct-person closure approvals.
+
+The original 30N report, 30O audit, 29T closure requirements, 29R compatibility design and 29U evidence/approval dossier were preserved unchanged. The addendum supplements 30N and does not replace the canonical 29U evidence or approval index. The documentation mapping does not assert that any technical control is implemented, tested, evidenced, reviewed or approved.
+
+Disposition: **30P DOCUMENTATION CROSSWALK SUPPLEMENTED; 30N NO-GO FOR EVIDENCE ACQUISITION PRESERVED; F01/F02/F03 REMAIN OPEN; NO EVIDENCE SUBMITTED OR ACCEPTED; NO CANDIDATE OR AUTHORITY SELECTED/APPOINTED; NO EVIDENCE ACQUISITION, CREDENTIALS, PRODUCTION ACCESS/QUERY, IMPLEMENTATION, TEST EXECUTION, CI CHANGE, DATABASE CHANGE, MERGE OR DEPLOYMENT AUTHORIZED. EXISTING DISPOSABLE-TEST GUARD UNCHANGED.**
+
+## Stage 2AZ.3.30Q — Exit-gate crosswalk independent documentation verification
+
+Created `docs/PRODUCTION_INSPECTOR_EXIT_GATE_CROSSWALK_INDEPENDENT_VERIFICATION_30Q.md`. The review fetched and compared the current 30P reconciliation, 30O audit, 30N exit-gate report, 29T formal closure requirements, 29R PostgreSQL/TLS compatibility design and 29U consolidated evidence/approval dossier. It confirmed that all 20 audit checks C-01–C-20 are explicitly mapped to existing 30P sections; the core F01/F02/F03 requirements, PostgreSQL/TLS boundaries, canonical 29U evidence ID families, approval ID range, 30N NO-GO decision and non-authorization boundaries are preserved.
+
+The verification identified two additional source-detail crosswalk gaps and one state-label precision clarification for a subsequent documentation-only correction: (Q-01) explicitly bind package lifecycle scripts and their execution policy into F02 build provenance; (Q-02) explicitly require exact-role tests for every registered query on every supported PostgreSQL major/minor, including direct/inherited/PUBLIC/elevated/ownership/visibility cases; and (Q-03) distinguish 29U evidence rows (all OPEN), A-U-01–A-U-07 (OPEN), and A-U-08/A-U-09 (NOT AUTHORIZED). These are documentation mapping issues, not evidence of a technical failure.
+
+Disposition: **30Q VERIFICATION RECORDED — 30P STRUCTURAL C-01–C-20 MAPPING CONFIRMED; Q-01/Q-02 SOURCE-DETAIL MAPPINGS AND Q-03 STATE-LABEL CLARIFICATION REMAIN; 30N NO-GO PRESERVED; F01/F02/F03 OPEN; NO EVIDENCE, APPROVAL OR EXECUTION AUTHORITY IMPLIED.**
+
+## Stage 2AZ.3.30R — Crosswalk corrective reconciliation
+
+Created `docs/PRODUCTION_INSPECTOR_CROSSWALK_CORRECTIVE_RECONCILIATION_30R.md` to address the three documentation findings recorded by Stage 30Q. Q-01 now explicitly requires F02 provenance to identify package manager and lockfile integrity, dependency graph, build inputs/toolchain, lifecycle hook/script identities and content digests, allow/deny and execution policy, execution status/environment, and binding to the immutable output artifact; unknown or changed lifecycle behavior remains a blocker. No script was run.
+
+Q-02 now explicitly defines the F03 test coverage unit as every registered query ID/SQL hash × every supported PostgreSQL major/minor (or approved minor policy instance) × the exact dedicated non-owner role. It requires stable per-cell test IDs and records, exact server and role identity, direct/inherited/PUBLIC privileges, membership/admin options, elevated attributes, ownership, visibility, catalog fixtures, output schema and completeness. Missing or ambiguous coverage, privilege drift, hidden metadata, unsupported shapes, hash/version/role mismatch or incomplete pagination cannot PASS and remains fail/reject/INDETERMINATE as appropriate. No test was run or authorized.
+
+Q-03 now states the 29U source register states separately: all evidence rows U-F01/U-F02/U-F03/U-ALL are OPEN; A-U-01 through A-U-07 are OPEN; A-U-08 and A-U-09 are NOT AUTHORIZED. No evidence or approval register state was changed.
+
+The 29T, 29R, 29U, 30N, 30O, 30P and 30Q source records were preserved unchanged. This is a documentation crosswalk correction only; it does not create technical evidence, close findings or grant authority.
+
+Disposition: **Q-01/Q-02/Q-03 DOCUMENTATION GAPS ADDRESSED IN 30R; 30N NO-GO PRESERVED; F01/F02/F03 OPEN; ALL 29U EVIDENCE ROWS OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; NO EVIDENCE ACQUISITION, SCRIPT EXECUTION, TESTING, PRODUCTION ACCESS, IMPLEMENTATION, MERGE OR DEPLOYMENT AUTHORIZED.**
+
+## Stage 2AZ.3.30S — Final consolidated crosswalk verification
+
+Created `docs/PRODUCTION_INSPECTOR_FINAL_CONSOLIDATED_CROSSWALK_VERIFICATION_30S.md`. The repository-document comparison rechecked the 30P C-01–C-20 section mapping and the 30R Q-01–Q-03 corrections against 29T, 29R and 29U. All 20 audit items have explicit 30P locations; lifecycle/build provenance, exact query × PostgreSQL version × dedicated role test obligations, and precise evidence/approval state labels are explicit in 30R.
+
+Documentation-mapping disposition: **PASS AT THE DOCUMENTATION-MAPPING LEVEL**. This is not technical control validation or independent human security/PKI/DBA approval. 30N NO-GO remains in force; F01/F02/F03 remain OPEN; all 29U evidence rows remain OPEN; A-U-01 through A-U-07 remain OPEN; A-U-08 and A-U-09 remain NOT AUTHORIZED. No scripts, tests, production access, evidence acquisition or implementation were performed or authorized.
+
+Stage 30S is additive; 29T/29R/29U, 30N, 30O, 30P and 30Q remain preserved.
+
+
+## Stage 2AZ.3.30T — Documentation-to-evidence readiness handoff
+
+Created `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_TO_EVIDENCE_READINESS_HANDOFF_30T.md`. This documentation-only handoff organizes the canonical 29U evidence IDs U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01–02 into a minimum-content inventory with required source authorities and prerequisite dependencies. It separately maps approval IDs A-U-01–A-U-09 to their decision categories without appointing individuals or changing their states.
+
+The handoff records the ordered dependency sequence: owner scope/risk; candidate identity; exact F02 runtime/build/TLS identity; F01 revocation policy and exact-runtime enforcement; F03 versioned SQL/query/role/visibility contract; protected evidence repository and custody; activity-specific runbook; separate disposable-test authorization; independent evidence review/acceptance; finding-specific closure; and, only through separate later decisions, implementation proposal and production inspection authorization. It also records blockers, stop rules and a documentary reconsideration checklist.
+
+This handoff is additive and does not amend 29T, 29R, 29U, 30N, 30O, 30P, 30Q, 30R or 30S. No evidence was acquired, created, submitted or accepted; no individual or candidate was appointed/selected; no scripts or tests were run; no credentials or production data were accessed; no execution authority was granted. The canonical state remains: 30N NO-GO; F01/F02/F03 OPEN; all 29U evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED.
+
+Disposition: **30T DOCUMENTATION-TO-EVIDENCE READINESS HANDOFF RECORDED; CANONICAL IDS/STATES PRESERVED; NO-GO UNCHANGED; NO EVIDENCE ACQUISITION, TESTING, IMPLEMENTATION OR PRODUCTION ACTIVITY AUTHORIZED.**
+
+
+## Stage 2AZ.3.30U — Documentation handoff completeness audit
+
+Created `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_HANDOFF_COMPLETENESS_AUDIT_30U.md`. The audit compared the current Stage 30T handoff against the canonical 29U evidence/approval dossier, 30N exit-gate report, 29T closure requirements and 29R PostgreSQL/TLS design.
+
+Result: **PARTIAL COVERAGE — MATERIAL CANONICAL ID MAPPING ERRORS IDENTIFIED.** The 30T handoff correctly preserves the evidence ID families, broad state labels, F01/F02/F03 OPEN status and 30N NO-GO boundary. However, it misassigns the canonical content of U-F01-03 and U-F01-04, and maps several approval IDs to prerequisite categories that are not the decisions defined by 29U. In particular, A-U-01 is PostgreSQL major/minor support and update policy; A-U-04 is exact SQL registry/dependency scope; A-U-05 is the dedicated role/effective privilege matrix; A-U-06 is consolidated evidence package review; and A-U-07 is formal closure of F01/F02/F03. Owner scope, repository/custody and activity/runbook prerequisites remain important 30N/30L blockers but must not be relabelled as these 29U approval IDs.
+
+The audit records the exact canonical mappings and recommends a separate corrective addendum. 30T and 29U are preserved unchanged. No evidence was acquired or accepted; no approval state changed; no person/candidate was appointed/selected; no scripts/tests, production access, implementation, merge or deployment occurred or was authorized.
+
+Disposition: **30U DOCUMENTATION AUDIT RECORDED — PARTIAL COVERAGE; CANONICAL ID MAPPING CORRECTION REQUIRED; 29U REMAINS AUTHORITATIVE; 30N NO-GO UNCHANGED; F01/F02/F03 OPEN; ALL EVIDENCE ROWS OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30V — Canonical evidence and approval ID corrective reconciliation
+
+Created `docs/PRODUCTION_INSPECTOR_CANONICAL_EVIDENCE_APPROVAL_ID_CORRECTIVE_RECONCILIATION_30V.md` as an additive correction following 30U findings 30U-A01/A02/A03. It restates the canonical 29U evidence index U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01–02, including the exact U-F01-03 pre-connection preflight specification and U-F01-04 exact-runtime revocation configuration mappings. It also restores the exact A-U-01–A-U-09 decision and approver-role mapping defined by 29U.
+
+The addendum separates 30N/30L prerequisites (owner scope/risk, candidate identification, repository/custody, operational readiness, runbook and activity-specific authorization) from canonical 29U approval IDs; these prerequisites are not relabelled as A-U approvals. It preserves the 29R §3.4 test-matrix binding, cross-finding dependencies, distinct-person rules and separate evidence submission/acceptance/finding-closure boundaries.
+
+The addendum does not modify the historical 30T handoff, 30U audit or canonical 29U dossier. No evidence was acquired/submitted/accepted; no approval or appointment was made; no script/test, credential provisioning, production access, implementation, merge or deployment occurred or was authorized.
+
+Canonical states remain all evidence rows OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; F01/F02/F03 OPEN; 30N NO-GO unchanged.
+
+Disposition: **30V CANONICAL ID CORRECTIVE RECONCILIATION RECORDED; 29U AUTHORITATIVE AND UNCHANGED; 30T/30U PRESERVED; NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.30W — Independent documentary verification of Stage 30V
+
+Created `docs/PRODUCTION_INSPECTOR_30V_CORRECTIVE_RECONCILIATION_INDEPENDENT_VERIFICATION_30W.md`. The verifier re-fetched 30V, canonical 29U, 30U, historical 30T, 30N and this traceability record. It compared every canonical evidence table row and every approval table row in 30V against 29U: all 18 evidence rows and all 9 approval rows matched exactly, with zero missing or extra rows.
+
+Targeted checks passed for the corrected U-F01-03 pre-connection preflight and U-F01-04 exact-runtime revocation mappings; the A-U-01/A-U-04/A-U-05/A-U-06/A-U-07 decision mappings; separation of 30N/30L prerequisites from canonical approvals; preservation of 30T, 30U and 29U; and unchanged 30N NO-GO and OPEN/NOT AUTHORIZED states.
+
+The verification is documentary only, not independent human review or technical validation. No evidence was acquired/submitted/accepted; no finding was closed; no approval, appointment or activity authorization was granted; no scripts, builds, tests, queries or production access occurred.
+
+Disposition: **30W DOCUMENTARY VERIFICATION PASS; 30V EXACTLY MATCHES THE 29U REGISTER ROWS; 30U-A01/A02/A03 CORRECTIONS VERIFIED; 30N NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.30X — Documentation handoff corrective closure and readiness boundary
+
+Created `docs/PRODUCTION_INSPECTOR_DOCUMENTATION_HANDOFF_CORRECTIVE_CLOSURE_AND_READINESS_BOUNDARY_REVIEW_30X.md`. This record closes only the documentation corrective actions 30U-A01 (F01 evidence ID mapping), 30U-A02 (approval ID mapping) and 30U-A03 (F02/F03/consolidated evidence crosswalk), based on the exact canonical crosswalk in 30V and exact-row documentary verification in 30W.
+
+Disposition: the 30T handoff is now canonically reconciled through the additive 30V crosswalk; all 18 evidence rows and all 9 approval rows were recorded as exact matches to 29U in 30W. 29U remains the sole authoritative index and unchanged; 30T and 30U remain historical and unchanged.
+
+This closure is limited to documentation mapping. F01/F02/F03 and every evidence row remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; the 30N evidence-acquisition gate remains NO-GO. No evidence was acquired/submitted/accepted; no technical finding was closed; no human approval, appointment or activity authorization was granted; no scripts, builds, tests, queries, production access, implementation, CI/database change, merge or deployment occurred or is authorized.
+
+Disposition: **30X DOCUMENTATION CORRECTIVE ACTIONS CLOSED; TECHNICAL READINESS NOT ESTABLISHED; 30N NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.30Y — Consolidated documentation-to-readiness gap assessment
+
+Created `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_DOCUMENTATION_TO_READINESS_GAP_ASSESSMENT_30Y.md`. This documentation-only assessment translates the 30N blocker register and canonical 29U evidence/approval index into a dependency-ordered B-01–B-14 outstanding-work register, mapping technical evidence to U-F01/U-F02/U-F03/U-ALL and approvals A-U-01–A-U-09. It separately identifies governance/scope, exact candidate identity, evidence custody, human appointments, operational readiness, runbook, distinct-person approvals, separate disposable-test authority and later independent evidence review/finding closure.
+
+The 30U–30X documentation mapping corrections remain closed. 29U remains authoritative and unchanged; 30N remains FAIL / NO-GO for evidence acquisition. F01/F02/F03 and all canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED. No person or candidate was selected or appointed; no evidence was acquired/submitted/accepted; no scripts, builds, tests, queries, credentials, production access, implementation, CI/database change, merge or deployment occurred or was authorized.
+
+Disposition: **30Y CONSOLIDATED GAP REGISTER RECORDED; 14 BLOCKERS REMAIN OUTSTANDING; 30N NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.30Z — Prioritized blocker-resolution roadmap
+
+Created `docs/PRODUCTION_INSPECTOR_PRIORITIZED_BLOCKER_RESOLUTION_ROADMAP_30Z.md`. The documentation-only roadmap sequences blockers B-01–B-14 into P0–P10 dependency packages: governance/scope; candidate/version governance; F01 policy; F01/F02 enforcement proof; F03 query contract; F03 role/visibility proof; evidence governance/custody; operational readiness; activity runbook and exact authorization; separate disposable-test authority; and independent evidence review/finding closure.
+
+The roadmap maps canonical evidence U-F01-01–06, U-F02-01–04, U-F03-01–06 and U-ALL-01/02, and approvals A-U-01–A-U-09 to their prerequisite packages. It preserves 29U as authoritative, 30N as FAIL / NO-GO, 30L A-01–A-14 as the separate activity authorization structure, and all human separation-of-duties requirements. No blocker is closed by roadmap publication.
+
+F01/F02/F03 and all canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30N evidence-acquisition NO-GO remains unchanged. No person or technical candidate was selected or appointed; no evidence was acquired/submitted/accepted; no scripts, builds, tests, queries, credentials, production access, implementation, CI/database change, merge or deployment occurred or was authorized.
+
+Disposition: **30Z ROADMAP RECORDED; B-01–B-14 OUTSTANDING; NO EXECUTION AUTHORITY IMPLIED.**
+
+
+## Stage 2AZ.3.31A — Independent documentary audit of 30Z
+
+Created `docs/PRODUCTION_INSPECTOR_30Z_ROADMAP_INDEPENDENT_DOCUMENTARY_AUDIT_31A.md`. The read-only documentary comparison against 30Y, canonical 29U, 30N and 30L confirmed coverage of all 14 blockers B-01–B-14, all 18 canonical evidence IDs, all 9 approval IDs, all 14 30L activity IDs, and preservation of the current OPEN/NOT AUTHORIZED/NO-GO states.
+
+Audit result: **PARTIAL PASS — TWO HIGH-SEVERITY SEQUENCING FINDINGS OPEN.**
+- Q-01: 30Z P3/P5 require test evidence, but P9 separate disposable-test authorization is sequenced after P8 and is not an explicit prerequisite to P3/P5.
+- Q-02: 30Z places P6 protected repository/custody readiness after evidence-producing test work in P3/P5, contrary to the need for approved custody before evidence generation/intake.
+
+The audit recommends separating planning from execution, requiring P6 protected custody and P9 exact-scope disposable-test authorization before any test execution/evidence generation, and preserving P8 as a separate activity-specific gate. No source roadmap was silently changed. 30Z remains a planning document with the two findings open pending additive correction and re-verification.
+
+This was read-only repository retrieval and documentary comparison only. No scripts, builds, tests, database queries, credentials, production access, evidence generation/submission, human appointments/approvals, implementation, CI/database change, merge or deployment occurred or was authorized. F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30N evidence-acquisition NO-GO unchanged.
+
+Disposition: **31A DOCUMENTARY AUDIT RECORDED — PARTIAL PASS; Q-01/Q-02 OPEN; NO EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31B — Additive corrective reconciliation of 30Z
+
+Created `docs/PRODUCTION_INSPECTOR_30Z_ROADMAP_CORRECTIVE_RECONCILIATION_31B.md` in response to Stage 31A findings Q-01 and Q-02. The original Stage 30Z roadmap remains unchanged and preserved as historical evidence.
+
+Corrective dependency controls:
+- P3 and P5 are explicitly split into non-executing planning/design and separately gated test-execution/evidence-generation portions.
+- P6 protected repository, intake, custodian/deputy, trusted-time, integrity and custody readiness is mandatory before any evidence-producing P3/P5 test activity.
+- Applicable P7 operational readiness, P8 activity-specific runbook/reviews/approvals, and P9 separate exact-scope disposable-test authorization must all be satisfied before each test execution.
+- P9 authorization must bind the exact disposable environment, plan/revision/digest, identities, reviewer, custodian, approved evidence destination, scope, stop conditions and time window.
+- P10 review/closure follows only after authorized activity and protected custody intake; production inspection remains a separate authorization and is not enabled by disposable-test authority.
+
+31B is an additive documentary correction only. Q-01/Q-02 are addressed in the correction text but remain pending independent documentary re-verification; no human assurance or execution authorization is inferred. F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30N remains FAIL / NO-GO; 30L activity states remain unchanged.
+
+No scripts, builds, tests, database operations/queries, credentials, certificates, production access, evidence acquisition/submission, human appointments/approvals, implementation, CI/database change, migration, merge or deployment occurred or was authorized.
+
+Disposition: **31B CORRECTIVE DOCUMENT RECORDED; ORIGINAL 30Z PRESERVED; Q-01/Q-02 PENDING INDEPENDENT RE-VERIFICATION; NO EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31C — Independent documentary verification of 31B
+
+Created `docs/PRODUCTION_INSPECTOR_31B_CORRECTIVE_RECONCILIATION_INDEPENDENT_VERIFICATION_31C.md`. Re-fetched and compared Stage 31A, Stage 31B, original 30Z, canonical 29U, 30N and 30L.
+
+Result: **DOCUMENTARY VERIFICATION PASS — 31A Q-01 AND Q-02 CLOSED AS ROADMAP-SEQUENCING DEFECTS ONLY.**
+- Q-01: P3/P5 now separate non-executing planning from test execution; P9 is an explicit separate exact-scope written authorization gate before each P3/P5 test, with P6/P7/P8 prerequisites. A-U-08 is not test authority; disposable-test authority does not authorize production.
+- Q-02: P6 protected repository, exact intake, custodian/deputy, trusted time, integrity and custody controls are mandatory before evidence-producing activity; P9 binds the approved destination/custodian; P10 follows protected custody intake.
+- 30N global FAIL / NO-GO is expressly retained and cannot be bypassed by P6/P7/P8/P9. 30N B-14 remains NOT GRANTED. Therefore no test is currently authorized.
+- 30L A-07 remains BLOCKED; A-10/A-11/A-12/A-14 remain NOT AUTHORIZED; A-13 remains NOT PREPARED.
+- F01/F02/F03 and all canonical evidence remain OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED.
+
+The closures are limited to the two documentary sequencing defects; they do not close technical findings or establish readiness. Original 30Z, 31A, 29U, 30N and 30L remain unchanged. No scripts, builds, tests, database operations/queries, credentials, certificates, production access, evidence generation/acquisition/submission, human appointments/approvals, implementation, CI/database change, migration, merge or deployment occurred or was authorized.
+
+Disposition: **31C DOCUMENTARY VERIFICATION PASS; Q-01/Q-02 CLOSED AS DOCUMENTATION DEFECTS ONLY; 30N NO-GO ACTIVE; NO EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31D — Corrected roadmap execution-entry and outstanding gate register
+
+Created `docs/PRODUCTION_INSPECTOR_CORRECTED_ROADMAP_EXECUTION_ENTRY_AND_OUTSTANDING_GATE_REGISTER_31D.md`. This planning-only register consolidates B-01–B-14, all 18 canonical evidence IDs U-F01-01–U-F01-06/U-F02-01–U-F02-04/U-F03-01–U-F03-06/U-ALL-01/U-ALL-02, all nine canonical approval IDs A-U-01–A-U-09, and the distinct 30L A-01–A-14 activity controls.
+
+The register records the corrected 31B/31C execution-entry conjunction: P6 protected custody ready + applicable P7 operational readiness + P8 activity-specific runbook/approvals + P9 separate exact-scope disposable-test authorization, with global 30N NO-GO reconsideration required independently before any test. It preserves the sequence of authorized activity → A-12 protected custody intake → A-13 independent review/P10 → A-14 finding-specific closure. It explicitly distinguishes planning from execution and disposable-test authority from production authority.
+
+All canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; B-01–B-14 remain outstanding; 30L activity states remain unchanged; 30N remains FAIL / NO-GO. Original 30Z, 31A, 31B, 31C, canonical 29U, 30N and 30L are preserved. No scripts, builds, tests, queries, credentials, evidence acquisition, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
+
+Disposition: **31D CONSOLIDATED DOCUMENTARY GATE REGISTER RECORDED; NO BLOCKER OR CANONICAL STATE CLOSED; 30N NO-GO AND ALL EXECUTION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.31E — Independent documentary audit of the 31D gate register
+
+Created `docs/PRODUCTION_INSPECTOR_31D_GATE_REGISTER_INDEPENDENT_DOCUMENTARY_AUDIT_31E.md`. The read-only audit compared 31D against canonical 29U, 30N, 30L, original 30Z, and 31B/31C. It confirmed coverage of B-01–B-14, all 18 canonical evidence IDs, all nine A-U approval IDs, all 14 30L activity IDs, the corrected P6/P7/P8/P9 conjunctive pre-execution gate, P10 custody/review/closure sequence, production separation, and the global 30N NO-GO boundary.
+
+Audit disposition: **PARTIAL PASS — TWO MEDIUM-SEVERITY MAPPING FINDINGS REMAIN OPEN.**
+- Q-03: 31D misidentifies 30L A-01 as an owner scope/risk decision and maps it to P0/B-01. Canonical 30L A-01 is candidate source and authoritative-owner identification, state NOT PREPARED. Owner purpose/scope/risk remains a separate P0/30N §6 governance condition.
+- Q-04: 31D cross-references U-F02-01/U-F02-04 for B-05 PostgreSQL compatibility/topology. These canonical items are runtime BOM and TLS test evidence, not substitutes for the PostgreSQL-specific DBA attestation and support decision. A-U-01 and 30L A-04 are the primary decision/activity mappings.
+
+The audit is documentary only. F01/F02/F03, all canonical evidence, A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30N remains FAIL / NO-GO; 30L activity states remain unchanged. No scripts, tests, queries, evidence acquisition, credentials, production access, implementation, merge or deployment occurred or was authorized.
+
+Disposition: **31E INDEPENDENT DOCUMENTARY AUDIT RECORDED — PARTIAL PASS; Q-03/Q-04 OPEN FOR ADDITIVE CORRECTION; 30N NO-GO AND ALL AUTHORIZATION BOUNDARIES UNCHANGED.**
