@@ -67,7 +67,7 @@ test('legacy client workspace merge cannot forge realized profit, sales or ventu
     transactions: [{
       id: 'server-settlement-1',
       timestamp: '2026-12-06T10:00:00.000Z',
-      type: 'business_revenue',
+      type: 'business_revenue' as const,
       asset: 'BTC',
       network: 'Bitcoin Mainnet',
       amount: 0.01,
