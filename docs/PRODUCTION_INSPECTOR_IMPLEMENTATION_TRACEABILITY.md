@@ -198,3 +198,16 @@ The consolidated evidence index, artifact-integrity rules, finding-by-finding re
 `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_EVIDENCE_AND_APPROVAL_DOSSIER.md`
 
 The dossier is a template only. No evidence is submitted or accepted; 29S-F01/F02/F03 remain OPEN. It does not supersede the normative design or closure requirements, and does not authorize implementation, tests, CI changes, production credentials, connections or queries.
+
+## Stage 2AZ.3.29V — Consolidated documentation consistency audit
+
+The read-only consistency audit is recorded in `docs/PRODUCTION_INSPECTOR_CONSOLIDATED_DOCUMENTATION_CONSISTENCY_AUDIT.md`.
+
+Disposition: **CONDITIONAL ACCEPT — CORE POLICY ALIGNMENT CONFIRMED; FOUR DOCUMENTATION RECONCILIATION ITEMS OPEN**.
+
+- 29V-A01: normalize the evidence-state token (“EVIDENCE SUBMITTED” versus “SUBMITTED”).
+- 29V-A02: bind the dossier TLS/CRL evidence index to the complete canonical 29R test matrix, including applicable SAN, intermediate-revocation, CRL directory, rotation, endpoint and runtime cases.
+- 29V-A03: explicitly preserve generated/dropped-column and sequence non-mutation coverage in the F03 evidence index.
+- 29V-A04: normalize approval identity, authority, scope, digest, timestamp and distinct-person/separation-of-duties recording.
+
+The audit confirms the existing test-only CLI guard, future five-state status boundary, primary-only SERIALIZABLE READ ONLY DEFERRABLE profile, mandatory TLS/revocation policy and separate implementation/production authorization boundaries remain intact. The four audit items do not close original findings 29S-F01/F02/F03. No implementation or production access is authorized.
