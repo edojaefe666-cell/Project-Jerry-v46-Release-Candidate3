@@ -34,7 +34,11 @@ const databases = [
 ];
 const migrationFiles = (await (await import('node:fs/promises')).readdir('drizzle'))
   .filter((name) => /^\d+_.+\.sql$/.test(name))
-  .sort();
+  .sort((left, right) => {
+    const leftNumber = Number(left.match(/^\d+/)?.[0] ?? 0);
+    const rightNumber = Number(right.match(/^\d+/)?.[0] ?? 0);
+    return leftNumber - rightNumber || left.localeCompare(right);
+  });
 const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
 
 function migrationUrl(database: string) {
