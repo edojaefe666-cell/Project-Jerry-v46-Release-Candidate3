@@ -554,3 +554,12 @@ The register records the corrected 31B/31C execution-entry conjunction: P6 prote
 All canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; B-01–B-14 remain outstanding; 30L activity states remain unchanged; 30N remains FAIL / NO-GO. Original 30Z, 31A, 31B, 31C, canonical 29U, 30N and 30L are preserved. No scripts, builds, tests, queries, credentials, evidence acquisition, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
 
 Disposition: **31D CONSOLIDATED DOCUMENTARY GATE REGISTER RECORDED; NO BLOCKER OR CANONICAL STATE CLOSED; 30N NO-GO AND ALL EXECUTION BOUNDARIES UNCHANGED.**
+
+
+## Stage 2AZ.3.31F — Additive corrective reconciliation of 31D Q-03/Q-04
+
+Created `docs/PRODUCTION_INSPECTOR_31D_GATE_REGISTER_CORRECTIVE_RECONCILIATION_31F.md`. Q-03 restores 30L A-01 as “Identify candidate source and authoritative owner,” state NOT PREPARED, distinct from P0/30N §6 owner purpose/scope/risk governance. Q-04 maps B-05 PostgreSQL compatibility/topology primarily to A-U-01 and 30L A-04, including DBA-signed version/topology attestation and scope decision. U-F02-01 (runtime BOM) and U-F02-04 (TLS fixtures) are supplementary only and do not substitute for PostgreSQL-specific proof.
+
+All canonical states remain unchanged: F01/F02/F03 and all 18 evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30L A-01 NOT PREPARED; A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; P9 NOT GRANTED. Historical 31D, 31E and controlling sources remain unchanged. No tests, queries, evidence acquisition, credentials, production access, implementation, merge or deployment occurred or was authorized.
+
+Disposition: **31F ADDITIVE CORRECTION RECORDED; Q-03/Q-04 AWAIT INDEPENDENT VERIFICATION; NO-GO AND ALL EXECUTION BOUNDARIES UNCHANGED.**
