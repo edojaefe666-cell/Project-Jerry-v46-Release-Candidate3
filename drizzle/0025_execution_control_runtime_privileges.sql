@@ -276,14 +276,14 @@ BEGIN
     RETURN;
   END IF;
 
-  UPDATE public.jerry_execution_control
+  UPDATE public.jerry_execution_control AS control_target
      SET stopped = p_stopped,
-         epoch = epoch + 1,
+         epoch = control_target.epoch + 1,
          reason = btrim(p_reason),
          updated_by = btrim(p_actor_uid),
          updated_at = now()
-   WHERE id = 1
-   RETURNING * INTO control_row;
+   WHERE control_target.id = 1
+   RETURNING control_target.* INTO control_row;
 
   RETURN QUERY SELECT control_row.stopped, control_row.epoch, control_row.reason,
                       control_row.updated_by, control_row.updated_at;
