@@ -825,3 +825,17 @@ Unchanged governing status:
 No reviewer/authority/custodian appointment, identity or credential verification, access provisioning, evidence acquisition/transfer/acceptance, testing, script/build/query execution, production connection, implementation, CI/database change, migration, role/grant change, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`; do not weaken, bypass or repurpose it.
 
 **STAGE 2AZ.3.32S DOCUMENTARY CORRECTIONS COMPLETE — SEVEN STAGE 32R SEMANTIC FINDINGS ADDRESSED AT DOCUMENTATION/SCHEMA LEVEL; RV-02 DEPENDENCY DIRECTION CORRECTED; B-10 RELATIONSHIPS TYPED; DISTINCT P7 ORAR DEFINED; A-U-01–A-U-05 DECISION RECORD SCHEMA DEFINED; U-F01-01 CLARIFIED AS A PROPOSAL AWAITING A-U-02; CONTROLLED RELATIONSHIP VOCABULARY ADDED; 22 INDIVIDUAL RV STATUSES PRESERVED. ALL FORMS REMAIN BLANK. NO GOVERNANCE STATUS OR AUTHORITY CHANGED. 30N FAIL / NO-GO REMAINS ACTIVE.**
+
+
+---
+
+# Stage 2AZ.3.32U — Dependency-cycle, canonical evidence semantics and approval profile correction addendum
+
+This addendum supersedes only the conflicting Stage 32S explanatory statements; it does not change the canonical register or any status.
+
+1. **RV-13/RV-16 sequencing:** retain both parent gaps and their controls. Use baseline CRP-B0 (criteria/protocol requirements) first, baseline RTE-B0 (report/escalation requirements) second, then reviewer eligibility/appointment against the approved baseline, then reviewer-specific RTE-R1, then reviewer-specific CRP-R1 conformance confirmation. No baseline record depends on a reviewer-specific output. RV-13 and RV-16 remain NOT PREPARED until their complete controlling criteria are met and competent authority accepts the decomposition. This is a proposed non-circular design, not a status change.
+2. **U-F01-01 canonical meaning:** preserve U-F01-01 as the approved PKI/trust/revocation mechanism decision. Stage 32S's description of U-F01-01 as a proposal is superseded by this clarification. A draft proposal, if required, must use a non-canonical working reference such as `WORKING-PROPOSAL-F01-TRUST-01`; it is not one of the 18 canonical evidence items and cannot satisfy U-F01-01. A-U-02 remains the approval gate. The signed A-U-02 decision instrument may be the U-F01-01 artifact if it meets the full canonical evidence criteria; no duplicate decision output is presumed.
+3. **Approval-specific profiles:** A-U-01 PostgreSQL support/update policy; A-U-02 trust/revocation/CRL/time/rotation policy; A-U-03 exact Node/driver/TLS/OpenSSL stack/update policy; A-U-04 exact SQL registry/dependency scope; A-U-05 dedicated role/effective privilege matrix. Each has mandatory scope, criteria, evidence inputs, decision alternatives, conditions/exceptions, trusted signature/time, expiry/revocation and change-control fields as defined in the Stage 32U report. These are blank schema definitions only.
+4. **Source precedence:** current canonical register controls its own domain; Stage 32M is a historical RV baseline unless superseded by an authorized RV revision; Stage 32N supplies dependency/closure criteria; crosswalks and templates cannot redefine canonical IDs or statuses. Conflicts remain unresolved and are never resolved by selecting a permissive value. Every reconciliation must be commit/blob/version bound.
+
+All templates remain blank. No evidence item, blocker, approval, gap or gate status changes. 30N FAIL / NO-GO remains active.
