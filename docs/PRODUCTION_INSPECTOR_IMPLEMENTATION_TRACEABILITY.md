@@ -247,3 +247,12 @@ The consolidated evidence dossier was updated at `docs/PRODUCTION_INSPECTOR_CONS
 - **29X-A02 — CLOSED (documentation mapping reconciled only):** U-F03-03/U-F03-04 enumerate CONNECT; schema USAGE/CREATE; table SELECT and write privileges; sequence privileges; routine EXECUTE; direct/inherited membership and admin options; ownership; PUBLIC grants; and superuser/elevated role attributes. Every dimension must map to exact query/dependency/role/PostgreSQL-version evidence and disposable positive/negative tests.
 
 All evidence and approval states remain OPEN pending actual artifacts and independent review. Original 29S-F01/F02/F03 remain OPEN. No implementation, tests, CI changes, credentials, production connection/query, database mutation, merge or deployment is authorized.
+
+
+## Stage 2AZ.3.30A — Evidence acquisition readiness and source inventory
+
+The documentation-only source inventory is recorded in `docs/PRODUCTION_INSPECTOR_EVIDENCE_ACQUISITION_READINESS_AND_SOURCE_INVENTORY_30A.md`.
+
+It maps each F01/F02/F03 evidence family to its expected source/producer, required authority/reviewer, safe preparation route, and dependency. It distinguishes repository planning documents and previously recorded disposable-only CI/test work from actual PKI, runtime, catalog, privilege and production evidence. It also records the nine F03 privilege dimensions, acquisition order, stop conditions and separate authorization gates.
+
+Disposition: **SOURCE INVENTORY RECORDED — NO TECHNICAL EVIDENCE SUBMITTED OR ACCEPTED; F01/F02/F03 REMAIN OPEN; NO IMPLEMENTATION, TEST EXECUTION, PRODUCTION ACCESS, MERGE OR DEPLOYMENT AUTHORIZED.**
