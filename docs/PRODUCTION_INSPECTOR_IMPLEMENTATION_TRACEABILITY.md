@@ -163,3 +163,16 @@ The following existing controls remain **Planned**, not implemented or passed:
 The existing PostgreSQL 16/17 bootstrap workflow remains evidence only for its current disposable migration/bootstrap tests. It does not satisfy the new inspector compatibility matrix. PostgreSQL 18 remains out of scope until the workflow and complete inspector test matrix are explicitly expanded and reviewed.
 
 No implementation, test or CI execution is claimed by this addendum.
+
+
+## Stage 2AZ.3.29S — Compatibility review disposition
+
+Review record: `docs/PRODUCTION_INSPECTOR_POSTGRES_TLS_COMPATIBILITY_DESIGN_REVIEW.md`
+
+Disposition: **CONDITIONAL ACCEPT — DESIGN QUALITY ONLY**. The 29R compatibility design is aligned with the existing technical security contract, but the following remain open pre-implementation acceptance gates:
+
+- **29S-F01 — CRL preflight and freshness proof:** validate CRL presence, authenticity, issuer applicability, validity/freshness and trusted-time uncertainty before opening the database connection; prove exact runtime enforcement and fail-closed negative cases.
+- **29S-F02 — Exact client/runtime path:** select and pin the Node driver, TLS implementation, OpenSSL/libpq path and supported options; prove the actual runtime rejects invalid peer identity and revoked certificates.
+- **29S-F03 — Catalog visibility and privilege completeness:** produce the exact SQL/dependency registry and per-query DBA-approved role/privilege/visibility matrix, then test with the exact dedicated role on each supported disposable PostgreSQL version.
+
+These are acceptance gates, not claims that the behaviors have been implemented or tested. PostgreSQL 16/17 remain candidate versions only. No source-code, test, CI or production work is authorized by this review.
