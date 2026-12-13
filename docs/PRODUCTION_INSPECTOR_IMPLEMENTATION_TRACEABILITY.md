@@ -709,3 +709,17 @@ Stage 31Q adds the documentary standard at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31Q is a documentary standard only; it does not verify any actual signer or grant owner approval, gate closure or activity authority.
+
+
+## Stage 2AZ.3.31R — P0 decision-package evidence provenance, source authority and chain-of-custody verification standard
+
+Stage 31R adds the documentary standard at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_EVIDENCE_PROVENANCE_SOURCE_AUTHORITY_AND_CHAIN_OF_CUSTODY_STANDARD_31R.md`.
+
+- Scope: immutable evidence identity and P0 binding; source identity/authenticity/authority/scope; source-authority record; exact-scope acquisition authorization; original capture and cryptographic integrity; append-only custody events; custodian/deputy separation; protected repository controls; intake/quarantine; transformation and derivative lineage; freshness/supersession; completeness and limitations; independent review; manifest binding; privacy and incident response.
+- Authority boundary: no source system, protected repository, evidence store, identity provider or external person was contacted or accessed. No evidence was collected, received, copied, authenticated, sealed, transferred, reviewed or accepted. No source authority, collector, custodian, deputy, reviewer or recipient was appointed.
+- Evidence distinction: digest consistency does not establish source authority, truth, completeness, freshness, lawful collection or acceptance. Receipt is not acceptance; item-level acceptance does not constitute owner acceptance of P0.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31R is a documentary standard only; it does not establish a protected repository, custody chain, evidence acceptance, gate closure or activity authority.
