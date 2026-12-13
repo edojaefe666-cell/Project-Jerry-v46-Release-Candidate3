@@ -1,6 +1,22 @@
 package com.projectjerry.android.security
 
 /**
+ * Durable encrypted emergency-stop record used by EncryptedEmergencyStopStore.
+ * The record model remains separate from the current process-wide STOP gate.
+ */
+data class EmergencyStopRecord(
+    val engaged: Boolean,
+    val sequence: Long,
+    val changedAtEpochMillis: Long,
+    val reason: String
+)
+
+interface EmergencyStopStore {
+    fun read(): EmergencyStopRecord?
+    fun write(record: EmergencyStopRecord)
+}
+
+/**
  * Device-local emergency stop. The store must be durable and authenticated.
  * Missing, malformed, or unreadable state is interpreted as STOPPED.
  *
@@ -66,8 +82,9 @@ class EmergencyStopController internal constructor(
         true
     }
 
-    private companion object {
-        const val ACTIVE_MARKER = "ACTIVE_V1"
+    companion object {
+        const val MAX_REASON_LENGTH = 160
+        private const val ACTIVE_MARKER = "ACTIVE_V1"
         const val STOPPED_MARKER = "STOPPED_V1"
     }
 }
