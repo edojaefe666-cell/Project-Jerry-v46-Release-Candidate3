@@ -54,9 +54,9 @@ export async function transitionSharedExecutionControl(client: Pick<PoolClient, 
   // Both ordinary owner transitions and idempotent emergency requests use
   // this single lock-and-update path. The caller owns the surrounding
   // transaction so request receipts and the trigger-written audit stay atomic.
-  const locked = await client.query(
-    'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE',
-  );
+  // The SECURITY DEFINER lock function owns the narrow UPDATE privilege needed
+  // by FOR UPDATE. Its row lock remains held until this transaction completes.
+  const locked = await client.query('SELECT * FROM jerry_lock_execution_control()');
   const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
 
   if (input.requireStoppedForResume) {
@@ -75,11 +75,15 @@ export async function transitionSharedExecutionControl(client: Pick<PoolClient, 
   if (unchanged && !input.advanceEpochWhenUnchanged) return current;
 
   const updated = await client.query(
-    `UPDATE jerry_execution_control
-     SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now()
-     WHERE id=1
-     RETURNING stopped, epoch, reason, updated_by, updated_at`,
-    [input.stopped, reason, actorUid],
+    'SELECT * FROM jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
+    [
+      input.stopped,
+      actorUid,
+      reason,
+      input.advanceEpochWhenUnchanged ?? false,
+      input.requireStoppedForResume ?? false,
+      input.expectedEpoch ?? null,
+    ],
   );
   return mapControl(updated.rows[0] as Record<string, unknown> | undefined);
 }
@@ -129,9 +133,9 @@ export async function acquireSharedExecutionLease(
   let released = false;
   try {
     await client.query('BEGIN');
-    const result = await client.query(
-      'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR SHARE',
-    );
+    // The controlled function acquires FOR SHARE as its restricted owner.
+    // PostgreSQL retains that lock until this transaction commits or rolls back.
+    const result = await client.query('SELECT * FROM jerry_acquire_execution_lease()');
     const control = mapControl(result.rows[0] as Record<string, unknown> | undefined);
     if (control.stopped) {
       throw new Error('Jerry shared emergency stop is engaged.');
