@@ -543,3 +543,14 @@ Result: **DOCUMENTARY VERIFICATION PASS — 31A Q-01 AND Q-02 CLOSED AS ROADMAP-
 The closures are limited to the two documentary sequencing defects; they do not close technical findings or establish readiness. Original 30Z, 31A, 29U, 30N and 30L remain unchanged. No scripts, builds, tests, database operations/queries, credentials, certificates, production access, evidence generation/acquisition/submission, human appointments/approvals, implementation, CI/database change, migration, merge or deployment occurred or was authorized.
 
 Disposition: **31C DOCUMENTARY VERIFICATION PASS; Q-01/Q-02 CLOSED AS DOCUMENTATION DEFECTS ONLY; 30N NO-GO ACTIVE; NO EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31D — Corrected roadmap execution-entry and outstanding gate register
+
+Created `docs/PRODUCTION_INSPECTOR_CORRECTED_ROADMAP_EXECUTION_ENTRY_AND_OUTSTANDING_GATE_REGISTER_31D.md`. This planning-only register consolidates B-01–B-14, all 18 canonical evidence IDs U-F01-01–U-F01-06/U-F02-01–U-F02-04/U-F03-01–U-F03-06/U-ALL-01/U-ALL-02, all nine canonical approval IDs A-U-01–A-U-09, and the distinct 30L A-01–A-14 activity controls.
+
+The register records the corrected 31B/31C execution-entry conjunction: P6 protected custody ready + applicable P7 operational readiness + P8 activity-specific runbook/approvals + P9 separate exact-scope disposable-test authorization, with global 30N NO-GO reconsideration required independently before any test. It preserves the sequence of authorized activity → A-12 protected custody intake → A-13 independent review/P10 → A-14 finding-specific closure. It explicitly distinguishes planning from execution and disposable-test authority from production authority.
+
+All canonical evidence rows remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; B-01–B-14 remain outstanding; 30L activity states remain unchanged; 30N remains FAIL / NO-GO. Original 30Z, 31A, 31B, 31C, canonical 29U, 30N and 30L are preserved. No scripts, builds, tests, queries, credentials, evidence acquisition, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
+
+Disposition: **31D CONSOLIDATED DOCUMENTARY GATE REGISTER RECORDED; NO BLOCKER OR CANONICAL STATE CLOSED; 30N NO-GO AND ALL EXECUTION BOUNDARIES UNCHANGED.**
