@@ -39,21 +39,29 @@ Reconfirm the branch, commit, manifest validation result, and CI run links at th
 ### B. Access and connection safeguards
 
 - [ ] DBA provisions a dedicated least-privilege identity for the approved inspection only.
-- [ ] Identity is read-only at the database level and has only the catalog and ledger read access required by the reviewed query plan.
-- [ ] Confirm the connection target independently before connecting; do not rely solely on an environment variable or copied URL.
-- [ ] Require verified TLS where supported; reject untrusted certificates.
-- [ ] Use an approved secret manager and short-lived credentials; never paste secrets into chat, logs, issue comments, or evidence files.
-- [ ] Enforce read-only transaction/session behavior and verify it before querying application tables.
-- [ ] Record the database server version and a non-secret target identifier.
-- [ ] Define query timeout, statement timeout, lock timeout, connection timeout, and an abort procedure.
-- [ ] Confirm the planned queries cannot acquire write locks or invoke functions with side effects.
+- [ ] Identity has only the approved catalog and ledger read access; no ownership, superuser, role administration, schema creation, or write capability.
+- [ ] Obtain an independently reviewed DBA privilege matrix for the exact query set.
+- [ ] Verify authenticated/current role, inherited memberships, elevated role attributes, database/schema/object privileges, ownership, and effective privileges after inheritance. Do not use SET ROLE to make checks pass.
+- [ ] Re-check role memberships, elevated attributes, ownership, and effective privileges after collection; abort as INDETERMINATE if relevant state changed or cannot be established.
+- [ ] Confirm the connection target independently before connecting and again before finalizing; do not rely solely on an environment variable or copied URL.
+- [ ] Require TLS certificate-chain and hostname verification against the exact DBA-attested endpoint (verify-full semantics), approved trust roots, and explicit expected hostname/SNI where supported. Reject invalid, expired, untrusted, or hostname-mismatched certificates; no encryption-only mode or insecure fallback.
+- [ ] Use an approved secret manager and short-lived credentials; never paste secrets into chat, logs, issue comments, command-line arguments, or evidence files.
+- [ ] Enforce an explicit read-only transaction and verify its state before, during, and after evidence collection.
+- [ ] Record the database server version and a non-secret target identifier; record the source role (primary/standby) and replica freshness/lag if applicable.
+- [ ] Define connection, statement, lock, idle-transaction, and transaction-duration bounds and an abort procedure.
+- [ ] Use one bounded connection where practicable, deterministic cleanup, and no automatic retries that can change target or widen scope.
+- [ ] Execute only reviewed, version-controlled static SQL templates with stable identifiers, hashes, deterministic ordering, bounded results, and documented privileges.
+- [ ] Prohibit caller-supplied/dynamic SQL, arbitrary expressions/identifiers, unreviewed functions, SECURITY DEFINER routines, extension functions, stored procedures, and unreviewed views/catalog helpers. Review all query dependencies and built-in expressions for side effects and volatility.
 
 ### C. Recovery and operational safety
 
-- [ ] Confirm a recent successful backup and point-in-time recovery coverage with the database owner.
+- [ ] **Conservative default: mandatory go/no-go prerequisite pending explicit owner/DBA decision.** Confirm a recent successful backup and point-in-time recovery coverage with the database owner.
 - [ ] Confirm backup retention and restore ownership.
 - [ ] Record the latest restore-test evidence and date; a backup-success status alone is not a restore test.
-- [ ] Confirm no active migration or deployment is in progress.
+- [ ] Obtain an explicit documented owner/DBA decision on whether backup/PITR and restore-test evidence are mandatory for this strictly read-only inspection. Until that decision is recorded in the approved inspection authorization, retain all three checks above as mandatory; do not waive them by assumption.
+- [ ] Prefer an owner/DBA-approved read replica/standby when suitable; record source role/state and replay position/lag/freshness, and apply an owner-approved freshness threshold. Label replica evidence as replica evidence, not instantaneous primary state.
+- [ ] If primary inspection is necessary, obtain separate explicit owner and DBA approval for that exact target, an agreed maintenance/change window, and a named operational contact. Apply stricter resource bounds and confirm no migration, deployment, failover, incident response, or operational alert makes inspection unsafe.
+- [ ] Define how endpoint/failover changes, grants/role changes, and migration/deployment activity are prevented or detected during the full inspection window; check before and after collection.
 - [ ] Agree on stop conditions and escalation contacts before the inspection.
 - [ ] Do not initiate a backup, restore, failover, maintenance action, or migration as part of this read-only stage.
 
@@ -73,20 +81,27 @@ Reconfirm the branch, commit, manifest validation result, and CI run links at th
 - [ ] Presence and definition of `public.app_sql_migrations`.
 - [ ] Complete `migration_name` and `applied_at` ledger rows, with timestamps normalized and timezone recorded.
 - [ ] Relevant schema/table/column/constraint/index/sequence inventory from PostgreSQL catalogs.
-- [ ] Object ownership and privilege metadata relevant to the migration-managed schema.
-- [ ] Collection time, query/tool version, exact repository commit, and evidence hashes.
+- [ ] Object ownership and effective privilege metadata relevant to every queried object and routine.
+- [ ] Collection time, query/tool/template versions and hashes, exact repository commit, target attestation, transaction/snapshot metadata, and evidence hashes.
+- [ ] Deterministic ordering for all result sets; if pagination is required, stable keyset ordering, page boundaries, and gap/duplicate checks.
+- [ ] Record expected and actual row counts where independently available, returned counts, query completion, truncation state, server version, timestamps, and timezone.
+- [ ] Define whether ledger and catalog evidence must share one consistent snapshot; if so, use one bounded read-only transaction with documented isolation and do not mix snapshots silently.
+- [ ] Re-check target identity, read-only state, and effective privileges before finalizing. Any unexpected endpoint/failover, privilege/grant change, or migration/deployment activity aborts the run.
 - [ ] Evidence is minimized: exclude application row contents, credentials, personal data, and unrelated schemas.
 
 The existing ledger inspector compares repository filenames, manifest inventory, and ledger names. It does not validate the historical SQL bytes, SQL effects, schema equivalence, or production readiness. Any schema-catalog comparison requires a separately reviewed specification and must remain read-only.
 
 ## Reconciliation rules
 
-Classify findings without automatically changing the database:
+The status contract in `docs/PRODUCTION_READ_ONLY_INSPECTOR_DESIGN.md`, section 8 (as clarified by sections 14.5 and 14.8), is authoritative. The following definitions are aligned to that contract; any future status-contract change must be reviewed across all documents and versioned together.
 
-- **PASS** — only when the approved comparison has no unexplained discrepancies and all evidence prerequisites are met.
-- **WARN** — legacy provenance remains unverified, evidence is incomplete, or an item requires human interpretation.
-- **FAIL** — ledger entries have no matching repository/manifest file, invalid ledger names exist, or a material unexplained discrepancy is found.
-- **ERROR / INDETERMINATE** — target identity, permissions, query completeness, evidence integrity, or connection safety cannot be established.
+- **PASS** — required evidence was collected completely, target/access/read-only controls were verified, and the defined comparison found no unexplained discrepancy. PASS is limited to the specifically authorized comparison, query set, evidence scope, and snapshot; it is not production-readiness, historical-execution, or schema-correctness certification.
+- **WARN** — evidence is complete enough to report, but legacy provenance remains unverified or a documented non-fatal ambiguity requires human interpretation.
+- **FAIL** — a material, supported discrepancy is present, such as a ledger entry without a matching repository/manifest artifact or a manifest integrity failure, provided collection controls and evidence completeness are otherwise valid.
+- **ERROR** — a technical failure occurred or a required query could not be completed safely.
+- **INDETERMINATE** — target identity, privilege state, TLS identity, read-only enforcement, completeness, snapshot consistency, or evidence integrity could not be established.
+
+Safety-control failures and incomplete/truncated evidence must never be downgraded to WARN or PASS. ERROR or INDETERMINATE takes precedence when the validity or completeness of evidence cannot be established; FAIL applies to a material discrepancy only when the evidence and collection controls are otherwise valid. WARN is reserved for complete-enough evidence with a non-fatal ambiguity.
 
 Specific handling:
 
@@ -109,7 +124,10 @@ Stop immediately and preserve the evidence collected so far if:
 - A query unexpectedly attempts a write or requires elevated privileges.
 - A migration/deployment is active or the inspection could interfere with one.
 - The ledger is missing, malformed, or materially inconsistent.
-- Query results are truncated, incomplete, or cannot be tied to the pinned repository commit.
+- Query results are truncated, incomplete, inconsistently snapshotted, missing pages, or cannot be tied to the pinned repository commit.
+- Effective privileges, TLS peer identity, endpoint identity, or post-collection checks cannot be established.
+- A grant/role change, unexpected endpoint/failover change, or migration/deployment activity occurs during collection.
+- The approved encrypted evidence store, access policy, retention rule, or integrity mechanism is unavailable.
 - Any request is made to repair, mutate, or bypass a safeguard during the inspection.
 
 Report the stop reason. Do not attempt an automatic fix.
@@ -120,13 +138,14 @@ The future evidence package should contain:
 
 1. Authorization record and named reviewers.
 2. Target identity attestation (non-secret).
-3. Read-only access and TLS verification record.
-4. Backup/PITR and restore-test attestations.
+3. Read-only access, effective-privilege matrix, and full TLS peer-identity verification record.
+4. Backup/PITR and restore-test attestations, unless an explicit owner/DBA decision recorded in the authorization documents a different prerequisite.
 5. Pinned repository commit, manifest validation output, and file hashes.
-6. Raw, access-controlled read-only ledger/catalog query outputs.
-7. Reconciliation report with every discrepancy classified.
-8. Evidence integrity hashes, collection timestamps, tool versions, and reviewer sign-off.
-9. Explicit limitations and unresolved historical provenance.
+6. Raw ledger/catalog outputs stored only in the approved encrypted, access-controlled evidence location; never as public repository content, public CI artifacts, issue attachments, chat messages, or unrestricted logs.
+7. A separate sanitized summary containing only minimum review details.
+8. Reconciliation report with every discrepancy classified under the authoritative status contract.
+9. Query-template identifiers/hashes, snapshot and completeness metadata, source role/freshness, evidence hashes, collection timestamps, tool versions, and reviewer sign-off.
+10. Evidence access/export audit, retention/deletion policy, encryption/key-management details, and explicit limitations/unresolved historical provenance.
 
 Acceptance of a future read-only reconciliation requires independent review of the evidence package and explicit owner sign-off. Any remediation, migration execution, privilege change, production code change, merge, or deployment requires a separate proposal and separate authorization.
 
@@ -135,3 +154,12 @@ Acceptance of a future read-only reconciliation requires independent review of t
 **Planning checklist prepared; production inspection not authorized or performed.**
 
 Production migration history, production ledger consistency, and live schema equivalence remain unverified.
+
+
+## Cross-document alignment note — Stage 2AZ.3.29F
+
+The production inspector design specification, especially sections 14.1–14.8, supplies the detailed control requirements and section 8 supplies the authoritative five-state status contract. This checklist is intended to be consistent with that contract and must not weaken it.
+
+Backup/PITR and restore-test evidence remain mandatory by conservative default. An owner/DBA decision is still required to confirm whether these are mandatory go/no-go prerequisites for a strictly read-only inspection. Until that decision is explicitly recorded in the future inspection authorization, the checklist requirements remain in force.
+
+The threat-model review's original conclusion is preserved as the historical assessment. Its follow-up addendum records that the eight design clarification topics were incorporated into the design specification; it does not represent a new independent security review, implementation approval, or production authorization.
