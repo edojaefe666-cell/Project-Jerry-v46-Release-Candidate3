@@ -112,6 +112,10 @@ async function verifyDatabase(database: string) {
       'jerry_provider_daily_cost', 'jerry_provider_cost_reservations',
       'jerry_provider_token_reservations', 'jerry_owner_recovery_credentials',
       'jerry_owner_recovery_challenges', 'jerry_owner_recovery_audit',
+      'seo_content_draft_revisions', 'seo_content_editorial_events',
+      'seo_publishing_oauth_states', 'seo_publishing_connections', 'seo_publishing_connection_events',
+      'seo_publishing_token_vault_records', 'seo_publishing_vault_rotations',
+      'seo_publishing_vault_rotation_events',
     ]) {
       assert.ok(names.has(name), `Expected table ${name} in ${database}`);
     }
@@ -123,6 +127,8 @@ async function verifyDatabase(database: string) {
     assert.ok(registry.rows.some((row) => row.migration_name === '0000_foundational_schema.sql'));
     assert.ok(registry.rows.some((row) => row.migration_name === '0022_device_request_nonces.sql'));
     assert.ok(registry.rows.some((row) => row.migration_name === '0023_owner_first_device_recovery.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '10000_seo_content_draft_revisions.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '10007_seo_publishing_vault_rotation_events.sql'));
 
     const auditTrigger = await pool.query(
       `SELECT DISTINCT trigger_name FROM information_schema.triggers
