@@ -2,25 +2,9 @@ import type { Pool } from 'pg';
 import { createPool } from './index.ts';
 type Queryable = Pick<Pool, 'query'>;
 const pool: Pool = createPool();
-let schemaReady = false;
-async function ensureSchema(client: Queryable = pool): Promise<void> {
-  if (schemaReady) return;
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS jerry_provider_daily_operations (
-      owner_uid text NOT NULL,
-      usage_day date NOT NULL,
-      daily_limit_operations integer NOT NULL CHECK (daily_limit_operations > 0),
-      used_operations integer NOT NULL DEFAULT 0 CHECK (used_operations >= 0),
-      updated_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY(owner_uid, usage_day)
-    );
-  `);
-  if (client === pool) schemaReady = true;
-}
 export async function reserveProviderOperation(input: { ownerUid: string; dailyLimitOperations: number }, queryable: Queryable = pool): Promise<{ ownerUid: string; day: string }> {
   const ownerUid = input.ownerUid.trim();
   if (!ownerUid || !Number.isSafeInteger(input.dailyLimitOperations) || input.dailyLimitOperations < 1) throw new Error('Provider daily operation budget is not configured or is invalid.');
-  await ensureSchema(queryable);
   const result = await queryable.query(
     `INSERT INTO jerry_provider_daily_operations(owner_uid,usage_day,daily_limit_operations,used_operations)
      VALUES($1,(now() AT TIME ZONE 'UTC')::date,$2,1)
