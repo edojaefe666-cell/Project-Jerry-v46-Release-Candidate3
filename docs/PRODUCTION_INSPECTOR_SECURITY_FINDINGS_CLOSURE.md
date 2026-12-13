@@ -53,3 +53,12 @@ The updated design section 8 is the sole normative status contract. The technica
 No source code or tests were changed or executed. No CI job was run. No credentials were requested. No database was contacted. No production data was accessed. No migration, repair, backup, restore, PITR, merge or deployment occurred. The disposable-test inspector guard remains untouched.
 
 **Independent acceptance remains pending. Implementation and production inspection remain unauthorized.**
+
+
+## Stage 2AZ.3.29T — Compatibility review finding closure requirements
+
+The follow-on review findings 29S-F01, 29S-F02 and 29S-F03 remain open. Their formal evidence requirements, objective acceptance criteria, stop conditions, approval roles and closure records are maintained in:
+
+`docs/PRODUCTION_INSPECTOR_COMPATIBILITY_FINDING_CLOSURE_REQUIREMENTS.md`
+
+This 29T register is a planning/evidence-control artifact only. It does not close any finding, validate an implementation, select a production provider/runtime/PKI/query set, authorize tests or CI changes, or grant production access. Independent human review and the required owner/DBA/PKI approvals remain outstanding.
