@@ -44,6 +44,8 @@ import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/
 import { isOwnerManagedTaskStatus } from './src/lib/taskOwnerTransition.ts';
 import { acquireSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled, hasPostedReversalForWalletTransaction } from './src/db/walletJournal.ts';
+import { getVerifiedRealizedRevenueForUser } from './src/db/financialReconciliation.ts';
+import { createRealizedRevenueHandler } from './src/lib/realizedRevenueHandler.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
@@ -3447,6 +3449,8 @@ async function startServer() {
       res.status(500).json({ error: 'Provider revenue attribution failed.' });
     }
   });
+
+  app.get('/api/wallet/realized-revenue', requireAuth, createRealizedRevenueHandler(getVerifiedRealizedRevenueForUser));
 
   app.get('/api/wallet/financial-truth', requireAuth, async (req: AuthRequest, res) => {
     try {
