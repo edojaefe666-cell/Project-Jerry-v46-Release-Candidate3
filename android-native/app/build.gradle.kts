@@ -20,6 +20,19 @@ require(recoveryIssuer.isEmpty() || recoveryIssuer.matches(Regex("https://[A-Za-
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() && !it.contains("placeholder", ignoreCase = true) }
 
+val configuredBackendOrigin = (System.getenv("JERRY_BACKEND_ORIGIN")
+    ?: System.getenv("VITE_API_BASE_URL")
+    ?: "").trim().trimEnd('/')
+if (configuredBackendOrigin.isNotEmpty()) {
+    val backendUri = java.net.URI(configuredBackendOrigin)
+    require(
+        backendUri.scheme == "https" && !backendUri.host.isNullOrBlank() &&
+            backendUri.userInfo == null &&
+            (backendUri.path.isNullOrEmpty() || backendUri.path == "/") &&
+            backendUri.query == null && backendUri.fragment == null
+    ) { "JERRY_BACKEND_ORIGIN must be a clean HTTPS origin." }
+}
+
 android {
     namespace = "com.projectjerry.android"
     compileSdk = 35
@@ -27,6 +40,7 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
+        buildConfigField("String", "BACKEND_ORIGIN", "\"$configuredBackendOrigin\"")
         buildConfigField("String", "JERRY_RECOVERY_PUBLIC_KEY_DER_BASE64", "\"$recoveryPublicKeyDerBase64\"")
         buildConfigField("String", "JERRY_RECOVERY_KEY_ID", "\"$recoveryKeyId\"")
         buildConfigField("String", "JERRY_RECOVERY_ISSUER", "\"$recoveryIssuer\"")
