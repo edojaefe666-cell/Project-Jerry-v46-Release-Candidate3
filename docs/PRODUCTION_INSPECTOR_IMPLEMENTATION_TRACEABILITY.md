@@ -614,3 +614,17 @@ Result: **P0 DECISION-PACKAGE REQUIREMENTS IDENTIFIED; OWNER DECISION NOT PROVID
 All existing states remain unchanged: B-01–B-14 outstanding; all 18 canonical evidence items OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; 30L A-01 NOT PREPARED; A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO; P9/B-14 NOT GRANTED. No tests, queries, evidence acquisition, credentials, production access, implementation, CI/database changes, merge or deployment occurred or was authorized.
 
 Disposition: **31J DOCUMENTARY READINESS REVIEW COMPLETE; P0 UNSATISFIED; B-01 OPEN; 30N NO-GO ACTIVE; NO CANDIDATE SELECTION OR EXECUTION AUTHORITY.**
+
+
+## Stage 2AZ.3.31K — P0 field-level completeness and contradiction checklist
+
+Stage 31K adds the documentary checklist at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_FIELD_LEVEL_COMPLETENESS_AND_CONTRADICTION_CHECKLIST_31K.md`.
+
+- Scope: P0-01 through P0-12 field-level evidence requirements, authority responsibilities, conservative current states, field-specific contradiction checks, cross-field consistency checks, source-to-decision separation and P0 re-entry criteria.
+- Disposition: documentary checklist complete; no owner decision package or signed authority evidence has been provided; P0 remains NOT SATISFIED and B-01 remains OPEN / NOT ESTABLISHED.
+- Source distinctions preserved: 30L A-01 candidate-source identification remains distinct from P0 owner governance; 30L A-04 remains BLOCKED — F02 OPEN; 29U remains the canonical evidence/approval dossier.
+- Global controls preserved: B-01–B-14 remain outstanding; all 18 canonical evidence items remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No candidate, target, environment, risk acceptance, appointment, test, evidence acquisition, production access or execution authority is created. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31K is a planning/documentation artifact only; it does not constitute implementation evidence, owner approval, independent human assurance or authorization for any activity.
+
