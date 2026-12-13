@@ -39,6 +39,9 @@ export async function linkVerifiedBusinessFinancialReversalForUser(input: {
 }): Promise<BusinessFinancialReversalLinkResult> {
   const receiptEventId = requiredText(input.receiptEventId, 'receipt event ID', 120);
   const reversalEventId = requiredText(input.reversalEventId, 'reversal event ID', 120);
+  const uid = requiredText(input.uid, 'owner UID', 256);
+  const email = requiredText(input.email, 'owner email', 320);
+  const user = await getOrCreateUser(uid, email);
   if (receiptEventId === reversalEventId) throw new Error('A financial event cannot reverse itself.');
 
   const client = await createPool().connect();
