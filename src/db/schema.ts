@@ -1,6 +1,8 @@
+import type { BitcoinReconciliationEvidence, BitcoinReconciliationState } from '../lib/types.ts';
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  bigint,
   check,
   doublePrecision,
   integer,
@@ -54,6 +56,13 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   confirmationDepth: integer('confirmation_depth'),
   verifiedBlockHeight: integer('verified_block_height'),
   verifiedBlockHash: text('verified_block_hash'),
+  verifiedAmountSats: bigint('verified_amount_sats', { mode: 'number' }),
+  verifiedReceivingAddress: text('verified_receiving_address'),
+  reconciliationEvidence: jsonb('reconciliation_evidence').$type<BitcoinReconciliationEvidence | null>(),
+  reconciliationEvidenceFingerprint: text('reconciliation_evidence_fingerprint'),
+  reconciliationObservedEvidenceFingerprint: text('reconciliation_observed_evidence_fingerprint'),
+  reconciliationState: text('reconciliation_state').$type<BitcoinReconciliationState>(),
+  reconciliationPendingSince: text('reconciliation_pending_since'),
   goalId: text('goal_id'),
   ventureId: text('venture_id'),
   createdAt: timestamp('created_at').defaultNow(),
@@ -80,6 +89,14 @@ export const ledgerTransactionAttributionAudit = pgTable('ledger_transaction_att
     sql`${table.action} IN ('attributed','reassigned')`),
   hasTarget: check('ledger_transaction_attribution_audit_target_check',
     sql`${table.goalId} IS NOT NULL OR ${table.ventureId} IS NOT NULL`),
+}));
+
+export const reconciliationLeases = pgTable('reconciliation_leases', {
+  leaseKey: text('lease_key').primaryKey(),
+  owner: text('owner').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => ({
+  expiresAtIdx: index('reconciliation_leases_expires_at_idx').on(table.expiresAt),
 }));
 
 export const idempotencyKeys = pgTable('idempotency_keys', {
