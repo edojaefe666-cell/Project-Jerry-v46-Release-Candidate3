@@ -332,3 +332,12 @@ Created `docs/PRODUCTION_INSPECTOR_CANDIDATE_IDENTIFICATION_AND_TECHNICAL_IDENTI
 All candidate families remain NOT IDENTIFIED. No candidate, provider, mechanism, version, SQL registry, role, evidence repository or target was selected or approved. Stage 30I decisions D-01 through D-18 remain NOT SELECTED in the decision register. F01/F02/F03 remain OPEN; technical evidence remains NOT SUBMITTED OR ACCEPTED. Evidence acquisition, implementation, test execution, credentials, production access, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard is unchanged.
 
 Disposition: **30J BLANK CANDIDATE-IDENTIFICATION WORKSHEET PREPARED — NO CANDIDATE SELECTION OR APPROVAL; NO EXECUTION AUTHORIZED.**
+
+
+## Stage 2AZ.3.30K — Protected evidence repository and custodian readiness worksheet
+
+Created `docs/PRODUCTION_INSPECTOR_PROTECTED_EVIDENCE_REPOSITORY_AND_CUSTODIAN_READINESS_WORKSHEET_30K.md`. The blank worksheet defines configuration-specific repository selection criteria for identity/provenance, access control, encryption/key management, immutability, audit integrity, trusted time, backup/restore, data location, retention/legal hold/deletion and export/exit. It records candidate comparison fields, custodian appointment and separation-of-duties requirements, role-based access boundaries, intake/digest/signature/custody controls, readiness evidence, and stop conditions.
+
+No repository provider or configuration is selected or approved. No custodian or deputy is appointed; no access is granted; no retention, legal-hold or deletion policy is approved; no evidence is submitted or accepted. F01/F02/F03 remain OPEN. Evidence acquisition, implementation, test execution, credentials, production access, merge and deployment remain NOT AUTHORIZED. The existing disposable-test guard remains unchanged.
+
+Disposition: **30K PROTECTED-CUSTODY READINESS CRITERIA DOCUMENTED — NO REPOSITORY OR CUSTODIAN SELECTED; NO EXECUTION AUTHORIZED.**
