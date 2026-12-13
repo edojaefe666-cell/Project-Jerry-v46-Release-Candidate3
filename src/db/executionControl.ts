@@ -62,10 +62,8 @@ export async function updateSharedExecutionControl(input: {
         [input.stopped, reason, actorUid],
       );
       const next = mapControl(updated.rows[0] as Record<string, unknown> | undefined);
-      await client.query(
-        'INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES($1,$2,$3,$4)',
-        [next.epoch, next.stopped, actorUid, reason],
-      );
+      // The PostgreSQL AFTER UPDATE trigger writes the immutable audit row
+      // in this same transaction. Do not insert a duplicate application row.
       await client.query('COMMIT');
       return next;
     }
