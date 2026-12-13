@@ -111,15 +111,70 @@ Do not collect application row contents, credentials, personal data, unrelated s
 
 ## 8. Reconciliation and status model
 
-The report must distinguish inventory reconciliation from historical execution proof and schema equivalence.
+This section is the single normative authority for mutually exclusive final statuses. Controlled copies must match its meaning and may not introduce discretionary alternatives. The report must distinguish inventory reconciliation from historical execution proof and schema equivalence.
 
-- PASS — required evidence was collected completely, target/access/read-only controls were verified, and the defined comparison found no unexplained discrepancy. PASS is limited to the stated comparison; it is not production-readiness or historical-execution certification.
-- WARN — evidence is complete enough to report, but legacy provenance remains unverified or a documented non-fatal ambiguity requires human interpretation.
-- FAIL — a material, supported discrepancy is present, such as a ledger entry without a matching repository/manifest artifact or a manifest integrity failure.
-- ERROR — a technical failure occurred or a required query could not be completed safely.
-- INDETERMINATE — target identity, privilege state, TLS identity, read-only enforcement, completeness, or evidence integrity could not be established.
+### 8.1 Five final statuses
 
-A repository migration missing from the ledger is not permission to apply it. It may be pending, renamed, or represented by another historical artifact. Unexpected ledger entries require historical artifact recovery and owner review. No discrepancy may trigger automatic repair.
+- **PASS** — all mandatory authorization, target, TLS, privilege, read-only, snapshot, query-scope, completeness, pre/post, evidence-integrity and audit controls were verified; the exact authorized collection completed; required evidence and audit receipts are durably finalized; and the comparison found no unexplained discrepancy. PASS is limited to the exact authorized target, source role, repository commit, query-set digest, evidence scope and snapshot. It is not production-readiness, historical-execution, exact historical SQL-byte, schema-correctness or release-readiness certification.
+- **WARN** — collection controls and evidence integrity are valid and evidence is complete enough for the authorized comparison, but a documented non-fatal limitation remains (for example, legacy provenance is unverified or a replica freshness limitation remains within its approved threshold). WARN cannot mask a failed security control, incomplete required evidence or uncertain identity.
+- **FAIL** — collection controls and evidence validity are established, but the completed authorized comparison demonstrates a material discrepancy. FAIL describes evidence, not permission to repair.
+- **ERROR** — a known technical execution failure prevents successful completion, while identity and integrity of retained evidence remain established and cleanup is confirmed. ERROR never means the inspection completed successfully.
+- **INDETERMINATE** — a required safety or validity property cannot be established, evidence may be incomplete or unreliable, or target/access/snapshot/evidence identity is uncertain. This includes authorization/revocation uncertainty, TLS/target mismatch, unverified privilege/read-only state, unobservable concurrent changes, snapshot inconsistency, incomplete pagination, interruption with unconfirmed cleanup, evidence-integrity uncertainty or missing audit durability.
+
+### 8.2 Final-status precedence
+
+Apply this order; no lower-priority result may mask a higher-priority condition:
+
+1. **INDETERMINATE** if authorization, target, TLS peer, privilege, read-only enforcement, snapshot consistency, completeness, evidence integrity, audit durability or cleanup outcome cannot be established.
+2. **ERROR** if a known technical failure or cancellation prevents completion, but all security/identity/evidence validity properties for retained artifacts are established and cleanup is confirmed.
+3. **FAIL** if collection and evidence validity are established and the authorized comparison proves a material discrepancy.
+4. **WARN** if collection and evidence validity are established, no material discrepancy exists, and only a documented non-fatal limitation remains.
+5. **PASS** only if every mandatory control and evidence requirement is satisfied with no unexplained discrepancy or non-fatal limitation.
+
+When multiple conditions exist, choose the highest applicable status. A failed security control or uncertain evidence always overrides FAIL/WARN/PASS.
+
+### 8.3 Partial and terminal execution handling
+
+- STAGING, PARTIAL_FINAL, FINAL_PENDING_AUDIT or REJECTED is not a completed inspection.
+- Only FINAL, with all required evidence and independent audit receipts verified, may support a completed report.
+- A controlled abort with known technical failure and confirmed cleanup may produce an ERROR partial stop report, visibly marked incomplete; it is not a completed reconciliation.
+- Interruption, crash, unconfirmed session cleanup, uncertain snapshot, uncertain evidence commit, missing audit receipt or unverifiable target/privilege state produces INDETERMINATE.
+- No partial report may be labeled PASS, WARN or completed reconciliation.
+- Report publication as a completed result is prohibited until evidence and audit records are durably finalized and independently verified. A partial stop record may be published only as restricted and explicitly incomplete under the evidence policy.
+
+### 8.4 Gate and stop-reason matrix
+
+| Gate / condition | Required status if gate fails | Stop reason examples |
+|---|---|---|
+| Authorization signature, issuer authority, validity, revocation, trusted time or scope cannot be verified | INDETERMINATE | AUTH_INVALID, AUTH_REVOKED, AUTH_EXPIRED, AUTH_SERVICE_UNAVAILABLE, AUTH_SCOPE_MISMATCH |
+| Nonce already claimed, claim result ambiguous or durable atomic claim unproven | INDETERMINATE | AUTH_REPLAY, NONCE_CLAIM_UNCERTAIN |
+| Recovery-readiness preflight absent or exception invalid | INDETERMINATE | RECOVERY_PREFLIGHT_FAILED |
+| Target attestation, endpoint, database/cluster identity, proxy or source role mismatch | INDETERMINATE | TARGET_ATTESTATION_INVALID, TARGET_IDENTITY_MISMATCH, UNAPPROVED_PROXY, SOURCE_ROLE_MISMATCH |
+| TLS chain, hostname, revocation or trust-root policy cannot be verified | INDETERMINATE | TLS_PEER_MISMATCH, TLS_REVOCATION_UNAVAILABLE, TLS_TRUST_POLICY_INVALID |
+| Credential lease audience, role, target, expiry or privilege-matrix digest mismatch | INDETERMINATE | CREDENTIAL_LEASE_INVALID, PRIVILEGE_MISMATCH |
+| Effective role attributes, inherited memberships, ownership or query privileges cannot be established or are unsafe | INDETERMINATE | PRIVILEGE_MISMATCH |
+| Read-only transaction or approved snapshot/isolation cannot be verified | INDETERMINATE | READ_ONLY_UNVERIFIED, SNAPSHOT_INCONSISTENT |
+| Query not allowlisted, digest mismatch or dependency safety unresolved | INDETERMINATE | QUERY_NOT_ALLOWLISTED, QUERY_DIGEST_MISMATCH |
+| Bounded query/connection operation fails, with target/evidence validity intact and cleanup confirmed | ERROR | QUERY_EXECUTION_ERROR, CONNECTION_ERROR, OPERATOR_CANCELLED |
+| Timeout/resource bound exceeded with confirmed cleanup and reliable stop evidence | ERROR | RESOURCE_BOUND_EXCEEDED |
+| Required result truncated, page missing/duplicated, row count inconsistent or snapshot incomplete | INDETERMINATE | RESULT_INCOMPLETE, SNAPSHOT_INCONSISTENT |
+| Concurrent endpoint, privilege, migration, deployment or failover change cannot be ruled out | INDETERMINATE | CONCURRENT_CHANGE |
+| Connection interruption, process crash or session cleanup unconfirmed | INDETERMINATE | CONNECTION_INTERRUPTED, CLEANUP_UNCONFIRMED |
+| Evidence artifact missing/altered, hash mismatch or store commit uncertain | INDETERMINATE | EVIDENCE_INTEGRITY_FAILED, EVIDENCE_STORE_UNAVAILABLE |
+| Independent audit receipt absent, audit durability uncertain or event sequence inconsistent | INDETERMINATE | AUDIT_RECEIPT_MISSING, AUDIT_FINALIZATION_UNCERTAIN |
+| Evidence/audit valid and complete, but material authorized comparison discrepancy exists | FAIL | RECONCILIATION_DISCREPANCY |
+| Evidence valid, no material discrepancy, only documented non-fatal ambiguity remains | WARN | NON_FATAL_PROVENANCE_LIMITATION |
+| All mandatory controls and evidence complete, no discrepancy or limitation | PASS | NONE |
+
+A query error with uncertain target identity, connection interruption or incomplete evidence is INDETERMINATE, not ERROR. Cleanup uncertainty always produces INDETERMINATE. ERROR is permitted only when cleanup and retained-evidence integrity are positively established.
+
+### 8.5 Stable stop-record requirements
+
+Every stop record must include a versioned machine-readable reason code, sanitized explanation, gate/state, trusted UTC timestamp, execution and authorization IDs, last verified checkpoint, non-secret target-attestation reference, evidence completeness, package state, cleanup status and escalation owner. Exclude credentials, connection strings, private keys, secret-bearing diagnostics and unrelated application data.
+
+Stop reasons are diagnostic only. They never trigger automatic retry against a different target, role, credential provider, query set or snapshot, nor repair, migration, permission change or failover.
+
+A repository migration missing from the ledger is not permission to apply it. Unexpected ledger entries require historical artifact recovery and owner review. No discrepancy may trigger automatic repair.
 
 ## 9. Stop conditions
 
