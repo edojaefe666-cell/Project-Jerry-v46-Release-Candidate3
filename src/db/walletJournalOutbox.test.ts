@@ -305,15 +305,16 @@ test('PostgreSQL outbox workers claim each event once and recover stale processi
     [user.id, `duplicate-delivery-replay:${suffix}`, duplicateDeliveryTx.id, JSON.stringify(duplicateDeliveryTx)],
   );
 
-  // SKIP LOCKED workers may legitimately return no work while another
-  // worker owns the only eligible row in its claim window. Run bounded waves
-  // until all four rows have been claimed instead of assuming one wave drains
-  // more rows than its workers actually acquired.
+  // Keep genuine concurrent claims while staying below the shared pool's
+  // ten-connection limit. Each drain holds its worker connection and briefly
+  // acquires execution-lease/journal connections, so eight simultaneous
+  // workers can exhaust the pool and turn healthy events into connection retries.
+  // Run bounded two-worker waves until all four rows have been claimed.
   let totalProcessed = 0;
   const drainOutcomes: Array<{ processed: number; retried: number; failed: number }> = [];
   for (let wave = 0; wave < 8 && totalProcessed < 4; wave++) {
     const concurrentDrains = await Promise.all(
-      Array.from({ length: 8 }, () => drainWalletJournalOutbox(uid, 1)),
+      Array.from({ length: 2 }, () => drainWalletJournalOutbox(uid, 1)),
     );
     drainOutcomes.push(...concurrentDrains);
     totalProcessed += concurrentDrains.reduce((sum, result) => sum + result.processed, 0);
