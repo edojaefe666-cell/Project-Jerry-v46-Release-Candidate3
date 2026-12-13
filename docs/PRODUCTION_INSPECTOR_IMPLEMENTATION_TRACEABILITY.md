@@ -1041,3 +1041,22 @@ The addendum supplies common traceability fields and supplemental blank fields f
 Identifier-level documentary coverage: 22/22 RV gaps, 14/14 blockers, 9/9 approvals, 18/18 canonical evidence IDs, 11/11 roadmap gates and T-01–T-10 supplemental guidance. This is a static reference-coverage result, not substantive evidence validation, approval or gate passage.
 
 Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 remain OPEN / NOT READY / BLOCKED as previously recorded; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No templates populated, no person appointed, no access or handoff, no evidence acquired or accepted, no finding closed, no test or production activity performed or authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32R — P0 corrected template crosswalk semantic dependency and status reconciliation audit
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_CORRECTED_TEMPLATE_CROSSWALK_SEMANTIC_DEPENDENCY_AND_STATUS_RECONCILIATION_AUDIT_32R.md`
+
+Independently compared the Stage 32Q crosswalks to the Stage 32N dependency/closure matrix and Stage 32M reviewer/handoff readiness register. Identifier-level coverage remains present, but semantic consistency does not pass. Seven findings were recorded:
+- 32R-F01: RV-02 incorrectly treats downstream A-U-06 consolidated package review as a reviewer competence/independence prerequisite.
+- 32R-F02: B-10 runbook links mix direct closure, upstream criteria/reporting, P0 owner governance and downstream no-go decision relationships.
+- 32R-F03: B-11/P7 operational readiness is conflated with P6 repository/custody and reviewer-report controls; distinct operational-readiness evidence/criteria are needed.
+- 32R-F04: A-U-01–A-U-05 are mapped to T-10 without a complete corresponding decision-record schema.
+- 32R-F05: U-F01-01 is described as an approved decision while A-U-02 is also its approval dependency; proposal-versus-decision-output semantics need clarification.
+- 32R-F06: crosswalk relationship types do not consistently distinguish direct closure evidence, upstream prerequisite, contextual control, downstream decision and global stop condition.
+- 32R-F07: aggregate RV status wording must not replace exact individual RV-01–RV-22 statuses.
+
+The audit confirms separation of eligibility, appointment, identity verification, access, handoff, independent review, approval and finding closure; A-U-08/A-U-09 remain distinct from P9/B-14; receipt and digest verification are not evidence acceptance. Stage 32Q was not modified by this audit.
+
+Status unchanged: P0 NOT SATISFIED; RV-01–RV-22 retain individual controlling-register states; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No template populated, no person appointed, no access or handoff, no evidence accepted, no test or production activity performed or authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
