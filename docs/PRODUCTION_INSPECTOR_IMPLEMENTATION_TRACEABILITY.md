@@ -844,3 +844,14 @@ Stage 32A adds `docs/PRODUCTION_INSPECTOR_P0_OWNER_GOVERNANCE_DECISION_READINESS
 - Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
 - Non-execution: no external owner/source contact, identity verification, signatures, evidence acquisition, tests, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment. Existing `NODE_ENV=test` and disposable-database-name guard unchanged.
 - Stage 32A is documentation-only and does not satisfy B-01 or authorize downstream work.
+
+
+## Stage 2AZ.3.32B — P0 owner decision package submission-readiness template and field-to-evidence binding matrix
+
+Stage 32B adds `docs/PRODUCTION_INSPECTOR_P0_OWNER_DECISION_PACKAGE_SUBMISSION_READINESS_TEMPLATE_AND_FIELD_TO_EVIDENCE_BINDING_MATRIX_32B.md`.
+
+- Scope: blank owner-authored P0 decision package template; P0-01–P0-12 field-to-evidence matrix; evidence metadata schema; submission-readiness checklist; reviewer-only outcome schema.
+- Outcome: a reusable submission structure is documented. All owner fields remain blank; no substantive owner choices are prepopulated. The reviewer section is explicitly reserved for a separately appointed reviewer.
+- Status preserved: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain individual states; all 18 canonical evidence IDs OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO.
+- No package submission, owner/reviewer contact or appointment, identity/signature/evidence verification, evidence collection, testing, scripts, builds, queries, credentials, production access, implementation, CI/database changes, migrations, merge or deployment occurred or was authorized.
+- Existing `NODE_ENV=test` and disposable-database-name guard remains unchanged. Stage 32B is documentation-only and creates no authority.
