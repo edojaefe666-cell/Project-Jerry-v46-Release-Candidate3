@@ -313,7 +313,7 @@ function canonicalCoverageUrl(value: string): string | null {
   }
 }
 
-function parseStrictPublicationDate(value: string): number | null {
+export function parseStrictPublicationDate(value: string): number | null {
   if (typeof value !== 'string' || value.length > MAX_RESEARCH_PUBLICATION_DATE_LENGTH) return null;
   // Accept calendar dates or ISO-8601 timestamps with an explicit timezone.
   // Date.parse alone is permissive for some impossible calendar dates.
