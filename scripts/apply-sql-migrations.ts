@@ -13,7 +13,7 @@ try {
     applied_at timestamptz NOT NULL DEFAULT now()
   )`);
   const files = (await fs.readdir(migrationDirectory))
-    .filter((name) => /^\d{4}_.+\.sql$/.test(name))
+    .filter((name) => /^\d+_.+\.sql$/.test(name))
     .sort();
 
   for (const name of files) {
