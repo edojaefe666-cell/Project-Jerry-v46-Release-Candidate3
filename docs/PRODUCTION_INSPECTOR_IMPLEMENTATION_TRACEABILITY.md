@@ -723,3 +723,17 @@ Stage 31R adds the documentary standard at
 - Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
 - No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
 - Stage 31R is a documentary standard only; it does not establish a protected repository, custody chain, evidence acceptance, gate closure or activity authority.
+
+
+## Stage 2AZ.3.31S — P0 evidence completeness, coverage and contradiction reconciliation standard
+
+Stage 31S adds the documentary standard at
+`docs/PRODUCTION_INSPECTOR_P0_DECISION_PACKAGE_EVIDENCE_COMPLETENESS_COVERAGE_AND_CONTRADICTION_RECONCILIATION_STANDARD_31S.md`.
+
+- Scope: atomic requirement decomposition; field-by-field evidence coverage matrix; controlled coverage states; evidence-gap classification; absence-of-evidence versus evidence-of-absence; immutable contradiction registration; reconciliation workflow and dispositions; source independence/common-origin analysis; completeness roll-up; dependency impact; independent review record.
+- Evidence boundary: no actual P0 package or evidence set was received or assessed. No actual field coverage, gap closure or contradiction determination was made. No reviewer, source authority, custodian or collector was appointed.
+- Decision boundary: a populated evidence link does not prove coverage; receipt is not acceptance; high aggregate coverage cannot compensate for a missing mandatory field; evidence of absence requires an authoritative, complete, scoped and time-bounded observation.
+- Current disposition: P0 remains NOT SATISFIED; B-01 remains OPEN / NOT ESTABLISHED.
+- Gate preservation: B-02–B-14 remain outstanding; all 18 canonical evidence IDs remain OPEN; A-U-01–A-U-07 remain OPEN; A-U-08/A-U-09 remain NOT AUTHORIZED; 30L A-01 remains NOT PREPARED; A-04 remains BLOCKED — F02 OPEN; B-08/B-09 remain BLOCKED; P9/B-14 remains NOT GRANTED; 30N remains FAIL / NO-GO.
+- No tests, evidence acquisition, production access or execution were performed or authorized. The existing `NODE_ENV=test` and disposable-database-name guard remains unchanged.
+- Stage 31S is a documentary standard only; it does not establish actual evidence completeness, resolve an actual contradiction, satisfy P0, close a blocker or authorize activity.
