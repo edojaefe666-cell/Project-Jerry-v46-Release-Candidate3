@@ -44,7 +44,7 @@ async function requestRoute(
   }
 }
 
-test('approval middleware keeps compatibility mode free of device-proof and execution gates', () => {
+test('approval middleware always enforces execution admission; device proof remains additive', () => {
   const rate: RequestHandler = (_req, _res, next) => next();
   const proof: RequestHandler = (_req, _res, next) => next();
   const gate: RequestHandler = (_req, _res, next) => next();
@@ -55,10 +55,7 @@ test('approval middleware keeps compatibility mode free of device-proof and exec
     deviceApprovalRateLimit: rate,
     requireDeviceRequestProof: proof,
   });
-  assert.equal(disabled.length, 2);
-  assert.equal(disabled[0], ownerAuth);
-  assert.notEqual(disabled[1], gate);
-  assert.notEqual(disabled[1], proof);
+  assert.deepEqual(disabled, [ownerAuth, gate]);
 
   const enabled = createApprovalDecisionMiddlewares({
     deviceProofRequired: true,
@@ -70,10 +67,10 @@ test('approval middleware keeps compatibility mode free of device-proof and exec
   assert.deepEqual(enabled, [ownerAuth, gate, rate, proof]);
 });
 
-test('shared approval handler binds decision to authenticated owner and execution lease', async () => {
+test('shared approval handler always uses execution lease when device proof is disabled', async () => {
   const calls: unknown[][] = [];
   const handler = createApprovalDecisionHandler({
-    deviceProofRequired: true,
+    deviceProofRequired: false,
     decide: async (...args: [string, 'approved' | 'rejected', string]) => {
       calls.push(args);
       return { id: args[0], status: args[1], ownerUid: args[2] };
