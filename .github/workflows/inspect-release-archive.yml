@@ -1,0 +1,301 @@
+name: Inspect Jerry Release Archive
+
+on:
+  push:
+    branches:
+      - feature/global-sales-command-foundation
+    paths:
+      - '.github/workflows/inspect-release-archive.yml'
+      - 'Project-Jerry-v46-corrected-release-candidate.zip'
+      - 'src/lib/gsc*.ts'
+      - 'src/db/gscCompetitorObservationRepository*'
+      - 'src/routes/gscCompetitors*.ts'
+      - 'src/routes/gscCompetitorsRuntime.ts'
+      - 'scripts/integrate-gsc-competitor-router*'
+      - 'drizzle/0015_shared_provider_operations.sql'
+      - 'drizzle/0016_global_sales_competitor_ledger.sql'
+      - 'drizzle/0017_gsc_seo_crawl_approvals.sql'
+      # Include approval ledger migration, repository tests and PostgreSQL integration coverage.
+      - 'src/db/gscSeoCrawlApprovalRepository*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jerry_test
+          POSTGRES_PASSWORD: jerry_test_password
+          POSTGRES_DB: jerry_gsc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jerry_test -d jerry_gsc_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+
+      - name: Verify and inspect packaged application
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="Project-Jerry-v46-corrected-release-candidate.zip"
+          test -s "$ZIP"
+          mkdir -p archive-inspection
+          sha256sum "$ZIP" | tee archive-inspection/archive-sha256.txt
+          unzip -t "$ZIP" > archive-inspection/zip-integrity.txt
+          unzip -Z1 "$ZIP" > archive-inspection/file-inventory.txt
+          unzip -q "$ZIP" -d archive-inspection/extracted
+          SOURCE_DIR="archive-inspection/extracted/Project-Jerry-v46"
+          test -f "$SOURCE_DIR/server.ts"
+          test -f "$SOURCE_DIR/src/db/index.ts"
+          test -f "$SOURCE_DIR/src/middleware/auth.ts"
+          python3 - "$SOURCE_DIR" "$GITHUB_WORKSPACE/archive-inspection/runtime-integration-review.txt" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          output = pathlib.Path(sys.argv[2])
+          targets = [
+              "src/db/index.ts", "src/db/schema.ts", "src/db/migrations.ts",
+              "src/db/drizzle.config.ts", "scripts/apply-sql-migrations.ts",
+              "src/middleware/auth.ts", "src/middleware/authCore.ts",
+              "server.ts", "drizzle.config.ts", "package.json",
+          ]
+          needles = ("createPool", "new Pool", "drizzle(", "createRequireAuth",
+                     "verifyIdToken", "req.user", "ownerUid", "owner_uid",
+                     "migrate(", "migrationsFolder", "SQL_HOST", "SQL_USER",
+                     "SQL_PASSWORD", "SQL_DB_NAME", "app.use(", "router.")
+          lines = ["Runtime integration source excerpts (read-only)"]
+          for relative in targets:
+              path = root / relative
+              if not path.is_file():
+                  continue
+              source = path.read_text(encoding="utf-8", errors="replace").splitlines()
+              selected = [(i + 1, line[:350]) for i, line in enumerate(source)
+                          if relative in ("package.json", "src/db/index.ts", "src/db/schema.ts", "src/db/drizzle.config.ts", "scripts/apply-sql-migrations.ts", "src/middleware/authCore.ts") or any(n in line for n in needles)]
+              lines.append(f"\n--- {relative} ({len(source)} lines) ---")
+              if relative == "package.json":
+                  lines.extend(source[:180])
+              else:
+                  for number, line in selected[:160]:
+                      lines.append(f"{number}: {line}")
+          output.write_text("\n".join(lines), encoding="utf-8")
+          PY
+          grep -RniE '[a-f0-9]{64}' "$SOURCE_DIR" --include='*.md' --include='*.txt' > archive-inspection/release-hash-references.txt || true
+          python3 - <<'PY'
+          import json, pathlib, zipfile
+          archive = pathlib.Path("Project-Jerry-v46-corrected-release-candidate.zip")
+          out = pathlib.Path("archive-inspection")
+          patterns = (
+              "createPool", "new Pool", "Pool(", "DATABASE_URL",
+              "express-session", "firebase-admin", "verifyIdToken",
+              "Authorization", "req.user", "session.user", "ownerUid",
+              "owner_uid", "drizzle", "migrations"
+          )
+          with zipfile.ZipFile(archive) as z:
+              names = z.namelist()
+              report = []
+              packages = []
+              source_candidates = []
+              for name in names:
+                  lower = name.lower()
+                  if lower.endswith("package.json"):
+                      try:
+                          pkg = json.loads(z.read(name))
+                          packages.append({
+                              "path": name,
+                              "name": pkg.get("name"),
+                              "scripts": pkg.get("scripts", {}),
+                              "dependencies": {
+                                  k:v for k,v in {**pkg.get("dependencies",{}), **pkg.get("devDependencies",{})}.items()
+                                  if any(x in k.lower() for x in ("pg", "drizzle", "firebase", "express", "auth"))
+                              }
+                          })
+                      except Exception as e:
+                          report.append(f"PACKAGE_PARSE_ERROR {name}: {e}")
+                  if lower.endswith((".ts",".tsx",".js",".jsx",".mjs",".cjs",".sql")):
+                      source_candidates.append(name)
+              report.append("=== PACKAGE METADATA ===")
+              report.append(json.dumps(packages, indent=2))
+              report.append("=== RELEVANT SOURCE MATCHES (bounded excerpts) ===")
+              hits = 0
+              for name in source_candidates:
+                  try:
+                      raw = z.read(name)
+                      if len(raw) > 1_000_000:
+                          continue
+                      text = raw.decode("utf-8", errors="replace")
+                      lines = text.splitlines()
+                      selected = [(i+1,line[:400]) for i,line in enumerate(lines)
+                                  if any(p.lower() in line.lower() for p in patterns)]
+                      if selected:
+                          report.append(f"--- {name} ---")
+                          for number,line in selected[:30]:
+                              report.append(f"{number}: {line}")
+                          hits += len(selected)
+                  except Exception:
+                      continue
+              report.append(f"Total matching lines (capped per file): {hits}")
+              report.append("=== MIGRATION / DATABASE FILE CANDIDATES ===")
+              report.extend(n for n in names if any(k in n.lower() for k in ("migration","drizzle","schema","database","db/")))
+              server = z.read("Project-Jerry-v46/server.ts").decode("utf-8", errors="replace").splitlines()
+              context = ["Archived server.ts lines 755-775:"]
+              context.extend(f"{i+1}: {line}" for i, line in enumerate(server[754:775], start=754))
+              (out / "server-callback-context.txt").write_text("\n".join(context), encoding="utf-8")
+              (out / "source-runtime-inspection.txt").write_text("\n".join(report), encoding="utf-8")
+          PY
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Overlay GSC changes onto the packaged application
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="$GITHUB_WORKSPACE/archive-inspection/extracted/Project-Jerry-v46"
+          cp src/lib/gsc*.ts "$SOURCE_DIR/src/lib/"
+          cp src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts "$SOURCE_DIR/src/lib/"
+          cp src/db/gscCompetitorObservationRepository* "$SOURCE_DIR/src/db/"
+          mkdir -p "$SOURCE_DIR/src/routes"
+          cp src/routes/gscCompetitors*.ts src/routes/gscCompetitorsRuntime.ts "$SOURCE_DIR/src/routes/"
+          cp scripts/integrate-gsc-competitor-router* "$SOURCE_DIR/scripts/"
+          cp drizzle/0015_shared_provider_operations.sql drizzle/0016_global_sales_competitor_ledger.sql drizzle/0017_gsc_seo_crawl_approvals.sql "$SOURCE_DIR/drizzle/"
+          cp src/db/gscSeoCrawlApprovalRepository.ts src/db/gscSeoCrawlApprovalRepository.test.ts "$SOURCE_DIR/src/db/"
+          test -f "$SOURCE_DIR/src/db/index.ts"
+          test -f "$SOURCE_DIR/src/middleware/authCore.ts"
+          test -f "$SOURCE_DIR/src/routes/gscCompetitorsRuntime.ts"
+          test -f "$SOURCE_DIR/scripts/integrate-gsc-competitor-router.mjs"
+          python3 - "$SOURCE_DIR/server.ts" "$GITHUB_WORKSPACE/archive-inspection/source-normalization.log" <<'PY'
+          import pathlib, sys
+          source = pathlib.Path(sys.argv[1])
+          report = pathlib.Path(sys.argv[2])
+          text = source.read_text(encoding="utf-8")
+          malformed = chr(92) + chr(92) + "`"
+          corrected = chr(92) + "`"
+          count = text.count(malformed)
+          if count != 2:
+              raise SystemExit(f"Expected 2 known malformed escaped-backtick sequences, found {count}")
+          source.write_text(text.replace(malformed, corrected), encoding="utf-8")
+          report.write_text("Disposable validation-only correction of 2 malformed escaped-backtick sequences in archived server.ts. The tracked ZIP and repository source were not modified; permanent source repair remains required.\\n", encoding="utf-8")
+          PY
+          node "$SOURCE_DIR/scripts/integrate-gsc-competitor-router.mjs" "$SOURCE_DIR/server.ts"
+
+      - name: Install the packaged application's locked dependencies
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        run: bun install --frozen-lockfile
+
+      - name: Record full application typecheck diagnostics
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run lint 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/full-app-typecheck.log"
+
+      - name: Strict typecheck of GSC modules and tests
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        shell: bash
+        run: |
+          set -o pipefail
+          bunx tsc --ignoreConfig --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --allowImportingTsExtensions --esModuleInterop --types node \
+            src/lib/globalSalesCommand.ts src/lib/globalSalesCommand.test.ts \
+            src/lib/gscCompetitorIntelligence.ts src/lib/gscCompetitorIntelligence.test.ts \
+            src/lib/gscCompetitorLedger.ts src/lib/gscCompetitorLedger.test.ts \
+            src/lib/gscDailyOpportunityEngine.ts src/lib/gscDailyOpportunityEngine.test.ts \
+            src/lib/gscSeoAuditEngine.ts src/lib/gscSeoAuditEngine.test.ts \
+            src/lib/gscSeoCrawlPolicy.ts src/lib/gscSeoCrawlPolicy.test.ts \
+            src/lib/gscSeoDnsPolicy.ts src/lib/gscSeoDnsPolicy.test.ts \
+            src/lib/gscSeoCrawler.ts src/lib/gscSeoCrawler.test.ts \
+            src/lib/gscSeoPinnedHttpsTransport.ts src/lib/gscSeoPinnedHttpsTransport.test.ts \
+            src/lib/gscSeoCrawlAuthorization.ts src/lib/gscSeoCrawlAuthorization.test.ts \
+            src/db/gscSeoCrawlApprovalRepository.ts src/db/gscSeoCrawlApprovalRepository.test.ts \
+            src/lib/gscSocialContentEngine.ts src/lib/gscSocialContentEngine.test.ts \
+            src/lib/gscGoogleTrendsRss.ts src/lib/gscGoogleTrendsRss.test.ts \
+            src/lib/gscResearchConnectors.ts src/lib/gscResearchConnectors.test.ts \
+            src/lib/gscResearchSourceRegistry.ts src/lib/gscResearchSourceRegistry.test.ts \
+            src/db/gscCompetitorObservationRepository.ts src/db/gscCompetitorObservationRepository.test.ts src/db/gscCompetitorObservationRepository.pg.integration.test.ts \
+            src/routes/gscCompetitors.ts src/routes/gscCompetitors.test.ts src/routes/gscCompetitorsRuntime.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-typecheck.log"
+
+      - name: Bundle the integrated Express server entrypoint
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        shell: bash
+        run: |
+          bunx esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile="$GITHUB_WORKSPACE/archive-inspection/server-integrated.mjs" 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/server-bundle.log"
+
+      - name: Run all GSC unit and repository tests
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        run: |
+          set -o pipefail
+          node --import tsx --test src/lib/gscCompetitorIntelligence.test.ts src/lib/gscCompetitorLedger.test.ts src/lib/gscDailyOpportunityEngine.test.ts src/lib/gscSeoAuditEngine.test.ts src/lib/gscSeoCrawlPolicy.test.ts src/lib/gscSeoDnsPolicy.test.ts src/lib/gscSeoCrawler.test.ts src/lib/gscSeoPinnedHttpsTransport.test.ts src/lib/gscSeoCrawlAuthorization.test.ts src/db/gscSeoCrawlApprovalRepository.test.ts src/lib/gscSocialContentEngine.test.ts src/lib/gscGoogleTrendsRss.test.ts src/lib/gscResearchConnectors.test.ts src/lib/gscResearchSourceRegistry.test.ts src/lib/globalSalesCommand.test.ts src/db/gscCompetitorObservationRepository.test.ts src/routes/gscCompetitors.test.ts scripts/integrate-gsc-competitor-router.test.mjs 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/gsc-tests.log"
+
+      - name: Apply packaged application SQL migrations to ephemeral PostgreSQL
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test_password
+          SQL_DB_NAME: jerry_gsc_test
+          SQL_ADMIN_USER: jerry_test
+          SQL_ADMIN_PASSWORD: jerry_test_password
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run db:test:push 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/application-migrations.log"
+
+      - name: Run packaged application test suite against ephemeral PostgreSQL
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test_password
+          SQL_DB_NAME: jerry_gsc_test
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/full-app-tests.log"
+
+      - name: Run real PostgreSQL migration and repository integration test
+        working-directory: archive-inspection/extracted/Project-Jerry-v46
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test_password
+          SQL_DB_NAME: jerry_gsc_test
+        shell: bash
+        run: |
+          set -o pipefail
+          node --import tsx --test src/db/gscCompetitorObservationRepository.pg.integration.test.ts 2>&1 | tee "$GITHUB_WORKSPACE/archive-inspection/postgres-tests.log"
+
+      - name: Upload compact inspection and verification reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-release-archive-inspection
+          path: |
+            archive-inspection/archive-sha256.txt
+            archive-inspection/zip-integrity.txt
+            archive-inspection/file-inventory.txt
+            archive-inspection/release-hash-references.txt
+            archive-inspection/source-runtime-inspection.txt
+            archive-inspection/runtime-integration-review.txt
+            archive-inspection/source-normalization.log
+            archive-inspection/server-callback-context.txt
+            archive-inspection/full-app-typecheck.log
+            archive-inspection/gsc-tests.log
+            archive-inspection/gsc-typecheck.log
+            archive-inspection/postgres-tests.log
+            archive-inspection/application-migrations.log
+            archive-inspection/full-app-tests.log
+            archive-inspection/server-bundle.log
+          if-no-files-found: error
+          retention-days: 7
