@@ -160,3 +160,113 @@ Any remediation, migration execution, privilege change, production code change, 
 ## 13. Current disposition
 
 **Specification prepared for review only.** No production inspector has been implemented under this stage. No production connection or query has been made. The current CLI remains disposable-test-only. Production migration history, live ledger consistency, and live schema equivalence remain unverified.
+
+
+## 14. Mandatory threat-model clarifications
+
+This section incorporates the mandatory clarifications from the design threat-model review. These are design constraints for any separately approved future implementation; they do not authorize implementation or production access.
+
+### 14.1 Static query allowlist and side-effect exclusion
+
+- The inspector must execute only version-controlled, static SQL templates that have been reviewed and versioned as part of the implementation.
+- No caller-supplied SQL, dynamic SQL fragments, arbitrary expressions, dynamic identifiers, or user-selected query parameters beyond validated scalar filters may be accepted.
+- Do not invoke user-defined functions, SECURITY DEFINER functions, extension functions, stored procedures, or unreviewed catalog helpers.
+- Do not query arbitrary views. If a view is ever required, its definition, ownership, dependencies, rules, and execution behavior must be reviewed and explicitly allowlisted before use.
+- Prefer direct reads from documented PostgreSQL system catalogs and the explicitly approved migration ledger. Any expression or built-in function used by a query must be reviewed for volatility and side effects.
+- Query templates must have stable identifiers, source hashes, deterministic ordering, bounded result sizes, and a documented purpose and privilege requirement.
+- The query-set version and each template hash must be included in the evidence package.
+
+A read-only transaction does not make an arbitrary SELECT safe. If query dependencies cannot be reviewed, omit that query and report the evidence gap rather than widening access.
+
+### 14.2 Complete role and effective-privilege verification
+
+Before reading ledger or schema metadata, a future implementation must verify and record (without secrets):
+
+- Authenticated session role and current role.
+- Role memberships and inherited role capabilities relevant to the session.
+- Superuser, role-creation, database-creation, replication, bypass-row-level-security, and other elevated role attributes available in the supported PostgreSQL version.
+- Database CONNECT/TEMPORARY privileges and schema USAGE/CREATE privileges for the approved scope.
+- Table, sequence, routine, and other object privileges relevant to every query.
+- Ownership of the database, schemas, ledger, queried objects, and any referenced view or routine.
+- Effective privileges after inheritance and role settings, not merely direct grants.
+
+A DBA must provide an independently reviewed privilege matrix for the exact query set. The inspector must abort if any unexpected write, ownership, role-administration, or other elevated capability is present, or if the effective privilege state cannot be established. Do not attempt SET ROLE or other session identity changes to make the check pass.
+
+The DBA must define how concurrent grant or role-membership changes are prevented or detected during the approved window. Re-check relevant role and privilege state after collection; if it changed, mark the result INDETERMINATE and preserve the evidence.
+
+### 14.3 Full TLS peer identity verification
+
+TLS must provide both encryption and authenticated peer identity:
+
+- Require certificate-chain validation against approved trust roots.
+- Require hostname verification against the exact DBA-attested endpoint name (equivalent to PostgreSQL verify-full behavior).
+- Specify expected hostname and SNI explicitly where the client stack supports it.
+- Reject expired, not-yet-valid, untrusted, revoked where revocation checking is supported, or hostname-mismatched certificates.
+- Do not accept encryption-only modes, disabled verification, self-signed certificates without approved trust, or insecure fallback.
+- Record non-secret verification outcome, expected peer identity, and trust-policy version.
+
+Controlled tests must prove that both an untrusted certificate and a trusted certificate with the wrong hostname cause a fail-closed abort.
+
+### 14.4 Primary versus replica policy and operational bounds
+
+Prefer an owner/DBA-approved read replica or standby when it is suitable for the requested evidence and its freshness can be established. Record whether the source is primary or standby, its role/state, and available replay/replication freshness indicators.
+
+Replica evidence must be explicitly labeled as replica evidence; it must not be represented as instantaneous primary state. If replica freshness cannot be measured or is outside the owner-approved threshold, report INDETERMINATE or WARN as appropriate and do not claim current primary consistency.
+
+If inspection of the primary is necessary, require separate explicit owner and DBA approval for that exact target, an agreed maintenance/change window, and a documented operational contact. Use stricter resource bounds: one connection, narrow indexed ledger reads, bounded catalog queries and output, explicit connection/statement/lock/idle-transaction timeouts, and no automatic retries. The DBA must confirm that no migration, deployment, failover, or incident response activity makes the inspection unsafe.
+
+### 14.5 Snapshot consistency and completeness
+
+Before implementation, define the evidence consistency model for the exact PostgreSQL version and source type.
+
+- Pin all repository evidence to an immutable commit SHA before collection.
+- Use deterministic ordering for every result set.
+- If pagination is necessary, use a stable ordering/keyset strategy and record every page boundary; verify that all pages completed with no gaps or duplicates.
+- Record expected and actual row counts where independently available, returned row counts, truncation status, query completion, server version, collection timestamps, and timezone.
+- Define whether ledger and catalog evidence must be collected from one consistent database snapshot. If one snapshot is required, use a single read-only transaction with a documented isolation level and bounded duration; do not silently mix results from separate snapshots.
+- Account for replica replay position/lag and possible catalog/ledger changes during collection.
+- Re-check target identity, transaction read-only state, and relevant role/privilege state before finalizing the report.
+- Any truncation, incomplete page, inconsistent snapshot, unexpected concurrent migration, or failed post-check must prevent PASS. Use ERROR or INDETERMINATE depending on the cause.
+
+Do not extend transaction duration or increase query scope to force a complete result. If the approved consistency model cannot be met safely, stop and report the limitation.
+
+### 14.6 Evidence confidentiality, integrity, and retention
+
+Separate raw evidence from sanitized summaries:
+
+- Raw ledger/catalog evidence is restricted operational data. Store it only in an owner-approved, access-controlled, encrypted evidence location.
+- Grant access only to named reviewers/operators on a need-to-know basis; record access and export events.
+- Do not publish raw evidence as public repository content, public CI artifacts, issue attachments, chat messages, or unrestricted logs.
+- Store sanitized summaries separately and include only the minimum details needed for review.
+- Define encryption at rest and in transit, key ownership/rotation, retention period, secure deletion, backup handling, and legal/operational hold requirements before collection.
+- Hash each raw artifact and a top-level evidence manifest. Bind the manifest to the authorization reference, target attestation, repository commit, query-set version, tool version, and collection time.
+- Audit logs must be append-only or tamper-evident and stored separately from the inspector host.
+- Never include credentials, connection strings, tokens, private keys, personal data, or application row contents.
+
+If an approved evidence store, access policy, retention rule, or integrity mechanism is unavailable, do not collect production evidence.
+
+### 14.7 Concurrent endpoint, privilege, and migration changes
+
+The approved inspection window must define how infrastructure and database changes are controlled or detected.
+
+- Confirm the endpoint and target attestation before connection and again before finalizing the report.
+- Abort if DNS/endpoint identity, TLS peer identity, database identity, or failover state changes unexpectedly.
+- The DBA must attest that the inspection role's grants and memberships will remain stable during the window, or provide an approved mechanism to detect changes.
+- Re-check role membership, elevated attributes, object ownership, and effective privileges after collection.
+- Confirm no migration/deployment is active before collection and check again before finalizing.
+- If a migration begins, a role/privilege change occurs, or a failover invalidates target identity during collection, stop immediately. Do not resume automatically against the new state.
+- Preserve completed evidence with an explicit partial/aborted status; a partial run cannot be PASS.
+
+### 14.8 Narrow PASS semantics
+
+PASS means only that the specifically authorized, versioned evidence collection and comparison completed under verified controls and found no unexplained discrepancy within its declared scope and snapshot.
+
+PASS does not mean:
+- Every historical migration executed successfully.
+- The exact historical SQL bytes match the current repository files.
+- The live schema is semantically or operationally correct.
+- Production is secure, healthy, or release-ready.
+- Unobserved schemas, objects, privileges, or data are correct.
+- No drift exists outside the exact reviewed query set.
+
+Every report must display its scope and these limitations adjacent to the status. Legacy provenance remains legacy_unverified unless independent historical evidence supports a stronger claim.
