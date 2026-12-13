@@ -939,3 +939,15 @@ Scope mapped: finding record fields; event-integrity, chain, replay, identity/au
 Status: documentation-only. No actual finding was opened, classified, assigned, escalated, remediated, verified, risk-accepted or closed. No operational finding system or policy was implemented. No authority is conferred.
 
 Gate status unchanged: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain their individual outstanding states; all 18 canonical evidence items OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO. Preserve the existing `NODE_ENV=test` and disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
+
+
+## Stage 2AZ.3.32J — P0 findings-to-evidence and governance-gate crosswalk
+
+Added documentary crosswalk:
+- `docs/PRODUCTION_INSPECTOR_P0_FINDINGS_TO_EVIDENCE_AND_GOVERNANCE_GATE_CROSSWALK_NON_CLOSURE_SAFEGUARDS_32J.md`
+
+Scope mapped: Stage 32I finding categories to all 18 canonical evidence items; B-01–B-14; A-U-01–A-U-09; and P0–P10. Defines state-domain separation, non-closure/non-authorization safeguards, multi-record linkage, adverse/reopened finding impact review, target-authority-specific acceptance, consolidated unchanged status and an adoption checklist.
+
+Status: documentation-only. No finding, evidence item, blocker, approval, roadmap gate or authorization status was changed. No evidence was collected, submitted, accepted or closed. No authority is conferred.
+
+Gate status unchanged: P0 NOT SATISFIED; B-01 OPEN / NOT ESTABLISHED; B-02–B-14 retain their individual outstanding states; all 18 canonical evidence items OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30N FAIL / NO-GO. Preserve the existing `NODE_ENV=test` and disposable-database-name guard in `scripts/inspect-sql-migration-ledger.ts`.
