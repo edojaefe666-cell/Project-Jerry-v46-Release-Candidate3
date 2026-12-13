@@ -272,9 +272,14 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
     const runtimePrivileges = await pool.query(`
       SELECT
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'SELECT') AS can_read_control,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'INSERT') AS can_insert_control,
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'UPDATE') AS can_update_control,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'DELETE') AS can_delete_control,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control', 'TRUNCATE') AS can_truncate_control,
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'INSERT') AS can_insert_audit,
         has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'UPDATE') AS can_update_audit,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'DELETE') AS can_delete_audit,
+        has_table_privilege('jerry_runtime', 'public.jerry_execution_control_audit', 'TRUNCATE') AS can_truncate_audit,
         has_table_privilege('jerry_runtime', 'public.jerry_emergency_stop_requests', 'INSERT') AS can_insert_receipt,
         has_function_privilege('jerry_runtime', 'public.public.jerry_lock_execution_control()', 'EXECUTE') AS can_lock_control,
         has_function_privilege('jerry_runtime', 'public.jerry_update_execution_control(boolean,text,text,boolean,boolean,bigint)', 'EXECUTE') AS can_transition_control,
@@ -282,13 +287,21 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
     `);
     assert.deepEqual(runtimePrivileges.rows[0], {
       can_read_control: true,
+      can_insert_control: false,
       can_update_control: false,
+      can_delete_control: false,
+      can_truncate_control: false,
       can_insert_audit: false,
       can_update_audit: false,
+      can_delete_audit: false,
+      can_truncate_audit: false,
       can_insert_receipt: true,
       can_lock_control: true,
       can_transition_control: true,
       can_acquire_lease: true,
+      can_call_audit_trigger: false,
+      functions_have_restricted_owner: true,
+      can_create_public_objects: false,
     }, 'Runtime must have only the intended table and controlled-function privileges');
 
     const runtimeClient = await pool.connect();
