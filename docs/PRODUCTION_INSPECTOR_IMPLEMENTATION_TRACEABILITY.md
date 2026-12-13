@@ -1080,3 +1080,19 @@ Documentary corrections address all seven Stage 32R findings:
 Documentation-level revalidation: all seven Stage 32R findings addressed in the correction text. This is not independent sign-off or proof of actual readiness. All T-01–T-10 remain blank; ORAR and A-U-01–A-U-05 schemas are specifications only.
 
 Status unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. No reviewer/authority/custodian appointment, access, evidence acquisition/acceptance, testing, implementation, production activity, CI/database change, migration, merge or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
+
+
+## Stage 2AZ.3.32T — P0 independent semantic crosswalk correction re-review and template package acceptance-readiness audit
+
+Added:
+- `docs/PRODUCTION_INSPECTOR_P0_STAGE_32S_INDEPENDENT_SEMANTIC_REREVIEW_AND_TEMPLATE_ACCEPTANCE_READINESS_AUDIT_32T.md`
+
+Re-fetched Stage 32M, Stage 32N, Stage 32R and Stage 32S source documents. Compared the Stage 32S corrections with the original dependency and canonical evidence definitions. Result: **NOT ACCEPTED — CORRECTIONS REQUIRED**. Four findings recorded:
+- 32T-F01: RV-13/RV-16 circular dependency remains in Stage 32N; Stage 32S has not supplied a non-circular baseline criteria versus reviewer-specific reporting sequence.
+- 32T-F02: Stage 32S reclassifies canonical U-F01-01 (defined in the canonical evidence register as the approved PKI/trust/revocation mechanism decision) into a proposal awaiting A-U-02. This conflicts with the canonical identifier semantics; any proposal must receive a distinct ID unless the controlling register is formally revised by competent authority.
+- 32T-F03: generic A-U-01–A-U-05 decision schema exists, but approval-specific mandatory criteria, decision alternatives and evidence thresholds remain insufficiently defined.
+- 32T-F04: Stage 32M per-RV snapshot is historical; source-of-truth precedence between historical reviewer-gap statuses and live canonical blocker/evidence/approval/gate registers needs explicit treatment.
+
+Stage 32R re-review: F02, F03 and F06 pass at documentary/schema level; F01, F04 partial; F05 fail; F07 passes as a historical per-RV snapshot. Template package acceptance readiness is NOT ACCEPTED. This is an internal documentary comparison, not independent human review/sign-off.
+
+Status unchanged: P0 NOT SATISFIED; all 18 canonical evidence items OPEN; B-01–B-14 outstanding; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P9/B-14 NOT GRANTED; 30L A-01 NOT PREPARED; 30L A-04 BLOCKED — F02 OPEN; 30N FAIL / NO-GO. All templates remain blank; no reviewer appointment, access, handoff, evidence acquisition/acceptance, test, production activity, implementation or deployment occurred or was authorized. Preserve the existing `NODE_ENV=test` and disposable-database-name guard.
