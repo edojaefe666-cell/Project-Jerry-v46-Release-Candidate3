@@ -4,35 +4,7 @@ import { createPool } from './index.ts';
 
 type Queryable = Pick<Pool, 'query'>;
 const pool: Pool = createPool();
-let schemaReady = false;
 
-async function ensureSchema(client: Queryable = pool): Promise<void> {
-  if (schemaReady) return;
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS jerry_provider_daily_usage (
-      owner_uid text NOT NULL,
-      usage_day date NOT NULL,
-      daily_limit_tokens integer NOT NULL CHECK (daily_limit_tokens > 0),
-      reserved_tokens bigint NOT NULL DEFAULT 0 CHECK (reserved_tokens >= 0),
-      actual_tokens bigint NOT NULL DEFAULT 0 CHECK (actual_tokens >= 0),
-      updated_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY(owner_uid, usage_day)
-    );
-    CREATE TABLE IF NOT EXISTS jerry_provider_token_reservations (
-      reservation_id text PRIMARY KEY,
-      owner_uid text NOT NULL,
-      usage_day date NOT NULL,
-      daily_limit_tokens integer NOT NULL CHECK (daily_limit_tokens > 0),
-      reserved_tokens bigint NOT NULL CHECK (reserved_tokens > 0),
-      status text NOT NULL CHECK (status IN ('reserved','settled')),
-      created_at timestamptz NOT NULL DEFAULT now(),
-      settled_at timestamptz
-    );
-    CREATE INDEX IF NOT EXISTS jerry_provider_token_reservations_owner_day
-      ON jerry_provider_token_reservations(owner_uid, usage_day);
-  `);
-  if (client === pool) schemaReady = true;
-}
 
 export interface ProviderUsageReservation {
   reservationId: string;
@@ -54,7 +26,6 @@ export async function reserveProviderTokens(input: {
       input.reserveTokens > input.dailyLimitTokens) {
     throw new Error('Provider usage budget is invalid or the request exceeds the daily token ceiling.');
   }
-  await ensureSchema(queryable);
   const reservationId = randomUUID();
   const result = await queryable.query(
     `WITH budget AS (
@@ -88,7 +59,6 @@ export async function settleProviderTokens(
   queryable: Queryable = pool,
 ): Promise<void> {
   if (!Number.isSafeInteger(actualTokens) || actualTokens < 0 || actualTokens > reservation.reservedTokens) return;
-  await ensureSchema(queryable);
   const result = await queryable.query(
     `WITH candidate AS MATERIALIZED (
        SELECT reservation_id,owner_uid,usage_day,daily_limit_tokens,reserved_tokens
@@ -128,7 +98,6 @@ export async function getProviderUsageAudit(ownerUid: string, days = 30): Promis
   if (!ownerUid.trim() || !Number.isSafeInteger(days) || days < 1 || days > 90) {
     throw new Error('Provider usage audit scope is invalid.');
   }
-  await ensureSchema();
   const [dailyResult, reservationResult] = await Promise.all([
     pool.query(
       `SELECT usage_day::text AS day, daily_limit_tokens, reserved_tokens, actual_tokens
