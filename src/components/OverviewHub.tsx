@@ -7,6 +7,8 @@ import {
   MessageSquare,
   Bell,
   FileBarChart2,
+  Loader2,
+  Play,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
