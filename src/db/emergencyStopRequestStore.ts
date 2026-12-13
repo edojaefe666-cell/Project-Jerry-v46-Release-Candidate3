@@ -1,33 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
-
-export interface EmergencyStopRequestControl {
-  stopped: boolean;
-  epoch: number;
-  reason: string;
-  updatedBy: string;
-  updatedAt: string;
-}
+import { readSharedExecutionControl, transitionSharedExecutionControl, type SharedExecutionControl } from './executionControl.ts';
 
 const pool: Pool = createPool();
-
-function mapControl(row: Record<string, unknown> | undefined): EmergencyStopRequestControl {
-  if (!row || typeof row.stopped !== 'boolean') {
-    throw new Error('Shared Jerry execution-control row is missing or invalid.');
-  }
-  const epoch = Number(row.epoch);
-  if (!Number.isSafeInteger(epoch) || epoch < 1) {
-    throw new Error('Shared Jerry execution-control epoch is invalid.');
-  }
-  return {
-    stopped: row.stopped,
-    epoch,
-    reason: String(row.reason ?? ''),
-    updatedBy: String(row.updated_by ?? ''),
-    updatedAt: new Date(String(row.updated_at)).toISOString(),
-  };
-}
 
 export async function applyEmergencyStopRequest(input: {
   requestId: string;
@@ -37,7 +13,7 @@ export async function applyEmergencyStopRequest(input: {
   expectedEpoch?: number;
   beforeResumeCommit?: () => void;
 }, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<{
-  control: EmergencyStopRequestControl;
+  control: SharedExecutionControl;
   replayed: boolean;
 }> {
   const requestId = input.requestId.trim();
@@ -71,37 +47,23 @@ export async function applyEmergencyStopRequest(input: {
       const current = await client.query(
         'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1',
       );
-      const control = mapControl(current.rows[0] as Record<string, unknown> | undefined);
+      const control = await readSharedExecutionControl(client);
       await client.query('COMMIT');
       return { control, replayed: true };
     }
 
-    const locked = await client.query(
-      'SELECT stopped, epoch, reason, updated_by, updated_at FROM jerry_execution_control WHERE id=1 FOR UPDATE',
-    );
-    const current = mapControl(locked.rows[0] as Record<string, unknown> | undefined);
-    // Every distinct STOP advances the fencing epoch, even if the latch was
-    // already stopped. This invalidates any older in-flight RESUME attempt.
-    if (input.action === 'resume' && !current.stopped) {
-      throw new Error('RESUME rejected because shared execution is already running; a fresh STOP is required.');
-    }
-    if (input.action === 'resume' && current.epoch !== input.expectedEpoch) {
-      throw new Error('RESUME rejected because its confirmed STOP epoch is stale; reconfirm the latest STOP.');
-    }
-    if (input.action === 'resume') input.beforeResumeCommit?.();
-    const stopped = input.action === 'stop';
-    const updated = await client.query(
-      `UPDATE jerry_execution_control
-       SET stopped=$1, epoch=epoch+1, reason=$2, updated_by=$3, updated_at=now()
-       WHERE id=1
-       RETURNING stopped, epoch, reason, updated_by, updated_at`,
-      [stopped, reason, actorUid],
-    );
-    const control = mapControl(updated.rows[0] as Record<string, unknown> | undefined);
-    await client.query(
-      'INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES($1,$2,$3,$4)',
-      [control.epoch, control.stopped, actorUid, reason],
-    );
+    // Use the same authoritative row-lock and transition implementation as
+    // updateSharedExecutionControl. The AFTER UPDATE trigger is the sole
+    // writer of the immutable audit record.
+    const control = await transitionSharedExecutionControl(client, {
+      stopped: input.action === 'stop',
+      actorUid,
+      reason,
+      advanceEpochWhenUnchanged: input.action === 'stop',
+      requireStoppedForResume: input.action === 'resume',
+      expectedEpoch: input.expectedEpoch,
+      beforeResumeCommit: input.beforeResumeCommit,
+    });
     await client.query(
       'INSERT INTO jerry_emergency_stop_requests(owner_uid, request_id, action, payload_sha256, resulting_epoch) VALUES($1,$2,$3,$4,$5)',
       [actorUid, requestId, input.action, fingerprint, control.epoch],
