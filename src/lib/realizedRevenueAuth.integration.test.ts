@@ -45,7 +45,7 @@ async function requestThroughAuth(
     readerCalls += 1;
     return readForOwner(uid);
   });
-  let downstream: Promise<void> | undefined;
+  let downstream: void | Promise<void> | undefined;
   await auth(request as never, response, (() => {
     downstream = handler(request, response, (() => undefined) as NextFunction);
   }) as NextFunction);
