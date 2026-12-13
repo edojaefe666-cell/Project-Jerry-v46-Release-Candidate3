@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
+import { Pool } from 'pg';
+
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required test environment variable: ${name}`);
+  return value;
+}
+
+const pgHost = requiredEnv('PGHOST');
+const pgUser = requiredEnv('PGUSER');
+const pgPassword = requiredEnv('PGPASSWORD');
+requiredEnv('PGDATABASE');
+const port = Number(process.env.PGPORT || 5432);
+const admin = new Pool({
+  host: pgHost,
+  port,
+  user: pgUser,
+  password: pgPassword,
+  database: 'postgres',
+  ssl: false,
+  max: 2,
+});
+const suffix = `${process.pid}_${Date.now()}`;
+const databases = [
+  `jerry_bootstrap_empty_${suffix}`,
+  `jerry_bootstrap_existing_${suffix}`,
+  `jerry_bootstrap_partial_${suffix}`,
+];
+const migrationFiles = (await readdir('drizzle'))
+  .filter((name) => /^\d{4}_.+\.sql$/.test(name))
+  .sort();
+const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
+
+assert.ok(migrationFiles.includes('0000_foundational_schema.sql'),
+  'The foundational migration must be present');
+assert.ok(!migrationFiles.includes('0023_owner_first_device_recovery.sql'),
+  'Owner-first device recovery is outside this migration-foundation scope');
+assert.equal(new Set(migrationFiles).size, migrationFiles.length,
+  'Migration filenames must be unique');
+
+const prefixCounts = new Map<string, number>();
+for (const name of migrationFiles) {
+  const prefix = name.slice(0, 4);
+  prefixCounts.set(prefix, (prefixCounts.get(prefix) || 0) + 1);
+}
+const duplicatePrefixGroups = [...prefixCounts.values()].filter((count) => count > 1).length;
+
+function migrationUrl(database: string): string {
+  const url = new URL('postgresql://localhost/postgres');
+  url.hostname = pgHost;
+  url.port = String(port);
+  url.username = pgUser;
+  url.password = pgPassword;
+  url.pathname = `/${database}`;
+  url.searchParams.set('sslmode', 'disable');
+  return url.toString();
+}
+
+function runMigrations(database: string): void {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      JERRY_TEST_DATABASE_SSL: 'disable',
+      MIGRATION_DATABASE_URL: migrationUrl(database),
+    },
+  });
+  if (result.status !== 0) {
+    throw new Error(`Migration runner failed for ${database}.\n${result.stdout}\n${result.stderr}`);
+  }
+}
+
+async function withDatabase(database: string, run: (pool: Pool) => Promise<void>): Promise<void> {
+  const pool = new Pool({
+    host: pgHost,
+    port,
+    user: pgUser,
+    password: pgPassword,
+    database,
+    ssl: false,
+    max: 2,
+  });
+  try {
+    await run(pool);
+  } finally {
+    await pool.end();
+  }
+}
+
+async function seedLegacyRecord(pool: Pool): Promise<void> {
+  const user = await pool.query(
+    'INSERT INTO users (uid, email) VALUES ($1, $2) RETURNING id',
+    ['legacy-bootstrap-user', 'legacy-bootstrap@example.invalid'],
+  );
+  await pool.query(
+    'INSERT INTO workspaces (user_id, state_json) VALUES ($1, $2::jsonb)',
+    [user.rows[0].id, JSON.stringify({ preserved: true })],
+  );
+}
+
+async function applyPartialHistory(database: string): Promise<void> {
+  await withDatabase(database, async (pool) => {
+    await pool.query(baselineSql);
+    await pool.query(`CREATE TABLE IF NOT EXISTS app_sql_migrations (
+      migration_name text PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    await pool.query(
+      'INSERT INTO app_sql_migrations (migration_name) VALUES ($1)',
+      ['0000_foundational_schema.sql'],
+    );
+    await seedLegacyRecord(pool);
+
+    const remaining = migrationFiles.filter((name) => name !== '0000_foundational_schema.sql');
+    const partialCount = Math.max(1, Math.floor(remaining.length / 2));
+    for (const name of remaining.slice(0, partialCount)) {
+      const sql = await readFile(`drizzle/${name}`, 'utf8');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtext('project-jerry-sql-migrations'))",
+        );
+        await client.query(sql);
+        await client.query(
+          'INSERT INTO app_sql_migrations (migration_name) VALUES ($1)',
+          [name],
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+  });
+}
+
+async function verifyDatabase(database: string, expectLegacyRecord: boolean): Promise<void> {
+  await withDatabase(database, async (pool) => {
+    const tables = await pool.query(
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+    );
+    const names = new Set(tables.rows.map((row) => row.tablename));
+    for (const name of [
+      'users', 'workspaces', 'ledger_transactions', 'daily_summary_reports',
+      'idempotency_keys', 'task_executions', 'journal_accounts', 'journal_entries',
+      'journal_lines', 'wallet_journal_outbox', 'memory_entries', 'storage_objects',
+      'device_registrations', 'device_approval_challenges', 'device_request_nonces',
+      'jerry_execution_control', 'jerry_security_approvals',
+      'jerry_emergency_stop_requests', 'jerry_owner_rate_limits',
+      'jerry_provider_daily_usage', 'jerry_provider_daily_operations',
+      'jerry_provider_daily_cost', 'jerry_provider_cost_reservations',
+      'jerry_provider_token_reservations',
+    ]) {
+      assert.ok(names.has(name), `Expected table ${name} in ${database}`);
+    }
+
+    const registry = await pool.query(
+      'SELECT migration_name FROM app_sql_migrations ORDER BY migration_name',
+    );
+    assert.deepEqual(
+      registry.rows.map((row) => row.migration_name),
+      migrationFiles,
+      'The registry must contain every numbered migration exactly once',
+    );
+
+    const profitColumn = await pool.query(
+      `SELECT is_nullable FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'daily_summary_reports'
+         AND column_name = 'daily_profit_usd'`,
+    );
+    assert.equal(profitColumn.rows[0]?.is_nullable, 'YES',
+      'Migration 0009 must preserve NULL as unavailable financial data');
+
+    const uidIndex = await pool.query(
+      "SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users' AND indexname = 'users_uid_unique'",
+    );
+    assert.equal(uidIndex.rowCount, 1, 'The unique user UID index must exist');
+
+    const workspaceForeignKey = await pool.query(
+      `SELECT 1 FROM pg_constraint c
+       JOIN pg_class t ON t.oid = c.conrelid
+       WHERE t.relname = 'workspaces' AND c.contype = 'f'`,
+    );
+    assert.ok((workspaceForeignKey.rowCount || 0) >= 1,
+      'Workspace ownership must retain its user foreign key');
+
+    const stop = await pool.query(
+      'SELECT stopped, epoch FROM jerry_execution_control WHERE id = 1',
+    );
+    assert.equal(stop.rows[0]?.stopped, true, 'Execution must initialize stopped');
+    assert.equal(Number(stop.rows[0]?.epoch), 1);
+
+    if (expectLegacyRecord) {
+      const preserved = await pool.query(
+        `SELECT u.uid, w.state_json
+         FROM users u JOIN workspaces w ON w.user_id = u.id
+         WHERE u.uid = $1`,
+        ['legacy-bootstrap-user'],
+      );
+      assert.equal(preserved.rowCount, 1, 'Existing user/workspace data must survive migration');
+      assert.equal(preserved.rows[0].state_json.preserved, true);
+    }
+  });
+}
+
+try {
+  for (const database of databases) {
+    await admin.query(`CREATE DATABASE "${database}"`);
+  }
+
+  // Fresh install: the runner must bootstrap the entire schema.
+  runMigrations(databases[0]);
+  await verifyDatabase(databases[0], false);
+  runMigrations(databases[0]);
+  await verifyDatabase(databases[0], false);
+
+  // Existing baseline: preserve pre-existing owner and workspace data.
+  await withDatabase(databases[1], async (pool) => {
+    await pool.query(baselineSql);
+    await seedLegacyRecord(pool);
+  });
+  runMigrations(databases[1]);
+  await verifyDatabase(databases[1], true);
+  runMigrations(databases[1]);
+  await verifyDatabase(databases[1], true);
+
+  // Partial history: resume after a subset of numbered migrations is recorded.
+  await applyPartialHistory(databases[2]);
+  runMigrations(databases[2]);
+  await verifyDatabase(databases[2], true);
+  runMigrations(databases[2]);
+  await verifyDatabase(databases[2], true);
+
+  process.stdout.write(
+    `PASS: fresh, existing-data, and partial-history databases; ${migrationFiles.length} migrations; repeat runs idempotent; ${duplicatePrefixGroups} duplicate-prefix groups audited.\n`,
+  );
+} finally {
+  for (const database of databases) {
+    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+  }
+  await admin.end();
+}
