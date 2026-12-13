@@ -84,55 +84,6 @@ function mapRow(row: Record<string, any> | undefined): SharedApproval | null {
   };
 }
 
-async function ensureSchema(client: Pool | PoolClient = pool): Promise<void> {
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS jerry_security_approvals (
-      id text PRIMARY KEY,
-      owner_uid text NOT NULL,
-      action text NOT NULL,
-      summary text NOT NULL,
-      amount_usd double precision,
-      scope_json jsonb,
-      scope_hash text,
-      status text NOT NULL CHECK (status IN ('pending','approved','rejected')),
-      created_at timestamptz NOT NULL,
-      decided_at timestamptz,
-      decided_by text,
-      consumed_at timestamptz,
-      reservation_id text,
-      reserved_at timestamptz
-    );
-    CREATE INDEX IF NOT EXISTS jerry_security_approvals_owner_status_created
-      ON jerry_security_approvals(owner_uid,status,created_at DESC);
-    CREATE TABLE IF NOT EXISTS jerry_security_approval_audit (
-      seq bigserial PRIMARY KEY,
-      owner_uid text NOT NULL,
-      actor_uid text NOT NULL,
-      event text NOT NULL,
-      details jsonb NOT NULL,
-      created_at timestamptz NOT NULL,
-      previous_hash text NOT NULL,
-      entry_hash text NOT NULL UNIQUE
-    );
-    CREATE INDEX IF NOT EXISTS jerry_security_approval_audit_owner_seq
-      ON jerry_security_approval_audit(owner_uid,seq);
-    CREATE TABLE IF NOT EXISTS jerry_security_approved_contacts (
-      id text PRIMARY KEY, owner_uid text NOT NULL, name text NOT NULL, email text NOT NULL,
-      purpose text NOT NULL, status text NOT NULL CHECK(status IN ('active','revoked')),
-      created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS jerry_security_contacts_owner_created
-      ON jerry_security_approved_contacts(owner_uid,created_at DESC);
-    CREATE TABLE IF NOT EXISTS jerry_security_audit (
-      seq bigserial PRIMARY KEY, owner_uid text NOT NULL, actor_uid text NOT NULL, event text NOT NULL,
-      details jsonb NOT NULL, created_at timestamptz NOT NULL, previous_hash text NOT NULL,
-      entry_hash text NOT NULL UNIQUE
-    );
-    CREATE INDEX IF NOT EXISTS jerry_security_audit_owner_seq ON jerry_security_audit(owner_uid,seq);
-    CREATE TABLE IF NOT EXISTS jerry_security_legacy_audit_archive (id bigserial PRIMARY KEY, owner_uid text NOT NULL, source_entry jsonb NOT NULL, archived_at timestamptz NOT NULL DEFAULT now());
-    CREATE INDEX IF NOT EXISTS jerry_security_legacy_audit_owner_id ON jerry_security_legacy_audit_archive(owner_uid,id);
-  `);
-}
 
 async function audit(client: PoolClient, ownerUid: string, actorUid: string, event: string, details: unknown): Promise<void> {
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`jerry-approval-audit:${ownerUid}`]);
@@ -147,7 +98,6 @@ async function audit(client: PoolClient, ownerUid: string, actorUid: string, eve
     [ownerUid, actorUid, event, JSON.stringify(canonicalDetails), createdAt, previousHash, entryHash]);
 }
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  await ensureSchema();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -181,7 +131,6 @@ export async function createSharedApproval(input: {
 }
 
 export async function listSharedApprovals(ownerUid: string, status?: SharedApproval['status']): Promise<SharedApproval[]> {
-  await ensureSchema();
   const result = status
     ? await pool.query('SELECT * FROM jerry_security_approvals WHERE owner_uid=$1 AND status=$2 ORDER BY created_at DESC', [ownerUid,status])
     : await pool.query('SELECT * FROM jerry_security_approvals WHERE owner_uid=$1 ORDER BY created_at DESC', [ownerUid]);
@@ -189,7 +138,6 @@ export async function listSharedApprovals(ownerUid: string, status?: SharedAppro
 }
 
 export async function getSharedApproval(id: string, ownerUid: string): Promise<SharedApproval | null> {
-  await ensureSchema();
   const result = await pool.query('SELECT * FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2', [id,ownerUid]);
   return mapRow(result.rows[0]);
 }
@@ -280,7 +228,6 @@ export interface SharedSecuritySnapshot {
 }
 
 export async function exportSharedSecuritySnapshot(ownerUid: string): Promise<SharedSecuritySnapshot> {
-  await ensureSchema();
   const [approvals, contacts, auditRows, legacyAudit] = await Promise.all([
     pool.query(`SELECT id,action,summary,amount_usd AS "amountUsd",scope_json AS "scopeJson",scope_hash AS "scopeHash",
       status,created_at AS "createdAt",decided_at AS "decidedAt",decided_by AS "decidedBy",
@@ -371,7 +318,6 @@ async function appendSharedSecurityAudit(
     [ownerUid,actorUid,event,JSON.stringify(canonicalDetails),createdAt,previousHash,entryHash]);
 }
 export async function listSharedSecurityAudit(ownerUid: string, limit = 100): Promise<SharedSecurityAuditEntry[]> {
-  await ensureSchema();
   const safeLimit = Math.min(500,Math.max(1,Math.floor(limit)));
   const result = await pool.query(
     `SELECT seq,actor_uid AS "actorUid",event,details,created_at AS "createdAt",
@@ -380,7 +326,6 @@ export async function listSharedSecurityAudit(ownerUid: string, limit = 100): Pr
   return result.rows;
 }
 export async function verifySharedSecurityAudit(ownerUid: string): Promise<{valid:boolean;count:number}> {
-  await ensureSchema();
   const result = await pool.query(
     'SELECT actor_uid AS "actorUid",event,details,created_at AS "createdAt",previous_hash AS "previousHash",entry_hash AS "entryHash" FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',[ownerUid]);
   let previous = 'GENESIS';
@@ -405,7 +350,6 @@ export async function createSharedContact(input:{name:string;email:string;purpos
   });
 }
 export async function listSharedContacts(ownerUid:string):Promise<SharedApprovedContact[]>{
-  await ensureSchema();
   const r=await pool.query('SELECT id,name,email,purpose,status,created_at AS "createdAt",updated_at AS "updatedAt" FROM jerry_security_approved_contacts WHERE owner_uid=$1 ORDER BY created_at DESC',[ownerUid]);
   return r.rows;
 }
