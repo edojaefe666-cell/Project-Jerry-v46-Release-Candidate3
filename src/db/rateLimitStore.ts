@@ -4,23 +4,7 @@ import { createPool } from './index.ts';
 
 type Queryable = Pick<Pool, 'query'>;
 const pool: Pool = createPool();
-let schemaReady = false;
 
-async function ensureSchema(client: Queryable = pool): Promise<void> {
-  if (schemaReady) return;
-  await client.query(`
-    CREATE TABLE IF NOT EXISTS jerry_owner_rate_limits (
-      owner_uid text NOT NULL,
-      bucket_key text NOT NULL,
-      window_started_at timestamptz NOT NULL,
-      request_count integer NOT NULL CHECK (request_count >= 0),
-      PRIMARY KEY(owner_uid,bucket_key)
-    );
-    CREATE INDEX IF NOT EXISTS jerry_owner_rate_limits_window
-      ON jerry_owner_rate_limits(window_started_at);
-  `);
-  if (client === pool) schemaReady = true;
-}
 
 export interface SharedRateLimitResult {
   allowed: boolean;
@@ -41,7 +25,6 @@ export async function consumeSharedOwnerRateLimit(input: {
       !Number.isSafeInteger(input.windowMs) || input.windowMs < 1) {
     throw new Error('Invalid shared rate-limit identity or configuration.');
   }
-  await ensureSchema(queryable);
   const result = await queryable.query(
     `INSERT INTO jerry_owner_rate_limits(owner_uid,bucket_key,window_started_at,request_count)
      VALUES($1,$2,now(),1)
