@@ -116,6 +116,9 @@ async function verifyDatabase(database: string) {
       'seo_publishing_oauth_states', 'seo_publishing_connections', 'seo_publishing_connection_events',
       'seo_publishing_token_vault_records', 'seo_publishing_vault_rotations',
       'seo_publishing_vault_rotation_events',
+      'reconciliation_leases', 'jerry_gsc_competitor_observations',
+      'jerry_gsc_seo_crawl_approvals', 'jerry_verified_domains', 'jerry_domain_verification_challenges',
+      'jerry_integration_credentials', 'jerry_integration_credential_audit', 'jerry_integration_oauth_states',
     ]) {
       assert.ok(names.has(name), `Expected table ${name} in ${database}`);
     }
@@ -129,6 +132,11 @@ async function verifyDatabase(database: string) {
     assert.ok(registry.rows.some((row) => row.migration_name === '0023_owner_first_device_recovery.sql'));
     assert.ok(registry.rows.some((row) => row.migration_name === '10000_seo_content_draft_revisions.sql'));
     assert.ok(registry.rows.some((row) => row.migration_name === '10007_seo_publishing_vault_rotation_events.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0016_global_sales_competitor_ledger.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0018_bitcoin_reconciliation_lifecycle.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0038_digital_dominance_domain_verification.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0039_integration_credential_vault.sql'));
+    assert.ok(registry.rows.some((row) => row.migration_name === '0040_integration_oauth_state.sql'));
 
     const auditTrigger = await pool.query(
       `SELECT DISTINCT trigger_name FROM information_schema.triggers
@@ -143,6 +151,13 @@ async function verifyDatabase(database: string) {
          AND trigger_name = 'jerry_owner_recovery_challenge_immutable'`,
     );
     assert.equal(challengeTrigger.rowCount, 1, 'Recovery challenge payload must be immutable');
+
+    const vaultAuditTrigger = await pool.query(
+      `SELECT DISTINCT trigger_name FROM information_schema.triggers
+       WHERE event_object_table = 'seo_publishing_vault_rotation_events'
+         AND trigger_name = 'seo_publishing_vault_rotation_events_immutable'`,
+    );
+    assert.equal(vaultAuditTrigger.rowCount, 1, 'SEO vault rotation audit must be append-only');
 
     const credentialIndexes = await pool.query(
       `SELECT indexname FROM pg_indexes
