@@ -971,3 +971,46 @@ The Stage 32N dependency descriptions also create a cycle between RV-18 and RV-2
 - Parent RV-20 closes only when RV-20A and RV-20B are both accepted.
 
 The Stage 32Y graph therefore contains 35 nodes and its topological order includes RV-20A before RV-18, then RV-20B and parent RV-20. This is a proposal only; Stage 32N remains controlling until competent-authority adoption. No finding is closed and no U-ALL-02 evidence is created by this schema.
+
+
+---
+
+# Stage 2AZ.3.33A — External prerequisite register and lifecycle controls (schema addendum)
+
+**Proposal only.** The following controls supplement T-01–T-10 without filling any template or changing a status.
+
+## A. Required external-register fields
+
+Every B-01–B-14, U-*, A-U-01–A-U-09 and P0–P10 record must carry:
+- stable node ID/type and governing requirement/version;
+- accountable authority role, producer role, custodian role and independent reviewer role (roles only until validly assigned);
+- typed prerequisite/support/decision/production/review/freeze/invalidation edges;
+- exact scope, environment, exclusions, expiry and stop conditions;
+- source commit/blob/version, artifact digest, canonical payload digest and immutable storage reference;
+- verified natural-person identity, authority/delegation and distinct-person proof where required;
+- state, decision, rationale, conditions, residual-risk owner and trusted-time basis;
+- upstream digests, downstream dependents, supersession/revocation pointer and invalidation impact.
+
+## B. Evidence states and mandatory transitions
+
+Use only: SPECIFIED → SUBMITTED → PROVENANCE-VERIFIED → SCOPE-VERIFIED → REVIEW-PENDING → ACCEPTED. Rejected and INDETERMINATE are explicit terminal-for-that-version outcomes; accepted records may later become SUPERSEDED or REVOKED through controlled change. No skipped stage. SUBMITTED, PROVENANCE-VERIFIED or SCOPE-VERIFIED is not acceptance. Missing, stale, hidden, truncated, mismatched, unsigned or untrusted evidence is never PASS.
+
+## C. Manifest/snapshot anti-self-reference rules
+
+- RV-10A freezes the schema and digest/signature/time policies before intake.
+- RV-11A inventories all 18 U-* expected artifacts and required B-* supporting records without accepting them.
+- RV-12A is provisional and references exact source versions.
+- RV-10B binds submitted artifact digests and RV-12A; it does not hash itself or depend on RV-12B.
+- RV-11B reconciles all 18 evidence IDs against RV-10B.
+- RV-12B freezes the RV-10B/RV-11B digests and all cross-register statuses.
+- RV-20A is the pre-decision finding package; RV-18 is the distinct domain closure decision; RV-20B is final U-ALL-02; RV-20 parent is roll-up only.
+
+Any upstream source, artifact, build, runtime, database version, query, role, policy, signer, reviewer, custodian, approval, gate or finding change creates a new immutable version and triggers downstream impact review. Never silently mutate an accepted record.
+
+## D. Explicit reviewer/approval separation
+
+RV-19 produces U-ALL-01 and the independent T-09 report. RV-17/A-U-06 is a separate competent authority decision after U-ALL-01 and the frozen package. RV-20A precedes RV-18/A-U-07; RV-20B is final U-ALL-02 after RV-18 and RV-19. Reviewer authorship is not A-U-06/A-U-07 authority. No review or approval implies P9, A-U-08 or A-U-09.
+
+## E. Status
+
+All T-01–T-10 remain blank. All B-01–B-14 outstanding; all 18 U-* OPEN; A-U-01–A-U-07 OPEN; A-U-08/A-U-09 NOT AUTHORIZED; P0 NOT SATISFIED; P9/B-14 NOT GRANTED; P7/P8/P10 NOT PREPARED or NOT AUTHORIZED as applicable; 30N FAIL / NO-GO. No authorization or execution is created by this schema.
