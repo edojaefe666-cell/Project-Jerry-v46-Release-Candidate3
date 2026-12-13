@@ -18,6 +18,7 @@ import { wealthLedgerRouter } from './src/routes/wealthLedger.ts';
 import { jerryPhoneRouter } from './src/routes/jerryPhone.ts';
 import { digitalDominanceDomainVerificationRouter } from './src/routes/digitalDominanceDomainVerification.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
+import { googleOAuthRouter } from './src/routes/googleOAuth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -246,6 +247,7 @@ async function startServer() {
   app.use('/api/jerry/phone', jerryPhoneRouter);
   app.use('/api/digital-dominance/domains', digitalDominanceDomainVerificationRouter);
   app.use('/api/gsc', gscCompetitorRouter);
+  app.use('/api/integrations/google/oauth', googleOAuthRouter);
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
