@@ -96,26 +96,41 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # Instrumentation includes Android Keystore/ECDH/AES-GCM integration tests.
 # Allow more than the generic 45-second ADB probe timeout, and stream output
 # so a slow or wedged test reports its last visible progress in CI.
-instrumentation_log="$(mktemp)"
-if ! timeout --foreground 240s adb shell am instrument -w \
-  com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
-  echo "Android instrumentation command failed or exceeded its 240-second limit."
-  cat "$instrumentation_log"
+# Run instrumentation by class so a single stalled Android Keystore or
+# Activity/WebView test cannot hide which suite failed. Keep explicit JUnit
+# result checks because the Android shell may return zero for test failures.
+instrumentation_classes=(
+  "com.projectjerry.android.security.DeviceSigningKeyStoreTest"
+  "com.projectjerry.android.security.EncryptedEmergencyStopStoreTest"
+  "com.projectjerry.android.ui.MainActivitySmokeTest"
+)
+for test_class in "${instrumentation_classes[@]}"; do
+  instrumentation_log="$(mktemp)"
+  echo "Running Android instrumentation suite: $test_class"
+  if ! timeout --foreground 180s adb shell am instrument -w -e class "$test_class" \
+    com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
+    echo "Android instrumentation failed or timed out for $test_class."
+    cat "$instrumentation_log"
+    echo "Focused emulator and application diagnostics:"
+    adb_safe devices -l || true
+    adb_safe shell dumpsys activity activities || true
+    adb logcat -d -t 2400 | grep -i -E 'AndroidJUnitRunner|TestRunner|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|system_server|cr_.*renderer' | tail -n 240 || true
+    rm -f "$instrumentation_log"
+    exit 1
+  fi
+  instrumentation_output="$(cat "$instrumentation_log")"
   rm -f "$instrumentation_log"
-  exit 1
-fi
-instrumentation_output="$(cat "$instrumentation_log")"
-rm -f "$instrumentation_log"
-if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
-  echo "Android instrumentation reported one or more failed tests."
-  echo "Focused WebView and application diagnostics:"
-  adb logcat -d -t 1600 | grep -i -E 'JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|cr_.*renderer' | tail -n 180 || true
-  exit 1
-fi
-if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
-  echo "Android instrumentation did not report a complete passing test summary."
-  exit 1
-fi
+  if printf '%s\\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
+    echo "Android instrumentation reported failures in $test_class."
+    adb logcat -d -t 2400 | grep -i -E 'AndroidJUnitRunner|TestRunner|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|cr_.*renderer' | tail -n 240 || true
+    exit 1
+  fi
+  if ! printf '%s\\n' "$instrumentation_output" | grep -Eq '^OK \\([0-9]+ tests?\\)$'; then
+    echo "Android instrumentation did not report a complete passing summary for $test_class."
+    echo "$instrumentation_output"
+    exit 1
+  fi
+done
 
 launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
   printf '%s\n' "$launch_output"
