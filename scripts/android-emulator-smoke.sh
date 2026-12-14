@@ -113,9 +113,9 @@ echo "Registered Android instrumentation packages:"
 adb_safe shell pm list instrumentation
 
 # Run each Android acceptance test independently. MainActivitySmokeTest contains
-# two ActivityScenario tests, and sharing one 180-second process budget caused the
-# activity-restart assertion to be cut off after the bundled UI test had completed.
-# Separate invocations retain every assertion while giving each scenario its own
+# two ActivityScenario tests, while the previous class-level timeout provided one
+# 180-second budget for both. Separate invocations retain every assertion while
+# giving each scenario its own
 # bounded timeout and independently attributable diagnostics.
 instrumentation_tests=(
   "com.projectjerry.android.security.DeviceSigningKeyStoreTest"
