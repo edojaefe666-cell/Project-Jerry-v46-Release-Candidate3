@@ -252,3 +252,39 @@ Commit `2c1a10f53979889540c2ecdbc1957fd8e76291dc` — `ci(android): give API 29 
 - PostgreSQL Bootstrap run `49196905835`: PostgreSQL 16 and 17 jobs **IN PROGRESS** at the time of this addendum; container initialization had not yet completed.
 - No result from these new runs is claimed as passed or failed until GitHub reports terminal job conclusions.
 - Stage 2AZ.7 remains **IMPLEMENTED; ANDROID EMULATOR VERIFICATION OPEN; NOT ACCEPTED**. Do not mark complete until explicit successful JUnit summaries are obtained for all three required instrumentation classes and the Android 10 application smoke test passes.
+
+
+## Stage 2AZ.7 — Android smoke-test diagnosis and compatibility repair (2026-12-14)
+
+### Retest evidence: run 49196905782
+
+- Android Native Verification run `49196905782`, job `151344949433`: **FAILED** at `Smoke test Jerry on an Android 10 emulator`.
+- Diagnostic APK build, Android unit tests and lint completed successfully.
+- The API 29 emulator booted, Package Manager responded, both APKs installed, and instrumentation registration was confirmed.
+- `DeviceSigningKeyStoreTest`: **PASSED — 8 tests** (`OK (8 tests)`).
+- `EncryptedEmergencyStopStoreTest`: **PASSED — 6 tests** (`OK (6 tests)`).
+- `MainActivitySmokeTest`: **FAILED — 2 tests, 2 failures**. This is a real test failure, not an instrumentation-runner timeout.
+- The three-suite acceptance gate remains open because the MainActivity suite did not pass.
+
+### Root causes established from JUnit and logcat
+
+1. `bundledJerryUiRendersOnAndroidApi29` failed because its JavaScript diagnostic expression used optional chaining (`document.body?.innerText` and `document.documentElement?.outerHTML`). The emulator's Android 10 WebView was Chromium 74, which emitted `Uncaught SyntaxError: Unexpected token .`; the evaluation callback did not complete and the probe timed out. The repository's Vite build target is already `chrome74`, so this evidence identifies the test's injected probe expression as the compatibility defect, not proof that the compiled React bundle needs a newer target.
+2. `nativeEmergencyStopPersistsAcrossActivityRestart` expected the literal button text `JERRY STOPPED`, but the correct UI label was `STOPPED • SYNCING`. The native emergency-stop controller remains STOPPED while server synchronization is pending. The test was asserting a particular sync label rather than the persisted security state.
+
+### Targeted test repair
+
+Commit `801e7142adfb09ca450c06fdcf05c6e3316beba6` — `test(android): make API 29 WebView smoke probe compatible and verify stop latch`.
+
+Only `android-native/app/src/androidTest/java/com/projectjerry/android/ui/MainActivitySmokeTest.kt` was changed:
+
+- Replaced optional chaining in the injected WebView probe with ES5-compatible null checks, suitable for Chromium 74.
+- Replaced exact STOP button-label assertions with direct checks that a newly constructed `EmergencyStopController` restores `EmergencyStopStatus.STOPPED`, continues to block execution, and that the native UI visibly indicates STOPPED before and after Activity recreation.
+- No production emergency-stop logic, sync behavior, authentication policy, instrumentation suite membership, or CI acceptance checks were weakened or skipped.
+- The updated test file was fetched again from the branch; the optional-chaining expressions are absent and the restored latch/blocking assertions are present.
+
+### Current retest
+
+- Android Native Verification run `49199249776`, job `151352629231`: **IN PROGRESS** at the time of this note. Checkout completed; Bun setup was running. Build, unit tests, lint and emulator instrumentation had not yet completed.
+- The previous Android resource repair remains in place: commit `2c1a10f53979889540c2ecdbc1957fd8e76291dc`, API 29 emulator 3072 MiB / 4 cores.
+- PostgreSQL Bootstrap run `49196905835`: **PASSED** for both PostgreSQL 16 and 17.
+- Stage 2AZ.7 remains **IMPLEMENTED; ANDROID EMULATOR ACCEPTANCE OPEN; NOT ACCEPTED** pending explicit successful JUnit summaries for all three suites and successful Android 10 app launch/process verification.
