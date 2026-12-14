@@ -7,6 +7,33 @@ adb_safe() {
   timeout --foreground 45s adb "$@"
 }
 
+DIAG_DIR="${JERRY_ANDROID_DIAGNOSTICS_DIR:-android-native/diagnostics}"
+mkdir -p "$DIAG_DIR"
+
+collect_android_diagnostics() {
+  local exit_code=$?
+  set +e
+  {
+    echo "exit_code=$exit_code"
+    date -u
+    echo "--- adb devices ---"
+    adb_safe devices -l
+    echo "--- emulator properties ---"
+    adb_safe shell getprop
+    echo "--- package/process state ---"
+    adb_safe shell pm list packages
+    adb_safe shell ps -A
+    echo "--- activity state ---"
+    adb_safe shell dumpsys activity activities
+    echo "--- instrumentation registry ---"
+    adb_safe shell pm list instrumentation
+  } > "$DIAG_DIR/emulator-state.txt" 2>&1
+  adb logcat -d -t 5000 > "$DIAG_DIR/logcat-full.txt" 2>&1
+  adb logcat -d -t 5000 | grep -i -E 'instrument|AndroidJUnitRunner|TestRunner|ActivityManager|PackageManager|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|system_server|cr_.*renderer' > "$DIAG_DIR/logcat-focused.txt" 2>&1
+  echo "Android smoke script exit code: $exit_code" > "$DIAG_DIR/exit-status.txt"
+}
+trap collect_android_diagnostics EXIT
+
 timeout --foreground 180s adb wait-for-device
 for attempt in $(seq 1 60); do
   boot_completed="$(adb_safe shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
@@ -91,7 +118,7 @@ instrumentation_classes=(
   "com.projectjerry.android.ui.MainActivitySmokeTest"
 )
 for test_class in "${instrumentation_classes[@]}"; do
-  instrumentation_log="$(mktemp)"
+  instrumentation_log="$DIAG_DIR/instrumentation-$(echo "$test_class" | tr '.' '-').log"
   echo "Running Android instrumentation suite: $test_class"
   if ! timeout --foreground 180s adb shell am instrument -w -e class "$test_class" \
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
@@ -103,11 +130,9 @@ for test_class in "${instrumentation_classes[@]}"; do
     adb_safe shell dumpsys activity activities || true
     adb_safe shell ps -A | grep -i -E 'instrument|projectjerry|test' || true
     adb logcat -d -t 2400 | grep -i -E 'instrument|AndroidJUnitRunner|TestRunner|ActivityManager|PackageManager|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|system_server|cr_.*renderer' | tail -n 300 || true
-    rm -f "$instrumentation_log"
     exit 1
   fi
   instrumentation_output="$(cat "$instrumentation_log")"
-  rm -f "$instrumentation_log"
   if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
     echo "Android instrumentation reported failures in $test_class."
     adb logcat -d -t 2400 | grep -i -E 'instrument|AndroidJUnitRunner|TestRunner|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|cr_.*renderer' | tail -n 240 || true
