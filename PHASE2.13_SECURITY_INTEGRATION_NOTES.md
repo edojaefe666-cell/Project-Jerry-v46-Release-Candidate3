@@ -213,3 +213,42 @@ This is the separately authorized Phase 2.13 application security integration wo
 ### Stage 2AZ.7 disposition
 
 **IMPLEMENTED; VERIFICATION IN PROGRESS; NOT YET ACCEPTED.** Continue by obtaining terminal CI and Android workflow results, repairing any new failures, rerunning the affected checks, and verifying the Android 10 emulator smoke test before marking this stage complete.
+
+
+## Stage 2AZ.7 — Android 10 emulator verification follow-up (2026-12-14)
+
+### Checkpoint and CI evidence
+
+- Working branch: `work/wp-01-owner-isolation-stage-2ae`.
+- Android/CI repair base before this follow-up: `0fb668af94594b91fcb00698ab0b523f73b24bd2`.
+- Android Native Verification run `49191830828`, job `151328613417`: **FAILED** at the Android 10 emulator smoke-test step.
+- Jerry CI run `49191830850`, job `151328623647`: **PASSED**, including TypeScript lint, WP-01 approval decision verification, wallet outbox owner isolation, stale-task recovery owner isolation, double-entry journal gate, tenant-isolation gate, release verification and production backend container build.
+- PostgreSQL Bootstrap run `49191830841`: PostgreSQL 16 and PostgreSQL 17 jobs **PASSED**.
+- The Android workflow's diagnostic debug APK build, Android unit tests and both lint tasks passed on run `49191830828`. The connected-release guard passed; release signing and release APK build were skipped by their existing opt-in policy.
+- The Android candidate artifact was published as `jerry-android-candidates-0fb668af94594b91fcb00698ab0b523f73b24bd2` (artifact ID `16709596562`; SHA-256 of artifact archive `34921660a401fbfecaed718f1f41c1665c194a7de97cc864d6e597da4d7c3471`). This is a diagnostic artifact, not a connected signed release.
+
+### Android failure diagnosis
+
+The failed step was `Smoke test Jerry on an Android 10 emulator`. The diagnostic APK and androidTest APK installed successfully after retries, and Package Manager listed the expected instrumentation registration:
+`com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner` targeting `com.projectjerry.android`.
+
+The first requested instrumentation suite, `com.projectjerry.android.security.DeviceSigningKeyStoreTest`, was invoked but produced no JUnit test output or success summary before the script's 180-second per-suite timeout. The remaining two instrumentation suites and final app-launch smoke check were therefore not reached. No JUnit assertion failure was established.
+
+The emulator log records that the hosted Linux runner had no KVM acceleration and was using software emulation. During APK installation and subsequent instrumentation startup, Android 10 system services became unstable: ADB reported broken Binder/service connections, Package Manager became unavailable intermittently, ActivityManager rejected broadcasts as occurring before boot completion, and `StorageManagerService.allocateBytes` threw a `NullPointerException` because `PackageManagerInternal` was null. The log also contains extensive `system_server` monitor contention and app-death handling. This is evidence of emulator/framework instability in the test environment; it is not evidence that the DeviceSigningKeyStore implementation failed an assertion.
+
+### Targeted CI repair
+
+Commit `2c1a10f53979889540c2ecdbc1957fd8e76291dc` — `ci(android): give API 29 emulator more runtime resources`.
+
+- Modified only `.github/workflows/android-native.yml`.
+- Increased the API 29 emulator memory from 2048 MiB to 3072 MiB.
+- Increased the emulator CPU allocation from 2 to 4 cores.
+- Preserved API level 29, Google APIs image, instrumentation test classes, per-suite timeout, JUnit summary validation, final MainActivity launch/process check, and all security/release guards.
+- The updated workflow was fetched again from the branch and its resource setting verified.
+
+### Retest status at documentation checkpoint
+
+- Android Native Verification run `49196905782`: **IN PROGRESS** at the time of this addendum. Checkout, dependency install, connected-release guard, web UI build and Java 17 setup had passed; Android SDK setup was still running. Emulator retest and instrumentation outcomes were **PENDING**.
+- PostgreSQL Bootstrap run `49196905835`: PostgreSQL 16 and 17 jobs **IN PROGRESS** at the time of this addendum; container initialization had not yet completed.
+- No result from these new runs is claimed as passed or failed until GitHub reports terminal job conclusions.
+- Stage 2AZ.7 remains **IMPLEMENTED; ANDROID EMULATOR VERIFICATION OPEN; NOT ACCEPTED**. Do not mark complete until explicit successful JUnit summaries are obtained for all three required instrumentation classes and the Android 10 application smoke test passes.
