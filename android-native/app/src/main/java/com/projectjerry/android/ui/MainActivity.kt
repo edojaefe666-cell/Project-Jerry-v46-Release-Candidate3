@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.net.Uri
 import android.view.Gravity
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.WebResourceResponse
@@ -748,9 +749,29 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    Log.i("JerryWebView", "page-start url=$url")
+                }
+
                 override fun onPageFinished(view: WebView, url: String?) {
                     super.onPageFinished(view, url)
+                    Log.i("JerryWebView", "page-finished url=$url title=${view.title}")
                     view.postDelayed({ dispatchPendingStopSync() }, 500)
+                }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    error: android.webkit.WebResourceError
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request.isForMainFrame) {
+                        Log.e(
+                            "JerryWebView",
+                            "main-frame-error url=${request.url} code=${error.errorCode} description=${error.description}"
+                        )
+                    }
                 }
 
                 override fun shouldInterceptRequest(
@@ -760,7 +781,16 @@ class MainActivity : AppCompatActivity() {
                     val uri = request.url
                     val trustedLocalOrigin = uri.scheme == "https" &&
                         uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
-                    if (trustedLocalOrigin) return assetLoader.shouldInterceptRequest(uri)
+                    if (trustedLocalOrigin) {
+                        val response = assetLoader.shouldInterceptRequest(uri)
+                        if (request.isForMainFrame) {
+                            Log.i(
+                                "JerryWebView",
+                                "main-frame-asset url=$uri intercepted=${response != null}"
+                            )
+                        }
+                        return response
+                    }
                     if (emergencyStopController.isBlocked()) {
                         return WebResourceResponse(
                             "text/plain",
