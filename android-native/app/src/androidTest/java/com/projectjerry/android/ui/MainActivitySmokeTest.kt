@@ -69,7 +69,7 @@ class MainActivitySmokeTest {
                 completed.await(25, TimeUnit.SECONDS),
             )
             assertTrue(
-                "The owner sign-in shell was not rendered. WebView diagnostic: $diagnostics",
+                "The owner sign-in shell was not rendered. Native URL=${webView?.url}, progress=${webView?.progress}, attached=${webView?.isAttachedToWindow}. WebView diagnostic: $diagnostics",
                 rendered.contains("JERRY"),
             )
         } finally {
