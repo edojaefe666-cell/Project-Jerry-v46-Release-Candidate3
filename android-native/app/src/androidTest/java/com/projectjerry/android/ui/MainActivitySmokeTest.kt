@@ -1,5 +1,6 @@
 package com.projectjerry.android.ui
 
+import android.util.Log
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -45,9 +46,11 @@ class MainActivitySmokeTest {
                 val deadline = SystemClock.uptimeMillis() + 20_000
                 probe = object : Runnable {
                     override fun run() {
+                        Log.i("JerryWebViewTest", "probe-dispatch url=${webView?.url} progress=${webView?.progress}")
                         webView?.evaluateJavascript(
                             "JSON.stringify({href:location.href,readyState:document.readyState,title:document.title||'',text:(document.body&&document.body.innerText)||'',html:(document.documentElement&&document.documentElement.outerHTML?document.documentElement.outerHTML.slice(0,1200):'')})"
                         ) { value ->
+                            Log.i("JerryWebViewTest", "probe-callback value=${value?.take(1600) ?: "<null>"}")
                             if (value != null) {
                                 diagnostics.setLength(0)
                                 diagnostics.append(value)
