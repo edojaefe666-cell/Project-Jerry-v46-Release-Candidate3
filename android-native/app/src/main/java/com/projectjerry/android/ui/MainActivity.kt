@@ -718,6 +718,14 @@ class MainActivity : AppCompatActivity() {
             settings.setSupportMultipleWindows(false)
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
+                    Log.w(
+                        "JerryWebView",
+                        "console level=${message.messageLevel()} line=${message.lineNumber()} source=${message.sourceId()} message=${message.message()}"
+                    )
+                    return super.onConsoleMessage(message)
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     val origin = request.origin
                     val trustedLocalOrigin = origin.scheme == "https" &&
@@ -758,6 +766,17 @@ class MainActivity : AppCompatActivity() {
                     super.onPageFinished(view, url)
                     Log.i("JerryWebView", "page-finished url=$url title=${view.title}")
                     view.postDelayed({ dispatchPendingStopSync() }, 500)
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: android.webkit.RenderProcessGoneDetail
+                ): Boolean {
+                    Log.e(
+                        "JerryWebView",
+                        "renderer-gone didCrash=${detail.didCrash()} priorityAtExit=${detail.rendererPriorityAtExit()}"
+                    )
+                    return false
                 }
 
                 override fun shouldInterceptRequest(
