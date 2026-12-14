@@ -93,7 +93,7 @@ jobs:
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
         run: |
-          gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
 
       - name: Smoke test Jerry on an Android 10 emulator
