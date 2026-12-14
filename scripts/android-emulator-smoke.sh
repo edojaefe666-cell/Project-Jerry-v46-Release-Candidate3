@@ -46,6 +46,19 @@ done
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
 test "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
 
+# Android 10's Google APIs emulator image can crash system_server in
+# WifiClientModeImpl when its simulated cellular radio returns null cell info.
+# These acceptance checks cover bundled UI rendering and local keystore/STOP
+# persistence; they do not require network access. Keep Wi-Fi disabled so the
+# emulator OS remains stable and the tests exercise Jerry rather than radio code.
+adb_safe shell svc wifi disable
+wifi_state="$(adb_safe shell settings get global wifi_on | tr -d '\r')"
+echo "Android 10 emulator Wi-Fi state after isolation: $wifi_state"
+if [[ "$wifi_state" != "0" ]]; then
+  echo "Could not disable emulator Wi-Fi before offline acceptance tests."
+  exit 1
+fi
+
 package_manager_ready=false
 for attempt in $(seq 1 90); do
   package_list="$(adb_safe shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
