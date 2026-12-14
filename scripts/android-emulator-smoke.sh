@@ -168,19 +168,73 @@ for test_target in "${instrumentation_tests[@]}"; do
   fi
 done
 
-launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
+# Android 10 emulators can take longer than ActivityManager's -W wait budget
+# even when the activity eventually resumes and its bundled WebView page loads.
+# Verify launch, process, resumed activity, and a fresh page-finished event
+# independently; retain bounded waits and fail closed if any signal is absent.
+adb_launch_safe() {
+  timeout --foreground 10s adb "$@"
+}
+
+adb_launch_safe logcat -c
+
+launch_output="$(adb_launch_safe shell am start -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
   printf '%s\n' "$launch_output"
   exit 1
 }
 printf '%s\n' "$launch_output"
-if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
-  echo "Jerry MainActivity did not report a successful launch."
+if ! printf '%s\n' "$launch_output" | grep -q 'Starting: Intent'; then
+  echo "Android did not acknowledge the Jerry activity-start request."
   exit 1
 fi
-sleep 5
-process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
-test -n "$process_id"
-echo "Jerry MainActivity process is running: $process_id"
+
+process_id=""
+process_deadline=$((SECONDS + 120))
+while (( SECONDS < process_deadline )); do
+  process_id="$(adb_launch_safe shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  if [[ -n "$process_id" ]]; then
+    break
+  fi
+  sleep 3
+done
+if [[ -z "$process_id" ]]; then
+  echo "Jerry application process did not become available within 120 seconds."
+  exit 1
+fi
+
+activity_resumed=false
+activity_deadline=$((SECONDS + 120))
+while (( SECONDS < activity_deadline )); do
+  activity_state="$(adb_launch_safe shell dumpsys activity activities 2>/dev/null || true)"
+  if printf '%s\n' "$activity_state" |
+      grep -E 'mResumedActivity:|ResumedActivity:' |
+      grep -Fq 'com.projectjerry.android/.ui.MainActivity'; then
+    activity_resumed=true
+    break
+  fi
+  sleep 3
+done
+if [[ "$activity_resumed" != "true" ]]; then
+  echo "Jerry MainActivity did not reach Android's resumed state within 120 seconds."
+  exit 1
+fi
+
+page_loaded=false
+page_deadline=$((SECONDS + 120))
+while (( SECONDS < page_deadline )); do
+  if adb_launch_safe logcat -d -s JerryWebView:I 2>/dev/null |
+      grep -Fq 'page-finished url=https://localhost/public/index.html'; then
+    page_loaded=true
+    break
+  fi
+  sleep 3
+done
+if [[ "$page_loaded" != "true" ]]; then
+  echo "Jerry bundled WebView page did not report a fresh page-finished event within 120 seconds."
+  exit 1
+fi
+
+echo "Jerry standalone launch, process, resumed activity, and bundled WebView readiness verified: $process_id"
 
 if [[ "$smoke_failed" == "1" ]]; then
   echo "One or more Android instrumentation tests failed or timed out; standalone launch was still verified."
