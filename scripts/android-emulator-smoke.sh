@@ -120,12 +120,32 @@ for test_class in "${instrumentation_classes[@]}"; do
   fi
   instrumentation_output="$(cat "$instrumentation_log")"
   rm -f "$instrumentation_log"
-  if printf '%s\\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
+  if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
     echo "Android instrumentation reported failures in $test_class."
     adb logcat -d -t 2400 | grep -i -E 'AndroidJUnitRunner|TestRunner|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|cr_.*renderer' | tail -n 240 || true
     exit 1
   fi
-  if ! printf '%s\\n' "$instrumentation_output" | grep -Eq '^OK \\([0-9]+ tests?\\)$'; then
+  if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\); then
+    echo "Android instrumentation did not report a complete passing summary for $test_class."
+    echo "$instrumentation_output"
+    exit 1
+  fi
+done
+
+launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
+  printf '%s\n' "$launch_output"
+  exit 1
+}
+printf '%s\n' "$launch_output"
+if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
+  echo "Jerry MainActivity did not report a successful launch."
+  exit 1
+fi
+sleep 5
+process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
+test -n "$process_id"
+echo "Jerry MainActivity process is running: $process_id"
+; then
     echo "Android instrumentation did not report a complete passing summary for $test_class."
     echo "$instrumentation_output"
     exit 1
