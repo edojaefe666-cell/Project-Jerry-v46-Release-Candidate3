@@ -101,6 +101,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+          JERRY_ANDROID_DIAGNOSTICS_DIR: ${{ runner.temp }}/jerry-android-diagnostics
         with:
           api-level: 29
           target: google_apis
@@ -110,6 +111,16 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh
+
+      - name: Preserve Android 10 emulator diagnostics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-android-emulator-diagnostics-${{ github.sha }}
+          path: ${{ runner.temp }}/jerry-android-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
 
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
