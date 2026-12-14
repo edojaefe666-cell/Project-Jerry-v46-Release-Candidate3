@@ -23,7 +23,7 @@ export function validateFirebaseReleaseIdentity(env, config, readFile = readFile
   }
 
   const email = env.JERRY_FIREBASE_TEST_EMAIL?.trim();
-  if (!email || !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) {
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     fail('a valid Firebase test email is required');
   }
 
