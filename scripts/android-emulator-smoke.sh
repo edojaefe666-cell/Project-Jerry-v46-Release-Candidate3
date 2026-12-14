@@ -112,17 +112,25 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 echo "Registered Android instrumentation packages:"
 adb_safe shell pm list instrumentation
 
-instrumentation_classes=(
+# Run each Android acceptance test independently. MainActivitySmokeTest contains
+# two ActivityScenario tests, and sharing one 180-second process budget caused the
+# activity-restart assertion to be cut off after the bundled UI test had completed.
+# Separate invocations retain every assertion while giving each scenario its own
+# bounded timeout and independently attributable diagnostics.
+instrumentation_tests=(
   "com.projectjerry.android.security.DeviceSigningKeyStoreTest"
   "com.projectjerry.android.security.EncryptedEmergencyStopStoreTest"
-  "com.projectjerry.android.ui.MainActivitySmokeTest"
+  "com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29"
+  "com.projectjerry.android.ui.MainActivitySmokeTest#nativeEmergencyStopPersistsAcrossActivityRestart"
 )
-for test_class in "${instrumentation_classes[@]}"; do
-  instrumentation_log="$DIAG_DIR/instrumentation-$(echo "$test_class" | tr '.' '-').log"
-  echo "Running Android instrumentation suite: $test_class"
-  if ! timeout --foreground 180s adb shell am instrument -w -e class "$test_class" \
+smoke_failed=0
+for test_target in "${instrumentation_tests[@]}"; do
+  instrumentation_log="$DIAG_DIR/instrumentation-$(echo "$test_target" | tr '.#' '--').log"
+  echo "Running Android instrumentation test: $test_target"
+  if ! timeout --foreground 300s adb shell am instrument -w -e class "$test_target" \
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
-    echo "Android instrumentation failed or timed out for $test_class."
+    echo "Android instrumentation failed or timed out for $test_target."
+    smoke_failed=1
     cat "$instrumentation_log"
     echo "Focused emulator and application diagnostics:"
     adb_safe devices -l || true
@@ -130,18 +138,20 @@ for test_class in "${instrumentation_classes[@]}"; do
     adb_safe shell dumpsys activity activities || true
     adb_safe shell ps -A | grep -i -E 'instrument|projectjerry|test' || true
     adb logcat -d -t 2400 | grep -i -E 'instrument|AndroidJUnitRunner|TestRunner|ActivityManager|PackageManager|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|system_server|cr_.*renderer' | tail -n 300 || true
-    exit 1
+    continue
   fi
   instrumentation_output="$(cat "$instrumentation_log")"
   if printf '%s\n' "$instrumentation_output" | grep -q 'FAILURES!!!'; then
-    echo "Android instrumentation reported failures in $test_class."
+    echo "Android instrumentation reported failures in $test_target."
+    smoke_failed=1
     adb logcat -d -t 2400 | grep -i -E 'instrument|AndroidJUnitRunner|TestRunner|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|cr_.*renderer' | tail -n 240 || true
-    exit 1
+    continue
   fi
   if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
-    echo "Android instrumentation did not report a complete passing summary for $test_class."
+    echo "Android instrumentation did not report a complete passing summary for $test_target."
+    smoke_failed=1
     echo "$instrumentation_output"
-    exit 1
+    continue
   fi
 done
 
@@ -158,3 +168,8 @@ sleep 5
 process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
 test -n "$process_id"
 echo "Jerry MainActivity process is running: $process_id"
+
+if [[ "$smoke_failed" == "1" ]]; then
+  echo "One or more Android instrumentation tests failed or timed out; standalone launch was still verified."
+  exit 1
+fi
