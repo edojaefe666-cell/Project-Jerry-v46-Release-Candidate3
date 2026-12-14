@@ -125,7 +125,7 @@ for test_class in "${instrumentation_classes[@]}"; do
     adb logcat -d -t 2400 | grep -i -E 'AndroidJUnitRunner|TestRunner|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|keystore|KeyStore|cr_.*renderer' | tail -n 240 || true
     exit 1
   fi
-  if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\); then
+  if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'; then
     echo "Android instrumentation did not report a complete passing summary for $test_class."
     echo "$instrumentation_output"
     exit 1
