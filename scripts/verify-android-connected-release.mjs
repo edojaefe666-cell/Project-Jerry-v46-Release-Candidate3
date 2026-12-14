@@ -3,6 +3,36 @@ import path from 'node:path';
 
 const PLACEHOLDER = /(?:\.invalid$|localhost$|example\.(?:com|net|org)$|changeme|placeholder|your[-_])/i;
 
+export function normalizeCertificateFingerprint(value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.replaceAll(':', '').trim().toLowerCase();
+  return /^[a-f0-9]{64}$/.test(normalized) ? normalized : null;
+}
+
+export function validateApkSignerOutput({ output, expectedFingerprint, exitCode = 0 }) {
+  const errors = [];
+  const expected = normalizeCertificateFingerprint(expectedFingerprint);
+  if (!expected) errors.push('JERRY_ANDROID_EXPECTED_CERT_SHA256 must be exactly 64 hexadecimal characters (colons between byte pairs are also accepted).');
+  if (exitCode !== 0) errors.push('apksigner verification command did not exit successfully.');
+  if (typeof output !== 'string' || !output.trim()) {
+    errors.push('apksigner returned no certificate verification output.');
+    return errors;
+  }
+
+  const signerLines = [...output.matchAll(/Signer #(\d+) certificate SHA-256 digest:\s*([^\r\n]*)/gi)];
+  if (signerLines.length !== 1 || signerLines[0]?.[1] !== '1') {
+    errors.push('The APK must contain exactly one signer with a readable SHA-256 certificate digest.');
+    return errors;
+  }
+  const actual = normalizeCertificateFingerprint(signerLines[0][2]);
+  if (!actual) {
+    errors.push('apksigner returned a missing or malformed signer certificate SHA-256 digest.');
+  } else if (expected && actual !== expected) {
+    errors.push('The APK signer certificate fingerprint does not match JERRY_ANDROID_EXPECTED_CERT_SHA256.');
+  }
+  return errors;
+}
+
 export function validateConnectedRelease({ env, firebaseConfig, nativeResources, keystoreExists }) {
   const errors = [];
   const origin = env.JERRY_BACKEND_ORIGIN;
@@ -22,17 +52,22 @@ export function validateConnectedRelease({ env, firebaseConfig, nativeResources,
   if (!expectedProject || PLACEHOLDER.test(expectedProject) ||
       firebaseConfig?.projectId !== expectedProject ||
       firebaseConfig?.authDomain !== `${expectedProject}.firebaseapp.com` ||
-      !/^1:\d+:web:[a-f0-9]+$/i.test(firebaseConfig?.appId ?? '') ||
-      !/^AIza[\w-]{30,}$/.test(firebaseConfig?.apiKey ?? '')) {
+      !/^1:\\d+:web:[a-f0-9]+$/i.test(firebaseConfig?.appId ?? '') ||
+      !/^AIza[\\w-]{30,}$/.test(firebaseConfig?.apiKey ?? '')) {
     errors.push('Firebase project ID must explicitly match the checked-in web client configuration, including its project domain and valid web app/API-key fields.');
   }
 
   const expectedClient = env.JERRY_GOOGLE_WEB_CLIENT_ID;
   if (!expectedClient || PLACEHOLDER.test(expectedClient) ||
-      !/^[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(expectedClient) ||
+      !/^[0-9]+-[a-z0-9-]+\\.apps\\.googleusercontent\\.com$/.test(expectedClient) ||
       firebaseConfig?.oAuthClientId !== expectedClient ||
       !nativeResources.includes(expectedClient)) {
     errors.push('JERRY_GOOGLE_WEB_CLIENT_ID must match both the Firebase client configuration and Android default_web_client_id resource.');
+  }
+
+  const expectedFingerprint = normalizeCertificateFingerprint(env.JERRY_ANDROID_EXPECTED_CERT_SHA256);
+  if (!expectedFingerprint) {
+    errors.push('JERRY_ANDROID_EXPECTED_CERT_SHA256 must be configured as exactly 64 hexadecimal characters (colons between byte pairs are also accepted).');
   }
 
   for (const key of ['JERRY_ANDROID_KEYSTORE_FILE', 'JERRY_ANDROID_KEY_ALIAS',
