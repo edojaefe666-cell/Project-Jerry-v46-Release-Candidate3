@@ -131,3 +131,93 @@ test('propagates cancellation into research retrieval and model generation', asy
   assert.equal(searchSignal, controller.signal);
   assert.equal(generateSignal, controller.signal);
 });
+
+
+test('reserves research under the shared STOP lease and releases it before awaiting the remote response', async () => {
+  const events: string[] = [];
+  let finishResearch!: () => void;
+  let markSearchStarted!: () => void;
+  let markLeaseReleased!: () => void;
+  const searchStarted = new Promise<void>(resolve => { markSearchStarted = resolve; });
+  const leaseReleased = new Promise<void>(resolve => { markLeaseReleased = resolve; });
+  const pendingResearch = new Promise<void>(resolve => { finishResearch = resolve; });
+
+  const resultPromise = runOpportunityRadar({
+    interests: ['AI services'],
+    availableCapitalUsd: 1000,
+    researchApiKey: 'test-key',
+    ownerUid: 'owner-1',
+    configuration,
+    reserveOperation: async ownerUid => {
+      assert.equal(ownerUid, 'owner-1');
+      events.push('operation-reserved');
+    },
+    withExecutionLease: async work => work({
+      epoch: 7,
+      release: async () => {
+        events.push('lease-released');
+        markLeaseReleased();
+      },
+    }),
+    readExecutionControl: async () => ({
+      stopped: false,
+      epoch: 7,
+      reason: '',
+      updatedBy: 'owner-1',
+      updatedAt: new Date().toISOString(),
+    }),
+    search: async () => {
+      events.push('search-started');
+      markSearchStarted();
+      await pendingResearch;
+      events.push('search-finished');
+      return { query: 'test', sources: [source] };
+    },
+    generate: async () => {
+      events.push('model-started');
+      return { text: validModelOutput, provider: 'google', model: 'test-model' };
+    },
+  });
+
+  await searchStarted;
+  await leaseReleased;
+  assert.deepEqual(events, ['operation-reserved', 'search-started', 'lease-released']);
+
+  finishResearch();
+  const result = await resultPromise;
+  assert.equal(result.alerts.length, 1);
+  assert.ok(events.indexOf('lease-released') < events.indexOf('search-finished'));
+});
+
+test('rejects research results when durable STOP or its epoch changes while research is in flight', async () => {
+  let modelCalled = false;
+  await assert.rejects(
+    runOpportunityRadar({
+      interests: ['AI services'],
+      availableCapitalUsd: 1000,
+      researchApiKey: 'test-key',
+      ownerUid: 'owner-1',
+      configuration,
+      reserveOperation: async () => undefined,
+      withExecutionLease: async work => work({
+        epoch: 11,
+        release: async () => undefined,
+      }),
+      readExecutionControl: async () => ({
+        stopped: true,
+        epoch: 12,
+        reason: 'Owner engaged emergency stop',
+        updatedBy: 'owner-1',
+        updatedAt: new Date().toISOString(),
+      }),
+      search: async () => ({ query: 'test', sources: [source] }),
+      generate: async () => {
+        modelCalled = true;
+        return { text: validModelOutput, provider: 'google', model: 'test-model' };
+      },
+    }),
+    (error: unknown) => error instanceof OpportunityRadarError &&
+      error.status === 503 && error.code === 'EXECUTION_STOPPED_DURING_RESEARCH',
+  );
+  assert.equal(modelCalled, false);
+});
