@@ -40,7 +40,7 @@ class MainActivitySmokeTest {
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "JSON.stringify({href:location.href,readyState:document.readyState,title:document.title,text:document.body?.innerText||'',html:document.documentElement?.outerHTML?.slice(0,1200)||''})"
+                            "JSON.stringify({href:location.href,readyState:document.readyState,title:document.title||'',text:(document.body&&document.body.innerText)||'',html:(document.documentElement&&document.documentElement.outerHTML?document.documentElement.outerHTML.slice(0,1200):'')})"
                         ) { value ->
                             if (value != null) {
                                 diagnostics.setLength(0)
@@ -102,7 +102,19 @@ class MainActivitySmokeTest {
                 val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
                 assertNotNull("Native emergency stop control must be visible", stopButton)
                 stopButton.performClick()
-                assertEquals("JERRY STOPPED", stopButton.text.toString())
+                val engaged = com.projectjerry.android.security.EmergencyStopController(
+                    com.projectjerry.android.security.EncryptedEmergencyStopStore(context)
+                )
+                assertEquals(
+                    "Native emergency stop must engage immediately",
+                    com.projectjerry.android.security.EmergencyStopStatus.STOPPED,
+                    engaged.snapshot().status
+                )
+                assertTrue("Engaged emergency stop must block execution", engaged.isBlocked())
+                assertTrue(
+                    "Emergency stop remains visible while server synchronization is pending",
+                    stopButton.text.toString().contains("STOPPED")
+                )
             }
             first!!.close()
             first = null
@@ -112,7 +124,19 @@ class MainActivitySmokeTest {
                 val root = activity.findViewById<ViewGroup>(android.R.id.content)
                 val stopButton = root.findViewWithTag<Button>("jerry_emergency_stop_control")
                 assertNotNull(stopButton)
-                assertEquals("Emergency stop must survive activity recreation", "JERRY STOPPED", stopButton.text.toString())
+                val restored = com.projectjerry.android.security.EmergencyStopController(
+                    com.projectjerry.android.security.EncryptedEmergencyStopStore(context)
+                )
+                assertEquals(
+                    "Encrypted emergency stop must survive activity recreation",
+                    com.projectjerry.android.security.EmergencyStopStatus.STOPPED,
+                    restored.snapshot().status
+                )
+                assertTrue("Restored emergency stop must continue blocking execution", restored.isBlocked())
+                assertTrue(
+                    "Restored STOP state remains visible regardless of server-sync label",
+                    stopButton.text.toString().contains("STOPPED")
+                )
             }
         } finally {
             first?.close()
