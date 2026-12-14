@@ -288,3 +288,34 @@ Only `android-native/app/src/androidTest/java/com/projectjerry/android/ui/MainAc
 - The previous Android resource repair remains in place: commit `2c1a10f53979889540c2ecdbc1957fd8e76291dc`, API 29 emulator 3072 MiB / 4 cores.
 - PostgreSQL Bootstrap run `49196905835`: **PASSED** for both PostgreSQL 16 and 17.
 - Stage 2AZ.7 remains **IMPLEMENTED; ANDROID EMULATOR ACCEPTANCE OPEN; NOT ACCEPTED** pending explicit successful JUnit summaries for all three suites and successful Android 10 app launch/process verification.
+
+
+## Stage 2AZ.7 — Android 10 WebView navigation failure follow-up (2026-12-14)
+
+### Terminal result: run 49199249776
+
+- Android Native Verification run `49199249776`, job `151352629231`, commit `801e7142adfb09ca450c06fdcf05c6e3316beba6`: **FAILED** at `Smoke test Jerry on an Android 10 emulator`.
+- Diagnostic debug APK build, Android unit tests and lint: **PASSED**.
+- API 29 emulator booted; both APKs installed; instrumentation registration was confirmed.
+- `DeviceSigningKeyStoreTest`: **PASSED — 8 tests** (`OK (8 tests)`).
+- `EncryptedEmergencyStopStoreTest`: **PASSED — 6 tests** (`OK (6 tests)`).
+- `MainActivitySmokeTest`: **FAILED** in `bundledJerryUiRendersOnAndroidApi29`; the suite did not produce a successful JUnit summary. Because the script stops at the first failed suite, the second MainActivity test (`nativeEmergencyStopPersistsAcrossActivityRestart`) was **NOT RUN in this attempt**.
+- The final standalone launcher/process check was **NOT REACHED**.
+- PostgreSQL 16 and 17 bootstrap jobs for this commit: **PASSED**. The separate general verify workflow was cancelled; its skipped checks must not be treated as passed.
+- Diagnostic artifact `jerry-android-candidates-801e7142adfb09ca450c06fdcf05c6e3316beba6` (artifact ID `16712437515`) was published. The ZIP SHA-256 reported by GitHub was `3666f1474eefcdc5ae376c2700c9ee83f88e79d973d2176491a2aa9aa3855b85`. The archive contains the diagnostic debug APK and its checksum; no release APK was produced because connected-release signing remained opt-in and skipped.
+
+### New failure evidence and scope
+
+- The corrected ES5-compatible probe now completes, so the prior Chromium 74 optional-chaining defect is no longer the observed failure.
+- The probe reports `location.href === "about:blank"`, an empty document title/body, and an empty HTML document after its wait window. This is a navigation/load failure, not a React text-selector mismatch.
+- The APK was independently inspected from the published diagnostic artifact. It contains `assets/public/index.html`, the generated JavaScript bundle, CSS bundle, and referenced static assets. The build step explicitly copies `dist/.` to `android-native/app/src/main/assets/public/` before Gradle packaging. Therefore, missing generated web assets is **not established** as the cause.
+- The Android log confirms the MainActivity launch record and a running Jerry app process. It also records WebView renderer process churn/termination and Android system-server contention during this test window. These are relevant environment signals, but the current logs do **not** prove that renderer churn caused the persistent `about:blank` URL.
+- The production Activity source constructs a `WebViewAssetLoader` for `localhost`, installs a `WebViewClientCompat`, attaches the WebView, and calls `loadUrl("https://localhost/public/index.html")`. The failure remains unexplained at the exact navigation boundary. Do not change the React bundle target, weaken the WebView origin policy, replace HTTPS localhost with an unsafe origin, or mark this test as a pass without new evidence.
+
+### Next bounded diagnostic target
+
+Add narrowly scoped, test-visible WebView navigation diagnostics that distinguish: (1) whether the Activity issued the expected load URL; (2) whether `onPageStarted` / `onPageFinished` fires; (3) whether `shouldInterceptRequest` returns the bundled index document; and (4) whether WebView reports a main-frame load error or renderer termination. Keep production trust-origin checks and asset-loader behavior intact. Re-run the three required instrumentation classes and final launcher/process check. A test-only diagnostic is acceptable; do not make an assertion more permissive to hide the empty document.
+
+### Stage disposition
+
+**IMPLEMENTED; TWO INSTRUMENTATION SUITES PASS; MAINACTIVITY WEBVIEW NAVIGATION FAILS; NOT ACCEPTED.** Required Android 10 acceptance remains open. No merge, deployment, production DB activity, connected release signing, or paid resource use occurred.
