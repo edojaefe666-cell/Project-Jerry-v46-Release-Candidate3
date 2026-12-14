@@ -18,17 +18,20 @@ test('web Firebase configuration uses the owner-approved Jerry production projec
   assert.equal(config.authDomain, `${APPROVED_PROJECT_ID}.firebaseapp.com`);
   assert.equal(config.storageBucket, `${APPROVED_PROJECT_ID}.firebasestorage.app`);
   assert.equal(config.messagingSenderId, APPROVED_SENDER_ID);
-  assert.match(config.appId, new RegExp(`^1:${APPROVED_SENDER_ID}:web:[a-f0-9]+$`, 'i'));
+  assert.ok(config.appId.startsWith(`1:${APPROVED_SENDER_ID}:web:`));
   assert.equal(config.oAuthClientId, APPROVED_WEB_CLIENT_ID);
-  assert.match(config.apiKey, /^AIza[\\w-]{30,}$/);
+  assert.ok(config.apiKey.startsWith('AIza'));
+  assert.ok(config.apiKey.length >= 35);
+  assert.match(config.apiKey, /^[A-Za-z0-9_-]+$/);
 });
 
 test('Android Google sign-in resource uses the same public web OAuth client', () => {
   const match = androidStrings.match(
-    /<string\\s+name="default_web_client_id"[^>]*>([^<]+)<\\/string>/,
+    /<string name="default_web_client_id"[^>]*>([^<]+)<\/string>/,
   );
   assert.ok(match, 'default_web_client_id resource must exist');
   assert.equal(match[1], APPROVED_WEB_CLIENT_ID);
-  assert.match(match[1], /^[0-9]+-[a-z0-9-]+\\.apps\\.googleusercontent\\.com$/);
+  assert.ok(match[1].startsWith(`${APPROVED_SENDER_ID}-`));
+  assert.ok(match[1].endsWith('.apps.googleusercontent.com'));
   assert.doesNotMatch(androidStrings, /client_secret|private_key/i);
 });
