@@ -760,20 +760,6 @@ class MainActivity : AppCompatActivity() {
                     view.postDelayed({ dispatchPendingStopSync() }, 500)
                 }
 
-                override fun onReceivedError(
-                    view: WebView,
-                    request: android.webkit.WebResourceRequest,
-                    error: android.webkit.WebResourceError
-                ) {
-                    super.onReceivedError(view, request, error)
-                    if (request.isForMainFrame) {
-                        Log.e(
-                            "JerryWebView",
-                            "main-frame-error url=${request.url} code=${error.errorCode} description=${error.description}"
-                        )
-                    }
-                }
-
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
