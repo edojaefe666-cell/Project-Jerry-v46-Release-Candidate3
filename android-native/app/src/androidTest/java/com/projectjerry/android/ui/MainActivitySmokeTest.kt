@@ -29,12 +29,18 @@ class MainActivitySmokeTest {
         val completed = CountDownLatch(1)
         val handler = Handler(Looper.getMainLooper())
         var probe: Runnable? = null
+        var nativeWebViewUrl: String? = null
+        var nativeWebViewProgress: Int? = null
+        var nativeWebViewAttached: Boolean? = null
 
         try {
             scenario.onActivity { activity ->
                 val content = activity.findViewById<ViewGroup>(android.R.id.content)
                 val webView = content.findViewWithTag<WebView>("jerry_web_view")
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
+                nativeWebViewUrl = webView?.url
+                nativeWebViewProgress = webView?.progress
+                nativeWebViewAttached = webView?.isAttachedToWindow
 
                 val deadline = SystemClock.uptimeMillis() + 20_000
                 probe = object : Runnable {
@@ -69,7 +75,7 @@ class MainActivitySmokeTest {
                 completed.await(25, TimeUnit.SECONDS),
             )
             assertTrue(
-                "The owner sign-in shell was not rendered. Native URL=${webView?.url}, progress=${webView?.progress}, attached=${webView?.isAttachedToWindow}. WebView diagnostic: $diagnostics",
+                "The owner sign-in shell was not rendered. Native URL=$nativeWebViewUrl, progress=$nativeWebViewProgress, attached=$nativeWebViewAttached. WebView diagnostic: $diagnostics",
                 rendered.contains("JERRY"),
             )
         } finally {
