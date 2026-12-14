@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "android-native/**"
+      - "firebase-applet-config.json"
       - "src/**"
       - "scripts/**"
       - "vite.config.ts"
@@ -15,6 +16,7 @@ on:
       - "reconcile/jerry-owner-only-auth"
     paths:
       - "android-native/**"
+      - "firebase-applet-config.json"
       - "src/**"
       - "vite.config.ts"
       - "package.json"
