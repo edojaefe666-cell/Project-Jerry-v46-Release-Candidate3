@@ -104,7 +104,11 @@ jobs:
           JERRY_ANDROID_DIAGNOSTICS_DIR: ${{ runner.temp }}/jerry-android-diagnostics
         with:
           api-level: 29
-          target: google_apis
+          # Jerry's API 29 acceptance tests need the Android framework and WebView,
+          # not Google Play services. The google_apis image crashed system_server
+          # in CellularLinkLayerStatsCollector during instrumentation; use the
+          # lean AOSP image to isolate app behavior from Google background services.
+          target: default
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
