@@ -718,6 +718,11 @@ class MainActivity : AppCompatActivity() {
             settings.setSupportMultipleWindows(false)
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView, newProgress: Int) {
+                    Log.i("JerryWebView", "progress=$newProgress url=${view.url}")
+                    super.onProgressChanged(view, newProgress)
+                }
+
                 override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
                     Log.w(
                         "JerryWebView",
@@ -788,10 +793,14 @@ class MainActivity : AppCompatActivity() {
                         uri.host == "localhost" && (uri.port == -1 || uri.port == 443)
                     if (trustedLocalOrigin) {
                         val response = assetLoader.shouldInterceptRequest(uri)
-                        if (request.isForMainFrame) {
+                        val assetPath = uri.encodedPath ?: ""
+                        if (request.isForMainFrame || assetPath.endsWith(".js") ||
+                            assetPath.endsWith(".css") || assetPath.endsWith(".json")) {
                             Log.i(
                                 "JerryWebView",
-                                "main-frame-asset url=$uri intercepted=${response != null}"
+                                "asset-request path=$assetPath mainFrame=${request.isForMainFrame} " +
+                                    "method=${request.method} response=${response != null} " +
+                                    "mime=${response?.mimeType ?: "missing"} status=${response?.statusCode ?: 0}"
                             )
                         }
                         return response
