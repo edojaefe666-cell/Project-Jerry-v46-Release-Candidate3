@@ -319,3 +319,11 @@ Add narrowly scoped, test-visible WebView navigation diagnostics that distinguis
 ### Stage disposition
 
 **IMPLEMENTED; TWO INSTRUMENTATION SUITES PASS; MAINACTIVITY WEBVIEW NAVIGATION FAILS; NOT ACCEPTED.** Required Android 10 acceptance remains open. No merge, deployment, production DB activity, connected release signing, or paid resource use occurred.
+
+
+### Focused WebView navigation diagnostics committed
+
+- Commit `0783906b2343bafbaef8d44ac7d7681dfd52c017`: added narrowly scoped `JerryWebView` log events for main-frame navigation start/finish, main-frame load errors, and whether the trusted localhost asset loader returned the main document. The trusted origin, HTTPS localhost URL, and asset-loader routing remain unchanged.
+- Commit `3b5ec572b2a0b9a9881d2e53ce49ad822e207f72`: added native WebView URL, load progress, and attachment state to the existing failure diagnostic. No assertion was relaxed.
+- Branch head verified at `3b5ec572b2a0b9a9881d2e53ce49ad822e207f72`. CI run discovery for this push had not yet returned a run at the time of this note; compile, instrumentation, and runtime results are therefore **PENDING / NOT RUN** for these diagnostic commits.
+- Next action: inspect the new CI run, obtain the `JerryWebView` event sequence, and repair only the demonstrated navigation boundary. Keep Stage 2AZ.7 **NOT ACCEPTED** until all three instrumentation suites and final Android 10 launch/process checks pass.
