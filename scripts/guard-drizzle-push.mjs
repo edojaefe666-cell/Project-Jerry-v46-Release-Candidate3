@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const ALLOWED_DATABASE = /^jerry_(?:test|ci|disposable|bootstrap|tenant_test)(?:_|$)/i;
 
 function databaseNameFromEnvironment(env) {
@@ -9,7 +12,7 @@ function databaseNameFromEnvironment(env) {
     } catch {
       throw new Error('Database URL is invalid; refusing forced schema push.');
     }
-    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
     if (!databaseName) throw new Error('Database URL does not identify a database.');
     return databaseName;
   }
@@ -30,10 +33,11 @@ export function validateDrizzlePushEnvironment(env = process.env) {
   return { databaseName };
 }
 
-if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+if (invokedPath && fileURLToPath(import.meta.url) === invokedPath) {
   try {
     const { databaseName } = validateDrizzlePushEnvironment();
-    process.stdout.write(`Disposable database schema-push gate passed for ${databaseName}.\n`);
+    process.stdout.write(`Disposable database schema-push gate passed for ${databaseName}.\\n`);
   } catch (error) {
     process.stderr.write(`DRIZZLE PUSH BLOCKED: ${error instanceof Error ? error.message : 'Unknown validation error'}\\n`);
     process.exitCode = 1;
