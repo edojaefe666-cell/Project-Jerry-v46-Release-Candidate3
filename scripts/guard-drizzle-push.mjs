@@ -1,0 +1,41 @@
+const ALLOWED_DATABASE = /^jerry_(?:test|ci|disposable|bootstrap|tenant_test)(?:_|$)/i;
+
+function databaseNameFromEnvironment(env) {
+  const connectionString = env.MIGRATION_DATABASE_URL || env.DATABASE_URL;
+  if (connectionString) {
+    let parsed;
+    try {
+      parsed = new URL(connectionString);
+    } catch {
+      throw new Error('Database URL is invalid; refusing forced schema push.');
+    }
+    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+    if (!databaseName) throw new Error('Database URL does not identify a database.');
+    return databaseName;
+  }
+  return (env.SQL_DB_NAME || env.PGDATABASE || '').trim();
+}
+
+export function validateDrizzlePushEnvironment(env = process.env) {
+  if (env.NODE_ENV !== 'test') {
+    throw new Error('Forced Drizzle schema push is permitted only when NODE_ENV=test.');
+  }
+  if (env.JERRY_ALLOW_DRIZZLE_PUSH !== '1') {
+    throw new Error('Set JERRY_ALLOW_DRIZZLE_PUSH=1 explicitly for a disposable test database.');
+  }
+  const databaseName = databaseNameFromEnvironment(env);
+  if (!ALLOWED_DATABASE.test(databaseName)) {
+    throw new Error('Refusing forced schema push: database name is not on the disposable-test allowlist.');
+  }
+  return { databaseName };
+}
+
+if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+  try {
+    const { databaseName } = validateDrizzlePushEnvironment();
+    process.stdout.write(`Disposable database schema-push gate passed for ${databaseName}.\\n`);
+  } catch (error) {
+    process.stderr.write(`DRIZZLE PUSH BLOCKED: ${error instanceof Error ? error.message : 'Unknown validation error'}\\n`);
+    process.exitCode = 1;
+  }
+}
