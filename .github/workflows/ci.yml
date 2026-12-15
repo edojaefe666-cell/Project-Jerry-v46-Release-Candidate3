@@ -39,6 +39,8 @@ jobs:
       - name: Prepare disposable PostgreSQL schema
         id: prepare_db
         env:
+          NODE_ENV: test
+          JERRY_ALLOW_DRIZZLE_PUSH: "1"
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test
