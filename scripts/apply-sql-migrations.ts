@@ -2,9 +2,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMigrationPool } from '../src/db/index.ts';
+import { validateMigrationManifest, formatReport } from './verify-sql-migration-manifest.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
+const manifestReport = await validateMigrationManifest({ rootDir: path.resolve(here, '..') });
+if (manifestReport.status === 'FAIL' || manifestReport.status === 'ERROR') {
+  throw new Error(`Refusing to execute SQL migrations because the manifest is ${manifestReport.status}.\\n${formatReport(manifestReport)}`);
+}
+if (manifestReport.status === 'WARN') {
+  console.warn(formatReport(manifestReport));
+}
 const pool = createMigrationPool();
 
 try {
