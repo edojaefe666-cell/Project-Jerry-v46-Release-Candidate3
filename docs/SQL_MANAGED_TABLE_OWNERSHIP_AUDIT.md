@@ -73,6 +73,14 @@ The inspected repository has PostgreSQL integration coverage for journal tenant 
 
 Maintain this inventory as SQL-managed ownership documentation. A table absent from Drizzle is not itself a defect. If a future change adds a Drizzle declaration, it must preserve the existing SQL constraints, triggers, indexes, and privilege model; avoid a second source of truth.
 
+## Added integration coverage
+
+`src/db/sqlManagedOwnerIsolation.integration.test.ts` adds a disposable-PostgreSQL, two-owner test for provider token budgets, provider cost budgets, provider operation ceilings, and shared rate-limit buckets. It verifies that one owner's reservation/usage does not appear in or consume the other owner's budget, and that settling owner A leaves owner B's reservation unchanged.
+
+The Jerry CI workflow now runs this test only after the disposable PostgreSQL schema/migration preparation step succeeds. The test is gated by `JERRY_OWNER_ISOLATION_TEST_DATABASE=1`, requires a database name containing `test` or `tenant`, and explicitly rejects `NODE_ENV=production`. Its generated owner IDs and rate-limit bucket are unique, and its `finally` block removes only rows for those generated owner IDs.
+
+The integration test has been committed, but its CI result is pending at this snapshot. It does not replace the additional security-audit immutability and emergency-request isolation work identified above.
+
 ## Verification boundaries
 
 - The read-only audit workflow successfully syntax-checked and ran the migration audit script, and uploaded its Markdown/JSON report artifact.
