@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { validateDrizzlePushEnvironment } from './guard-drizzle-push.mjs';
 
 const approved = {
@@ -38,4 +40,15 @@ test('extracts and validates the database name from a connection URL', () => {
     JERRY_ALLOW_DRIZZLE_PUSH: '1',
     MIGRATION_DATABASE_URL: 'postgresql://user:password@localhost/jerry_ci_42?sslmode=disable',
   }), { databaseName: 'jerry_ci_42' });
+});
+
+
+test('CLI invocation fails closed when test opt-in is absent', () => {
+  const scriptPath = fileURLToPath(new URL('./guard-drizzle-push.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [scriptPath], {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_ENV: 'production', JERRY_ALLOW_DRIZZLE_PUSH: '', SQL_DB_NAME: 'jerry_production' },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /DRIZZLE PUSH BLOCKED/);
 });
