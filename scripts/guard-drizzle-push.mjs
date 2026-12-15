@@ -33,7 +33,7 @@ export function validateDrizzlePushEnvironment(env = process.env) {
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
   try {
     const { databaseName } = validateDrizzlePushEnvironment();
-    process.stdout.write(`Disposable database schema-push gate passed for ${databaseName}.\\n`);
+    process.stdout.write(`Disposable database schema-push gate passed for ${databaseName}.\n`);
   } catch (error) {
     process.stderr.write(`DRIZZLE PUSH BLOCKED: ${error instanceof Error ? error.message : 'Unknown validation error'}\\n`);
     process.exitCode = 1;
