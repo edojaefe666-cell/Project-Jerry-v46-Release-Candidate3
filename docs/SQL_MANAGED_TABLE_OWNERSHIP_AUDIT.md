@@ -67,7 +67,7 @@ Consider a composite unique key plus FK on `(owner_uid,usage_day)`, if it does n
 
 ### P2 — Add durable integration coverage
 
-The inspected repository has PostgreSQL integration coverage for journal tenant isolation, outbox review ownership, approval reservation concurrency, and emergency-stop behavior. Provider/rate-limit coverage is primarily store-level/unit coverage in the reviewed files. Add two-owner PostgreSQL tests for provider token, provider cost, provider operation, and rate-limit isolation and concurrency.
+The inspected repository has PostgreSQL integration coverage for journal tenant isolation, outbox review ownership, approval reservation concurrency, and emergency-stop behavior. Provider token and cost tests also contain disposable-PostgreSQL integration cases for concurrent ceilings and exactly-once settlement, but those cases do not prove cross-owner isolation. Provider operation and shared rate-limit coverage remains primarily store-level/unit coverage. Add two-owner PostgreSQL tests for provider token, provider cost, provider operation, and rate-limit isolation.
 
 ### P3 — Keep SQL ownership explicit
 
