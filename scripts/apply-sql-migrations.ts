@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
 const manifestReport = await validateMigrationManifest({ rootDir: path.resolve(here, '..') });
 if (manifestReport.status === 'FAIL' || manifestReport.status === 'ERROR') {
-  throw new Error(`Refusing to execute SQL migrations because the manifest is ${manifestReport.status}.\\n${formatReport(manifestReport)}`);
+  throw new Error(`Refusing to execute SQL migrations because the manifest is ${manifestReport.status}.\n${formatReport(manifestReport)}`);
 }
 if (manifestReport.status === 'WARN') {
   console.warn(formatReport(manifestReport));
