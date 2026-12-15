@@ -263,9 +263,10 @@ export async function restoreSharedSecuritySnapshot(
     if (consumed.rowCount !== 1) throw new Error('A fresh approved high-impact restore authorization is required.');
     await audit(client, ownerUid, ownerUid, 'approval.consumed', { id: approvalId, operation: 'security_backup_restore' });
 
+    // Contacts are replaceable state; audit evidence is not. Preserve the active
+    // hash chain and archive imported backup entries without treating them as
+    // verified entries in the live chain.
     await client.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1', [ownerUid]);
-    await client.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
-    await client.query('DELETE FROM jerry_security_legacy_audit_archive WHERE owner_uid=$1', [ownerUid]);
     await client.query("UPDATE jerry_security_approvals SET status=CASE WHEN status='pending' THEN 'rejected' ELSE status END, consumed_at=CASE WHEN status='approved' THEN COALESCE(consumed_at,now()) ELSE consumed_at END, reservation_id=NULL, reserved_at=NULL WHERE owner_uid=$1 AND consumed_at IS NULL", [ownerUid]);
     for (const contact of snapshot.contacts) {
       await client.query(
@@ -275,8 +276,16 @@ export async function restoreSharedSecuritySnapshot(
           contact.status === 'active' ? 'active' : 'revoked',contact.createdAt,contact.updatedAt]);
     }
     for (const entry of [...(snapshot.legacyAuditArchive ?? []), ...snapshot.audit]) {
-      await client.query('INSERT INTO jerry_security_legacy_audit_archive(owner_uid,source_entry) VALUES($1,$2::jsonb)',
-        [ownerUid, JSON.stringify(entry)]);
+      const serialized = JSON.stringify(entry);
+      // Re-importing the same backup must not multiply identical archive rows.
+      await client.query(
+        `INSERT INTO jerry_security_legacy_audit_archive(owner_uid,source_entry)
+         SELECT $1,$2::jsonb
+         WHERE NOT EXISTS (
+           SELECT 1 FROM jerry_security_legacy_audit_archive
+           WHERE owner_uid=$1 AND source_entry=$2::jsonb
+         )`,
+        [ownerUid, serialized]);
     }
     for (const item of snapshot.approvals) {
       const originalStatus = item.status;
