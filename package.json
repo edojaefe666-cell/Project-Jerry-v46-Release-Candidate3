@@ -23,7 +23,8 @@
     "test:wp01:outbox": "node --import tsx --test --test-concurrency=1 src/db/walletJournalOutbox.test.ts",
     "test:wp01:recovery": "node --import tsx --test --test-concurrency=1 src/db/taskExecutionRecovery.integration.test.ts",
     "db:test:migrations": "node --import tsx scripts/test-sql-migration-bootstrap.ts",
-    "test:migration-manifest": "node --import tsx --test --test-concurrency=1 scripts/verify-sql-migration-manifest.test.ts",\n    "test:drizzle-push-guard": "node --test scripts/guard-drizzle-push.test.mjs",
+    "test:migration-manifest": "node --import tsx --test --test-concurrency=1 scripts/verify-sql-migration-manifest.test.ts",
+    "test:drizzle-push-guard": "node --test scripts/guard-drizzle-push.test.mjs",
     "verify:migration-manifest": "node --import tsx scripts/verify-sql-migration-manifest.ts",
     "test:migration-ledger": "node --import tsx --test --test-concurrency=1 scripts/inspect-sql-migration-ledger.test.ts",
     "verify:migration-ledger": "node --import tsx scripts/inspect-sql-migration-ledger.ts"
