@@ -23,6 +23,16 @@ export const createMigrationPool = () => {
     });
   }
 
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (databaseUrl) {
+    return new Pool({
+      connectionString: databaseUrl,
+      ssl: { rejectUnauthorized: true },
+      max: 3,
+      connectionTimeoutMillis: 15000,
+    });
+  }
+
   return new Pool({
     host: process.env.SQL_HOST,
     user: process.env.SQL_USER,
