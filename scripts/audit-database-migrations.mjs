@@ -47,10 +47,10 @@ for (const entry of entries) {
 
   const source = sql.toString('utf8');
   const capture = (regex) => [...source.matchAll(regex)].map((match) => match[1]);
-  const creates = [...new Set(capture(/CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:public\\.)?["`]?([a-zA-Z_][\\w]*)/gi))];
-  const alters = [...new Set(capture(/ALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:public\\.)?["`]?([a-zA-Z_][\\w]*)/gi))];
-  const drops = [...new Set(capture(/DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:public\\.)?["`]?([a-zA-Z_][\\w]*)/gi))];
-  const indexes = capture(/CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?["`]?([a-zA-Z_][\\w]*)/gi);
+  const creates = [...new Set(capture(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?["`]?([a-zA-Z_][\w]*)/gi))];
+  const alters = [...new Set(capture(/ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:public\.)?["`]?([a-zA-Z_][\w]*)/gi))];
+  const drops = [...new Set(capture(/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:public\.)?["`]?([a-zA-Z_][\w]*)/gi))];
+  const indexes = capture(/CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?([a-zA-Z_][\w]*)/gi);
   for (const table of creates) createdTables.set(table, [...(createdTables.get(table) ?? []), filename]);
   for (const table of alters) alteredTables.set(table, [...(alteredTables.get(table) ?? []), filename]);
 
@@ -59,8 +59,8 @@ for (const entry of entries) {
     provenance: entry.provenance ?? 'unspecified',
     createsTables: creates, altersTables: alters, dropsTables: drops,
     createIndexCount: indexes.length,
-    containsTransactionControl: /\\b(?:BEGIN|COMMIT)\\b/i.test(source),
-    containsConcurrentIndex: /\\bCONCURRENTLY\\b/i.test(source),
+    containsTransactionControl: /\b(?:BEGIN|COMMIT)\b/i.test(source),
+    containsConcurrentIndex: /\bCONCURRENTLY\b/i.test(source),
   });
 }
 
