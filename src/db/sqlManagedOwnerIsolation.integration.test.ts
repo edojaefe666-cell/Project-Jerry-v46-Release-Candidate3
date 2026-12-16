@@ -14,9 +14,15 @@ test('SQL-managed owner UID stores isolate provider budgets and shared rate limi
 }, async () => {
   assert.notEqual(process.env.NODE_ENV, 'production',
     'Owner-isolation integration tests must never run against production.');
-  assert.ok(process.env.SQL_HOST && process.env.SQL_USER &&
-    /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
-  'Owner-isolation integration requires a disposable PostgreSQL database name containing test/tenant.');
+  // createPool() prefers DATABASE_URL over SQL_HOST. Reject it explicitly so
+  // an inherited secret can never redirect this destructive fixture at a
+  // remote or production database despite the disposable SQL_DB_NAME.
+  assert.equal(process.env.DATABASE_URL, undefined,
+    'DATABASE_URL must be unset for owner-isolation integration tests.');
+  assert.ok(['127.0.0.1', 'localhost', '::1'].includes(process.env.SQL_HOST ?? ''),
+    'Owner-isolation integration tests must use a loopback PostgreSQL host.');
+  assert.ok(process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Owner-isolation integration requires a disposable PostgreSQL database name containing test/tenant.');
 
   const pool = createPool();
   const suffix = randomUUID();
