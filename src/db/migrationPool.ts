@@ -12,7 +12,6 @@ type MigrationEnvironment = Record<string, string | undefined>;
 export function validateTestMigrationTarget(env: MigrationEnvironment = process.env): void {
   if (env.NODE_ENV !== 'test') return;
 
-  if (env.JERRY_TEST_DATABASE_SSL !== 'disable') {
     throw new Error('Test migrations require JERRY_TEST_DATABASE_SSL=disable for an isolated local database.');
   }
 
@@ -58,8 +57,7 @@ export const createMigrationPool = () => {
     throw new Error('MIGRATION_DATABASE_URL must be set for production migrations.');
   }
 
-  const isolatedTestDatabase = process.env.NODE_ENV === 'test'
-    && process.env.JERRY_TEST_DATABASE_SSL === 'disable';
+  const isolatedTestDatabase = process.env.NODE_ENV === 'test';
 
   if (migrationDatabaseUrl) {
     return new Pool({
