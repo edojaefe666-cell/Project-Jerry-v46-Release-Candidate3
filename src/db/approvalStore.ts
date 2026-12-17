@@ -366,6 +366,11 @@ export async function setSharedContactStatus(
   id:string,status:'active'|'revoked',ownerUid:string,approvalId?:string,
 ):Promise<SharedApprovedContact|null>{
   return transaction(async client=>{
+    const existing=await client.query(
+      'SELECT id FROM jerry_security_approved_contacts WHERE id=$1 AND owner_uid=$2 FOR UPDATE',
+      [id,ownerUid],
+    );
+    if(!existing.rows[0])return null;
     if(status==='active'){
       const expectedScope=scopeHash({operation:'approved_contact_reactivation',contactId:id});
       const consumed=await client.query(
