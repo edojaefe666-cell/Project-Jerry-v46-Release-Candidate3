@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
+import { appendSharedSecurityAuditInTransaction } from './approvalStore.ts';
 import {
   createPendingSponsorshipSubmission,
   listPendingSponsorshipSubmissions,
@@ -117,7 +118,10 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
     const concurrentInput = { ...input, idempotencyKey: `concurrent-stop-${suffix}` };
     const inFlightSubmission = createPendingSponsorshipSubmission(concurrentInput, {
       pool,
-      appendAudit: async () => {
+      appendAudit: async (client, auditOwnerUid, actorUid, event, details) => {
+        await appendSharedSecurityAuditInTransaction(
+          client, auditOwnerUid, actorUid, event, details,
+        );
         enteredAudit();
         await auditGate;
       },
