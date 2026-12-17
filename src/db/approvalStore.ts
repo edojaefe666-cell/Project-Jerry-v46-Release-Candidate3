@@ -60,11 +60,17 @@ function validate(action: SharedHighImpactAction, amountUsd: number | undefined,
     }
     return;
   }
-  const recipient = String(scope.recipient ?? scope.destination ?? '').trim();
+  const recipient = String(
+    action === 'financial_commitment'
+      ? (scope.counterparty ?? scope.recipient ?? scope.destination ?? '')
+      : (scope.recipient ?? scope.destination ?? ''),
+  ).trim();
   const purpose = String(scope.purpose ?? '').trim();
   if (amountUsd === undefined || !Number.isFinite(amountUsd) || amountUsd <= 0 ||
     !recipient || recipient.length > 254 || purpose.length < 5 || purpose.length > 1000) {
-    throw new Error('Financial approval requires a positive USD limit, exact recipient and clear purpose.');
+    throw new Error(action === 'financial_commitment'
+      ? 'Financial commitment approval requires a positive USD limit, exact counterparty and clear purpose.'
+      : 'Financial approval requires a positive USD limit, exact recipient and clear purpose.');
   }
 }
 function mapRow(row: Record<string, any> | undefined): SharedApproval | null {
@@ -210,22 +216,51 @@ export async function releaseSharedApprovalReservation(id: string, ownerUid: str
   });
 }
 
+/**
+ * Consume an exact approved authorization inside a caller-owned transaction.
+ *
+ * The caller MUST acquire the canonical shared Emergency STOP lease on this
+ * same PoolClient before calling this helper, and MUST commit/rollback the
+ * enclosing transaction. This function deliberately does not BEGIN/COMMIT.
+ * Approval state and its existing approval-audit event therefore participate
+ * in the caller's atomic domain mutation.
+ */
+export async function consumeSharedApprovalInTransaction(
+  client: PoolClient,
+  id: string,
+  action: SharedHighImpactAction,
+  ownerUid: string,
+  expectedScope?: Record<string, unknown>,
+): Promise<SharedApproval | null> {
+  if (['outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription', 'contract', 'financial_commitment'].includes(action)) {
+    if (!expectedScope || typeof expectedScope !== 'object' || Array.isArray(expectedScope)) {
+      throw new Error('Financial approval consumption requires the exact approved scope.');
+    }
+    if (action === 'financial_commitment' &&
+      !String(expectedScope.counterparty ?? expectedScope.recipient ?? expectedScope.destination ?? '').trim()) {
+      throw new Error('Financial commitment consumption requires the exact approved counterparty.');
+    }
+  }
+  await lockSharedSecurityState(client, ownerUid);
+  const cutoff = new Date(Date.now() - TTL_MS);
+  const result = await client.query(
+    `UPDATE jerry_security_approvals SET consumed_at=now()
+     WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved' AND consumed_at IS NULL
+     AND reservation_id IS NULL AND created_at >= $4 AND ($5::text IS NULL OR scope_hash=$5)
+     RETURNING *`,
+    [id, ownerUid, action, cutoff, scopeHash(expectedScope) ?? null]);
+  if (!result.rows[0]) return null;
+  await audit(client, ownerUid, ownerUid, 'approval.consumed', {
+    id, action, consumedAt: result.rows[0].consumed_at,
+  });
+  return mapRow(result.rows[0]);
+}
+
 export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
-  return transaction(async (client) => {
-    await lockSharedSecurityState(client, ownerUid);
-    const cutoff = new Date(Date.now() - TTL_MS);
-    const result = await client.query(
-      `UPDATE jerry_security_approvals SET consumed_at=now()
-       WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved' AND consumed_at IS NULL
-       AND reservation_id IS NULL AND created_at >= $4 AND ($5::text IS NULL OR scope_hash=$5)
-       RETURNING *`,
-      [id,ownerUid,action,cutoff,scopeHash(expectedScope) ?? null]);
-    if (!result.rows[0]) return null;
-    await audit(client, ownerUid, ownerUid, 'approval.consumed', { id, action, consumedAt: result.rows[0].consumed_at });
-    return mapRow(result.rows[0]);
-  });
+  return transaction(async (client) =>
+    consumeSharedApprovalInTransaction(client, id, action, ownerUid, expectedScope));
 }
 
 

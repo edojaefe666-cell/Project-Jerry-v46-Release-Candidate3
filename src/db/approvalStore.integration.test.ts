@@ -6,7 +6,7 @@ import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
   auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus, createSharedContact,
-  appendSharedSecurityAuditInTransaction,
+  appendSharedSecurityAuditInTransaction, consumeSharedApprovalInTransaction,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -283,6 +283,77 @@ test('shared security audit writer participates in the caller transaction', {
     throw error;
   } finally {
     client.release();
+    await pool.end();
+  }
+});
+
+
+test('transaction-scoped approval consumption commits and rolls back with caller transaction', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Requires disposable PostgreSQL test database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Transaction-scoped approval test requires a disposable PostgreSQL database.');
+  const pool = createPool();
+  const ownerUid = `approval-transaction-${randomUUID()}`;
+  const scope = { operation: 'sponsorship_pledge', submissionId: randomUUID(), termsHash: 'a'.repeat(64) };
+  const approval = await createSharedApproval({
+    action: 'financial_commitment', summary: 'Authorize exact sponsorship pledge', amountUsd: 125,
+    scope: { counterparty: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+    ownerUid,
+  });
+  try {
+    assert.equal((await decideSharedApproval(approval.id, 'approved', ownerUid))?.status, 'approved');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const mismatch = await consumeSharedApprovalInTransaction(
+        client, approval.id, 'financial_commitment', ownerUid,
+        { counterparty: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+      );
+      assert.equal(mismatch, null, 'A changed counterparty must not match the approved scope.');
+      const consumed = await consumeSharedApprovalInTransaction(
+        client, approval.id, 'financial_commitment', ownerUid,
+        { counterparty: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+      );
+      assert.ok(consumed?.consumedAt);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
+    assert.equal((await getSharedApproval(approval.id, ownerUid))?.consumedAt, undefined,
+      'Rollback must restore the approval to unconsumed state.');
+
+    const committedClient = await pool.connect();
+    try {
+      await committedClient.query('BEGIN');
+      const consumed = await consumeSharedApprovalInTransaction(
+        committedClient, approval.id, 'financial_commitment', ownerUid,
+        { counterparty: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+      );
+      assert.ok(consumed?.consumedAt);
+      await committedClient.query('COMMIT');
+    } finally {
+      committedClient.release();
+    }
+    assert.ok((await getSharedApproval(approval.id, ownerUid))?.consumedAt,
+      'Commit must persist the one-time approval consumption.');
+    const wrongScopeClient = await pool.connect();
+    try {
+      await wrongScopeClient.query('BEGIN');
+      const mismatch = await consumeSharedApprovalInTransaction(
+        wrongScopeClient, approval.id, 'financial_commitment', ownerUid,
+        { counterparty: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+      );
+      assert.equal(mismatch, null, 'A changed counterparty must not match the approved scope.');
+      await wrongScopeClient.query('ROLLBACK');
+    } finally {
+      wrongScopeClient.release();
+    }
+  } finally {
+    await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
     await pool.end();
   }
 });
