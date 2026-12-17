@@ -1,22 +1,37 @@
 -- Stage 2AZ.3.8E: isolate the SECURITY DEFINER audit trigger from control-plane privileges.
 -- The audit trigger owner is a dedicated NOLOGIN role with append-only access.
-DO $$
+DO $
 DECLARE
   audit_owner record;
+  migration_is_superuser boolean;
 BEGIN
+  SELECT rolsuper INTO migration_is_superuser
+    FROM pg_catalog.pg_roles
+   WHERE rolname = current_user;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles
+     WHERE rolname = 'jerry_execution_control_audit_owner'
+  ) THEN
+    IF migration_is_superuser THEN
+      CREATE ROLE jerry_execution_control_audit_owner NOLOGIN;
+    ELSE
+      RAISE EXCEPTION 'Prerequisite: provision NOLOGIN role jerry_execution_control_audit_owner and grant it to the migration principal before applying migration 0027.';
+    END IF;
+  END IF;
+
   SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
     INTO audit_owner
     FROM pg_catalog.pg_roles
    WHERE rolname = 'jerry_execution_control_audit_owner';
 
-  IF NOT FOUND
-     OR audit_owner.rolcanlogin
+  IF audit_owner.rolcanlogin
      OR audit_owner.rolsuper
      OR audit_owner.rolcreatedb
      OR audit_owner.rolcreaterole
      OR audit_owner.rolreplication
      OR audit_owner.rolbypassrls THEN
-    RAISE EXCEPTION 'Prerequisite: jerry_execution_control_audit_owner must exist as a restricted NOLOGIN role.';
+    RAISE EXCEPTION 'jerry_execution_control_audit_owner must be a restricted NOLOGIN role.';
   END IF;
 
   IF NOT pg_catalog.pg_has_role(current_user, 'jerry_execution_control_audit_owner', 'SET') THEN
