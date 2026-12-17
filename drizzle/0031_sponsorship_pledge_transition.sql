@@ -180,8 +180,7 @@ BEGIN
      AND a.consumed_at IS NOT NULL
      AND a.reservation_id IS NULL
      AND a.created_at >= now() - interval '15 minutes'
-     AND a.scope_hash = p_scope_hash
-   FOR UPDATE;
+     AND a.scope_hash = p_scope_hash;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'A fresh, consumed, owner-matching financial commitment approval with the exact scope is required.'
