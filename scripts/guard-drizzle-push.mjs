@@ -2,8 +2,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ALLOWED_DATABASE = /^jerry_(?:test|ci|disposable|bootstrap|tenant_test)(?:_|$)/i;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
-function databaseNameFromEnvironment(env) {
+function assertLoopbackHost(hostname) {
+  const normalized = String(hostname ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!LOOPBACK_HOSTS.has(normalized)) {
+    throw new Error('Refusing forced schema push: database host must be loopback.');
+  }
+}
+
+function databaseTargetFromEnvironment(env) {
   const connectionString = env.MIGRATION_DATABASE_URL || env.DATABASE_URL;
   if (connectionString) {
     let parsed;
@@ -12,10 +20,16 @@ function databaseNameFromEnvironment(env) {
     } catch {
       throw new Error('Database URL is invalid; refusing forced schema push.');
     }
-    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+      throw new Error('Database URL must use PostgreSQL; refusing forced schema push.');
+    }
+    assertLoopbackHost(parsed.hostname);
+    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
     if (!databaseName) throw new Error('Database URL does not identify a database.');
     return databaseName;
   }
+
+  assertLoopbackHost(env.SQL_HOST || env.PGHOST);
   return (env.SQL_DB_NAME || env.PGDATABASE || '').trim();
 }
 
@@ -26,7 +40,7 @@ export function validateDrizzlePushEnvironment(env = process.env) {
   if (env.JERRY_ALLOW_DRIZZLE_PUSH !== '1') {
     throw new Error('Set JERRY_ALLOW_DRIZZLE_PUSH=1 explicitly for a disposable test database.');
   }
-  const databaseName = databaseNameFromEnvironment(env);
+  const databaseName = databaseTargetFromEnvironment(env);
   if (!ALLOWED_DATABASE.test(databaseName)) {
     throw new Error('Refusing forced schema push: database name is not on the disposable-test allowlist.');
   }
