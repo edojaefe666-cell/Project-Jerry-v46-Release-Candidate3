@@ -162,8 +162,6 @@ jobs:
       - name: Verify signed release APK with Android apksigner
         if: vars.JERRY_CONNECTED_RELEASE == 'true'
         working-directory: android-native
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: |
           set -euo pipefail
           release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
