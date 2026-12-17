@@ -110,6 +110,10 @@ async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise
   } finally { client.release(); }
 }
 
+async function lockSharedSecurityState(client: PoolClient, ownerUid: string): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`jerry-security-state:${ownerUid}`]);
+}
+
 export async function createSharedApproval(input: {
   action: SharedHighImpactAction; summary: string; amountUsd?: number;
   scope?: Record<string, unknown>; ownerUid: string;
@@ -120,6 +124,7 @@ export async function createSharedApproval(input: {
   validate(input.action, input.amountUsd, input.scope);
   const id = randomUUID();
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const result = await client.query(
       `INSERT INTO jerry_security_approvals(id,owner_uid,action,summary,amount_usd,scope_json,scope_hash,status,created_at)
        VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,'pending',now()) RETURNING *`,
@@ -144,6 +149,7 @@ export async function getSharedApproval(id: string, ownerUid: string): Promise<S
 
 export async function decideSharedApproval(id: string, decision: 'approved'|'rejected', actorUid: string): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, actorUid);
     const cutoff = new Date(Date.now() - TTL_MS);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET status=$1,decided_at=now(),decided_by=$2
@@ -160,6 +166,7 @@ export async function reserveSharedApproval(
   expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const control = await client.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
     if (control.rows[0]?.stopped !== false) throw new Error('Shared emergency stop is active or unavailable.');
     const cutoff = new Date(Date.now() - TTL_MS);
@@ -179,6 +186,7 @@ export async function reserveSharedApproval(
 
 export async function finalizeSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now(),reservation_id=NULL,reserved_at=NULL
        WHERE id=$1 AND owner_uid=$2 AND status='approved' AND consumed_at IS NULL AND reservation_id=$3 RETURNING *`,
@@ -191,6 +199,7 @@ export async function finalizeSharedApprovalReservation(id: string, ownerUid: st
 
 export async function releaseSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<boolean> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET reservation_id=NULL,reserved_at=NULL
        WHERE id=$1 AND owner_uid=$2 AND consumed_at IS NULL AND reservation_id=$3 RETURNING id`,
@@ -205,6 +214,7 @@ export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const cutoff = new Date(Date.now() - TTL_MS);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now()
@@ -253,6 +263,7 @@ export async function restoreSharedSecuritySnapshot(
   snapshot: SharedSecuritySnapshot, ownerUid: string, approvalId: string,
 ): Promise<void> {
   await transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const expectedScope = scopeHash({ operation: 'security_backup_restore' });
     const consumed = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now()
@@ -273,7 +284,7 @@ export async function restoreSharedSecuritySnapshot(
         `INSERT INTO jerry_security_approved_contacts(id,owner_uid,name,email,purpose,status,created_at,updated_at)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
         [String(contact.id),ownerUid,String(contact.name),String(contact.email),String(contact.purpose),
-          contact.status === 'active' ? 'active' : 'revoked',contact.createdAt,contact.updatedAt]);
+          'revoked',contact.createdAt,contact.updatedAt]);
     }
     for (const entry of [...(snapshot.legacyAuditArchive ?? []), ...snapshot.audit]) {
       const serialized = JSON.stringify(entry);
@@ -352,6 +363,7 @@ export async function auditSharedSecurityEvent(ownerUid: string, event: string, 
 export interface SharedApprovedContact { id:string; name:string; email:string; purpose:string; status:'active'|'revoked'; createdAt:string; updatedAt:string; }
 export async function createSharedContact(input:{name:string;email:string;purpose:string;ownerUid:string}):Promise<SharedApprovedContact>{
   return transaction(async client=>{
+    await lockSharedSecurityState(client, input.ownerUid);
     const id=randomUUID(), createdAt=new Date();
     const result=await client.query("INSERT INTO jerry_security_approved_contacts(id,owner_uid,name,email,purpose,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'active',$6,$6) RETURNING id,name,email,purpose,status,created_at AS \"createdAt\",updated_at AS \"updatedAt\"",[id,input.ownerUid,input.name.trim().slice(0,120),input.email.trim().toLowerCase().slice(0,254),input.purpose.trim().slice(0,500),createdAt]);
     await appendSharedSecurityAudit(client,input.ownerUid,input.ownerUid,'approved_contact.created',{id,email:input.email.trim().toLowerCase()});
@@ -362,9 +374,34 @@ export async function listSharedContacts(ownerUid:string):Promise<SharedApproved
   const r=await pool.query('SELECT id,name,email,purpose,status,created_at AS "createdAt",updated_at AS "updatedAt" FROM jerry_security_approved_contacts WHERE owner_uid=$1 ORDER BY created_at DESC',[ownerUid]);
   return r.rows;
 }
-export async function setSharedContactStatus(id:string,status:'active'|'revoked',ownerUid:string):Promise<SharedApprovedContact|null>{
+export async function setSharedContactStatus(
+  id:string,status:'active'|'revoked',ownerUid:string,approvalId?:string,
+):Promise<SharedApprovedContact|null>{
   return transaction(async client=>{
-    const r=await client.query('UPDATE jerry_security_approved_contacts SET status=$1,updated_at=now() WHERE id=$2 AND owner_uid=$3 RETURNING id,name,email,purpose,status,created_at AS "createdAt",updated_at AS "updatedAt"',[status,id,ownerUid]);
+    await lockSharedSecurityState(client, ownerUid);
+    if(status==='active'){
+      const expectedScope=scopeHash({operation:'approved_contact_reactivation',contactId:id});
+      const consumed=await client.query(
+        `UPDATE jerry_security_approvals SET consumed_at=now()
+         WHERE id=$1 AND owner_uid=$2 AND action='high_impact_change' AND status='approved'
+           AND consumed_at IS NULL AND reservation_id IS NULL AND created_at >= $3 AND scope_hash=$4
+         RETURNING id`,
+        [approvalId ?? '',ownerUid,new Date(Date.now()-TTL_MS),expectedScope]);
+      if(consumed.rowCount!==1) throw new Error('A fresh approved contact-reactivation authorization is required.');
+      await audit(client,ownerUid,ownerUid,'approval.consumed',{id:approvalId,operation:'approved_contact_reactivation',contactId:id});
+    }
+    // Match snapshot-restore lock ordering: approval/audit first, contact second.
+    const existing=await client.query(
+      'SELECT id FROM jerry_security_approved_contacts WHERE id=$1 AND owner_uid=$2 FOR UPDATE',
+      [id,ownerUid],
+    );
+    if(!existing.rows[0]){
+      if(status==='active') throw new Error('Approved contact not found.');
+      return null;
+    }
+    const r=await client.query(
+      'UPDATE jerry_security_approved_contacts SET status=$1,updated_at=now() WHERE id=$2 AND owner_uid=$3 RETURNING id,name,email,purpose,status,created_at AS "createdAt",updated_at AS "updatedAt"',
+      [status,id,ownerUid]);
     if(!r.rows[0])return null;
     await appendSharedSecurityAudit(client,ownerUid,ownerUid,'approved_contact.status_changed',{id,status});
     return r.rows[0];
