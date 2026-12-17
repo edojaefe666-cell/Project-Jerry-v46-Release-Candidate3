@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import {
   createPendingSponsorshipSubmission,
   SponsorshipSubmissionError,
@@ -54,7 +54,7 @@ function fakePool(options: {
     release() { calls.push('RELEASE'); },
   };
   const pool = { connect: async () => client } as unknown as Pool;
-  const audit = async (...args: Parameters<typeof import('./approvalStore.ts').appendSharedSecurityAuditInTransaction>) => {
+  const audit = async () => {
     calls.push('AUDIT');
     if (options.auditError) throw options.auditError;
   };
@@ -78,7 +78,6 @@ test('creates a pending submission with STOP lease and audit in one transaction'
 });
 
 test('same idempotency key and same payload returns the original pending record without another audit', async () => {
-  const fake = fakePool({ inserted: false });
   // The fake reports the exact payload hash from the same canonical input.
   const first = fakePool();
   const created = await createPendingSponsorshipSubmission(input, {
@@ -102,7 +101,6 @@ test('same idempotency key and same payload returns the original pending record 
   assert.equal(replay.replayed, true);
   assert.equal(replayFake.calls.includes('AUDIT'), false);
   assert.equal(replayFake.calls.includes('COMMIT'), true);
-  void fake;
 });
 
 test('rejects a reused idempotency key with a different or unhashed legacy payload', async () => {
