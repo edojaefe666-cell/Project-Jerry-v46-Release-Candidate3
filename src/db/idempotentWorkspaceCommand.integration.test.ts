@@ -39,13 +39,16 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // Mirror the production per-owner serialization lock; STOP admission is
+      // intentionally covered separately by walletCommandTransaction tests.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [identity.uid]);
       const user = await client.query<{ id: number | string }>(
         'INSERT INTO users(uid,email) VALUES($1,$2) ON CONFLICT(uid) DO UPDATE SET email=EXCLUDED.email RETURNING id',
         [identity.uid, identity.email],
       );
       const userId = Number(user.rows[0]?.id);
       if (!Number.isSafeInteger(userId) || userId < 1) throw new Error('Disposable core-test owner resolution failed.');
-      const result = await work({ client, userId, stopEpoch: 0 });
+      const result = await work({ client, userId, stopEpoch: 1 });
       await client.query('COMMIT');
       return result;
     } catch (error) {
