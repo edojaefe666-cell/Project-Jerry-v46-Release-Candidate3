@@ -703,7 +703,7 @@ async function startServer() {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const result = await createPendingSponsorshipSubmission({
         ownerUid: req.user!.uid,
-        ownerEmail: req.user!.email ?? 'owner@jerry.local',
+        ownerEmail: req.user!.email ?? '',
         sponsorName: body.sponsorName,
         amount: body.amount,
         currencyCode: body.currencyCode,
