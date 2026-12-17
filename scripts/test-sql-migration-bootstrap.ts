@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
+import { validateBootstrapAdminTarget } from './bootstrap-target-guard.ts';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -14,6 +15,8 @@ const pgHost = requiredEnv('PGHOST');
 const pgUser = requiredEnv('PGUSER');
 const pgPassword = requiredEnv('PGPASSWORD');
 requiredEnv('PGDATABASE');
+// This script creates/drops databases and roles: validate its separate admin target first.
+validateBootstrapAdminTarget();
 const port = Number(process.env.PGPORT || 5432);
 const admin = new Pool({
   host: pgHost,
