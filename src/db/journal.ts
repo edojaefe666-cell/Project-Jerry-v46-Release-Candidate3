@@ -166,17 +166,62 @@ async function reversePostedJournalEntryWithinLease(client: PoolClient, input: {
   return writePostedEntry(client, { userId, idempotencyKey, description, lines, requestHash, reversalOf: input.originalEntryId });
 }
 
+async function assertCallerTransactionOpen(client: PoolClient): Promise<void> {
+  // The STOP lease obtains a row lock and therefore assigns a transaction ID.
+  // In autocommit mode that transaction has ended before this next statement.
+  const result = await client.query(
+    'SELECT pg_current_xact_id_if_assigned()::text AS transaction_id',
+  );
+  if (!result.rows[0]?.transaction_id) {
+    throw new Error('Journal transaction primitive requires an explicit caller-owned BEGIN transaction.');
+  }
+}
+
 /**
- * Every posted journal mutation must hold the shared owner-stop lease for the
- * complete PostgreSQL transaction. This closes the gap between an HTTP
- * middleware stop check and the irreversible ledger commit.
+ * Post a journal entry using a caller-owned PostgreSQL transaction.
+ *
+ * The caller MUST have issued BEGIN on this exact client and MUST retain it
+ * through all related source-reference/audit writes and COMMIT/ROLLBACK.
+ * This function acquires the canonical STOP lease on that same client, but
+ * deliberately does not begin, commit, roll back, or release the transaction.
+ */
+export async function postJournalEntryInTransaction(
+  client: PoolClient,
+  input: PostJournalInput,
+): Promise<PostedJournalEntry> {
+  await acquireSharedExecutionLeaseInTransaction(client);
+  await assertCallerTransactionOpen(client);
+  return postJournalEntryWithinLease(client, input);
+}
+
+/**
+ * Reverse a posted journal entry using a caller-owned PostgreSQL transaction.
+ * The caller must keep this exact transaction open through related writes and
+ * its final COMMIT/ROLLBACK. This function does not manage client lifecycle.
+ */
+export async function reversePostedJournalEntryInTransaction(
+  client: PoolClient,
+  input: {
+    uid: string;
+    originalEntryId: string;
+    idempotencyKey: string;
+    description?: string;
+  },
+): Promise<PostedJournalEntry> {
+  await acquireSharedExecutionLeaseInTransaction(client);
+  await assertCallerTransactionOpen(client);
+  return reversePostedJournalEntryWithinLease(client, input);
+}
+
+/**
+ * Public convenience wrapper. It owns the transaction lifecycle; callers
+ * needing atomicity with other records must use postJournalEntryInTransaction.
  */
 export async function postJournalEntry(input: PostJournalInput): Promise<PostedJournalEntry> {
   const client = await createPool().connect();
   try {
     await client.query('BEGIN');
-    await acquireSharedExecutionLeaseInTransaction(client);
-    const result = await postJournalEntryWithinLease(client, input);
+    const result = await postJournalEntryInTransaction(client, input);
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -196,8 +241,7 @@ export async function reversePostedJournalEntry(input: {
   const client = await createPool().connect();
   try {
     await client.query('BEGIN');
-    await acquireSharedExecutionLeaseInTransaction(client);
-    const result = await reversePostedJournalEntryWithinLease(client, input);
+    const result = await reversePostedJournalEntryInTransaction(client, input);
     await client.query('COMMIT');
     return result;
   } catch (error) {

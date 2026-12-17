@@ -14,7 +14,7 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   const { createPool } = await import('./index.ts');
   const { getOrCreateUser } = await import('./users.ts');
   const { updateSharedExecutionControl, transitionSharedExecutionControl, acquireSharedExecutionLeaseInTransaction } = await import('./executionControl.ts');
-  const { postJournalEntry, reversePostedJournalEntry, getJournalAccountBalances } = await import('./journal.ts');
+  const { postJournalEntry, postJournalEntryInTransaction, reversePostedJournalEntry, reversePostedJournalEntryInTransaction, getJournalAccountBalances } = await import('./journal.ts');
   const pool = createPool(); // Immutable journal fixtures intentionally remain in this disposable test database.
   const suffix = randomUUID();
   const uid = `journal-test-${suffix}`;
@@ -120,12 +120,79 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
     reason: 'Disposable concurrent STOP lease test complete',
   });
 
+  // The caller-owned primitive must reject autocommit use: otherwise the
+  // STOP row lock would be released before the journal mutation begins.
+  const autocommitClient = await pool.connect();
+  try {
+    await assert.rejects(
+      postJournalEntryInTransaction(autocommitClient, {
+        ...input,
+        idempotencyKey: `autocommit-rejected-${suffix}`,
+      }),
+      /requires an explicit caller-owned BEGIN transaction/,
+    );
+  } finally {
+    autocommitClient.release();
+  }
+
+  // The caller-owned journal primitive must leave transaction lifecycle to
+  // its caller. A caller rollback must remove the journal entry completely.
+  const callerClient = await pool.connect();
+  try {
+    await callerClient.query('BEGIN');
+    const provisional = await postJournalEntryInTransaction(callerClient, input);
+    assert.equal(provisional.status, 'posted');
+    const visibleInsideTransaction = await callerClient.query(
+      'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+      [uid, input.idempotencyKey],
+    );
+    assert.equal(visibleInsideTransaction.rowCount, 1);
+    await callerClient.query('ROLLBACK');
+  } catch (error) {
+    try { await callerClient.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    callerClient.release();
+  }
+  const rolledBackRows = await pool.query(
+    'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+    [uid, input.idempotencyKey],
+  );
+  assert.equal(rolledBackRows.rowCount, 0,
+    'Caller-owned journal posting must roll back with the surrounding transaction.');
+
   const first = await postJournalEntry(input);
   const replay = await postJournalEntry(input);
   assert.equal(first.status, 'posted');
   assert.equal(replay.id, first.id);
   assert.equal(replay.replayed, true);
   await assert.rejects(postJournalEntry({ ...input, description: 'Changed description' }), /different posting/);
+
+  // A reversal created through the caller-owned API must also roll back with
+  // its surrounding transaction, leaving the original posting reversible.
+  const reversalClient = await pool.connect();
+  try {
+    await reversalClient.query('BEGIN');
+    const provisionalReversal = await reversePostedJournalEntryInTransaction(reversalClient, {
+      uid,
+      originalEntryId: first.id,
+      idempotencyKey: `reverse-${suffix}`,
+    });
+    assert.equal(provisionalReversal.reversalOf, first.id);
+    await reversalClient.query('ROLLBACK');
+  } catch (error) {
+    try { await reversalClient.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    reversalClient.release();
+  }
+  const rolledBackReversal = await pool.query(
+    'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+    [uid, `reverse-${suffix}`],
+  );
+  assert.equal(rolledBackReversal.rowCount, 0,
+    'Caller rollback must remove the provisional reversal.');
+
   await assert.rejects(postJournalEntry({ ...input, idempotencyKey: `bad-${suffix}`, lines: [
     { accountCode: 'asset:btc:cash', asset: 'BTC', debitUnits: '10', creditUnits: '0' },
     { accountCode: 'equity:btc:clearing', asset: 'BTC', debitUnits: '0', creditUnits: '9' },
