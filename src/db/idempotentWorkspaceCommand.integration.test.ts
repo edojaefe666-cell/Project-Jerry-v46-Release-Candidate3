@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
-import { withWalletCommandTransaction } from './walletCommandTransaction.ts';
+import type { WalletCommandTransactionContext } from './walletCommandTransaction.ts';
 import { runIdempotentWorkspaceCommand, runIdempotentWorkspaceCommandInTransaction } from './users.ts';
 import type { JerryState, WalletTransaction } from '../lib/types.ts';
 
@@ -31,7 +31,36 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
   const owner = { uid: ownerUid, email };
   const other = { uid: otherUid, email: `other-${email}` };
 
-  const seed = async (identity: typeof owner) => withWalletCommandTransaction(identity, async ({ client, userId }) => {
+  // This test isolates the shared command core, not STOP admission. Production
+  // callers must obtain this context only through withWalletCommandTransaction;
+  // that wrapper's STOP-fenced boundary has its own integration test. The
+  // disposable migration starts stopped by design, so this core test never
+  // changes, resumes, or otherwise touches the canonical STOP latch.
+  const withCoreTestTransaction = async <T>(
+    identity: typeof owner,
+    work: (context: WalletCommandTransactionContext) => Promise<T>,
+  ): Promise<T> => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const user = await client.query<{ id: number | string }>(
+        'INSERT INTO users(uid,email) VALUES($1,$2) ON CONFLICT(uid) DO UPDATE SET email=EXCLUDED.email RETURNING id',
+        [identity.uid, identity.email],
+      );
+      const userId = Number(user.rows[0]?.id);
+      if (!Number.isSafeInteger(userId) || userId < 1) throw new Error('Disposable core-test owner resolution failed.');
+      const result = await work({ client, userId, stopEpoch: 0 });
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+
+  const seed = async (identity: typeof owner) => withCoreTestTransaction(identity, async ({ client, userId }) => {
     await client.query(
       'INSERT INTO workspaces(user_id,state_json,updated_at) VALUES($1,$2::jsonb,now()) ON CONFLICT(user_id) DO UPDATE SET state_json=EXCLUDED.state_json,updated_at=now()',
       [userId, JSON.stringify({ transactions: [], fixture: 'initial' })],
@@ -63,7 +92,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     };
 
     let updaterCalls = 0;
-    const first = await withWalletCommandTransaction(owner, (context) =>
+    const first = await withCoreTestTransaction(owner, (context) =>
       runIdempotentWorkspaceCommandInTransaction(context, `income-${suffix}`, 'wallet-income', (current) => {
         updaterCalls++;
         const state = { ...current, fixture: 'committed', transactions: [...(current.transactions ?? []), transaction] };
@@ -72,7 +101,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     assert.equal(first.replayed, false);
     assert.equal(updaterCalls, 1);
 
-    const replay = await withWalletCommandTransaction(owner, (context) =>
+    const replay = await withCoreTestTransaction(owner, (context) =>
       runIdempotentWorkspaceCommandInTransaction(context, `income-${suffix}`, 'wallet-income', () => {
         updaterCalls++;
         throw new Error('Updater must not run for an exact replay.');
@@ -82,7 +111,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     assert.equal(updaterCalls, 1);
 
     await assert.rejects(
-      withWalletCommandTransaction(owner, (context) =>
+      withCoreTestTransaction(owner, (context) =>
         runIdempotentWorkspaceCommandInTransaction(context, `income-${suffix}`, 'different-command', () => {
           throw new Error('Command mismatch must be detected before updater.');
         })),
@@ -113,7 +142,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
       verifiedBlockHash: `rollback-block-${suffix}`,
     };
     await assert.rejects(
-      withWalletCommandTransaction(owner, async (context) => {
+      withCoreTestTransaction(owner, async (context) => {
         await runIdempotentWorkspaceCommandInTransaction(
           context,
           `rollback-${suffix}`,
@@ -143,7 +172,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     });
 
     // A matching key on a different owner is independent, not a cross-tenant replay.
-    const otherResult = await withWalletCommandTransaction(other, (context) =>
+    const otherResult = await withCoreTestTransaction(other, (context) =>
       runIdempotentWorkspaceCommandInTransaction(context, `income-${suffix}`, 'wallet-income', (current) => ({
         state: { ...current, fixture: 'other-owner' },
         response: { operationId: 'other-owner-operation' },
@@ -153,7 +182,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     // Same-owner concurrent retries serialize under the existing owner lock.
     let concurrentUpdaterCalls = 0;
     const concurrent = await Promise.all([1, 2].map(() =>
-      withWalletCommandTransaction(owner, (context) =>
+      withCoreTestTransaction(owner, (context) =>
         runIdempotentWorkspaceCommandInTransaction(context, `concurrent-${suffix}`, 'wallet-income', (current) => {
           concurrentUpdaterCalls++;
           return { state: { ...current, fixture: 'concurrent' }, response: { operationId: 'one-operation' } };
