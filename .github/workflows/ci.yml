@@ -7,7 +7,7 @@ on:
 
 # Keep only the newest verification run per workflow and branch.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -39,6 +39,8 @@ jobs:
       - name: Prepare disposable PostgreSQL schema
         id: prepare_db
         env:
+          NODE_ENV: test
+          JERRY_ALLOW_DRIZZLE_PUSH: "1"
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test
@@ -58,6 +60,8 @@ jobs:
         run: node --import tsx --test src/db/sqlManagedOwnerIsolation.integration.test.ts
       - name: TypeScript lint verification
         run: bun run lint
+      - name: SQL migration runner and target guard tests
+        run: bun run test:sql-migration-runner
       - name: WP-01 approval decision verification
         if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         run: bun run test:wp01:approval
