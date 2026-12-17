@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
@@ -58,7 +58,7 @@ test('shared PostgreSQL approval reservation is single-winner across independent
     }
     await pool.query(
       "UPDATE jerry_execution_control SET stopped=$1,epoch=epoch+1,reason='approval test fixture cleanup',updated_by='test-fixture',updated_at=now() WHERE id=1", [originalStopped]);
-    await pool.end();
+
   }
 });
 test('shared backup restore consumes its scoped approval and cannot revive historical authorizations', {
@@ -132,7 +132,7 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
   } finally {
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -188,7 +188,7 @@ test('shared snapshot restore and contact reactivation serialize without restori
   } finally {
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1', [ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -240,7 +240,7 @@ test('shared security audit streams accept appends and reject update, delete, an
     }
   } finally {
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -283,7 +283,7 @@ test('shared security audit writer participates in the caller transaction', {
     throw error;
   } finally {
     client.release();
-    await pool.end();
+
   }
 });
 
@@ -354,7 +354,7 @@ test('transaction-scoped approval consumption commits and rolls back with caller
     }
   } finally {
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -395,6 +395,12 @@ test('shared security audit verifier detects tampered persisted audit details', 
       'Changing persisted event details must invalidate the cryptographic audit chain.');
   } finally {
     await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
+});
+
+// approvalStore.ts owns a module-scoped singleton pool shared by every test in this file.
+// Close it once after the complete test file, never from an individual test.
+after(async () => {
+  await createPool().end();
 });
