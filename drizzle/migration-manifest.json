@@ -161,7 +161,7 @@
     },
     {
       "filename": "0027_execution_control_audit_owner_isolation.sql",
-      "sha256": "28ef72a83d1213f42069a9c28a444b448cbd459bacb33ae5b45a78ed2e010997",
+      "sha256": "ca4728629f3990d8357238d88181d058180a5671714e5c32016e11a9ffcc1088",
       "provenance": "manifest_managed"
     }
   ]
