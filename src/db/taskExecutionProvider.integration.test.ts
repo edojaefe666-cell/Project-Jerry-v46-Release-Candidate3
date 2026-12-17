@@ -444,14 +444,14 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
         },
       },
     });
-    assert.deepEqual(successOutcome,{
-      status:'succeeded',externalReference:`fake-receipt-${success.executionId}`,
-    });
-    assert.equal(successCalls,1,'The adapter must be invoked exactly once.');
     const successRow=await pool.query(
-      'SELECT status,external_reference,result_json FROM jerry_task_executions WHERE execution_id=$1',
+      'SELECT status,external_reference,result_json,failure_code,stop_epoch,fencing_token,lease_expires_at,lease_token_sha256,updated_at FROM jerry_task_executions WHERE execution_id=$1',
       [success.executionId],
     );
+    assert.deepEqual(successOutcome,{
+      status:'succeeded',externalReference:`fake-receipt-${success.executionId}`,
+    }, `Provider success was not durably committed. Ledger row: ${JSON.stringify(successRow.rows[0])}`);
+    assert.equal(successCalls,1,'The adapter must be invoked exactly once.');
     assert.equal(successRow.rows[0].status,'succeeded');
     assert.equal(successRow.rows[0].external_reference,`fake-receipt-${success.executionId}`);
     assert.equal(successRow.rows[0].result_json.accepted,true);
