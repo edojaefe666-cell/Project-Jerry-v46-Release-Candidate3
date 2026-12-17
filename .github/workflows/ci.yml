@@ -68,6 +68,16 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: node --import tsx --test src/db/drizzlePoolClient.integration.test.ts
+      - name: Idempotent workspace command core atomicity and replay integration
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
+        env:
+          NODE_ENV: test
+          JERRY_IDEMPOTENT_COMMAND_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/idempotentWorkspaceCommand.integration.test.ts
       - name: TypeScript lint verification
         run: bun run lint
       - name: SQL migration runner and target guard tests
