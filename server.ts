@@ -5884,7 +5884,6 @@ async function startServer() {
         failedResearchProviders: result.failedResearchProviders,
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         sources: result.sources,
-        evidenceAnalysis: result.evidenceAnalysis,
       }));
     } catch (error) {
       if (execution.signal.aborted) { if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research request cancelled.' }); return; }
