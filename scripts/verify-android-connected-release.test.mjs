@@ -109,7 +109,7 @@ test('requires an Android versionCode newer than the installed 2.12.3 release', 
 
 test('rejects APKs without a verified v2 signature scheme', () => {
   for (const output of [
-    signerOutput().replace('Verified using v2 scheme (APK Signature Scheme v2): true\\n', ''),
+    signerOutput().replace('Verified using v2 scheme (APK Signature Scheme v2): true\n', ''),
     signerOutput().replace('Verified using v2 scheme (APK Signature Scheme v2): true', 'Verified using v2 scheme (APK Signature Scheme v2): false'),
   ]) {
     assert.ok(validateApkSignerOutput({ output, expectedFingerprint: testCertificateFingerprint })
