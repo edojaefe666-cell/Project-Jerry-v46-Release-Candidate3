@@ -134,12 +134,23 @@ export async function createPendingSponsorshipSubmission(
     // owner STOP must wait, so no mutation can be admitted after STOP commits.
     await client.query('SELECT * FROM public.jerry_acquire_execution_lease()');
 
-    const user = await client.query(
-      `INSERT INTO users(uid,email) VALUES($1,$2)
-       ON CONFLICT(uid) DO UPDATE SET email=EXCLUDED.email
-       RETURNING id`,
-      [input.ownerUid, input.ownerEmail || 'owner@jerry.local'],
+    let user = await client.query(
+      'SELECT id FROM users WHERE uid=$1 LIMIT 1',
+      [input.ownerUid],
     );
+    if (!user.rows[0]) {
+      const email = typeof input.ownerEmail === 'string' ? input.ownerEmail.trim() : '';
+      if (!email || email.length > 320 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        throw new SponsorshipSubmissionError('A valid account email is required to create the Jerry owner record.', 400);
+      }
+      user = await client.query(
+        'INSERT INTO users(uid,email) VALUES($1,$2) ON CONFLICT(uid) DO NOTHING RETURNING id',
+        [input.ownerUid, email],
+      );
+      if (!user.rows[0]) {
+        user = await client.query('SELECT id FROM users WHERE uid=$1 LIMIT 1', [input.ownerUid]);
+      }
+    }
     const ownerUserId = Number(user.rows[0]?.id);
     if (!Number.isSafeInteger(ownerUserId) || ownerUserId <= 0) {
       throw new Error('Authenticated owner could not be resolved to a Jerry user record.');
