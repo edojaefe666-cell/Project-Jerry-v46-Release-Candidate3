@@ -536,7 +536,7 @@ export async function beginTaskExecution(
       await client.query('ROLLBACK');
       return false;
     }
-    const transitionAt = new Date().toISOString();
+    const transitionAt = new Date().toISOString() as Task['updatedAt'];
     const systemActorId = randomUUID() as Task['updatedBy']['id'];
     const executingTask: Task = {
       ...currentTask,
