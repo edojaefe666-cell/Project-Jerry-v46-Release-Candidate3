@@ -41,11 +41,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      NODE_ENV: test
       PGHOST: 127.0.0.1
       PGPORT: 5432
       PGUSER: jerry_test
       PGPASSWORD: jerry_test_only
-      PGDATABASE: jerry_test
+      PGDATABASE: postgres
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
