@@ -111,6 +111,12 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
 
     // The outer transaction can still roll back every core write after the
     // shared core returns: workspace, ledger, outbox and idempotency stay atomic.
+    const rollbackTransaction: WalletTransaction = {
+      ...transaction,
+      id: `rollback-tx-${suffix}`,
+      txHash: `rollback-hash-${suffix}`,
+      verifiedBlockHash: `rollback-block-${suffix}`,
+    };
     await assert.rejects(
       withWalletCommandTransaction(owner, async (context) => {
         await runIdempotentWorkspaceCommandInTransaction(
@@ -118,7 +124,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
           `rollback-${suffix}`,
           'wallet-income-rollback',
           (current) => ({
-            state: { ...current, fixture: 'must-rollback', transactions: [] },
+            state: { ...current, fixture: 'must-rollback', transactions: [rollbackTransaction] },
             response: { operationId: randomUUID() },
           }),
         );
@@ -129,10 +135,17 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     const afterRollback = await pool.query(
       `SELECT
          (SELECT count(*)::int FROM idempotency_keys WHERE user_id=$1 AND key=$2) AS idempotency_count,
-         (SELECT state_json->>'fixture' FROM workspaces WHERE user_id=$1) AS workspace_fixture`,
-      [ownerId, `rollback-${suffix}`],
+         (SELECT state_json->>'fixture' FROM workspaces WHERE user_id=$1) AS workspace_fixture,
+         (SELECT count(*)::int FROM ledger_transactions WHERE user_id=$1 AND tx_ref=$3) AS ledger_count,
+         (SELECT count(*)::int FROM wallet_journal_outbox WHERE user_id=$1 AND tx_ref=$3) AS outbox_count`,
+      [ownerId, `rollback-${suffix}`, rollbackTransaction.id],
     );
-    assert.deepEqual(afterRollback.rows[0], { idempotency_count: 0, workspace_fixture: 'committed' });
+    assert.deepEqual(afterRollback.rows[0], {
+      idempotency_count: 0,
+      workspace_fixture: 'committed',
+      ledger_count: 0,
+      outbox_count: 0,
+    });
 
     // A matching key on a different owner is independent, not a cross-tenant replay.
     const otherResult = await withWalletCommandTransaction(other, (context) =>
