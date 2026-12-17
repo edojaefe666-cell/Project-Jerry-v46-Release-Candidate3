@@ -705,8 +705,10 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
           ['missing-sponsorship', 'bootstrap-runtime-test', 'missing-approval',
             'a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'bootstrap-runtime-test'],
         ),
-        (error: { code?: string }) => error.code === 'P0002',
-        'Runtime can execute the controlled pledge function, which must fail closed for a missing submission.',
+        (error: { code?: string; message?: string }) =>
+          error.code === 'P0002' ||
+          (error.code === 'P0001' && /emergency stop is engaged/i.test(error.message || '')),
+        'Runtime can execute the controlled pledge function; it must fail closed on the engaged STOP or missing submission.',
       );
       await runtimeClient.query('ROLLBACK TO SAVEPOINT pledge_function_execute_checked');
 
