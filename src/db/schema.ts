@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   text,
   timestamp,
+  varchar,
 } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
@@ -110,6 +111,7 @@ export const storageObjects = pgTable('storage_objects', {
   contentType: text('content_type').notNull(),
   fileName: text('file_name').notNull().default('file'),
   byteSize: integer('byte_size').notNull(),
+  contentSha256: varchar('content_sha256', { length: 64 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   ownerCreatedIndex: index('storage_objects_user_created_idx').on(table.userId, table.createdAt),

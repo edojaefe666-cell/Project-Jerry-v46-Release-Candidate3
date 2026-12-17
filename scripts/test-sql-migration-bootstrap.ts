@@ -533,6 +533,46 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
       data_type: 'character varying', character_maximum_length: 64, is_nullable: 'YES',
     }, 'Payload hash is a nullable 64-character SHA-256 field for safe legacy replay binding.');
 
+    const storageDigestColumn = await pool.query(`
+      SELECT data_type, character_maximum_length, is_nullable
+        FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'storage_objects'
+         AND column_name = 'content_sha256'
+    `);
+    assert.deepEqual(storageDigestColumn.rows[0], {
+      data_type: 'character varying', character_maximum_length: 64, is_nullable: 'YES',
+    }, 'Legacy storage records remain explicitly unverified until re-uploaded.');
+
+    const digestOwner = await pool.query(
+      'INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',
+      [`storage-digest-owner-${suffix}`, `storage-digest-${suffix}@example.test`],
+    );
+    const digestOwnerId = digestOwner.rows[0].id;
+    const digestObjectId = `storage-digest-object-${suffix}`;
+    await pool.query(
+      `INSERT INTO storage_objects
+       (id,user_id,object_key,content_type,file_name,byte_size,content_sha256)
+       VALUES($1,$2,$3,'application/pdf','digest-test.pdf',4,$4)`,
+      [digestObjectId, digestOwnerId, `storage-digest-key-${suffix}`, 'a'.repeat(64)],
+    );
+    await assert.rejects(
+      pool.query('UPDATE storage_objects SET content_sha256 = $1 WHERE id = $2', ['b'.repeat(64), digestObjectId]),
+      (error: { code?: string; message?: string }) =>
+        error.code === '23514' && /digest is immutable/i.test(error.message ?? ''),
+      'A stored object digest must not be mutable after upload.',
+    );
+    await assert.rejects(
+      pool.query(
+        `INSERT INTO storage_objects (id,user_id,object_key,content_type,file_name,byte_size,content_sha256)
+         VALUES($1,$2,$3,'application/pdf','invalid-digest.pdf',4,$4)`,
+        [`storage-invalid-digest-${suffix}`, digestOwnerId, `storage-invalid-key-${suffix}`, 'z'.repeat(64)],
+      ),
+      (error: { code?: string }) => error.code === '23514',
+      'Only lowercase 64-character SHA-256 digests may be stored.',
+    );
+    await pool.query('DELETE FROM storage_objects WHERE user_id = $1', [digestOwnerId]);
+    await pool.query('DELETE FROM users WHERE id = $1', [digestOwnerId]);
+
     const auditOwnership = await pool.query(`
       SELECT
         (SELECT count(*) = 3 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace

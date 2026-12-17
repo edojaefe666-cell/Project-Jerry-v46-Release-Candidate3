@@ -9,6 +9,7 @@ export type StoredObjectMetadata = {
   contentType: string;
   fileName: string;
   byteSize: number;
+  contentSha256: string | null;
   createdAt: string;
 };
 
@@ -19,6 +20,7 @@ function toMetadata(row: typeof storageObjects.$inferSelect): StoredObjectMetada
     contentType: row.contentType,
     fileName: row.fileName,
     byteSize: row.byteSize,
+    contentSha256: row.contentSha256,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -26,10 +28,13 @@ function toMetadata(row: typeof storageObjects.$inferSelect): StoredObjectMetada
 export async function recordStorageObjectForUser(
   uid: string,
   email: string,
-  object: { id: string; objectKey: string; contentType: string; fileName: string; byteSize: number },
+  object: { id: string; objectKey: string; contentType: string; fileName: string; byteSize: number; contentSha256: string },
 ): Promise<StoredObjectMetadata> {
   if (!Number.isSafeInteger(object.byteSize) || object.byteSize < 1 || object.byteSize > 8 * 1024 * 1024) {
     throw new Error('Storage object size is invalid.');
+  }
+  if (!/^[0-9a-f]{64}$/.test(object.contentSha256)) {
+    throw new Error('Storage object SHA-256 digest is invalid.');
   }
   const user = await getOrCreateUser(uid, email);
   const rows = await db.insert(storageObjects).values({
@@ -39,6 +44,7 @@ export async function recordStorageObjectForUser(
     contentType: object.contentType,
     fileName: object.fileName,
     byteSize: object.byteSize,
+    contentSha256: object.contentSha256,
   }).returning();
   if (!rows[0]) throw new Error('Storage metadata could not be saved.');
   return toMetadata(rows[0]);

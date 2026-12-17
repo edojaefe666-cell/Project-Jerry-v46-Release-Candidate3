@@ -494,11 +494,12 @@ async function startServer() {
         if (!(await dispatched.isCurrent())) {
           throw new Error('Jerry emergency stop changed during private upload; uploaded object will be removed.');
         }
+        const contentSha256 = createHash('sha256').update(req.body).digest('hex');
         await withSharedExecutionLease(async () => {
           const metadata = await recordStorageObjectForUser(
             req.user!.uid,
             req.user!.email ?? 'owner@jerry.local',
-            { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
+            { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length, contentSha256 },
           );
           // Once metadata is durable, the object must not be compensated away.
           uploadedObjectKey = null;
