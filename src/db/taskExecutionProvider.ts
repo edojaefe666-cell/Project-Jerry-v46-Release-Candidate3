@@ -394,7 +394,7 @@ async function persistOutcome(
         : outcome.status === 'cancelled'
           ? 'interrupted'
           : 'recovery_required';
-    const transitionAt = new Date().toISOString();
+    const transitionAt = new Date().toISOString() as Task['updatedAt'];
     const failure = outcome.status === 'succeeded' ? null : {
       code: outcome.failureCode ?? outcome.status,
       message: outcome.status === 'reconciliation_required'
