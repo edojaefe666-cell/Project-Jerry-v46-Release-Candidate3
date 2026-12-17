@@ -113,6 +113,10 @@ Before implementation, map the exact current routes, schemas, UI surfaces, and t
 - No production database changes, deployment, paid resources, or changes to live credentials are included in this roadmap item.
 
 
+## 9. Sponsorship track definition of done
+
+This roadmap item is complete only when the implementation is connected to Jerry's existing shared systems, all acceptance and adversarial tests pass, independent review is recorded, the dashboard reconciles to authoritative records, and release evidence is available. Until then, report it as **owner-approved roadmap requirement — not implemented/verified**.
+
 ## 10. Three-channel funding model
 
 Jerry must expose three independent funding channels in the business/financial roadmap and reporting experience:
@@ -224,7 +228,3 @@ Do not create separate sponsor, investor, or grant wallets; separate approval en
 ## 16. Overall definition of done
 
 The three-channel funding capability is complete only when each channel's distinct lifecycle and accounting treatment is implemented using Jerry's shared business/task, approval, wallet/ledger, audit, and Emergency STOP systems; all acceptance and adversarial tests pass; every monetary display reconciles to authoritative records; and independent review and release evidence are recorded. Until then, report this as **owner-approved funding roadmap — implementation not yet verified**.
-
-## 9. Sponsorship track definition of done
-
-This roadmap item is complete only when the implementation is connected to Jerry's existing shared systems, all acceptance and adversarial tests pass, independent review is recorded, the dashboard reconciles to authoritative records, and release evidence is available. Until then, report it as **owner-approved roadmap requirement — not implemented/verified**.
