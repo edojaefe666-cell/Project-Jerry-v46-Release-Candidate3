@@ -159,6 +159,24 @@ jobs:
           test -n "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
+      - name: Verify signed release APK with Android apksigner
+        if: vars.JERRY_CONNECTED_RELEASE == 'true'
+        working-directory: android-native
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+        run: |
+          set -euo pipefail
+          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
+          test -n "$release_apk"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$apksigner"
+          verification_output="$("$apksigner" verify --verbose --print-certs "$release_apk" 2>&1)"
+          printf '%s\\n' "$verification_output"
+          printf '%s\\n' "$verification_output" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' || {
+            echo "Release APK did not pass APK Signature Scheme v2 verification."
+            exit 1
+          }
+
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
       - name: Publish Android build candidates and SHA-256 checksums
