@@ -5,6 +5,7 @@ import { createPool } from './index.ts';
 import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
+  auditSharedSecurityEvent, verifySharedSecurityAudit,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -68,6 +69,10 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
   const ownerUid = `security-restore-${randomUUID()}`;
   const ids = [randomUUID(), randomUUID(), randomUUID()];
   try {
+    await auditSharedSecurityEvent(ownerUid, 'security.audit.pre_restore_marker', { marker: 'must-survive-restore' });
+    const beforeRestoreAudit = await pool.query('SELECT seq,event,entry_hash FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq', [ownerUid]);
+    assert.equal(beforeRestoreAudit.rows.length, 1);
+    const importedAuditEntry = { event: 'backup.imported.untrusted', actorUid: ownerUid, details: { source: 'test-backup' } };
     const restore = await createSharedApproval({action:'high_impact_change',summary:'Authorize security backup restore',ownerUid,scope:{operation:'security_backup_restore'}});
     assert.equal((await decideSharedApproval(restore.id,'approved',ownerUid))?.status,'approved');
     const pending = await createSharedApproval({action:'high_impact_change',summary:'Pending action must be invalidated',ownerUid});
@@ -76,7 +81,7 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
     await restoreSharedSecuritySnapshot({version:1,approvals:[
       {id:ids[0],action:'high_impact_change',summary:'Historical approved action',status:'approved',createdAt:new Date().toISOString()},
       {id:ids[1],action:'high_impact_change',summary:'Historical pending action',status:'pending',createdAt:new Date().toISOString()},
-    ],contacts:[{id:ids[2],name:'Test Contact',email:'test@example.invalid',purpose:'Restore test',status:'active',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}],audit:[]},ownerUid,restore.id);
+    ],contacts:[{id:ids[2],name:'Test Contact',email:'test@example.invalid',purpose:'Restore test',status:'active',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()}],audit:[importedAuditEntry]},ownerUid,restore.id);
     const rows = await pool.query('SELECT id,status,consumed_at FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
     const byId = new Map(rows.rows.map(row=>[row.id,row]));
     assert.equal(byId.get(restore.id)?.consumed_at !== null,true);
@@ -86,12 +91,19 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
     assert.equal(byId.get(ids[1])?.status,'rejected','Imported pending authority must not become actionable.');
     const contacts=await pool.query('SELECT id FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     assert.equal(contacts.rows.length,1);
-    const audit=await pool.query('SELECT event FROM jerry_security_audit WHERE owner_uid=$1',[ownerUid]);
-    assert.ok(audit.rows.some(row=>row.event==='security.backup.restored'));
+    const audit=await pool.query('SELECT seq,event,entry_hash FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',[ownerUid]);
+    assert.ok(audit.rows.some(row=>row.event==='security.audit.pre_restore_marker'),
+      'Pre-existing audit history must survive restoration.');
+    assert.ok(audit.rows.some(row=>row.event==='security.backup.restored'),
+      'The restore itself must be appended to the live audit chain.');
+    const auditIntegrity = await verifySharedSecurityAudit(ownerUid);
+    assert.deepEqual(auditIntegrity, { valid: true, count: audit.rows.length },
+      'The preserved live audit chain must remain verifiable after restore.');
+    const archived = await pool.query('SELECT source_entry FROM jerry_security_legacy_audit_archive WHERE owner_uid=$1',[ownerUid]);
+    assert.ok(archived.rows.some(row=>row.source_entry.event==='backup.imported.untrusted'),
+      'Imported backup audit entries must be retained as archived evidence, not inserted into the live chain.');
   } finally {
     await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1',[ownerUid]);
-    await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1',[ownerUid]);
-    await pool.query('DELETE FROM jerry_security_legacy_audit_archive WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
     await pool.end();
