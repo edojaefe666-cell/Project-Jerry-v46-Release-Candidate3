@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { updateSharedExecutionControl } from './executionControl.ts';
 import { withWalletCommandTransaction } from './walletCommandTransaction.ts';
-import { runIdempotentWorkspaceCommand, runIdempotentWorkspaceCommandInTransaction } from './users.ts';
+import { getIdempotentWorkspaceCommandReplay, runIdempotentWorkspaceCommand, runIdempotentWorkspaceCommandInTransaction } from './users.ts';
 import type { JerryState, WalletTransaction } from '../lib/types.ts';
 
 test('idempotent workspace command core is atomic, owner-scoped and replay-safe in disposable PostgreSQL', {
@@ -76,6 +76,16 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
       }));
     assert.equal(first.replayed, false);
     assert.equal(updaterCalls, 1);
+
+    const readOnlyReplay = await getIdempotentWorkspaceCommandReplay<typeof first.response>(
+      ownerUid, `income-${suffix}`, 'wallet-income',
+    );
+    assert.deepEqual(readOnlyReplay, { replayed: true, response: first.response });
+    assert.equal(await getIdempotentWorkspaceCommandReplay(otherUid, `income-${suffix}`, 'wallet-income'), null);
+    await assert.rejects(
+      getIdempotentWorkspaceCommandReplay(ownerUid, `income-${suffix}`, 'different-command'),
+      /already bound to another command/,
+    );
 
     const replay = await withWalletCommandTransaction(owner, (context) =>
       runIdempotentWorkspaceCommandInTransaction(context, `income-${suffix}`, 'wallet-income', () => {
