@@ -982,13 +982,21 @@ async function startServer() {
   });
 
   app.post('/api/security/contacts/:id/status', requireAuth, async (req: AuthRequest, res) => {
-    const status = (req.body as { status?: string }).status;
-    if (status !== 'active' && status !== 'revoked') {
+    const body = req.body as { status?: string; approvalId?: string };
+    if (body.status !== 'active' && body.status !== 'revoked') {
       res.status(400).json({ error: 'Contact status must be active or revoked.' }); return;
     }
-    const contact = await setSharedContactStatus(req.params.id, status, req.user!.uid);
-    if (!contact) { res.status(404).json({ error: 'Approved contact not found.' }); return; }
-    res.json({ contact });
+    try {
+      const contact = await setSharedContactStatus(req.params.id, body.status, req.user!.uid, body.approvalId);
+      if (!contact) { res.status(404).json({ error: 'Approved contact not found.' }); return; }
+      res.json({ contact });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Contact status update failed.';
+      if (/fresh approved contact-reactivation authorization is required/i.test(message)) {
+        res.status(409).json({ error: message }); return;
+      }
+      throw error;
+    }
   });
 
   app.get('/api/security/audit', requireAuth, async (req: AuthRequest, res) => {
