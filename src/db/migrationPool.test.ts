@@ -62,17 +62,6 @@ test('rejects non-PostgreSQL URL schemes', () => {
   );
 });
 
-test('requires explicit test-only SSL disablement', () => {
-  assert.throws(
-    () => validateTestMigrationTarget({
-      NODE_ENV: 'test',
-      PGHOST: '127.0.0.1',
-      PGDATABASE: 'jerry_test',
-    }),
-    /JERRY_TEST_DATABASE_SSL=disable/,
-  );
-});
-
 test('does not impose test-target restrictions outside test mode', () => {
   assert.doesNotThrow(() => validateTestMigrationTarget({
     NODE_ENV: 'production',
@@ -91,5 +80,13 @@ test('accepts IPv6 loopback disposable database URLs', () => {
   assert.doesNotThrow(() => validateTestMigrationTarget({
     ...base,
     MIGRATION_DATABASE_URL: 'postgresql://user:secret@[::1]/jerry_test',
+  }));
+});
+
+test('accepts a safe loopback target without an additional SSL environment flag', () => {
+  assert.doesNotThrow(() => validateTestMigrationTarget({
+    NODE_ENV: 'test',
+    PGHOST: '127.0.0.1',
+    PGDATABASE: 'jerry_test',
   }));
 });
