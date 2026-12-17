@@ -373,3 +373,28 @@ test('standalone approval wrapper refuses financial actions without a caller-own
     );
   }
 });
+
+test('shared security audit verifier detects tampered persisted audit details', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Requires disposable PostgreSQL test database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Audit integrity integration requires a disposable PostgreSQL database name containing test/tenant.');
+  const pool = createPool();
+  const ownerUid = `audit-integrity-${randomUUID()}`;
+  try {
+    await auditSharedSecurityEvent(ownerUid, 'security.audit.integrity_fixture', { marker: 'original' });
+    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 });
+    await pool.query(
+      "UPDATE jerry_security_audit SET details=$2::jsonb WHERE owner_uid=$1",
+      [ownerUid, JSON.stringify({ marker: 'tampered' })],
+    );
+    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: false, count: 1 },
+      'Changing persisted event details must invalidate the cryptographic audit chain.');
+  } finally {
+    await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
+    await pool.end();
+  }
+});
