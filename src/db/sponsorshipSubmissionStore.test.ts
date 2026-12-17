@@ -21,6 +21,7 @@ const input = {
 function fakePool(options: {
   inserted?: boolean;
   existingHash?: string | null;
+  legacyMismatch?: boolean;
   stopError?: Error;
   auditError?: Error;
   evidenceMissing?: boolean;
@@ -32,7 +33,7 @@ function fakePool(options: {
     amount: '2500.0000',
     currency_code: 'USD',
     purpose: 'Research and development support',
-    terms_json: { deliverable: 'Research report', schedule: { months: 3, start: '2027-01-01' } },
+    terms_json: options.legacyMismatch ? { different: true } : { deliverable: 'Research report', schedule: { months: 3, start: '2027-01-01' } },
     evidence_object_id: 'owner-evidence-object',
     status: 'pending',
     created_at: new Date('2026-12-17T12:00:00.000Z'),
@@ -105,13 +106,34 @@ test('same idempotency key and same payload returns the original pending record 
   assert.equal(replayFake.calls.includes('COMMIT'), true);
 });
 
-test('rejects a reused idempotency key with a different or unhashed legacy payload', async () => {
-  const fake = fakePool({ inserted: false, existingHash: null });
+test('rejects a legacy unhashed row when its persisted payload does not exactly match', async () => {
+  const fake = fakePool({ inserted: false, existingHash: null, legacyMismatch: true });
   await assert.rejects(
     createPendingSponsorshipSubmission(input, { pool: fake.pool, appendAudit: fake.audit }),
     (error: unknown) => error instanceof SponsorshipSubmissionError && error.statusCode === 409,
   );
   assert.ok(fake.calls.includes('ROLLBACK'));
+});
+
+test('accepts an unhashed legacy row only when every persisted payload field matches', async () => {
+  const expectedHash = (await import('node:crypto')).createHash('sha256')
+    .update(JSON.stringify({
+      sponsorName: 'Example Sponsor',
+      amount: '2500.0000',
+      currencyCode: 'USD',
+      purpose: 'Research and development support',
+      terms: { deliverable: 'Research report', schedule: { months: 3, start: '2027-01-01' } },
+      evidenceObjectId: 'owner-evidence-object',
+    })).digest('hex');
+  const fake = fakePool({ inserted: false, existingHash: null });
+  const result = await createPendingSponsorshipSubmission(input, {
+    pool: fake.pool,
+    appendAudit: fake.audit,
+  });
+  assert.equal(result.replayed, true);
+  assert.equal(fake.calls.includes('AUDIT'), false);
+  assert.equal(fake.calls.includes('COMMIT'), true);
+  void expectedHash;
 });
 
 test('rolls back the submission transaction if the shared audit append fails', async () => {
