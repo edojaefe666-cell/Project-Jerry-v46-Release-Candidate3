@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { Pool } from 'pg';
+import { validateBootstrapAdminTarget } from './bootstrap-target-guard.ts';
+
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required test environment variable: ${name}`);
+  return value;
+}
+
+const host = requiredEnv('PGHOST');
+const port = Number(process.env.PGPORT || 5432);
+const adminUser = requiredEnv('PGUSER');
+const adminPassword = requiredEnv('PGPASSWORD');
+requiredEnv('PGDATABASE');
+validateBootstrapAdminTarget();
+
+const suffix = `${process.pid}_${Date.now()}`;
+const database = `jerry_non_superuser_${suffix}`;
+const migrationRole = `jerry_migrator_${suffix}`;
+const runtimeRole = `jerry_app_${suffix}`;
+const migrationPassword = randomBytes(24).toString('hex');
+const runtimePassword = randomBytes(24).toString('hex');
+const quoteIdent = (value: string) => `"${value.replaceAll('"', '""')}"`;
+
+const admin = new Pool({
+  host, port, user: adminUser, password: adminPassword,
+  database: process.env.PGDATABASE!, ssl: false, max: 2,
+});
+
+let createdRuntimeGroup = false;
+let createdExecutionOwner = false;
+let createdMigrationRole = false;
+let createdApplicationRole = false;
+let createdDatabase = false;
+let runtimeMembershipGranted = false;
+let ownerMembershipGranted = false;
+let primaryError: unknown;
+
+function migrationUrl(): string {
+  const url = new URL('postgresql://localhost/postgres');
+  url.hostname = host;
+  url.port = String(port);
+  url.username = migrationRole;
+  url.password = migrationPassword;
+  url.pathname = `/${database}`;
+  url.searchParams.set('sslmode', 'disable');
+  return url.toString();
+}
+
+async function verify(): Promise<void> {
+  const roleState = await admin.query(
+    `SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolcanlogin
+       FROM pg_catalog.pg_roles
+      WHERE rolname = ANY($1::text[])`,
+    [[migrationRole, runtimeRole, 'jerry_runtime', 'jerry_execution_control_owner']],
+  );
+  const roles = new Map(roleState.rows.map((row) => [row.rolname, row]));
+  assert.equal(roles.get(migrationRole)?.rolsuper, false, 'Migration principal must not be superuser');
+  assert.equal(roles.get(migrationRole)?.rolcreatedb, false, 'Migration principal must not create databases');
+  assert.equal(roles.get(migrationRole)?.rolcreaterole, false, 'Migration principal must not create roles');
+  assert.equal(roles.get(runtimeRole)?.rolsuper, false, 'Application login must not be superuser');
+  assert.equal(roles.get(runtimeRole)?.rolcreatedb, false, 'Application login must not create databases');
+  assert.equal(roles.get(runtimeRole)?.rolcreaterole, false, 'Application login must not create roles');
+  assert.equal(roles.get(runtimeRole)?.rolcanlogin, true);
+  assert.equal(roles.get('jerry_runtime')?.rolcanlogin, false);
+  assert.equal(roles.get('jerry_execution_control_owner')?.rolcanlogin, false);
+
+  const memberships = await admin.query(
+    `SELECT parent.rolname AS parent_role, member.rolname AS member_role
+       FROM pg_catalog.pg_auth_members m
+       JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
+       JOIN pg_catalog.pg_roles member ON member.oid = m.member
+      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner')`,
+  );
+  assert.deepEqual(
+    memberships.rows.map((row) => [row.parent_role, row.member_role]).sort(),
+    [['jerry_execution_control_owner', migrationRole], ['jerry_runtime', runtimeRole]].sort(),
+    'Only the migration principal may join the protected-function owner role and only the app login may join runtime',
+  );
+
+  const protectedFunctions = await admin.query(
+    `SELECT p.proname, pg_catalog.pg_get_userbyid(p.proowner) AS owner
+       FROM pg_catalog.pg_proc p
+       JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public'
+        AND p.proname IN ('jerry_lock_execution_control', 'jerry_update_execution_control', 'jerry_acquire_execution_lease')
+      ORDER BY p.proname`,
+  );
+  assert.equal(protectedFunctions.rowCount, 3, 'All protected execution-control functions must exist');
+  assert.ok(protectedFunctions.rows.every((row) => row.owner === 'jerry_execution_control_owner'),
+    'Migration 0025 must transfer all three SECURITY DEFINER functions to the restricted owner role');
+
+  const auditTriggerOwner = await admin.query(
+    `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner
+       FROM pg_catalog.pg_proc p
+       JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
+  );
+  assert.equal(auditTriggerOwner.rowCount, 1);
+  assert.equal(auditTriggerOwner.rows[0].owner, migrationRole,
+    'Current migration 0025 leaves the audit trigger function owned by the migration principal; this is a tracked least-privilege gap');
+
+  const appPool = new Pool({
+    host, port, user: runtimeRole, password: runtimePassword,
+    database, ssl: false, max: 1,
+  });
+  try {
+    const client = await appPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE jerry_runtime');
+      await client.query('SAVEPOINT direct_control_write_denied');
+      await assert.rejects(
+        client.query('UPDATE public.jerry_execution_control SET stopped = true WHERE id = 1'),
+        /permission denied/i,
+      );
+      await client.query('ROLLBACK TO SAVEPOINT direct_control_write_denied');
+
+      await client.query('SAVEPOINT direct_audit_write_denied');
+      await assert.rejects(
+        client.query("INSERT INTO public.jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES (999999, false, 'runtime', 'unauthorized direct insert')"),
+        /permission denied/i,
+      );
+      await client.query('ROLLBACK TO SAVEPOINT direct_audit_write_denied');
+
+      const control = await client.query('SELECT * FROM public.jerry_lock_execution_control()');
+      assert.equal(control.rows[0]?.stopped, true, 'Runtime must observe the initial fail-closed STOP');
+      const transition = await client.query(
+        'SELECT * FROM public.jerry_update_execution_control($1, $2, $3, $4, $5, $6)',
+        [false, 'non-superuser-bootstrap-test', 'non-superuser migration verification', false, true, 1],
+      );
+      assert.equal(transition.rows[0]?.stopped, false);
+      assert.equal(Number(transition.rows[0]?.epoch), 2);
+      await client.query('ROLLBACK');
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+  } finally {
+    await appPool.end();
+  }
+}
+
+try {
+  const adminCapabilities = await admin.query(
+    'SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_catalog.pg_roles WHERE rolname = current_user',
+  );
+  assert.equal(adminCapabilities.rowCount, 1);
+  assert.ok(
+    adminCapabilities.rows[0].rolsuper || (adminCapabilities.rows[0].rolcreatedb && adminCapabilities.rows[0].rolcreaterole),
+    'Bootstrap administrator must be able to create and clean up disposable roles and databases',
+  );
+
+  const existing = await admin.query(
+    `SELECT rolname FROM pg_catalog.pg_roles
+      WHERE rolname IN ('jerry_runtime', 'jerry_execution_control_owner')`,
+  );
+  if (!existing.rows.some((row) => row.rolname === 'jerry_runtime')) {
+    await admin.query('CREATE ROLE jerry_runtime NOLOGIN');
+    createdRuntimeGroup = true;
+  }
+  if (!existing.rows.some((row) => row.rolname === 'jerry_execution_control_owner')) {
+    await admin.query('CREATE ROLE jerry_execution_control_owner NOLOGIN');
+    createdExecutionOwner = true;
+  }
+
+  const preexistingMembers = await admin.query(
+    `SELECT parent.rolname, member.rolname AS member
+       FROM pg_catalog.pg_auth_members m
+       JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
+       JOIN pg_catalog.pg_roles member ON member.oid = m.member
+      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner')`,
+  );
+  assert.equal(preexistingMembers.rowCount, 0,
+    'Dedicated CI PostgreSQL must start without pre-existing members of Jerry protected roles');
+
+  await admin.query(`CREATE ROLE ${quoteIdent(migrationRole)} LOGIN PASSWORD '${migrationPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT`);
+  createdMigrationRole = true;
+  await admin.query(`CREATE ROLE ${quoteIdent(runtimeRole)} LOGIN PASSWORD '${runtimePassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT`);
+  createdApplicationRole = true;
+  await admin.query(`GRANT jerry_execution_control_owner TO ${quoteIdent(migrationRole)}`);
+  ownerMembershipGranted = true;
+  await admin.query(`GRANT jerry_runtime TO ${quoteIdent(runtimeRole)}`);
+  runtimeMembershipGranted = true;
+  await admin.query(`CREATE DATABASE ${quoteIdent(database)} OWNER ${quoteIdent(migrationRole)}`);
+  createdDatabase = true;
+
+  const migration = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      JERRY_TEST_DATABASE_SSL: 'disable',
+      MIGRATION_DATABASE_URL: migrationUrl(),
+    },
+  });
+  if (migration.status !== 0) {
+    throw new Error(`Non-superuser migration run failed.\n${migration.stdout}\n${migration.stderr}`);
+  }
+
+  await verify();
+  process.stdout.write('PASS: full migration set applied by a non-superuser principal; runtime and restricted-owner roles remained separate. Audit trigger owner gap remains explicitly identified.\n');
+} catch (error) {
+  primaryError = error;
+  throw error;
+} finally {
+  const cleanupErrors: unknown[] = [];
+  if (createdDatabase) {
+    try { await admin.query(`DROP DATABASE IF EXISTS ${quoteIdent(database)} WITH (FORCE)`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (runtimeMembershipGranted) {
+    try { await admin.query(`REVOKE jerry_runtime FROM ${quoteIdent(runtimeRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (ownerMembershipGranted) {
+    try { await admin.query(`REVOKE jerry_execution_control_owner FROM ${quoteIdent(migrationRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdApplicationRole) {
+    try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(runtimeRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdMigrationRole) {
+    try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(migrationRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdRuntimeGroup) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_runtime'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdExecutionOwner) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  try { await admin.end(); } catch (error) { cleanupErrors.push(error); }
+  if (cleanupErrors.length) {
+    throw new AggregateError(primaryError ? [primaryError, ...cleanupErrors] : cleanupErrors,
+      'Non-superuser migration harness cleanup failed.');
+  }
+}
