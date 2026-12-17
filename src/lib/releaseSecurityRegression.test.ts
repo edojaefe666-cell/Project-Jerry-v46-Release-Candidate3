@@ -1354,15 +1354,15 @@ test('provider token and USD settlements only claim reservations after the daily
 });
 
 
+
 test('security audit UI consumes the canonical backend integrity response contract', () => {
-  const auditRoute = server.match(/app\\.get\\('\/api\/security\/audit\/integrity'[\\s\\S]*?\\n  \\}\\);/);
-  assert.ok(auditRoute, 'authenticated audit integrity endpoint must exist');
-  assert.match(auditRoute[0], /verifySharedSecurityAudit/);
-  assert.match(sharedApprovalStore, /Promise<\\{valid:boolean;count:number\\}>/);
-  assert.match(sharedApprovalStore, /return \\{valid:false,count:result\\.rows\\.length\\}/);
-  assert.match(sharedApprovalStore, /return \\{valid:true,count:result\\.rows\\.length\\}/);
-  assert.match(securityUi, /apiJson<\\{ valid: boolean; count: number \\}>\\('\/api\/security\/audit\/integrity'\\)/);
-  assert.match(securityUi, /status: integrityResponse\\.valid \\? 'verified' : 'failed'/);
-  assert.match(securityUi, /'Audit verification unavailable'/);
-  assert.doesNotMatch(securityUi, /apiJson<\\{ ok: boolean; entries: number/);
+  assert.ok(server.includes("app.get('/api/security/audit/integrity'"));
+  assert.ok(server.includes('verifySharedSecurityAudit(req.user!.uid)'));
+  assert.ok(sharedApprovalStore.includes('Promise<{valid:boolean;count:number}>'));
+  assert.ok(sharedApprovalStore.includes('return {valid:false,count:result.rows.length}'));
+  assert.ok(sharedApprovalStore.includes('return {valid:true,count:result.rows.length}'));
+  assert.ok(securityUi.includes("apiJson<{ valid: boolean; count: number }>('/api/security/audit/integrity')"));
+  assert.ok(securityUi.includes("status: integrityResponse.valid ? 'verified' : 'failed'"));
+  assert.ok(securityUi.includes("'Audit verification unavailable'"));
+  assert.ok(!securityUi.includes("apiJson<{ ok: boolean; entries: number"));
 });
