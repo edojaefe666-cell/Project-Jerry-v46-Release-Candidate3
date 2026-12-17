@@ -14,7 +14,7 @@ export function validateApkSignerOutput({ output, expectedFingerprint, exitCode 
   const expected = normalizeCertificateFingerprint(expectedFingerprint);
   if (!expected) errors.push('JERRY_ANDROID_EXPECTED_CERT_SHA256 must be exactly 64 hexadecimal characters (colons between byte pairs are also accepted).');
   if (exitCode !== 0) errors.push('apksigner verification command did not exit successfully.');
-  if (!/^Verified using v2 scheme \\(APK Signature Scheme v2\\): true$/m.test(output ?? '')) {
+  if (!/^Verified using v2 scheme \(APK Signature Scheme v2\): true$/m.test(output ?? '')) {
     errors.push('The APK must pass Android APK Signature Scheme v2 verification.');
   }
   if (typeof output !== 'string' || !output.trim()) {
