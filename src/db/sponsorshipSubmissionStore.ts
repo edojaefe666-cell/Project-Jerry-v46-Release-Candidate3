@@ -65,7 +65,7 @@ function canonicalize(value: unknown): unknown {
 }
 
 function normalizeAmount(value: unknown): string {
-  if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,4})?$/.test(value)) {
+  if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,4})?$/.test(value)) {
     throw new SponsorshipSubmissionError('Amount must be a positive decimal string with at most four fractional digits.', 400);
   }
   const [whole, fraction = ''] = value.split('.');
