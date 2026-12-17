@@ -22,7 +22,7 @@ const signGet = (request: { method: 'GET'; bucket: string; objectKey: string; ex
   return { url: 'https://private-storage.invalid/signed-get' };
 };
 const response = (body: Uint8Array, status = 200, headers?: HeadersInit) =>
-  new Response(body, { status, headers });
+  new Response(Uint8Array.from(body).buffer as ArrayBuffer, { status, headers });
 
 testRunner('downloads private owner-bound evidence and confirms exact byte digest', async () => {
   let requestedUrl = '';
