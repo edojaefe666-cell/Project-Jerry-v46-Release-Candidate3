@@ -78,7 +78,7 @@ export async function downloadAndVerifySponsorshipEvidence(
   if (!response.body) throw new Error('Private evidence response had no readable body.');
 
   const declaredLength = response.headers.get('content-length');
-  if (declaredLength !== null && (!/^\\d+$/.test(declaredLength) || Number(declaredLength) !== metadata.byteSize)) {
+  if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) !== metadata.byteSize)) {
     await response.body.cancel().catch(() => undefined);
     throw new Error('Retrieved evidence size does not match its owner-bound metadata.');
   }
