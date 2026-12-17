@@ -25,6 +25,7 @@ function fakePool(options: {
   stopError?: Error;
   auditError?: Error;
   evidenceMissing?: boolean;
+  missingUser?: boolean;
 } = {}) {
   const calls: string[] = [];
   const row = {
@@ -43,7 +44,7 @@ function fakePool(options: {
     async query(sql: string) {
       calls.push(sql.trim().split(/\s+/).slice(0, 5).join(' '));
       if (sql.includes('jerry_acquire_execution_lease') && options.stopError) throw options.stopError;
-      if (sql.startsWith('SELECT id FROM users WHERE uid=$1')) return { rows: [{ id: 42 }] };
+      if (sql.startsWith('SELECT id FROM users WHERE uid=$1')) return { rows: options.missingUser ? [] : [{ id: 42 }] };
       if (sql.startsWith('INSERT INTO users')) return { rows: [{ id: 42 }] };
       if (sql.startsWith('SELECT id FROM storage_objects')) return { rows: options.evidenceMissing ? [] : [{ id: input.evidenceObjectId }] };
       if (sql.includes('INSERT INTO jerry_sponsorship_submissions')) {
@@ -178,4 +179,26 @@ test('validates decimal amount strings without JavaScript floating-point convers
     (error: unknown) => error instanceof SponsorshipSubmissionError && error.statusCode === 400,
   );
   assert.equal(fake.calls.length, 0);
+});
+
+test('creates a missing Jerry owner only with a valid account email', async () => {
+  const fake = fakePool({ missingUser: true });
+  const result = await createPendingSponsorshipSubmission(input, {
+    pool: fake.pool,
+    appendAudit: fake.audit,
+  });
+  assert.equal(result.replayed, false);
+  assert.ok(fake.calls.some(call => call.startsWith('INSERT INTO users')));
+});
+
+test('rejects an invalid account email before creating a missing Jerry owner', async () => {
+  const fake = fakePool({ missingUser: true });
+  await assert.rejects(
+    createPendingSponsorshipSubmission({ ...input, ownerEmail: 'not-an-email' }, {
+      pool: fake.pool,
+      appendAudit: fake.audit,
+    }),
+    (error: unknown) => error instanceof SponsorshipSubmissionError && error.statusCode === 400,
+  );
+  assert.equal(fake.calls.some(call => call.startsWith('INSERT INTO users')), false);
 });
