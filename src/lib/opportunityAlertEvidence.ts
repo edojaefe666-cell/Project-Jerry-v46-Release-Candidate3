@@ -51,7 +51,7 @@ export function buildOpportunityAlertEvidenceEntries(
         typeof alert.createdAt !== 'string' || Number.isNaN(Date.parse(alert.createdAt)) ||
         (alert.sourceReferences !== undefined && (!Array.isArray(alert.sourceReferences) ||
         alert.sourceReferences.length > 10 ||
-        alert.sourceReferences.some((source) => {
+        alert.sourceReferences.some((source: NonNullable<OpportunityAlert['sourceReferences']>[number]) => {
           if (!source || typeof source.title !== 'string' || !source.title.trim() ||
               typeof source.uri !== 'string' || source.uri.length > 2048 ||
               typeof source.publishedDate !== 'string' && source.publishedDate !== null ||
@@ -77,7 +77,7 @@ export function buildOpportunityAlertEvidenceEntries(
       capitalFit: alert.capitalFit ?? null,
       sourceSupportedObservations: alert.sourceSupportedObservations ?? [],
       estimatesAndAssumptions: alert.estimatesAndAssumptions ?? [],
-      sourceReferences: (alert.sourceReferences ?? []).map((source) => ({
+      sourceReferences: (alert.sourceReferences ?? []).map((source: NonNullable<OpportunityAlert['sourceReferences']>[number]) => ({
         title: source.title,
         uri: source.uri,
         publishedDate: source.publishedDate,
