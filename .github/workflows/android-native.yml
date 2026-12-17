@@ -1,37 +1,13 @@
 name: Jerry Android Native Verification
 
-      - name: Package verified Jerry 2.12.4 connected release ZIP
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
-        run: |
-          set -eu
-          package_dir="$RUNNER_TEMP/jerry-verified-release"
-          mkdir -p "$package_dir"
-          cp "$JERRY_RELEASE_APK_PATH" "$package_dir/app-release.apk"
-          (cd "$package_dir" && sha256sum app-release.apk > app-release.apk.sha256)
-          zip -q "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip" -j "$package_dir/app-release.apk" "$package_dir/app-release.apk.sha256"
-          sha256sum "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip" > "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip.sha256"
-
-      - name: Publish verified Jerry 2.12.4 release ZIP
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: jerry-android-verified-release-2.12.4-${{ github.sha }}
-          path: |
-            Jerry-2.12.4-connected-release.zip
-            Jerry-2.12.4-connected-release.zip.sha256
-          if-no-files-found: error
-          retention-days: 14
-
-      # Artifact storage quotas must not prevent the Android 10 emulator test.
-      # If GitHub storage is full, keep build outputs on the runner and continue.
-
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - "android-native/**"
       - "src/**"
-      - "scripts/**"\n      - "firebase-applet-config.json"
+      - "scripts/**"
+      - "firebase-applet-config.json"
       - "vite.config.ts"
       - "package.json"
       - "bun.lock"
@@ -88,7 +64,8 @@ jobs:
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
           JERRY_FIREBASE_PROJECT_ID: ${{ vars.JERRY_FIREBASE_PROJECT_ID }}
-          JERRY_GOOGLE_WEB_CLIENT_ID: ${{ vars.JERRY_GOOGLE_WEB_CLIENT_ID }}\n          JERRY_ANDROID_EXPECTED_CERT_SHA256: ${{ vars.JERRY_ANDROID_EXPECTED_CERT_SHA256 }}
+          JERRY_GOOGLE_WEB_CLIENT_ID: ${{ vars.JERRY_GOOGLE_WEB_CLIENT_ID }}
+          JERRY_ANDROID_EXPECTED_CERT_SHA256: ${{ vars.JERRY_ANDROID_EXPECTED_CERT_SHA256 }}
           JERRY_ANDROID_KEYSTORE_BASE64: ${{ secrets.JERRY_ANDROID_KEYSTORE_BASE64 }}
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
@@ -203,18 +180,8 @@ jobs:
           sha256sum "$release_apk" > "$release_apk.sha256"
           echo "JERRY_RELEASE_APK_PATH=$GITHUB_WORKSPACE/android-native/$release_apk" >> "$GITHUB_ENV"
 
-      - name: Verify connected release APK signer against owner-approved certificate
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
-        env:
-          JERRY_ANDROID_EXPECTED_CERT_SHA256: ${{ vars.JERRY_ANDROID_EXPECTED_CERT_SHA256 }}
-        run: |
-          set -eu
-          test -n "$JERRY_RELEASE_APK_PATH"
-          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          test -x "$apksigner"
-          signer_output="$("$apksigner" verify --verbose --print-certs "$JERRY_RELEASE_APK_PATH" 2>&1)"
-          JERRY_APKSIGNER_OUTPUT="$signer_output" JERRY_APKSIGNER_EXIT_CODE=0 node scripts/verify-android-apk-signer.mjs
-
+      # Artifact storage quotas must not prevent the Android 10 emulator test.
+      # If GitHub storage is full, keep build outputs on the runner and continue.
       - name: Publish Android build candidates and SHA-256 checksums
         if: success()
         continue-on-error: true
@@ -257,4 +224,40 @@ jobs:
           # this constrained API 29 image that ADB call can break the pipe after boot.
           disable-animations: false
           script: bash scripts/android-emulator-smoke.sh
+
+      # A connected release is published only after emulator smoke succeeds and
+      # the APK's sole signer exactly matches the owner-approved certificate.
+      - name: Verify connected release APK signer against owner-approved certificate
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        env:
+          JERRY_ANDROID_EXPECTED_CERT_SHA256: ${{ vars.JERRY_ANDROID_EXPECTED_CERT_SHA256 }}
+        run: |
+          set -eu
+          test -n "$JERRY_RELEASE_APK_PATH"
+          apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$apksigner"
+          signer_output="$("$apksigner" verify --verbose --print-certs "$JERRY_RELEASE_APK_PATH" 2>&1)"
+          JERRY_APKSIGNER_OUTPUT="$signer_output" JERRY_APKSIGNER_EXIT_CODE=0 node scripts/verify-android-apk-signer.mjs
+
+      - name: Package verified Jerry 2.12.4 connected release ZIP
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        run: |
+          set -eu
+          package_dir="$RUNNER_TEMP/jerry-verified-release"
+          mkdir -p "$package_dir"
+          cp "$JERRY_RELEASE_APK_PATH" "$package_dir/app-release.apk"
+          (cd "$package_dir" && sha256sum app-release.apk > app-release.apk.sha256)
+          zip -q "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip" -j "$package_dir/app-release.apk" "$package_dir/app-release.apk.sha256"
+          sha256sum "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip" > "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip.sha256"
+
+      - name: Publish verified Jerry 2.12.4 release ZIP
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-android-verified-release-2.12.4-${{ github.sha }}
+          path: |
+            Jerry-2.12.4-connected-release.zip
+            Jerry-2.12.4-connected-release.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
 
