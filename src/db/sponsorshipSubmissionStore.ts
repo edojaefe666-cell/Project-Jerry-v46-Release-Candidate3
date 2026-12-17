@@ -191,8 +191,19 @@ export async function createPendingSponsorshipSubmission(
       [ownerUserId, values.idempotencyKey],
     );
     const row = existing.rows[0] as Record<string, any> | undefined;
-    if (!row || !row.payload_hash || row.payload_hash !== values.payloadHash) {
-      throw new SponsorshipSubmissionError('Idempotency key was already used for a different or legacy request.', 409);
+    const legacyPayloadMatches = Boolean(row)
+      && !row.payload_hash
+      && row.sponsor_name === values.sponsorName
+      && String(row.amount) === values.amount
+      && row.currency_code === values.currencyCode
+      && row.purpose === values.purpose
+      && JSON.stringify(canonicalize(row.terms_json)) === JSON.stringify(values.terms)
+      && row.evidence_object_id === values.evidenceObjectId
+      && row.status === 'pending';
+    if (!row || (row.payload_hash
+      ? row.payload_hash !== values.payloadHash
+      : !legacyPayloadMatches)) {
+      throw new SponsorshipSubmissionError('Idempotency key was already used for a different or unverifiable request.', 409);
     }
     await client.query('COMMIT');
     return { submission: mapRecord(row), replayed: true };
