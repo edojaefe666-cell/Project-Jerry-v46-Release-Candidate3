@@ -259,6 +259,11 @@ export async function consumeSharedApprovalInTransaction(
 export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
+  if (['outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription', 'contract', 'financial_commitment'].includes(action)) {
+    throw new Error(
+      'Financial approval consumption requires a STOP-fenced domain transaction; use consumeSharedApprovalInTransaction with the shared Emergency STOP lease on the same PoolClient.',
+    );
+  }
   return transaction(async (client) =>
     consumeSharedApprovalInTransaction(client, id, action, ownerUid, expectedScope));
 }
