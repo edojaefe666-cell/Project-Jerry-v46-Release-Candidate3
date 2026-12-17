@@ -594,6 +594,27 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
       );
       await runtimeClient.query('ROLLBACK TO SAVEPOINT direct_control_write_denied');
 
+      await runtimeClient.query('SAVEPOINT sponsorship_update_denied');
+      await assert.rejects(
+        runtimeClient.query("UPDATE public.jerry_sponsorship_submissions SET purpose = 'unauthorized change' WHERE false"),
+        /permission denied/i,
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT sponsorship_update_denied');
+
+      await runtimeClient.query('SAVEPOINT sponsorship_delete_denied');
+      await assert.rejects(
+        runtimeClient.query('DELETE FROM public.jerry_sponsorship_submissions WHERE false'),
+        /permission denied/i,
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT sponsorship_delete_denied');
+
+      await runtimeClient.query('SAVEPOINT sponsorship_truncate_denied');
+      await assert.rejects(
+        runtimeClient.query('TRUNCATE public.jerry_sponsorship_submissions'),
+        /permission denied/i,
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT sponsorship_truncate_denied');
+
       await runtimeClient.query('SAVEPOINT direct_audit_write_denied');
       await assert.rejects(
         runtimeClient.query("INSERT INTO jerry_execution_control_audit(epoch, stopped, actor_uid, reason) VALUES (999999, false, 'runtime', 'unauthorized direct insert')"),
