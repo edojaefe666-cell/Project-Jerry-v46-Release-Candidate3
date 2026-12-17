@@ -21,6 +21,7 @@ import { createRequireRecentAuth } from './src/middleware/recentAuth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { createPendingSponsorshipSubmission, listPendingSponsorshipSubmissions, SponsorshipSubmissionError } from './src/db/sponsorshipSubmissionStore.ts';
+import { pledgeSponsorshipSubmission, SponsorshipPledgeError } from './src/db/sponsorshipPledgeStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
 import {
@@ -725,6 +726,33 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'Sponsorship submission could not be safely recorded.' });
+    }
+  });
+
+  // Pledging is a high-impact incoming financial commitment. The service
+  // requires the existing owner-approved financial_commitment approval and
+  // performs evidence verification, STOP fencing, consumption and audit atomically.
+  app.post('/api/sponsorship/submissions/:submissionId/pledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const approvalId = typeof body.approvalId === 'string' ? body.approvalId : '';
+      const result = await pledgeSponsorshipSubmission({
+        ownerUid: req.user!.uid,
+        submissionId: req.params.submissionId,
+        approvalId,
+      });
+      res.status(result.replayed ? 200 : 200).json(result);
+    } catch (error) {
+      if (error instanceof SponsorshipPledgeError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      const message = error instanceof Error ? error.message : '';
+      if (/emergency stop is engaged|execution-control row is missing|shared emergency stop/i.test(message)) {
+        res.status(423).json({ error: 'Jerry Emergency STOP blocked the sponsorship pledge.' });
+        return;
+      }
+      res.status(503).json({ error: 'Sponsorship pledge could not be safely recorded.' });
     }
   });
 

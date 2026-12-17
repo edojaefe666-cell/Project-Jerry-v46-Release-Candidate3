@@ -23,8 +23,10 @@ export interface PendingSponsorshipRecord {
   purpose: string;
   terms: Record<string, unknown>;
   evidenceObjectId: string;
-  status: 'pending';
+  status: 'pending' | 'pledged';
   createdAt: string;
+  pledgeApprovalId?: string;
+  pledgedAt?: string;
 }
 
 export class SponsorshipSubmissionError extends Error {
@@ -111,8 +113,10 @@ function mapRecord(row: Record<string, any>): PendingSponsorshipRecord {
     purpose: String(row.purpose),
     terms: row.terms_json as Record<string, unknown>,
     evidenceObjectId: String(row.evidence_object_id),
-    status: 'pending',
+    status: row.status === 'pledged' ? 'pledged' : 'pending',
     createdAt: new Date(row.created_at).toISOString(),
+    ...(row.pledge_approval_id ? { pledgeApprovalId: String(row.pledge_approval_id) } : {}),
+    ...(row.pledged_at ? { pledgedAt: new Date(row.pledged_at).toISOString() } : {}),
   };
 }
 
@@ -185,7 +189,7 @@ export async function createPendingSponsorshipSubmission(
 
     const existing = await client.query(
       `SELECT id,sponsor_name,amount::text AS amount,currency_code,purpose,terms_json,
-              evidence_object_id,status,created_at,payload_hash
+              evidence_object_id,status,pledge_approval_id,pledged_at,created_at,payload_hash
          FROM jerry_sponsorship_submissions
         WHERE owner_user_id=$1 AND idempotency_key=$2 LIMIT 1`,
       [ownerUserId, values.idempotencyKey],
@@ -226,7 +230,8 @@ export async function listPendingSponsorshipSubmissions(
   const result = await pool.query(
     `SELECT submission.id,submission.sponsor_name,submission.amount::text AS amount,
             submission.currency_code,submission.purpose,submission.terms_json,
-            submission.evidence_object_id,submission.created_at
+            submission.evidence_object_id,submission.status,submission.pledge_approval_id,
+            submission.pledged_at,submission.created_at
        FROM jerry_sponsorship_submissions submission
        JOIN users owner ON owner.id=submission.owner_user_id
       WHERE owner.uid=$1

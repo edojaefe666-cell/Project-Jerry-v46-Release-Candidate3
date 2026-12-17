@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
-import { appendSharedSecurityAuditInTransaction } from './approvalStore.ts';
+import { appendSharedSecurityAuditInTransaction, createSharedApproval, decideSharedApproval } from './approvalStore.ts';
 import {
   createPendingSponsorshipSubmission,
   listPendingSponsorshipSubmissions,
   SponsorshipSubmissionError,
 } from './sponsorshipSubmissionStore.ts';
+import { pledgeSponsorshipSubmission } from './sponsorshipPledgeStore.ts';
 
 test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in disposable PostgreSQL', {
   skip: process.env.JERRY_SPONSORSHIP_SERVICE_TEST_DATABASE !== '1'
@@ -28,6 +29,8 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
   const ownerUid = `sponsorship-service-${suffix}`;
   const otherOwnerUid = `sponsorship-other-${suffix}`;
   const evidenceId = `sponsorship-evidence-${suffix}`;
+  const evidenceDigest = 'a'.repeat(64);
+  const evidenceKey = `owners/${createHash('sha256').update(ownerUid, 'utf8').digest('hex')}/uploads/${evidenceId}`;
   const original = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
   assert.equal(typeof original.rows[0]?.stopped, 'boolean', 'Shared STOP control row must exist.');
   const originalStopped = original.rows[0].stopped as boolean;
@@ -46,8 +49,8 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
     );
     const otherId = Number(other.rows[0].id);
     await pool.query(
-      'INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size) VALUES($1,$2,$3,$4,$5,$6)',
-      [evidenceId, ownerId, `private/${evidenceId}`, 'application/pdf', 'sponsor-offer.pdf', 1024],
+      'INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size,content_sha256) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [evidenceId, ownerId, evidenceKey, 'application/pdf', 'sponsor-offer.pdf', 12, evidenceDigest],
     );
 
     await pool.query(
@@ -113,6 +116,137 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
     assert.equal(rolledBack.rows[0].count, 0,
       'A failed audit append must roll back the pending submission too.');
 
+    // Exercise the real pending -> pledged path against the disposable database.
+    // Only the object download is injected; metadata, approval, STOP lease,
+    // approval audit, security audit and controlled SQL transition are real.
+    const termsHash = createHash('sha256').update(JSON.stringify(input.terms)).digest('hex');
+    const approvalScope = {
+      operation: 'sponsorship_pledge',
+      submissionId: created.submission.id,
+      ownerUid,
+      counterparty: input.sponsorName,
+      sponsorName: input.sponsorName,
+      amount: created.submission.amount,
+      amountUsd: 1250.5,
+      currencyCode: 'USD',
+      purpose: input.purpose,
+      termsHash,
+      terms: input.terms,
+      evidenceObjectId: evidenceId,
+      evidenceObjectKey: evidenceKey,
+      evidenceByteSize: 12,
+      evidenceSha256: evidenceDigest,
+    };
+    const approval = await createSharedApproval({
+      action: 'financial_commitment',
+      summary: 'Approve exact sponsorship commitment for integration test',
+      amountUsd: 1250.5,
+      scope: approvalScope,
+      ownerUid,
+    });
+    const decided = await decideSharedApproval(approval.id, 'approved', ownerUid);
+    assert.equal(decided?.status, 'approved');
+
+    const pledge = await pledgeSponsorshipSubmission({
+      ownerUid,
+      submissionId: created.submission.id,
+      approvalId: approval.id,
+    }, {
+      pool,
+      verifyEvidence: async (_uid, _bucket, metadata) => ({
+        objectId: metadata.id,
+        objectKey: metadata.objectKey,
+        byteSize: metadata.byteSize,
+        contentSha256: evidenceDigest,
+      }),
+    });
+    assert.equal(pledge.replayed, false);
+    assert.equal((pledge.submission as { status: string }).status, 'pledged');
+
+    const approvalAudit = await pool.query(
+      "SELECT count(*)::int AS count FROM jerry_security_approval_audit WHERE owner_uid=$1 AND event='approval.consumed' AND details->>'id'=$2",
+      [ownerUid, approval.id],
+    );
+    const pledgeAudit = await pool.query(
+      "SELECT count(*)::int AS count FROM jerry_security_audit WHERE owner_uid=$1 AND event='sponsorship.submission.pledged' AND details->>'approvalId'=$2",
+      [ownerUid, approval.id],
+    );
+    assert.equal(approvalAudit.rows[0].count, 1);
+    assert.equal(pledgeAudit.rows[0].count, 1);
+
+    const pledgeReplay = await pledgeSponsorshipSubmission({
+      ownerUid,
+      submissionId: created.submission.id,
+      approvalId: approval.id,
+    }, {
+      pool,
+      verifyEvidence: async (_uid, _bucket, metadata) => ({
+        objectId: metadata.id,
+        objectKey: metadata.objectKey,
+        byteSize: metadata.byteSize,
+        contentSha256: evidenceDigest,
+      }),
+    });
+    assert.equal(pledgeReplay.replayed, true);
+    const auditAfterPledgeReplay = await pool.query(
+      "SELECT count(*)::int AS count FROM jerry_security_audit WHERE owner_uid=$1 AND event='sponsorship.submission.pledged' AND details->>'approvalId'=$2",
+      [ownerUid, approval.id],
+    );
+    assert.equal(auditAfterPledgeReplay.rows[0].count, 1,
+      'An exact pledge replay must not consume approval or append duplicate audit events.');
+
+    // A failure after approval consumption must roll back the approval update,
+    // approval audit, pledge audit and submission transition together.
+    const rollbackSubmission = await createPendingSponsorshipSubmission({
+      ...input,
+      idempotencyKey: `pledge-rollback-${suffix}`,
+    }, { pool });
+    const rollbackScope = {
+      ...approvalScope,
+      submissionId: rollbackSubmission.submission.id,
+    };
+    const rollbackApproval = await createSharedApproval({
+      action: 'financial_commitment',
+      summary: 'Rollback pledge transaction integration fixture',
+      amountUsd: 1250.5,
+      scope: rollbackScope,
+      ownerUid,
+    });
+    await decideSharedApproval(rollbackApproval.id, 'approved', ownerUid);
+    await assert.rejects(
+      pledgeSponsorshipSubmission({
+        ownerUid,
+        submissionId: rollbackSubmission.submission.id,
+        approvalId: rollbackApproval.id,
+      }, {
+        pool,
+        verifyEvidence: async (_uid, _bucket, metadata) => ({
+          objectId: metadata.id,
+          objectKey: metadata.objectKey,
+          byteSize: metadata.byteSize,
+          contentSha256: evidenceDigest,
+        }),
+        appendAudit: async () => { throw new Error('injected pledge audit failure'); },
+      }),
+      /injected pledge audit failure/,
+    );
+    const rollbackState = await pool.query(
+      'SELECT status FROM jerry_sponsorship_submissions WHERE id=$1',
+      [rollbackSubmission.submission.id],
+    );
+    const rollbackApprovalState = await pool.query(
+      'SELECT consumed_at FROM jerry_security_approvals WHERE id=$1',
+      [rollbackApproval.id],
+    );
+    const rollbackApprovalAudit = await pool.query(
+      "SELECT count(*)::int AS count FROM jerry_security_approval_audit WHERE owner_uid=$1 AND event='approval.consumed' AND details->>'id'=$2",
+      [ownerUid, rollbackApproval.id],
+    );
+    assert.equal(rollbackState.rows[0].status, 'pending');
+    assert.equal(rollbackApprovalState.rows[0].consumed_at, null);
+    assert.equal(rollbackApprovalAudit.rows[0].count, 0,
+      'Approval consumption and its audit must roll back with a failed pledge audit.');
+
     let enteredAudit!: () => void;
     const auditEntered = new Promise<void>((resolve) => { enteredAudit = resolve; });
     const auditGate = new Promise<void>((resolve) => { releaseAudit = resolve; });
@@ -163,8 +297,8 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
       'SELECT count(*)::int AS count FROM jerry_sponsorship_submissions WHERE owner_user_id=$1',
       [ownerId],
     );
-    assert.equal(afterStop.rows[0].count, 2,
-      'Only the original and pre-STOP in-flight submission may exist after STOP commits.');
+    assert.equal(afterStop.rows[0].count, 3,
+      'Only the original pledge, rollback fixture and pre-STOP in-flight submission may exist after STOP commits.');
     assert.notEqual(ownerId, otherId);
   } finally {
     // Always unblock the injected audit gate before cleanup. Otherwise an earlier

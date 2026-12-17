@@ -180,8 +180,7 @@ BEGIN
      AND a.consumed_at IS NOT NULL
      AND a.reservation_id IS NULL
      AND a.created_at >= now() - interval '15 minutes'
-     AND a.scope_hash = p_scope_hash
-   FOR UPDATE;
+     AND a.scope_hash = p_scope_hash;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'A fresh, consumed, owner-matching financial commitment approval with the exact scope is required.'
@@ -198,7 +197,12 @@ BEGIN
      OR approval.scope_json->>'currencyCode' IS DISTINCT FROM submission.currency_code
      OR approval.scope_json->>'purpose' IS DISTINCT FROM submission.purpose
      OR approval.scope_json->>'termsHash' IS DISTINCT FROM p_terms_hash
+     OR approval.scope_json->'terms' IS DISTINCT FROM submission.terms_json
+     OR approval.amount_usd IS DISTINCT FROM submission.amount::double precision
+     OR NULLIF(approval.scope_json->>'amountUsd', '')::double precision IS DISTINCT FROM approval.amount_usd
      OR approval.scope_json->>'evidenceObjectId' IS DISTINCT FROM submission.evidence_object_id
+     OR approval.scope_json->>'evidenceObjectKey' IS DISTINCT FROM (SELECT so.object_key FROM public.storage_objects so WHERE so.id = submission.evidence_object_id AND so.user_id = submission.owner_user_id)
+     OR NULLIF(approval.scope_json->>'evidenceByteSize', '')::bigint IS DISTINCT FROM (SELECT so.byte_size FROM public.storage_objects so WHERE so.id = submission.evidence_object_id AND so.user_id = submission.owner_user_id)
      OR approval.scope_json->>'evidenceSha256' IS DISTINCT FROM p_evidence_sha256
      OR approval.decided_by IS DISTINCT FROM p_owner_uid THEN
     RAISE EXCEPTION 'Approval scope does not exactly match the immutable sponsorship submission and evidence.'
