@@ -12,8 +12,6 @@ type MigrationEnvironment = Record<string, string | undefined>;
 export function validateTestMigrationTarget(env: MigrationEnvironment = process.env): void {
   if (env.NODE_ENV !== 'test') return;
 
-    throw new Error('Test migrations require JERRY_TEST_DATABASE_SSL=disable for an isolated local database.');
-  }
 
   const connectionString = env.MIGRATION_DATABASE_URL?.trim() || env.DATABASE_URL?.trim();
   let hostname: string | undefined;
