@@ -27,11 +27,11 @@ function makeTask(tenantId: UUID): Task {
     causationId: null, archivedAt: null, metadata: {},
     goalId: null, milestoneId: null, parentTaskId: null,
     title: 'Provider worker integration test', description: 'Exercise a fake provider only',
-    kind: 'research', status: 'queued', priority: 3, assignedEngineId: null,
+    kind: 'research', status: 'waiting_for_approval', priority: 3, assignedEngineId: null,
     assignedAgentId: null, dependencyTaskIds: [], idempotencyKey: `provider-task-${randomUUID()}`,
     attemptCount: 0, maxAttempts: 3, nextAttemptAt: null, startedAt: null, completedAt: null,
     checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
-    authorizationId: randomUUID() as UUID, verificationId: null,
+    authorizationId: null, verificationId: null,
     resourceBudget: { maxUsdMinor: null, maxDurationSeconds: 60, maxAttempts: 3, allowedScopes: [] },
     failure: null,
   };
