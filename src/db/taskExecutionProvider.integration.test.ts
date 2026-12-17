@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -11,7 +11,7 @@ import {
   runClaimedTaskExecution,
 } from './taskExecutionProvider.ts';
 import { buildTaskExecutionApprovalScope } from '../lib/taskExecutionApproval.ts';
-import { createSharedApproval, decideSharedApproval } from './approvalStore.ts';
+import { createTaskExecutionApproval, decideSharedApproval } from './approvalStore.ts';
 import type { ISODateTime, Task, UUID } from '../lib/orchestration/model.ts';
 
 const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
@@ -27,11 +27,11 @@ function makeTask(tenantId: UUID): Task {
     causationId: null, archivedAt: null, metadata: {},
     goalId: null, milestoneId: null, parentTaskId: null,
     title: 'Provider worker integration test', description: 'Exercise a fake provider only',
-    kind: 'research', status: 'queued', priority: 3, assignedEngineId: null,
+    kind: 'research', status: 'waiting_for_approval', priority: 3, assignedEngineId: null,
     assignedAgentId: null, dependencyTaskIds: [], idempotencyKey: `provider-task-${randomUUID()}`,
     attemptCount: 0, maxAttempts: 3, nextAttemptAt: null, startedAt: null, completedAt: null,
     checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
-    authorizationId: randomUUID() as UUID, verificationId: null,
+    authorizationId: null, verificationId: null,
     resourceBudget: { maxUsdMinor: null, maxDurationSeconds: 60, maxAttempts: 3, allowedScopes: [] },
     failure: null,
   };
@@ -66,14 +66,15 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     const scope = buildTaskExecutionApprovalScope({
       task, ownerUid, action: 'high_impact_change', payload,
     });
-    const pending = await createSharedApproval({
+    await new PostgresTaskRepository(pool).create(task);
+    const pending = await createTaskExecutionApproval({
       action: 'high_impact_change',
       summary: `Fake-provider integration scenario: ${label}`,
       ownerUid,
+      tenantId,
+      taskId: task.id,
       scope,
     });
-    task.authorizationId = pending.id as UUID;
-    await new PostgresTaskRepository(pool).create(task);
     const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
     assert.ok(approved);
     const reservationId = randomUUID();
@@ -118,14 +119,15 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     const scope = buildTaskExecutionApprovalScope({
       task, ownerUid, action: 'high_impact_change', payload,
     });
-    const pending = await createSharedApproval({
+    await new PostgresTaskRepository(pool).create(task);
+    const pending = await createTaskExecutionApproval({
       action: 'high_impact_change',
       summary: `Fake-provider integration scenario: ${label}`,
       ownerUid,
+      tenantId,
+      taskId: task.id,
       scope,
     });
-    task.authorizationId = pending.id as UUID;
-    await new PostgresTaskRepository(pool).create(task);
     const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
     assert.ok(approved);
     const reservationId = randomUUID();
@@ -442,14 +444,24 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
         },
       },
     });
-    assert.deepEqual(successOutcome,{
-      status:'succeeded',externalReference:`fake-receipt-${success.executionId}`,
-    });
-    assert.equal(successCalls,1,'The adapter must be invoked exactly once.');
     const successRow=await pool.query(
-      'SELECT status,external_reference,result_json FROM jerry_task_executions WHERE execution_id=$1',
+      'SELECT status,external_reference,result_json,failure_code,stop_epoch,fencing_token,lease_expires_at,lease_token_sha256,updated_at FROM jerry_task_executions WHERE execution_id=$1',
       [success.executionId],
     );
+    const successFenceCheck=await pool.query(
+      `SELECT execution_id=$1 AS execution_matches,tenant_id=$2 AS tenant_matches,
+              status='executing' AS status_matches,fencing_token=$3::bigint AS fence_matches,
+              stop_epoch=$4::bigint AS epoch_matches,
+              lease_token_sha256=$5 AS lease_token_matches,
+              lease_expires_at>clock_timestamp() AS lease_live
+       FROM jerry_task_executions WHERE execution_id=$1`,
+      [success.claim.executionId,success.claim.tenantId,success.claim.fencingToken,
+       success.claim.stopEpoch,createHash('sha256').update(success.claim.leaseToken).digest('hex')],
+    );
+    assert.deepEqual(successOutcome,{
+      status:'succeeded',externalReference:`fake-receipt-${success.executionId}`,
+    }, `Provider success was not durably committed. Ledger row: ${JSON.stringify(successRow.rows[0])}; fence check: ${JSON.stringify(successFenceCheck.rows[0])}`);
+    assert.equal(successCalls,1,'The adapter must be invoked exactly once.');
     assert.equal(successRow.rows[0].status,'succeeded');
     assert.equal(successRow.rows[0].external_reference,`fake-receipt-${success.executionId}`);
     assert.equal(successRow.rows[0].result_json.accepted,true);
