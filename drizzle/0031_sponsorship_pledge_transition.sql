@@ -87,6 +87,8 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.jerry_guard_sponsorship_pledge_update() FROM PUBLIC;
+
 DROP TRIGGER IF EXISTS jerry_sponsorship_pledge_transition_guard
   ON public.jerry_sponsorship_submissions;
 CREATE TRIGGER jerry_sponsorship_pledge_transition_guard
@@ -203,13 +205,8 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  IF submission.currency_code <> 'USD'
-     AND (
-       length(btrim(COALESCE(approval.scope_json->>'fxQuoteSource', ''))) = 0
-       OR length(btrim(COALESCE(approval.scope_json->>'fxObservedAt', ''))) = 0
-       OR length(btrim(COALESCE(approval.scope_json->>'fxRate', ''))) = 0
-     ) THEN
-    RAISE EXCEPTION 'Foreign-currency pledge requires a verified FX quote source, observation time and rate.'
+  IF submission.currency_code <> 'USD' THEN
+    RAISE EXCEPTION 'Foreign-currency pledge is not enabled until an independently verified FX quote path is implemented; keep this submission pending.'
       USING ERRCODE = '23514';
   END IF;
 
