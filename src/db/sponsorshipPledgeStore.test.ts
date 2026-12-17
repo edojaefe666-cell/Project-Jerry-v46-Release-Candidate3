@@ -28,7 +28,7 @@ function harness(options: { stop?: boolean; lockedDigest?: string } = {}) {
       if (normalized === 'SELECT * FROM public.jerry_acquire_execution_lease()' && options.stop) {
         throw new Error('Jerry shared emergency stop is engaged.');
       }
-      if (normalized.includes('FOR UPDATE OF s')) {
+      if (normalized.includes('FROM public.jerry_sponsorship_submissions s')) {
         return { rows: [{ ...row, content_sha256: options.lockedDigest ?? digest }] };
       }
       if (normalized.startsWith('SELECT * FROM public.jerry_pledge_sponsorship_submission')) {
@@ -74,7 +74,7 @@ test('pledge service consumes exact owner approval and audits in one STOP-fenced
   assert.equal(h.consumed(), 1);
   assert.deepEqual(h.auditEvents, ['sponsorship.submission.pledged']);
   assert.ok(h.calls.indexOf('BEGIN') < h.calls.findIndex(x => x.includes('jerry_acquire_execution_lease')));
-  assert.ok(h.calls.findIndex(x => x.includes('jerry_acquire_execution_lease')) < h.calls.findIndex(x => x.includes('FOR UPDATE OF s')));
+  assert.ok(h.calls.findIndex(x => x.includes('jerry_acquire_execution_lease')) < h.calls.findIndex(x => x.includes('FROM public.jerry_sponsorship_submissions s')));
   assert.ok(h.calls.some(x => x.includes('jerry_pledge_sponsorship_submission')));
   assert.equal(h.calls.at(-2), 'COMMIT');
 });
