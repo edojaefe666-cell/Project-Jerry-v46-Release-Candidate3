@@ -46,6 +46,26 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
       { accountCode: 'equity:btc:clearing', asset: 'BTC', debitUnits: '0', creditUnits: '250000' },
     ],
   };
+  // The public journal mutation must acquire the STOP lease inside the
+  // very same transaction that would insert the entry. A stopped latch must
+  // reject before any journal row is written.
+  await updateSharedExecutionControl({
+    stopped: true,
+    actorUid: uid,
+    reason: 'Disposable journal STOP-fence rejection test',
+  });
+  await assert.rejects(postJournalEntry(input), /emergency stop is engaged/);
+  const stoppedRows = await pool.query(
+    'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+    [uid, input.idempotencyKey],
+  );
+  assert.equal(stoppedRows.rowCount, 0, 'STOP must reject journal posting without leaving a partial entry.');
+  await updateSharedExecutionControl({
+    stopped: false,
+    actorUid: uid,
+    reason: 'Disposable journal STOP-fence test complete',
+  });
+
   const first = await postJournalEntry(input);
   const replay = await postJournalEntry(input);
   assert.equal(first.status, 'posted');
