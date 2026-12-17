@@ -18,7 +18,7 @@ export function validateApkSignerOutput({ output, expectedFingerprint, exitCode 
     errors.push('apksigner returned no certificate verification output.');
     return errors;
   }
-  const signerLines = [...output.matchAll(/Signer #(\\d+) certificate SHA-256 digest:\\s*([^\\r\\n]*)/gi)];
+  const signerLines = [...output.matchAll(/Signer #(\d+) certificate SHA-256 digest:\s*([^\r\n]*)/gi)];
   if (signerLines.length !== 1 || signerLines[0]?.[1] !== '1') {
     errors.push('The APK must contain exactly one signer with a readable SHA-256 certificate digest.');
     return errors;
