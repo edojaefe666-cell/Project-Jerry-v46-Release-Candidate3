@@ -96,6 +96,18 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
       /fresh approved contact-reactivation authorization is required/,
       'Reactivation without a fresh owner approval must fail closed.',
     );
+    const wrongContactApproval=await createSharedApproval({
+      action:'high_impact_change',summary:'Approval for a different contact',ownerUid,
+      scope:{operation:'approved_contact_reactivation',contactId:randomUUID()},
+    });
+    assert.equal((await decideSharedApproval(wrongContactApproval.id,'approved',ownerUid))?.status,'approved');
+    await assert.rejects(
+      setSharedContactStatus(ids[2],'active',ownerUid,wrongContactApproval.id),
+      /fresh approved contact-reactivation authorization is required/,
+      'An approval scoped to another contact must not authorize this contact.',
+    );
+    const wrongScopeState=await getSharedApproval(wrongContactApproval.id,ownerUid);
+    assert.equal(wrongScopeState?.consumedAt,undefined,'A mismatched approval must remain unconsumed.');
     const contactApproval=await createSharedApproval({
       action:'high_impact_change',summary:'Reauthorize restored external-share contact',ownerUid,
       scope:{operation:'approved_contact_reactivation',contactId:ids[2]},
