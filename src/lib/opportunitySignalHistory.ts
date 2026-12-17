@@ -45,7 +45,7 @@ function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): v
         typeof signal.observedAt !== 'string' || parseStrictPublicationDate(signal.observedAt) === null ||
         !['low', 'moderate', 'high'].includes(signal.confidence) ||
         !Array.isArray(signal.sourceUrls) || signal.sourceUrls.length < 1 || signal.sourceUrls.length > 10 ||
-        signal.sourceUrls.some(url => {
+        signal.sourceUrls.some((url: string) => {
           if (typeof url !== 'string' || url.length > 2048) return true;
           try {
             const parsed = new URL(url);
@@ -53,7 +53,7 @@ function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): v
           } catch { return true; }
         }) || new Set(signal.sourceUrls).size !== signal.sourceUrls.length ||
         !Array.isArray(signal.limitingFactors) || signal.limitingFactors.length > 20 ||
-        signal.limitingFactors.some(reason => typeof reason !== 'string' || reason.length > 500)) {
+        signal.limitingFactors.some((reason: string) => typeof reason !== 'string' || reason.length > 500)) {
       throw new Error(`${label} opportunity signal ${index + 1} is malformed.`);
     }
     const canonicalUrls = signal.sourceUrls.map(value => { const url = new URL(value); url.hash = ''; return url.toString(); });
