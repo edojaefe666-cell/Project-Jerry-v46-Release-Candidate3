@@ -31,6 +31,8 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
   const original = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
   assert.equal(typeof original.rows[0]?.stopped, 'boolean', 'Shared STOP control row must exist.');
   const originalStopped = original.rows[0].stopped as boolean;
+  let releaseAudit: () => void = () => {};
+  let inFlightSubmission: Promise<{ submission: unknown; replayed: boolean }> | undefined;
 
   try {
     const owner = await pool.query(
@@ -112,11 +114,10 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
       'A failed audit append must roll back the pending submission too.');
 
     let enteredAudit!: () => void;
-    let releaseAudit!: () => void;
     const auditEntered = new Promise<void>((resolve) => { enteredAudit = resolve; });
     const auditGate = new Promise<void>((resolve) => { releaseAudit = resolve; });
     const concurrentInput = { ...input, idempotencyKey: `concurrent-stop-${suffix}` };
-    const inFlightSubmission = createPendingSponsorshipSubmission(concurrentInput, {
+    inFlightSubmission = createPendingSponsorshipSubmission(concurrentInput, {
       pool,
       appendAudit: async (client, auditOwnerUid, actorUid, event, details) => {
         await appendSharedSecurityAuditInTransaction(
@@ -166,6 +167,11 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
       'Only the original and pre-STOP in-flight submission may exist after STOP commits.');
     assert.notEqual(ownerId, otherId);
   } finally {
+    // Always unblock the injected audit gate before cleanup. Otherwise an earlier
+    // assertion failure could leave the submission holding the shared STOP lease,
+    // causing the cleanup UPDATE to hang behind its own abandoned test transaction.
+    releaseAudit();
+    if (inFlightSubmission) await inFlightSubmission.catch(() => undefined);
     await pool.query(
       "UPDATE jerry_execution_control SET stopped=$1,epoch=epoch+1,reason='sponsorship service integration cleanup',updated_by='test-fixture',updated_at=now() WHERE id=1",
       [originalStopped],
