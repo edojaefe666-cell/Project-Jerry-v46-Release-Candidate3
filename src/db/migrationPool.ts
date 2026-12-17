@@ -74,7 +74,7 @@ export const createMigrationPool = () => {
   if (databaseUrl) {
     return new Pool({
       connectionString: databaseUrl,
-      ssl: { rejectUnauthorized: true },
+      ssl: isolatedTestDatabase ? false : { rejectUnauthorized: true },
       max: 3,
       connectionTimeoutMillis: 15000,
     });
