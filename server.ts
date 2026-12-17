@@ -983,12 +983,13 @@ async function startServer() {
 
   app.post('/api/security/contacts/:id/status', requireAuth, async (req: AuthRequest, res) => {
     const body = req.body as { status?: string; approvalId?: string };
-    if (body.status !== 'active' && body.status !== 'revoked') {
+    const status = body.status;
+    if (status !== 'active' && status !== 'revoked') {
       res.status(400).json({ error: 'Contact status must be active or revoked.' }); return;
     }
     try {
-      const updateContact = () => setSharedContactStatus(req.params.id, body.status!, req.user!.uid, body.approvalId);
-      const contact = body.status === 'active'
+      const updateContact = () => setSharedContactStatus(req.params.id, status, req.user!.uid, body.approvalId);
+      const contact = status === 'active'
         ? await withSharedExecutionLease(updateContact)
         : await updateContact();
       if (!contact) { res.status(404).json({ error: 'Approved contact not found.' }); return; }
