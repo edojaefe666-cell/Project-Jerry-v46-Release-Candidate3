@@ -106,6 +106,11 @@ export function SecurityApprovals() {
         setContactMessage('Reactivation approval requested for ' + contact.name + '. Open Approvals, approve that exact request, return here, then press Reactivate.');
         return;
       }
+      const approvedRequests = await apiJson<{ approvals: ApprovalRequest[] }>('/api/security/approvals?status=approved');
+      if (!approvedRequests.approvals.some(item => item.id === approvalId)) {
+        setContactMessage('The reactivation request is not approved yet. Open Approvals, approve that exact request, then return here.');
+        return;
+      }
       await apiJson('/api/security/contacts/' + contact.id + '/status', {
         method: 'POST',
         body: JSON.stringify({ status: 'active', approvalId }),
