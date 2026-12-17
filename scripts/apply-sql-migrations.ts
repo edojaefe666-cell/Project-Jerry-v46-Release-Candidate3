@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export async function applySqlMigrations(options: {
   rootDir?: string;
   createPool?: typeof createMigrationPool;
+  readMigrationFile?: (filePath: string) => Promise<Buffer>;
 } = {}) {
   const rootDir = path.resolve(options.rootDir ?? path.resolve(here, '..'));
   const migrationDirectory = path.join(rootDir, 'drizzle');
@@ -20,17 +22,27 @@ export async function applySqlMigrations(options: {
   }
   if (manifestReport.status === 'WARN') console.warn(formatReport(manifestReport));
 
+  // Read and hash the exact SQL bytes that will be executed. Do not re-scan the
+  // directory or re-read migration files after opening the database connection.
+  const readMigrationFile = options.readMigrationFile ?? ((filePath: string) => fs.readFile(filePath));
+  const verifiedFiles: Array<{ name: string; sql: string }> = [];
+  for (const entry of manifestReport.checked) {
+    const bytes = await readMigrationFile(path.join(migrationDirectory, entry.filename));
+    const actualSha256 = createHash('sha256').update(bytes).digest('hex');
+    if (actualSha256 !== entry.sha256) {
+      throw new Error(`Refusing to execute SQL migrations because ${entry.filename} changed after manifest verification.`);
+    }
+    verifiedFiles.push({ name: entry.filename, sql: bytes.toString('utf8') });
+  }
+
   const pool = (options.createPool ?? createMigrationPool)();
   try {
     await pool.query(`CREATE TABLE IF NOT EXISTS app_sql_migrations (
       migration_name text PRIMARY KEY,
       applied_at timestamptz NOT NULL DEFAULT now()
     )`);
-    const files = (await fs.readdir(migrationDirectory))
-      .filter((name) => /^\d{4}_.+\.sql$/.test(name))
-      .sort();
 
-    for (const name of files) {
+    for (const { name, sql } of verifiedFiles) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -42,7 +54,6 @@ export async function applySqlMigrations(options: {
           await client.query('COMMIT');
           continue;
         }
-        const sql = await fs.readFile(path.join(migrationDirectory, name), 'utf8');
         await client.query(sql);
         await client.query('INSERT INTO app_sql_migrations (migration_name) VALUES ($1)', [name]);
         await client.query('COMMIT');
