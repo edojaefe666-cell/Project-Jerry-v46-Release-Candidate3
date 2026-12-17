@@ -58,6 +58,16 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: node --import tsx --test src/db/sqlManagedOwnerIsolation.integration.test.ts
+      - name: Drizzle PoolClient same-connection and rollback proof
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
+        env:
+          NODE_ENV: test
+          JERRY_DRIZZLE_POOLCLIENT_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/drizzlePoolClient.integration.test.ts
       - name: TypeScript lint verification
         run: bun run lint
       - name: SQL migration runner and target guard tests
