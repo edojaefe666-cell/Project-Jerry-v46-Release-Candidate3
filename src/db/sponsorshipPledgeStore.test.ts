@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import type { SharedHighImpactAction } from './approvalStore.ts';
 import {
   getSponsorshipPledgeApprovalScope,
   pledgeSponsorshipSubmission,
@@ -13,7 +14,7 @@ const submissionId = '11111111-1111-4111-8111-111111111111';
 const evidenceId = '22222222-2222-4222-8222-222222222222';
 const approvalId = 'approval-owner-pledge-001';
 const terms = { obligations: ['Deliver research report'], deliveryDate: '2027-02-01' };
-const termsHash = createHash('sha256').update(JSON.stringify(terms)).digest('hex');
+const termsHash = createHash('sha256').update(JSON.stringify(canonicalize(terms))).digest('hex');
 const evidence = {
   id: evidenceId,
   object_key: 'owners/owner-hash/uploads/22222222-2222-4222-8222-222222222222',
@@ -143,13 +144,13 @@ function dependencies(fake: ReturnType<typeof fakePool>, options: {
       if (options.verifyError) throw options.verifyError;
       return verified;
     },
-    consumeApproval: async (_client: PoolClient, id: string, action: string, uid: string, scope: Record<string, unknown>) => {
+    consumeApproval: async (_client: PoolClient, id: string, action: SharedHighImpactAction, uid: string, scope: Record<string, unknown>) => {
       calls.push('CONSUME');
       assert.equal(id, approvalId);
       assert.equal(action, 'financial_commitment');
       assert.equal(uid, ownerUid);
       assert.deepEqual(scope, expectedScope());
-      return options.consumeNull ? null : { id, action, ownerUid };
+      return options.consumeNull ? null : { id, action, ownerUid, summary: 'approved sponsorship pledge', amountUsd: 2500, scope, status: 'approved' as const, createdAt: new Date().toISOString() };
     },
     appendAudit: async () => {
       calls.push('AUDIT');
