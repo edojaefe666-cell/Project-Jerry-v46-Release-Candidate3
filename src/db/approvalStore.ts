@@ -210,6 +210,37 @@ export async function releaseSharedApprovalReservation(id: string, ownerUid: str
   });
 }
 
+/**
+ * Consume an exact approved authorization inside a caller-owned transaction.
+ *
+ * The caller MUST acquire the canonical shared Emergency STOP lease on this
+ * same PoolClient before calling this helper, and MUST commit/rollback the
+ * enclosing transaction. This function deliberately does not BEGIN/COMMIT.
+ * Approval state and its existing approval-audit event therefore participate
+ * in the caller's atomic domain mutation.
+ */
+export async function consumeSharedApprovalInTransaction(
+  client: PoolClient,
+  id: string,
+  action: SharedHighImpactAction,
+  ownerUid: string,
+  expectedScope?: Record<string, unknown>,
+): Promise<SharedApproval | null> {
+  await lockSharedSecurityState(client, ownerUid);
+  const cutoff = new Date(Date.now() - TTL_MS);
+  const result = await client.query(
+    `UPDATE jerry_security_approvals SET consumed_at=now()
+     WHERE id=$1 AND owner_uid=$2 AND action=$3 AND status='approved' AND consumed_at IS NULL
+     AND reservation_id IS NULL AND created_at >= $4 AND ($5::text IS NULL OR scope_hash=$5)
+     RETURNING *`,
+    [id, ownerUid, action, cutoff, scopeHash(expectedScope) ?? null]);
+  if (!result.rows[0]) return null;
+  await audit(client, ownerUid, ownerUid, 'approval.consumed', {
+    id, action, consumedAt: result.rows[0].consumed_at,
+  });
+  return mapRow(result.rows[0]);
+}
+
 export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
