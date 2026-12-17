@@ -227,7 +227,7 @@ try {
        FROM pg_catalog.pg_auth_members m
        JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
        JOIN pg_catalog.pg_roles member ON member.oid = m.member
-      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner')`,
+      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner')`,
   );
   assert.equal(preexistingMembers.rowCount, 0,
     'Dedicated CI PostgreSQL must start without pre-existing members of Jerry protected roles');
@@ -303,7 +303,7 @@ try {
   const missingAuditOwner = runMigrations();
   assert.notEqual(missingAuditOwner.status, 0, 'Migration 0027 must reject a principal without audit-owner membership');
   assert.match(`${missingAuditOwner.stdout}\\n${missingAuditOwner.stderr}`,
-    /Migration principal must be a member of jerry_execution_control_audit_owner/i);
+    /Migration principal must be able to SET ROLE jerry_execution_control_audit_owner/i);
 
   const partialInspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
   try {
