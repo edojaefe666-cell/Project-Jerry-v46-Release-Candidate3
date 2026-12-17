@@ -38,8 +38,9 @@ BEGIN
     RAISE EXCEPTION 'Migration principal must be able to SET ROLE jerry_execution_control_audit_owner before applying migration 0027.';
   END IF;
 
-  IF current_user = 'jerry_runtime'
-     OR pg_catalog.pg_has_role(current_user, 'jerry_runtime', 'MEMBER') THEN
+  IF NOT migration_is_superuser
+     AND (current_user = 'jerry_runtime'
+          OR pg_catalog.pg_has_role(current_user, 'jerry_runtime', 'MEMBER')) THEN
     RAISE EXCEPTION 'Migration 0027 must run as a separate migration principal, not a runtime role.';
   END IF;
 
