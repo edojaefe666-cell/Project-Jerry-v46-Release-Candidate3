@@ -79,3 +79,17 @@ test('does not impose test-target restrictions outside test mode', () => {
     MIGRATION_DATABASE_URL: 'postgresql://migration:secret@db.example.com/jerry_core',
   }));
 });
+
+test('accepts local DATABASE_URL when explicitly configured for test SSL mode', () => {
+  assert.doesNotThrow(() => validateTestMigrationTarget({
+    ...base,
+    DATABASE_URL: 'postgresql://user:secret@localhost/jerry_ci',
+  }));
+});
+
+test('accepts IPv6 loopback disposable database URLs', () => {
+  assert.doesNotThrow(() => validateTestMigrationTarget({
+    ...base,
+    MIGRATION_DATABASE_URL: 'postgresql://user:secret@[::1]/jerry_test',
+  }));
+});
