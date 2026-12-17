@@ -1352,3 +1352,17 @@ test('provider token and USD settlements only claim reservations after the daily
     assert.ok(sql.indexOf('UPDATE ' + ledgerTable + ' AS reservation') > sql.indexOf('), claimed AS ('));
   }
 });
+
+
+test('security audit UI consumes the canonical backend integrity response contract', () => {
+  const auditRoute = server.match(/app\\.get\\('\/api\/security\/audit\/integrity'[\\s\\S]*?\\n  \\}\\);/);
+  assert.ok(auditRoute, 'authenticated audit integrity endpoint must exist');
+  assert.match(auditRoute[0], /verifySharedSecurityAudit/);
+  assert.match(sharedApprovalStore, /Promise<\\{valid:boolean;count:number\\}>/);
+  assert.match(sharedApprovalStore, /return \\{valid:false,count:result\\.rows\\.length\\}/);
+  assert.match(sharedApprovalStore, /return \\{valid:true,count:result\\.rows\\.length\\}/);
+  assert.match(securityUi, /apiJson<\\{ valid: boolean; count: number \\}>\\('\/api\/security\/audit\/integrity'\\)/);
+  assert.match(securityUi, /status: integrityResponse\\.valid \\? 'verified' : 'failed'/);
+  assert.match(securityUi, /'Audit verification unavailable'/);
+  assert.doesNotMatch(securityUi, /apiJson<\\{ ok: boolean; entries: number/);
+});
