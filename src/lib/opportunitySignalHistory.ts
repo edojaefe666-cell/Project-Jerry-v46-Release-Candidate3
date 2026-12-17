@@ -56,7 +56,7 @@ function validateSnapshot(snapshot: OpportunitySignalSnapshot, label: string): v
         signal.limitingFactors.some((reason: string) => typeof reason !== 'string' || reason.length > 500)) {
       throw new Error(`${label} opportunity signal ${index + 1} is malformed.`);
     }
-    const canonicalUrls = signal.sourceUrls.map(value => { const url = new URL(value); url.hash = ''; return url.toString(); });
+    const canonicalUrls = signal.sourceUrls.map((value: string) => { const url = new URL(value); url.hash = ''; return url.toString(); });
     if (new Set(canonicalUrls).size !== canonicalUrls.length) throw new Error(`${label} opportunity signal ${index + 1} has duplicate canonical source URLs.`);
     ids.add(signal.signalId);
   }
