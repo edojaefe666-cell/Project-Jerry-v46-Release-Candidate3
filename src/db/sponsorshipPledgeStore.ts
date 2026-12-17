@@ -65,6 +65,8 @@ function buildApprovalScope(row: Record<string, any>, ownerUid: string, evidence
     purpose: String(row.purpose),
     termsHash: digest,
     evidenceObjectId: String(row.evidence_object_id),
+    evidenceObjectKey: String(row.object_key),
+    evidenceByteSize: Number(row.byte_size),
     evidenceSha256,
   };
   return { scope, scopeHash: hash(JSON.stringify(canonicalize(scope))), termsHash: digest, amountUsd };
