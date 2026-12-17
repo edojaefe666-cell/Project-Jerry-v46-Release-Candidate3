@@ -14,7 +14,7 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   const { createPool } = await import('./index.ts');
   const { getOrCreateUser } = await import('./users.ts');
   const { updateSharedExecutionControl, transitionSharedExecutionControl, acquireSharedExecutionLeaseInTransaction } = await import('./executionControl.ts');
-  const { postJournalEntry, reversePostedJournalEntry, getJournalAccountBalances } = await import('./journal.ts');
+  const { postJournalEntry, postJournalEntryInTransaction, reversePostedJournalEntry, getJournalAccountBalances } = await import('./journal.ts');
   const pool = createPool(); // Immutable journal fixtures intentionally remain in this disposable test database.
   const suffix = randomUUID();
   const uid = `journal-test-${suffix}`;
@@ -119,6 +119,32 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
     actorUid: uid,
     reason: 'Disposable concurrent STOP lease test complete',
   });
+
+  // The caller-owned journal primitive must leave transaction lifecycle to
+  // its caller. A caller rollback must remove the journal entry completely.
+  const callerClient = await pool.connect();
+  try {
+    await callerClient.query('BEGIN');
+    const provisional = await postJournalEntryInTransaction(callerClient, input);
+    assert.equal(provisional.status, 'posted');
+    const visibleInsideTransaction = await callerClient.query(
+      'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+      [uid, input.idempotencyKey],
+    );
+    assert.equal(visibleInsideTransaction.rowCount, 1);
+    await callerClient.query('ROLLBACK');
+  } catch (error) {
+    try { await callerClient.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    callerClient.release();
+  }
+  const rolledBackRows = await pool.query(
+    'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+    [uid, input.idempotencyKey],
+  );
+  assert.equal(rolledBackRows.rowCount, 0,
+    'Caller-owned journal posting must roll back with the surrounding transaction.');
 
   const first = await postJournalEntry(input);
   const replay = await postJournalEntry(input);
