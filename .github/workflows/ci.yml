@@ -48,6 +48,16 @@ jobs:
           SQL_ADMIN_USER: jerry_test
           SQL_ADMIN_PASSWORD: jerry_test
         run: bun run db:test:push
+      - name: SQL-managed owner UID isolation integration
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
+        env:
+          NODE_ENV: test
+          JERRY_OWNER_ISOLATION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/sqlManagedOwnerIsolation.integration.test.ts
       - name: TypeScript lint verification
         run: bun run lint
       - name: WP-01 approval decision verification
