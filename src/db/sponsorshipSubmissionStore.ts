@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { appendSharedSecurityAuditInTransaction } from './approvalStore.ts';
 import { createPool } from './index.ts';
 
@@ -34,7 +34,6 @@ export class SponsorshipSubmissionError extends Error {
   }
 }
 
-type Queryable = Pick<PoolClient, 'query'>;
 type Dependencies = {
   pool?: Pool;
   appendAudit?: typeof appendSharedSecurityAuditInTransaction;
