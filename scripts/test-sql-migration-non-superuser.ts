@@ -122,8 +122,13 @@ async function verify(): Promise<void> {
       has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'SELECT') AS can_read_audit_sequence,
       has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'UPDATE') AS can_update_audit_sequence,
       has_function_privilege('jerry_runtime', 'public.audit_jerry_execution_control_transition()', 'EXECUTE') AS runtime_can_call_audit_trigger,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'INSERT') AS audit_owner_can_insert_control,
       has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'SELECT') AS audit_owner_can_read_control,
       has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'UPDATE') AS audit_owner_can_update_control,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'DELETE') AS audit_owner_can_delete_control,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'TRUNCATE') AS audit_owner_can_truncate_control,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'REFERENCES') AS audit_owner_can_reference_control,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'TRIGGER') AS audit_owner_can_trigger_control,
       has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'INSERT') AS execution_owner_can_insert_audit
   `);
   assert.deepEqual(auditOwnerPrivileges.rows[0], {
@@ -138,8 +143,13 @@ async function verify(): Promise<void> {
     can_read_audit_sequence: false,
     can_update_audit_sequence: false,
     runtime_can_call_audit_trigger: false,
+    audit_owner_can_insert_control: false,
     audit_owner_can_read_control: false,
     audit_owner_can_update_control: false,
+    audit_owner_can_delete_control: false,
+    audit_owner_can_truncate_control: false,
+    audit_owner_can_reference_control: false,
+    audit_owner_can_trigger_control: false,
     execution_owner_can_insert_audit: false,
   }, 'Audit trigger owner must have append-only privileges, and runtime must not execute it directly');
 
