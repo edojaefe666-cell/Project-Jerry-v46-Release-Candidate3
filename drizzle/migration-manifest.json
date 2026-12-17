@@ -158,6 +158,11 @@
       "filename": "0026_execution_control_audit_function_owner.sql",
       "sha256": "ab06fb0604bf170cf85e7072183a7798ce784364a87e4155588135f314d58b39",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0027_execution_control_audit_owner_isolation.sql",
+      "sha256": "a555656b202e20c37cb19d7bb17dabe81e16f6187dd66015fc02113990b1f469",
+      "provenance": "manifest_managed"
     }
   ]
 }
