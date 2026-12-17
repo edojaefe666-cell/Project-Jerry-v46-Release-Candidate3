@@ -334,6 +334,35 @@ try {
 
   await admin.query(`GRANT ${quoteIdent(auditOwnerRole)} TO ${quoteIdent(migrationRole)}`);
   auditOwnerMembershipGranted = true;
+
+  // Adversarial test: PUBLIC INSERT is inherited by the audit-owner role.
+  // Migration 0027 must reject it before recording or changing ownership.
+  await admin.query('GRANT INSERT ON TABLE public.jerry_execution_control_audit TO PUBLIC');
+  const inheritedPublicGrant = runMigrations();
+  assert.notEqual(inheritedPublicGrant.status, 0,
+    'Migration 0027 must reject an inherited PUBLIC INSERT grant on the audit table');
+  assert.match(`${inheritedPublicGrant.stdout}\\n${inheritedPublicGrant.stderr}`,
+    /Audit-owner role has unexpected effective privileges before migration 0027/i);
+
+  const inheritedGrantInspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
+  try {
+    const ledger = await inheritedGrantInspection.query(
+      'SELECT migration_name FROM public.app_sql_migrations WHERE migration_name = $1',
+      ['0027_execution_control_audit_owner_isolation.sql'],
+    );
+    assert.equal(ledger.rowCount, 0,
+      'Rejected inherited PUBLIC privilege must leave migration 0027 unrecorded');
+    const owner = await inheritedGrantInspection.query(
+      `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner
+         FROM pg_catalog.pg_proc p
+         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
+    );
+    assert.equal(owner.rows[0].owner, 'jerry_execution_control_owner',
+      'Rejected migration 0027 must preserve the pre-migration audit function owner');
+  } finally { await inheritedGrantInspection.end(); }
+
+  await admin.query('REVOKE INSERT ON TABLE public.jerry_execution_control_audit FROM PUBLIC');
   const migration = runMigrations();
   if (migration.status !== 0) {
     throw new Error(`Non-superuser migration retry failed.\\n${migration.stdout}\\n${migration.stderr}`);
