@@ -93,6 +93,8 @@ function validateInput(input: PendingSponsorshipInput) {
   }
   const terms = canonicalize(input.terms) as Record<string, unknown>;
   const amount = normalizeAmount(input.amount);
+  const termsJson = JSON.stringify(terms);
+  if (termsJson.length > 16_384) throw new SponsorshipSubmissionError('Terms must not exceed 16 KiB.', 400);
   const canonicalPayload = {
     sponsorName, amount, currencyCode, purpose, terms, evidenceObjectId,
   };
