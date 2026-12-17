@@ -1,6 +1,6 @@
 -- Stage 2AZ.3.8E: isolate the SECURITY DEFINER audit trigger from control-plane privileges.
 -- The audit trigger owner is a dedicated NOLOGIN role with append-only access.
-DO $
+DO $jerry$
 DECLARE
   audit_owner record;
   migration_is_superuser boolean;
@@ -85,7 +85,7 @@ BEGIN
     RAISE EXCEPTION 'Audit-owner role has unexpected schema or table privileges before migration 0027.';
   END IF;
 END;
-$$;
+$jerry$;
 
 REVOKE ALL ON TABLE public.jerry_execution_control_audit
   FROM jerry_execution_control_owner;
