@@ -201,6 +201,8 @@ BEGIN
      OR approval.amount_usd IS DISTINCT FROM submission.amount::double precision
      OR NULLIF(approval.scope_json->>'amountUsd', '')::double precision IS DISTINCT FROM approval.amount_usd
      OR approval.scope_json->>'evidenceObjectId' IS DISTINCT FROM submission.evidence_object_id
+     OR approval.scope_json->>'evidenceObjectKey' IS DISTINCT FROM (SELECT so.object_key FROM public.storage_objects so WHERE so.id = submission.evidence_object_id AND so.user_id = submission.owner_user_id)
+     OR NULLIF(approval.scope_json->>'evidenceByteSize', '')::bigint IS DISTINCT FROM (SELECT so.byte_size FROM public.storage_objects so WHERE so.id = submission.evidence_object_id AND so.user_id = submission.owner_user_id)
      OR approval.scope_json->>'evidenceSha256' IS DISTINCT FROM p_evidence_sha256
      OR approval.decided_by IS DISTINCT FROM p_owner_uid THEN
     RAISE EXCEPTION 'Approval scope does not exactly match the immutable sponsorship submission and evidence.'
