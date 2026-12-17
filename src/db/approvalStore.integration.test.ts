@@ -6,7 +6,7 @@ import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
   auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus, createSharedContact,
-  appendSharedSecurityAuditInTransaction, consumeSharedApprovalInTransaction,
+  appendSharedSecurityAuditInTransaction, consumeSharedApproval, consumeSharedApprovalInTransaction,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -356,4 +356,22 @@ test('transaction-scoped approval consumption commits and rolls back with caller
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
     await pool.end();
   }
+});
+
+
+test('standalone approval wrapper refuses financial actions without a caller-owned STOP-fenced transaction', async () => {
+  for (const action of ['outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription', 'contract', 'financial_commitment'] as const) {
+    await assert.rejects(
+      consumeSharedApproval('approval-id', action, 'owner-uid', {
+        recipient: 'counterparty@example.invalid',
+        counterparty: 'Sponsor Counterparty',
+        purpose: 'Exact approved purpose for regression coverage',
+        amount: '125.00',
+      }),
+      /STOP-fenced domain transaction.*consumeSharedApprovalInTransaction.*Emergency STOP lease/i,
+      `${action} must not be consumed through a transaction wrapper that does not acquire the shared STOP lease.`,
+    );
+  }
+  const nonFinancial = await consumeSharedApproval('approval-id', 'high_impact_change', 'owner-uid');
+  assert.equal(nonFinancial, null, 'Non-financial compatibility remains on the existing wrapper path.');
 });
