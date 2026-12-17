@@ -222,29 +222,76 @@ try {
   createdMigrationRole = true;
   await admin.query(`CREATE ROLE ${quoteIdent(runtimeRole)} LOGIN PASSWORD '${runtimePassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT`);
   createdApplicationRole = true;
-  await admin.query(`GRANT jerry_execution_control_owner TO ${quoteIdent(migrationRole)}`);
-  ownerMembershipGranted = true;
-  await admin.query(`GRANT jerry_runtime TO ${quoteIdent(runtimeRole)}`);
+    await admin.query(`GRANT jerry_runtime TO ${quoteIdent(runtimeRole)}`);
   runtimeMembershipGranted = true;
   await admin.query(`CREATE DATABASE ${quoteIdent(database)} OWNER ${quoteIdent(migrationRole)}`);
   createdDatabase = true;
 
-  const migration = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
-    cwd: process.cwd(),
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      JERRY_TEST_DATABASE_SSL: 'disable',
-      MIGRATION_DATABASE_URL: migrationUrl(),
+  const runMigrations = () => spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'],
+    {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'test',
+        JERRY_TEST_DATABASE_SSL: 'disable',
+        MIGRATION_DATABASE_URL: migrationUrl(),
+      },
     },
-  });
+  );
+
+  // Negative prerequisite test: the migration principal deliberately lacks
+  // membership in the protected function-owner role. Migration 0025 must
+  // fail atomically; earlier successful migrations remain recorded.
+  const rejected = runMigrations();
+  assert.notEqual(rejected.status, 0, 'Migration 0025 must reject a principal without owner-role membership');
+  assert.match(
+    `${rejected.stdout}\\n${rejected.stderr}`,
+    /Migration principal must be a member of jerry_execution_control_owner/i,
+    'Failure must identify the exact missing prerequisite',
+  );
+
+  const inspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
+  try {
+    const ledger = await inspection.query(
+      'SELECT migration_name FROM public.app_sql_migrations WHERE migration_name IN ($1, $2)',
+      ['0025_execution_control_runtime_privileges.sql', '0026_execution_control_audit_function_owner.sql'],
+    );
+    assert.equal(ledger.rowCount, 0, 'Rejected migration 0025 and dependent migration 0026 must not be recorded');
+
+    const auditFunction = await inspection.query(
+      `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner
+         FROM pg_catalog.pg_proc p
+         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
+    );
+    assert.equal(auditFunction.rowCount, 1);
+    assert.equal(auditFunction.rows[0].owner, migrationRole,
+      'Failed migration 0025 must not partially transfer the 0024 audit trigger function');
+
+    const controlTable = await inspection.query(
+      `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS owner
+         FROM pg_catalog.pg_class c
+        WHERE c.oid = 'public.jerry_execution_control'::regclass`,
+    );
+    assert.equal(controlTable.rows[0].owner, migrationRole,
+      'Failed migration 0025 must preserve the protected table owner');
+  } finally {
+    await inspection.end();
+  }
+
+  // Add only the missing prerequisite, then retry the same database.
+  await admin.query(`GRANT jerry_execution_control_owner TO ${quoteIdent(migrationRole)}`);
+  ownerMembershipGranted = true;
+  const migration = runMigrations();
   if (migration.status !== 0) {
-    throw new Error(`Non-superuser migration run failed.\n${migration.stdout}\n${migration.stderr}`);
+    throw new Error(`Non-superuser migration retry failed.\\n${migration.stdout}\\n${migration.stderr}`);
   }
 
   await verify();
-  process.stdout.write('PASS: full migration set applied by a non-superuser principal; runtime and restricted-owner roles remained separate. Audit trigger function ownership and append-only grants verified.\n');
+  process.stdout.write('PASS: missing owner-role membership was rejected atomically; after the prerequisite was granted, the full migration set applied under a non-superuser principal. Runtime and restricted-owner separation, audit trigger ownership, and append-only grants verified.\\n');
 } catch (error) {
   primaryError = error;
   throw error;
