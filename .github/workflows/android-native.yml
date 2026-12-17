@@ -169,8 +169,8 @@ jobs:
           apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -x "$apksigner"
           verification_output="$("$apksigner" verify --verbose --print-certs "$release_apk" 2>&1)"
-          printf '%s\\n' "$verification_output"
-          printf '%s\\n' "$verification_output" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' || {
+          printf '%s\n' "$verification_output"
+          printf '%s\n' "$verification_output" | grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' || {
             echo "Release APK did not pass APK Signature Scheme v2 verification."
             exit 1
           }
