@@ -166,6 +166,17 @@ async function reversePostedJournalEntryWithinLease(client: PoolClient, input: {
   return writePostedEntry(client, { userId, idempotencyKey, description, lines, requestHash, reversalOf: input.originalEntryId });
 }
 
+async function assertCallerTransactionOpen(client: PoolClient): Promise<void> {
+  // The STOP lease obtains a row lock and therefore assigns a transaction ID.
+  // In autocommit mode that transaction has ended before this next statement.
+  const result = await client.query(
+    'SELECT pg_current_xact_id_if_assigned()::text AS transaction_id',
+  );
+  if (!result.rows[0]?.transaction_id) {
+    throw new Error('Journal transaction primitive requires an explicit caller-owned BEGIN transaction.');
+  }
+}
+
 /**
  * Post a journal entry using a caller-owned PostgreSQL transaction.
  *
@@ -179,6 +190,7 @@ export async function postJournalEntryInTransaction(
   input: PostJournalInput,
 ): Promise<PostedJournalEntry> {
   await acquireSharedExecutionLeaseInTransaction(client);
+  await assertCallerTransactionOpen(client);
   return postJournalEntryWithinLease(client, input);
 }
 
@@ -197,6 +209,7 @@ export async function reversePostedJournalEntryInTransaction(
   },
 ): Promise<PostedJournalEntry> {
   await acquireSharedExecutionLeaseInTransaction(client);
+  await assertCallerTransactionOpen(client);
   return reversePostedJournalEntryWithinLease(client, input);
 }
 
