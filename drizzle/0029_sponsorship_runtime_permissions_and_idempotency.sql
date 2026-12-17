@@ -60,10 +60,18 @@ BEGIN
   END IF;
 
   FOR runtime_login IN
-    SELECT member_role.rolname
-      FROM pg_catalog.pg_auth_members membership
-      JOIN pg_catalog.pg_roles member_role ON member_role.oid = membership.member
-     WHERE membership.roleid = runtime_role
+    WITH RECURSIVE runtime_logins(role_oid) AS (
+      SELECT membership.member
+        FROM pg_catalog.pg_auth_members membership
+       WHERE membership.roleid = runtime_role
+      UNION
+      SELECT membership.member
+        FROM pg_catalog.pg_auth_members membership
+        JOIN runtime_logins parent_role ON membership.roleid = parent_role.role_oid
+    )
+    SELECT DISTINCT member_role.rolname
+      FROM pg_catalog.pg_roles member_role
+     WHERE member_role.oid IN (SELECT role_oid FROM runtime_logins)
   LOOP
     IF pg_catalog.has_table_privilege(runtime_login.rolname,
          'public.jerry_sponsorship_submissions', 'UPDATE')
