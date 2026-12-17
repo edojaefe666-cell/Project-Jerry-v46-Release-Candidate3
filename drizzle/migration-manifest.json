@@ -168,6 +168,11 @@
       "filename": "0028_pending_sponsorship_submissions.sql",
       "sha256": "2c71b5d5d52fad8b13386a42eddea1fef4bd5a96849a5c26e6a95dc7039d74b0",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0029_sponsorship_runtime_permissions_and_idempotency.sql",
+      "sha256": "83051c08cfa4281d1ad97022b4fc199a6a160857a25419bfd3068c6ae8689ca2",
+      "provenance": "manifest_managed"
     }
   ]
 }
