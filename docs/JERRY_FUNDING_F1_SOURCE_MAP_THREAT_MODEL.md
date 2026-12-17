@@ -1,0 +1,110 @@
+# Jerry Three-Channel Funding — F1 Source Map and Threat Model
+
+**Status:** F1 documentary inspection completed against the PR #79 base snapshot; implementation planning only. No runtime capability is asserted by this document.
+**Inspected base commit:** `596bff2c586f552fb0c5b9f978c4eb39d96d0f7a`
+**Roadmap PR:** #79, draft, open. This source map is committed to the same documentation branch as the roadmap.
+**Scope:** Sponsorships, Investments, Grants/business funding awards.
+
+## 1. Executive findings
+
+The inspected snapshot contains useful shared infrastructure: business/venture UI and workspace state, owner-scoped high-impact approvals, task execution records and task lifecycle code, a normalized wallet transaction table, double-entry journal posting/reversal, financial reconciliation, hash-linked security audit, and a durable shared Emergency STOP with database-backed execution leases.
+
+However, the inspected source does **not** establish a complete funding-management domain for any of the three channels. No dedicated sponsor, investor, grant, award, application, agreement, instrument, restricted-budget, cap-table, or funding-deliverable model/API was found in the inspected source paths. Existing `BusinessLab` is primarily venture/opportunity UI; generic business state and approval scopes are not a substitute for validated channel-specific records.
+
+**F1 result:** source mapping is sufficient to design a reuse-first implementation, but F1 is not an implementation authorization and does not prove production runtime readiness. F2 should remain read-only and should not start until the exact server-side ownership, evidence, and data-source contracts are agreed and tested.
+
+## 2. Inspected source paths and current responsibilities
+
+| Capability | Inspected source | Observed responsibility | Funding implication |
+|---|---|---|---|
+| Business/venture UI | `src/components/BusinessLab.tsx` | Venture and opportunity UI; creates venture-shaped client objects; opportunity scan/assessment calls | Extend this surface or its parent with funding views only after a persisted server-owned funding domain is defined. Current venture fields do not model sponsorship, investor instruments, or grants. |
+| Business state | `src/lib/types.ts` (`BusinessVenture`, `JerryState`) and `src/db/schema.ts` (`workspaces.state_json`) | Venture data is represented in application state; workspace state is JSONB per user | Do not treat client/workspace JSON as authoritative proof of offers, signed instruments, awards, receipts, or restricted balances. |
+| Normalized transaction intake | `src/db/schema.ts` (`ledger_transactions`) | Owner-linked transaction records with type, asset/network, amount, status, counterparty, valuation provenance fields | Existing schema is wallet/asset oriented; it is not a funding agreement or grant-award register. Extend only with an explicit reviewed domain design. |
+| Double-entry accounting | `src/db/walletJournal.ts`, `src/db/financialReconciliation.ts`, `src/db/schema.ts` journal relations | Wallet transaction journal eligibility, idempotent posting/reversal, reconciliation and realized-revenue evidence | Reuse journal and reconciliation primitives; do not post a pledge, term sheet, grant award, or unreceived amount as cash. Funding receipts require appropriate account/classification design first. |
+| Shared high-impact approvals | `src/db/approvalStore.ts`, `drizzle/0012_shared_security_approvals.sql` | Owner-scoped approval records, immutable canonicalized scope hash, approval lifecycle, reservation/consumption, hash-linked audit | Supports generic `financial_commitment` and `contract` actions with a scope object. It does not itself define funding-specific mandatory fields, legal classification, agreement-version binding semantics for all channels, or spend allocation rules. |
+| Approval API/UI | `server.ts` (`/api/security/approvals`, decision route), `src/components/SecurityApprovals.tsx` | Authenticated approval create/list/decision; owner reauthentication/device proof path; approval center UI | Extend shared approval types/validators and UI; do not create a funding-specific approval engine. Separately inspect every consuming execution path before relying on the generic approval record. |
+| Legacy approval surface | `server.ts` (`/api/approvals`) and `src/lib/types.ts` (`ApprovalRequest`) | Older workspace-backed approval kinds: wallet transfer, settlement, autonomous task, self-upgrade | There are two approval representations. New funding work should use the shared security approval authority and must not silently duplicate or route around it. Reconcile legacy consumers before adding actions. |
+| Task execution | `src/db/schema.ts` (`task_executions`), `server.ts` task recovery imports/routes, `src/lib/task*` | Owner-linked execution rows, idempotency key and recovery lifecycle | Use existing task IDs for evidence collection, reminders, milestones and reporting. Tasks are not a source of financial truth or proof of completed funding actions. |
+| Security/financial audit | `src/db/approvalStore.ts`, `server.ts` (`/api/security/audit`, integrity route), `src/components/SecurityApprovals.tsx` | Owner-scoped append-only hash-linked security audit and integrity verification | Add correlated channel lifecycle and financial events to this shared audit architecture; do not create separate sponsor/investor/grant audit tables or logs without a proven gap. |
+| Emergency STOP | `src/db/executionControl.ts`, `drizzle/0010_shared_execution_control.sql`, `server.ts` guarded routes | Shared stopped state, epoch, database-backed execution lease; missing/unavailable control fails closed | Existing approval reservation and guarded execution paths check STOP. Each new funding execution boundary, queue, retry and provider callback must be individually proven to acquire/enforce the shared guard. |
+| Wallet reporting UI | `src/components/WalletDashboard.tsx` | Reads financial truth, journal health/review endpoints and wallet transaction workflows | Do not add UI-maintained funding balances. Funding views must reconcile to authoritative ledger records and display non-cash lifecycle amounts separately. |
+
+## 3. Important observed contracts
+
+### 3.1 Shared approvals
+
+- `SharedHighImpactAction` includes `contract` and `financial_commitment`.
+- Financial approval validation requires a non-empty object scope. Bitcoin transfers have specialized exact-amount/network/destination validation; generic financial commitments do not yet have channel-specific typed validators in the inspected file.
+- Approval creation stores a canonicalized scope and scope hash. Reservation matches owner, action, approved status, unconsumed state, TTL and optional expected scope hash.
+- Reservation checks that the shared execution-control row is not stopped.
+- Security approval events are written to the shared hash-linked audit architecture.
+
+**Gap to close before funding acceptance:** define typed, versioned scope schemas for sponsorship agreements, investment instruments and grant awards/applications. Require exact counterparty, venture, channel, agreement/instrument/application version, amount/currency, restrictions, obligations and expiry. For investments, include instrument classification and reviewed ownership/debt/conversion terms. For grants, include purpose, eligible budget, matching funds, milestones and clawback/reporting obligations. Validate and consume approvals atomically at the actual server-side commitment boundary.
+
+### 3.2 Financial truth
+
+- `ledger_transactions` is owner-linked and includes transaction type, asset/network, amount, fee, status, counterparty and valuation provenance.
+- `walletJournal.ts` posts only eligible wallet events into the existing journal and uses stable idempotency identities; it also handles reversal paths.
+- `financialReconciliation.ts` checks wallet/journal consistency and derives verified realized business revenue using transaction, approval and journal evidence.
+- The inspected settlement approval policy explicitly prevents owner approval alone from creating wallet credit; immutable finality evidence is required for the supported Bitcoin settlement path.
+
+**Gap to close before posting funding receipts:** define accounting treatment and journal account mapping for sponsorship consideration, equity proceeds, debt proceeds/liabilities, convertible instruments, restricted grants, repayments, refunds, clawbacks and matching funds. Do not assume the existing BTC-specific wallet settlement flow is a generic bank-transfer or fiat funding verifier. Confirm supported payment rails and independent receipt evidence first.
+
+### 3.3 Emergency STOP and audit
+
+- The shared execution-control row is initialized stopped and contains an epoch and reason.
+- The execution-control module reads the singleton row and acquires database-backed leases; unavailable/invalid control data fails closed.
+- Shared approval reservation checks STOP and the audit store records approval lifecycle events.
+- Server routes include explicit execution guards and the financial truth backfill uses the shared execution lease.
+
+**Gap to close before enabling any funding action:** trace every proposed route and asynchronous worker through STOP and lease enforcement, including queue admission, retries, webhook/provider callbacks, settlement, journal posting, spend, transfer, refund, repayment and clawback. Prove that releasing STOP never automatically replays blocked work.
+
+## 4. Channel-specific domain gaps
+
+### Sponsorships
+Missing from inspected funding-specific source: durable sponsor/counterparty profile and provenance, offer and agreement version, deliverable/benefit schedule, acceptance evidence, pending/pledged/settled lifecycle, sponsor-specific reporting and dispute/withdrawal state. Reuse business/venture linkage, tasks, shared approvals, existing wallet/ledger and shared audit.
+
+### Investments
+Missing from inspected funding-specific source: investor/counterparty diligence record, typed equity/debt/convertible instrument, term/version history, valuation and cap-table impact, ownership rights, repayment/maturity/conversion schedule, covenants, governance/information rights, and lifecycle from prospect through close/repayment/conversion/exit. Investment receipts must not automatically be treated as operating revenue.
+
+### Grants and awards
+Missing from inspected funding-specific source: funder/program, eligibility assessment, application versions/submission evidence, conditional/formal award, restrictions and eligible budget categories, milestones/disbursement schedule, matching funds, reporting obligations, audit rights, clawback/repayment and closeout. Awarded amounts must not be represented as cash; restrictions must survive into spending controls and reporting.
+
+## 5. Threat model and required mitigations
+
+| Threat | Required mitigation / test |
+|---|---|
+| Fake sponsor, investor, funder or impersonated contact | Provenance and counterparty verification states; no automatic trust from email, logo, domain or inbound claim; record diligence evidence and reviewer. |
+| Fake pledge, term sheet, award letter or payment screenshot | Evidence state taxonomy; distinguish asserted/submitted/independently verified/reconciled; never promote to settled without verified receipt and ledger reconciliation. |
+| Stale or broadened approval | Bind owner, counterparty, venture, channel, immutable version, exact terms, amount/currency, obligations and expiry into scope hash; material edits require fresh approval. |
+| Approval replay or concurrent acceptance | Atomic reservation/consumption, idempotency key, unique commitment identity and concurrency tests; no second commitment from retries. |
+| Cross-owner access or IDOR | Derive owner from authenticated identity on every read/write; scope all database operations by owner; adversarial cross-owner tests. |
+| Misclassification of equity/debt/grant as revenue or unrestricted cash | Explicit reviewed instrument/accounting classification; separate non-cash pipeline, liabilities, equity, restricted funds and settled cash; reconciliation assertions. |
+| Grant-restricted funds spent outside permitted purpose | Persist restriction/budget/milestone constraints and enforce them server-side at allocation and transaction execution; negative tests for ineligible categories and overspend. |
+| Investor rights or debt obligations silently accepted | Typed instrument fields, explicit legal/financial review state, exact owner approval and agreement version; no inferred valuation, ownership, return or repayment promise. |
+| Sponsor deliverables/exclusivity or grant matching obligation accepted inadvertently | Explicit obligation checklist and exact-scope approval; separate approval for material amendments and cost-bearing deliverables. |
+| Emergency STOP race, queue retry or webhook bypass | Shared STOP check and execution lease at every financial boundary; test STOP during in-flight operation, before queue claim, during retry and provider callback. |
+| Duplicate receipt, refund, repayment or clawback | Existing idempotency and double-entry reversal controls with source-reference uniqueness; concurrency and replay tests. |
+| Audit omission or tampering | Shared append-only hash-linked audit events in same transaction where possible; include blocked/failed attempts and verify chain integrity. |
+| Demo/seed funding presented as genuine | Explicit fixture provenance and exclusion from all live totals, forecasts and available balances; test seeded $600 sponsorship remains non-funding. |
+
+## 6. F1 decisions and implementation sequence
+
+1. **Keep three distinct domain aggregates** (sponsorship, investment, grant/award) with typed lifecycle and evidence. They may share a common counterparty and venture reference, but must not share ambiguous status fields or accounting semantics.
+2. **Use shared approval authority** with channel-specific action/scope validators. A sponsor becoming an investor is a new instrument and new approval, never an in-place conversion.
+3. **Use existing task and audit infrastructure** for follow-up, milestones, deliverables, reporting and traceability.
+4. **Use existing journal and wallet infrastructure only for actual, independently verified receipts and disbursements**, after payment-rail support and accounting treatment are confirmed.
+5. **Do not introduce a new wallet, financial ledger, approval engine, task runner or audit log.**
+6. **Do not implement production DB migrations, financial execution, external outreach, submissions, acceptance, signatures, deployment or paid services as part of F1.**
+
+## 7. F1 exit status
+
+- [x] Inspected repository base snapshot and identified relevant business, approval, task, wallet, journal, reconciliation, audit and STOP source paths.
+- [x] Identified two approval representations requiring careful compatibility handling.
+- [x] Identified funding-specific domain gaps for all three channels.
+- [x] Recorded security threats and required adversarial acceptance tests.
+- [ ] Independent review of this source map.
+- [ ] Runtime behavior and current production database schema independently verified.
+- [ ] Payment rails and fiat receipt evidence support confirmed.
+
+**Conclusion:** F1 source-map drafting is complete for the inspected commit. It is not independent review, production verification, or implementation completion. Proceed to detailed F2 read-only domain/API design only after the source map is reviewed and the outstanding evidence gaps are resolved.
