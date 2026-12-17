@@ -1,4 +1,8 @@
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
+import express from 'express';
+import dotenv from 'dotenv';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
