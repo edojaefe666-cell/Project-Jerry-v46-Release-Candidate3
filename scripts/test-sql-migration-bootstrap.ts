@@ -33,6 +33,19 @@ let createdRuntimeRole = false;
 let createdControlOwnerRole = false;
 let addedRuntimeMembership = false;
 let addedOwnerMembership = false;
+const databases = [
+  `jerry_bootstrap_empty_${suffix}`,
+  `jerry_bootstrap_existing_${suffix}`,
+  `jerry_bootstrap_partial_${suffix}`,
+];
+const migrationFiles = (await readdir('drizzle'))
+  .filter((name) => /^\d{4}_.+\.sql$/.test(name))
+  .sort();
+const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
+
+const createdDatabases: string[] = [];
+
+try {
 const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
 );
@@ -67,16 +80,6 @@ if (!ownerMembership.rowCount) {
   await admin.query(`GRANT jerry_execution_control_owner TO "${testRoleOwner}"`);
   addedOwnerMembership = true;
 }
-
-const databases = [
-  `jerry_bootstrap_empty_${suffix}`,
-  `jerry_bootstrap_existing_${suffix}`,
-  `jerry_bootstrap_partial_${suffix}`,
-];
-const migrationFiles = (await readdir('drizzle'))
-  .filter((name) => /^\d{4}_.+\.sql$/.test(name))
-  .sort();
-const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
 
 assert.ok(migrationFiles.includes('0000_foundational_schema.sql'),
   'The foundational migration must be present');
@@ -415,9 +418,9 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
   });
 }
 
-try {
   for (const database of databases) {
     await admin.query(`CREATE DATABASE "${database}"`);
+    createdDatabases.push(database);
   }
 
   // Fresh install: the runner must bootstrap the entire schema.
@@ -447,13 +450,35 @@ try {
     `PASS: fresh, existing-data, and partial-history databases; ${migrationFiles.length} migrations; repeat runs idempotent; ${duplicatePrefixGroups} duplicate-prefix groups audited.\n`,
   );
 } finally {
-  for (const database of databases) {
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+  const cleanupErrors: unknown[] = [];
+  for (const database of createdDatabases.reverse()) {
+    try {
+      await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
   }
 
-  if (addedRuntimeMembership) await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`).catch(() => undefined);
-  if (addedOwnerMembership) await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`).catch(() => undefined);
-  if (createdRuntimeRole) await admin.query('DROP ROLE IF EXISTS jerry_runtime');
-  if (createdControlOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner');
-  await admin.end();
+  if (addedRuntimeMembership) {
+    try { await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (addedOwnerMembership) {
+    try { await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdRuntimeRole) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_runtime'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdControlOwnerRole) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  try { await admin.end(); }
+  catch (error) { cleanupErrors.push(error); }
+
+  if (cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, 'One or more SQL migration bootstrap cleanup operations failed.');
+  }
 }
