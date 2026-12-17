@@ -37,7 +37,7 @@ export function SecurityApprovals() {
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [restoreConfirmed, setRestoreConfirmed] = useState(false);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
-  const [integrity, setIntegrity] = useState<{ ok: boolean; entries: number; error?: string } | null>(null);
+  const [integrity, setIntegrity] = useState<{ status: 'verified' | 'failed' | 'unavailable'; entries: number; error?: string } | null>(null);
   const [providerUsage, setProviderUsage] = useState<any>(null);
   const [session, setSession] = useState<any>(null);
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -135,7 +135,34 @@ export function SecurityApprovals() {
   };
   useEffect(() => { if (panel === 'contacts') void loadContacts(); }, [panel, loadContacts]);
 
-  const loadAudit = useCallback(async () => { try { const [a, i] = await Promise.all([apiJson<{ entries: AuditEntry[] }>('/api/security/audit?limit=100'), apiJson<{ ok: boolean; entries: number; error?: string }>('/api/security/audit/integrity')]); setAudit(a.entries); setIntegrity(i); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load audit.'); } }, []);
+  const loadAudit = useCallback(async () => {
+    setError(null);
+    setIntegrity(null);
+    try {
+      const [auditResponse, integrityResponse] = await Promise.all([
+        apiJson<{ entries: AuditEntry[] }>('/api/security/audit?limit=100'),
+        apiJson<{ valid: boolean; count: number }>('/api/security/audit/integrity'),
+      ]);
+      if (!Array.isArray(auditResponse.entries) ||
+          typeof integrityResponse.valid !== 'boolean' ||
+          !Number.isSafeInteger(integrityResponse.count) ||
+          integrityResponse.count < 0) {
+        throw new Error('Audit verification response is incomplete or malformed.');
+      }
+      setAudit(auditResponse.entries);
+      setIntegrity({
+        status: integrityResponse.valid ? 'verified' : 'failed',
+        entries: integrityResponse.count,
+      });
+    } catch (e) {
+      setIntegrity({
+        status: 'unavailable',
+        entries: 0,
+        error: e instanceof Error ? e.message : 'Could not verify audit integrity.',
+      });
+      setError(e instanceof Error ? e.message : 'Could not load audit.');
+    }
+  }, []);
   useEffect(() => { if (panel === 'audit') void loadAudit(); }, [panel, loadAudit]);
   const loadProviderUsage = useCallback(async () => { setError(null); try { setProviderUsage(await apiJson('/api/security/provider-usage?days=30')); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load provider usage.'); } }, []);
   useEffect(() => { if (panel === 'provider-usage') void loadProviderUsage(); }, [panel, loadProviderUsage]);
@@ -199,6 +226,6 @@ export function SecurityApprovals() {
         <p className="text-[10px] text-slate-600">This is a reservation ledger, not a provider invoice. Missing usage metadata, failed calls and ambiguous timeouts remain conservatively reserved. No automatic refund or manual release is available here.</p>
       </>}
     </div>}
-    {panel === 'audit' && <div className="space-y-4"><div className={`rounded-xl border p-4 ${integrity?.ok ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-rose-500/30 bg-rose-500/10'}`}><div className="flex items-center gap-2 text-sm font-semibold text-white">{integrity?.ok ? <ShieldCheck className="h-4 w-4 text-emerald-400"/> : <AlertTriangle className="h-4 w-4 text-rose-400"/>}{integrity ? `${integrity.ok ? 'Audit chain verified' : 'Audit chain FAILED'} · ${integrity.entries} entries` : 'Checking audit chain…'}</div>{integrity?.error && <p className="mt-2 text-xs text-rose-300">{integrity.error}</p>}</div><div className="space-y-2">{audit.map(a => <div key={a.seq} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex flex-wrap justify-between gap-2 text-[10px] text-slate-500"><span>#{a.seq} · {a.event}</span><span>{new Date(a.createdAt).toLocaleString()}</span></div><div className="mt-2 text-xs text-slate-300">{JSON.stringify(a.details)}</div><div className="mt-2 break-all font-mono text-[9px] text-slate-700">{a.entryHash}</div></div>)}</div></div>}
+    {panel === 'audit' && <div className="space-y-4"><div className={`rounded-xl border p-4 ${integrity?.status === 'verified' ? 'border-emerald-500/20 bg-emerald-500/5' : integrity?.status === 'failed' ? 'border-rose-500/30 bg-rose-500/10' : 'border-amber-500/30 bg-amber-500/10'}`}><div className="flex items-center gap-2 text-sm font-semibold text-white">{integrity?.status === 'verified' ? <ShieldCheck className="h-4 w-4 text-emerald-400"/> : <AlertTriangle className={`h-4 w-4 ${integrity?.status === 'failed' ? 'text-rose-400' : 'text-amber-400'}`}/ >}{integrity ? integrity.status === 'verified' ? `Audit chain verified · ${integrity.entries} entries` : integrity.status === 'failed' ? `Audit chain FAILED · ${integrity.entries} entries` : 'Audit verification unavailable' : 'Checking audit chain…'}</div>{integrity?.error && <p className="mt-2 text-xs text-amber-300">{integrity.error}</p>}</div><div className="space-y-2">{audit.map(a => <div key={a.seq} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex flex-wrap justify-between gap-2 text-[10px] text-slate-500"><span>#{a.seq} · {a.event}</span><span>{new Date(a.createdAt).toLocaleString()}</span></div><div className="mt-2 text-xs text-slate-300">{JSON.stringify(a.details)}</div><div className="mt-2 break-all font-mono text-[9px] text-slate-700">{a.entryHash}</div></div>)}</div></div>}
   </section>;
 }
