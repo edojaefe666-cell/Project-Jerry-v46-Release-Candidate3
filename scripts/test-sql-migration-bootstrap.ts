@@ -38,13 +38,12 @@ const databases = [
   `jerry_bootstrap_existing_${suffix}`,
   `jerry_bootstrap_partial_${suffix}`,
 ];
+const createdDatabases: string[] = [];
 try {
 const migrationFiles = (await readdir('drizzle'))
   .filter((name) => /^\d{4}_.+\.sql$/.test(name))
   .sort();
 const baselineSql = await readFile('drizzle/0000_foundational_schema.sql', 'utf8');
-
-const createdDatabases: string[] = [];
 
 const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
