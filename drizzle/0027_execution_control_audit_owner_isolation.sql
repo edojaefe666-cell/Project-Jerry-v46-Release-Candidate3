@@ -76,14 +76,27 @@ BEGIN
     RAISE EXCEPTION 'Audit-owner role must not own protected tables, the public schema, or an application database.';
   END IF;
 
+  -- Check effective privileges, including grants inherited through PUBLIC.
+  -- A direct REVOKE from this role cannot remove a PUBLIC grant.
   IF pg_catalog.has_schema_privilege('jerry_execution_control_audit_owner', 'public', 'CREATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'INSERT')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'SELECT')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'UPDATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'DELETE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'TRUNCATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'REFERENCES')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'TRIGGER')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'INSERT')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'SELECT')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'UPDATE')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'DELETE')
-     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'TRUNCATE') THEN
-    RAISE EXCEPTION 'Audit-owner role has unexpected schema or table privileges before migration 0027.';
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'TRUNCATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'REFERENCES')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'TRIGGER')
+     OR pg_catalog.has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'USAGE')
+     OR pg_catalog.has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'SELECT')
+     OR pg_catalog.has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'UPDATE') THEN
+    RAISE EXCEPTION 'Audit-owner role has unexpected effective privileges before migration 0027.';
   END IF;
 END;
 $jerry$;
