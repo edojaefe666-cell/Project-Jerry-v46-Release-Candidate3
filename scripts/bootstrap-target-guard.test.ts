@@ -44,3 +44,7 @@ test("requires all administrative credentials and the declared database", () => 
     assert.throws(() => validateBootstrapAdminTarget(env), /are required/);
   }
 });
+
+test("rejects a non-maintenance administrative database", () => {
+  assert.throws(() => validateBootstrapAdminTarget({ ...safe, PGDATABASE: "jerry_production" }), /maintenance database/);
+});
