@@ -6,6 +6,7 @@ import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
   auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus, createSharedContact,
+  appendSharedSecurityAuditInTransaction,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -239,6 +240,49 @@ test('shared security audit streams accept appends and reject update, delete, an
     }
   } finally {
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
+    await pool.end();
+  }
+});
+
+
+test('shared security audit writer participates in the caller transaction', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Transaction-scoped audit integration requires a disposable PostgreSQL database.');
+  const pool = createPool();
+  const ownerUid = `audit-transaction-${randomUUID()}`;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await appendSharedSecurityAuditInTransaction(
+      client, ownerUid, ownerUid, 'sponsorship.transaction.rollback_probe', { shouldPersist: false },
+    );
+    await client.query('ROLLBACK');
+    const rolledBack = await pool.query(
+      'SELECT count(*)::int AS count FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid],
+    );
+    assert.equal(rolledBack.rows[0].count, 0, 'Audit append must roll back with its caller transaction.');
+
+    await client.query('BEGIN');
+    await appendSharedSecurityAuditInTransaction(
+      client, ownerUid, ownerUid, 'sponsorship.transaction.created', { shouldPersist: true },
+    );
+    await appendSharedSecurityAuditInTransaction(
+      client, ownerUid, ownerUid, 'sponsorship.transaction.evidence_linked', { evidenceCount: 1 },
+    );
+    await client.query('COMMIT');
+    const integrity = await verifySharedSecurityAudit(ownerUid);
+    assert.deepEqual(integrity, { valid: true, count: 2 },
+      'Multiple appends in one caller transaction must preserve the canonical hash chain.');
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+    throw error;
+  } finally {
+    client.release();
     await pool.end();
   }
 });
