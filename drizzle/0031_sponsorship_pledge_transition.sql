@@ -113,6 +113,10 @@ DECLARE
   resolved_owner_uid text;
   evidence_digest text;
 BEGIN
+  -- The database boundary itself acquires the shared lease before taking
+  -- submission locks, so direct invocation cannot bypass Emergency STOP.
+  PERFORM 1 FROM public.jerry_acquire_execution_lease();
+
   IF p_submission_id IS NULL OR p_approval_id IS NULL
      OR p_owner_uid IS NULL OR length(btrim(p_owner_uid)) = 0
      OR p_actor_uid IS DISTINCT FROM p_owner_uid
@@ -209,6 +213,30 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  -- The caller must have consumed the shared approval and appended both
+  -- existing audit-chain events in this same transaction before this function.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.jerry_security_approval_audit aa
+     WHERE aa.owner_uid = p_owner_uid
+       AND aa.actor_uid = p_owner_uid
+       AND aa.event = 'approval.consumed'
+       AND aa.details->>'id' = p_approval_id
+       AND aa.details->>'action' = 'financial_commitment'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.jerry_security_audit sa
+     WHERE sa.owner_uid = p_owner_uid
+       AND sa.actor_uid = p_owner_uid
+       AND sa.event = 'sponsorship.submission.pledged'
+       AND sa.details->>'submissionId' = submission.id
+       AND sa.details->>'approvalId' = p_approval_id
+       AND sa.details->>'scopeHash' = p_scope_hash
+       AND sa.details->>'termsHash' = p_terms_hash
+       AND sa.details->>'evidenceSha256' = p_evidence_sha256
+  ) THEN
+    RAISE EXCEPTION 'Approval-consumption and sponsorship-pledge audit events must be appended in this transaction.'
+      USING ERRCODE = '42501';
+  END IF;
+
   RETURN QUERY
   UPDATE public.jerry_sponsorship_submissions s
      SET status = 'pledged',
@@ -239,6 +267,10 @@ BEGIN
   IF table_owner IS DISTINCT FROM current_user OR function_owner IS DISTINCT FROM table_owner THEN
     RAISE EXCEPTION 'Pledge transition function must be owned by the sponsorship table owner and migration principal.';
   END IF;
+
+  -- SECURITY DEFINER executes as the sponsorship table owner; permit that
+  -- owner to acquire (but not alter or release) the canonical shared STOP lease.
+  EXECUTE format('GRANT EXECUTE ON FUNCTION public.jerry_acquire_execution_lease() TO %I', table_owner);
 
   REVOKE ALL ON FUNCTION public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text) FROM PUBLIC;
   REVOKE ALL ON FUNCTION public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text) FROM jerry_runtime;
