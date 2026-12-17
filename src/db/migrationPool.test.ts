@@ -69,7 +69,7 @@ test('does not impose test-target restrictions outside test mode', () => {
   }));
 });
 
-test('accepts local DATABASE_URL when explicitly configured for test SSL mode', () => {
+test('accepts local DATABASE_URL in validated test mode', () => {
   assert.doesNotThrow(() => validateTestMigrationTarget({
     ...base,
     DATABASE_URL: 'postgresql://user:secret@localhost/jerry_ci',
