@@ -189,7 +189,7 @@ export async function createPendingSponsorshipSubmission(
 
     const existing = await client.query(
       `SELECT id,sponsor_name,amount::text AS amount,currency_code,purpose,terms_json,
-              evidence_object_id,status,created_at,payload_hash
+              evidence_object_id,status,pledge_approval_id,pledged_at,created_at,payload_hash
          FROM jerry_sponsorship_submissions
         WHERE owner_user_id=$1 AND idempotency_key=$2 LIMIT 1`,
       [ownerUserId, values.idempotencyKey],
