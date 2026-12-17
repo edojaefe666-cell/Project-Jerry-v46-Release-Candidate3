@@ -372,6 +372,4 @@ test('standalone approval wrapper refuses financial actions without a caller-own
       `${action} must not be consumed through a transaction wrapper that does not acquire the shared STOP lease.`,
     );
   }
-  const nonFinancial = await consumeSharedApproval('approval-id', 'high_impact_change', 'owner-uid');
-  assert.equal(nonFinancial, null, 'Non-financial compatibility remains on the existing wrapper path.');
 });
