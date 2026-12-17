@@ -171,7 +171,7 @@
     },
     {
       "filename": "0029_sponsorship_runtime_permissions_and_idempotency.sql",
-      "sha256": "909be387a0829a48d98d17c5f47960dd37d3f32020aeb7f2c92d7985e1d2605e",
+      "sha256": "83051c08cfa4281d1ad97022b4fc199a6a160857a25419bfd3068c6ae8689ca2",
       "provenance": "manifest_managed"
     }
   ]
