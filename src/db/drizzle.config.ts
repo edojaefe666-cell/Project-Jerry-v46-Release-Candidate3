@@ -1,9 +1,12 @@
 import { defineConfig } from 'drizzle-kit';
 import * as dotenv from 'dotenv';
+import { resolveMigrationDatabaseUrl } from './migrationConnection.ts';
 
 dotenv.config();
 
-const databaseUrl = (process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL)?.trim();
+const migrationDatabaseUrl = resolveMigrationDatabaseUrl();
+// Runtime DATABASE_URL remains a local/test fallback only; production requires the direct URL above.
+const databaseUrl = migrationDatabaseUrl || process.env.DATABASE_URL?.trim();
 const sqlHost = process.env.SQL_HOST;
 const sqlDbName = process.env.SQL_DB_NAME;
 const user = process.env.SQL_ADMIN_USER;
