@@ -199,7 +199,8 @@ BEGIN
      OR approval.scope_json->>'purpose' IS DISTINCT FROM submission.purpose
      OR approval.scope_json->>'termsHash' IS DISTINCT FROM p_terms_hash
      OR approval.scope_json->'terms' IS DISTINCT FROM submission.terms_json
-     OR approval.amount_usd IS DISTINCT FROM submission.amount
+     OR approval.amount_usd IS DISTINCT FROM submission.amount::double precision
+     OR NULLIF(approval.scope_json->>'amountUsd', '')::double precision IS DISTINCT FROM approval.amount_usd
      OR approval.scope_json->>'evidenceObjectId' IS DISTINCT FROM submission.evidence_object_id
      OR approval.scope_json->>'evidenceSha256' IS DISTINCT FROM p_evidence_sha256
      OR approval.decided_by IS DISTINCT FROM p_owner_uid THEN
