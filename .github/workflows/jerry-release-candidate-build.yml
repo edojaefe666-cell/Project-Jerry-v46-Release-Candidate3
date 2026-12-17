@@ -1,0 +1,59 @@
+name: Jerry Release Candidate Build Verification
+
+on:
+  push:
+    branches:
+      - work/android-termux-preflight-2026-12-05
+    paths:
+      - "Project-Jerry-v46-corrected-release-candidate.zip"
+      - ".github/workflows/jerry-release-candidate-build.yml"
+      - "package.json"
+      - "bun.lock"
+      - "server.ts"
+      - "src/**"
+      - "android-native/**"
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # The ZIP is retained as historical provenance. Verify its integrity,
+      # but build the current integrated source tree at the PR head below.
+      - name: Verify historical release archive integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="Project-Jerry-v46-corrected-release-candidate.zip"
+          test -f "$ZIP"
+          unzip -t "$ZIP"
+          sha256sum "$ZIP"
+
+      - name: Verify integrated source and lockfile are present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f package.json
+          test -f bun.lock
+          test -f server.ts
+          test -d src
+          test -d android-native
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run complete integrated-source release verification
+        run: bun run verify:release

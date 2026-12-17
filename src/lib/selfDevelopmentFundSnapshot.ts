@@ -2,8 +2,9 @@ import type { BusinessFinancialLedgerTotals } from './businessFinancialLedger.ts
 import type { SelfDevelopmentFundSnapshot } from './wealthEngine.ts';
 
 /**
- * Project only reconciled database-derived totals into the proposal calculator.
- * The resulting snapshot is an accounting ceiling, never execution authority.
+ * Converts one authoritative, owner-scoped ledger summary into the conservative
+ * proposal-only budget snapshot. No client balances or owner cap are accepted.
+ * The returned ceiling is not payment authority or proof of available bank cash.
  */
 export function selfDevelopmentFundSnapshotFromLedger(
   totals: BusinessFinancialLedgerTotals,

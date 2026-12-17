@@ -1,0 +1,197 @@
+name: Jerry CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+# Keep only the newest verification run per workflow and branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: jerry_test
+          POSTGRES_PASSWORD: jerry_test
+          POSTGRES_DB: jerry_tenant_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jerry_test -d jerry_tenant_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Check release dependency lock consistency
+        run: bun run check:release-lock
+      - run: bun install --frozen-lockfile
+      - name: Prepare disposable PostgreSQL schema
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+          SQL_ADMIN_USER: jerry_test
+          SQL_ADMIN_PASSWORD: jerry_test
+        run: bun run db:test:push
+      - name: Dedicated PostgreSQL double-entry journal gate
+        env:
+          NODE_ENV: test
+          JERRY_JOURNAL_TEST_DATABASE: "1"
+          JERRY_PROVIDER_LEDGER_TEST_DATABASE: "1"
+          JERRY_PAYSTACK_ORDER_TEST_DATABASE: "1"
+          JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/journal.integration.test.ts
+      - name: Dedicated PostgreSQL Jerry phone acceptance gate
+        env:
+          NODE_ENV: test
+          JERRY_PHONE_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/jerryPhoneCallAcceptance.integration.test.ts
+      - name: Dedicated PostgreSQL durable task repository gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskRepository.integration.test.ts
+      - name: Read-only Research Intelligence and source-memory verification gate
+        env:
+          NODE_ENV: test
+          JERRY_CAPABILITY_VERIFIER_SECRET: ci-only-research-capability-verifier-secret-32-bytes
+        run: node --import tsx --test src/lib/researchIntelligenceSpecialist.test.ts src/lib/researchIntelligenceVerificationSuite.test.ts src/lib/researchMemoryArchive.test.ts src/lib/researchMemoryRetrieval.test.ts src/lib/researchAnalysisEngine.test.ts
+      - name: Deterministic business feasibility and unit economics gate
+        env:
+          NODE_ENV: test
+        run: node --import tsx --test src/lib/businessFeasibilityEngine.test.ts src/lib/opportunityFeasibility.test.ts
+      - name: Dedicated PostgreSQL tenant-isolated agent registry gate
+        env:
+          NODE_ENV: test
+          JERRY_AGENT_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/agentRepository.integration.test.ts
+      - name: Dedicated PostgreSQL capability verification evidence gate
+        env:
+          NODE_ENV: test
+          JERRY_AGENT_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+          JERRY_CAPABILITY_VERIFIER_SECRET: integration-only-capability-verifier-secret-32-bytes
+        run: node --import tsx --test src/db/agentCapabilityVerificationRepository.integration.test.ts
+      - name: Dedicated PostgreSQL durable task execution ledger gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskExecutionLedger.integration.test.ts
+      - name: Dedicated PostgreSQL provider execution worker recovery gate
+        env:
+          NODE_ENV: test
+          JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/taskExecutionProvider.integration.test.ts
+      - name: Dedicated PostgreSQL tenant-isolation gate
+        env:
+          NODE_ENV: test
+          JERRY_TENANT_TEST_DATABASE: "1"
+          JERRY_JOURNAL_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: bun run test:tenant
+      - name: Release verification
+        env:
+          NODE_ENV: test
+          JERRY_TENANT_TEST_DATABASE: "1"
+          JERRY_JOURNAL_TEST_DATABASE: "1"
+          JERRY_PROVIDER_LEDGER_TEST_DATABASE: "1"
+          JERRY_PAYSTACK_ORDER_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: bun run verify:release
+      - name: Build production backend container
+        run: docker build --tag jerry-backend:ci .
+
+      - name: Run production container liveness and owner-readiness smoke tests
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: |
+          set -euo pipefail
+          UNCONFIGURED_CONTAINER="jerry-backend-unconfigured-ci"
+          READY_CONTAINER="jerry-backend-ready-ci"
+          cleanup() {
+            docker rm -f "$UNCONFIGURED_CONTAINER" "$READY_CONTAINER" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          # Production must remain live but not ready until the owner UID is configured.
+          docker run -d --name "$UNCONFIGURED_CONTAINER" --network host \
+            -e NODE_ENV=production -e PORT=3000 \
+            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \
+            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \
+            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \
+            jerry-backend:ci >/dev/null
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3000/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail http://127.0.0.1:3000/healthz
+          NOT_READY_STATUS="$(curl --silent --output /tmp/jerry-not-ready.json --write-out '%{http_code}' http://127.0.0.1:3000/readyz)"
+          test "$NOT_READY_STATUS" = "503"
+          grep -q '"status":"not_ready"' /tmp/jerry-not-ready.json
+          docker rm -f "$UNCONFIGURED_CONTAINER" >/dev/null
+
+          # With the owner UID configured and the complete migration registry present,
+          # the exact same image must become ready without exposing diagnostics.
+          docker run -d --name "$READY_CONTAINER" --network host \
+            -e NODE_ENV=production -e PORT=3000 -e JERRY_OWNER_UID=ci-owner-only-test \
+            -e SQL_HOST="$SQL_HOST" -e SQL_USER="$SQL_USER" \
+            -e SQL_PASSWORD="$SQL_PASSWORD" -e SQL_DB_NAME="$SQL_DB_NAME" \
+            -e JERRY_DISABLE_JOURNAL_OUTBOX_WORKER=1 -e JERRY_EMERGENCY_STOP=1 \
+            jerry-backend:ci >/dev/null
+          READY=0
+          for attempt in $(seq 1 30); do
+            READY_STATUS="$(curl --silent --output /tmp/jerry-ready.json --write-out '%{http_code}' http://127.0.0.1:3000/readyz || true)"
+            if [ "$READY_STATUS" = "200" ]; then READY=1; break; fi
+            sleep 1
+          done
+          test "$READY" = "1"
+          grep -q '"status":"ready"' /tmp/jerry-ready.json
+          echo "PASS: production container liveness and owner-configured readiness."

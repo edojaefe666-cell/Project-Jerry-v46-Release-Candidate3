@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: jerry-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: bun scripts/apply-sql-migrations.ts && bun server.ts
+    healthCheckPath: /readyz
+    autoDeployTrigger: off
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JERRY_PAID_SERVICES_ENABLED
+        value: "0"
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_REGION
+        value: eu-central-1
+      - key: JERRY_STORAGE_BUCKET
+        value: jerry-private-storage
+      - key: JERRY_OWNER_UID
+        sync: false
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-service-account.json
+      - key: JERRY_FIREBASE_INTEGRATION
+        value: "0"
