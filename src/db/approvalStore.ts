@@ -60,11 +60,17 @@ function validate(action: SharedHighImpactAction, amountUsd: number | undefined,
     }
     return;
   }
-  const recipient = String(scope.recipient ?? scope.destination ?? '').trim();
+  const recipient = String(
+    action === 'financial_commitment'
+      ? (scope.counterparty ?? scope.recipient ?? scope.destination ?? '')
+      : (scope.recipient ?? scope.destination ?? ''),
+  ).trim();
   const purpose = String(scope.purpose ?? '').trim();
   if (amountUsd === undefined || !Number.isFinite(amountUsd) || amountUsd <= 0 ||
     !recipient || recipient.length > 254 || purpose.length < 5 || purpose.length > 1000) {
-    throw new Error('Financial approval requires a positive USD limit, exact recipient and clear purpose.');
+    throw new Error(action === 'financial_commitment'
+      ? 'Financial commitment approval requires a positive USD limit, exact counterparty and clear purpose.'
+      : 'Financial approval requires a positive USD limit, exact recipient and clear purpose.');
   }
 }
 function mapRow(row: Record<string, any> | undefined): SharedApproval | null {
@@ -226,6 +232,15 @@ export async function consumeSharedApprovalInTransaction(
   ownerUid: string,
   expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
+  if (['outgoing_payment', 'bitcoin_transfer', 'purchase', 'subscription', 'contract', 'financial_commitment'].includes(action)) {
+    if (!expectedScope || typeof expectedScope !== 'object' || Array.isArray(expectedScope)) {
+      throw new Error('Financial approval consumption requires the exact approved scope.');
+    }
+    if (action === 'financial_commitment' &&
+      !String(expectedScope.counterparty ?? expectedScope.recipient ?? expectedScope.destination ?? '').trim()) {
+      throw new Error('Financial commitment consumption requires the exact approved counterparty.');
+    }
+  }
   await lockSharedSecurityState(client, ownerUid);
   const cutoff = new Date(Date.now() - TTL_MS);
   const result = await client.query(
