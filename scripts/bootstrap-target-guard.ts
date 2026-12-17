@@ -11,7 +11,7 @@ export function validateBootstrapAdminTarget(env: BootstrapEnvironment = process
     throw new Error("The SQL migration bootstrap harness is permitted only in NODE_ENV=test.");
   }
 
-  const host = (env.PGHOST || "").trim().toLowerCase().replace(/^\\[|\\]$/g, "");
+  const host = (env.PGHOST || "").trim().toLowerCase();
   if (!LOOPBACK_HOSTS.has(host)) {
     throw new Error("The SQL migration bootstrap administrator must connect to a loopback host.");
   }
