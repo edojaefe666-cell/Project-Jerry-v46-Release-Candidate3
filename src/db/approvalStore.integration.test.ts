@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
-  auditSharedSecurityEvent, verifySharedSecurityAudit,
+  auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -53,7 +53,6 @@ test('shared PostgreSQL approval reservation is single-winner across independent
     assert.ok((await getSharedApproval(approval.id, ownerUid))?.consumedAt);
   } finally {
     if (approvalId) {
-      await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [ownerUid]);
       await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
     }
     await pool.query(
@@ -89,8 +88,23 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
     assert.equal(byId.get(approved.id)?.consumed_at !== null,true);
     assert.equal(byId.get(ids[0])?.consumed_at !== null,true,'Imported approved authority must be inert.');
     assert.equal(byId.get(ids[1])?.status,'rejected','Imported pending authority must not become actionable.');
-    const contacts=await pool.query('SELECT id FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
+    const contacts=await pool.query('SELECT id,status FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     assert.equal(contacts.rows.length,1);
+    assert.equal(contacts.rows[0].status,'revoked','Restored contacts must never regain external-share trust automatically.');
+    await assert.rejects(
+      setSharedContactStatus(ids[2],'active',ownerUid),
+      /fresh approved contact-reactivation authorization is required/,
+      'Reactivation without a fresh owner approval must fail closed.',
+    );
+    const contactApproval=await createSharedApproval({
+      action:'high_impact_change',summary:'Reauthorize restored external-share contact',ownerUid,
+      scope:{operation:'approved_contact_reactivation',contactId:ids[2]},
+    });
+    assert.equal((await decideSharedApproval(contactApproval.id,'approved',ownerUid))?.status,'approved');
+    const reactivated=await setSharedContactStatus(ids[2],'active',ownerUid,contactApproval.id);
+    assert.equal(reactivated?.status,'active','A fresh exact-scope owner approval may reactivate the contact.');
+    const consumedContactApproval=await getSharedApproval(contactApproval.id,ownerUid);
+    assert.ok(consumedContactApproval?.consumedAt,'Contact reactivation must consume its one-time approval.');
     const audit=await pool.query('SELECT seq,event,entry_hash FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',[ownerUid]);
     assert.ok(audit.rows.some(row=>row.event==='security.audit.pre_restore_marker'),
       'Pre-existing audit history must survive restoration.');
@@ -103,7 +117,6 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
     assert.ok(archived.rows.some(row=>row.source_entry.event==='backup.imported.untrusted'),
       'Imported backup audit entries must be retained as archived evidence, not inserted into the live chain.');
   } finally {
-    await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
     await pool.end();
