@@ -108,3 +108,21 @@ Missing from inspected funding-specific source: funder/program, eligibility asse
 - [ ] Payment rails and fiat receipt evidence support confirmed.
 
 **Conclusion:** F1 source-map drafting is complete for the inspected commit. It is not independent review, production verification, or implementation completion. Proceed to detailed F2 read-only domain/API design only after the source map is reviewed and the outstanding evidence gaps are resolved.
+
+## 8. Follow-up read-only Neon schema inspection (2026-12-17)
+
+A read-only catalog inspection was performed against the connected Neon project `jerry-core` (project ID `blue-cell-72011701`), database `neondb`, default branch `main` (branch ID `br-little-block-bhq1fcf0`). The Neon branch-description operation uses a read-only catalog transaction; no SQL writes, migrations, data updates, or branch changes were performed.
+
+The inspected public schema contains the shared infrastructure referenced above, including `app_sql_migrations`, `jerry_security_approvals`, `jerry_security_approval_audit`, `jerry_security_audit`, `jerry_execution_control`, `jerry_execution_control_audit`, `ledger_transactions`, `journal_accounts`, `journal_entries`, `journal_lines`, `task_executions`, `wallet_journal_outbox`, `wallet_journal_outbox_reviews`, and `workspaces`.
+
+No dedicated funding-domain tables for sponsors, sponsorship offers/agreements, investors/investment instruments, grants/awards/applications, restricted grant budgets, cap tables, or funding deliverables appeared in this catalog listing. This supports the source-map conclusion that a funding-specific persisted domain is not currently represented in this inspected schema. It does not establish that every environment or branch has identical schema, nor does it validate application runtime behavior or accounting policy.
+
+**F1 schema-check status:** [x] Read-only inspection of the connected `jerry-core/main` catalog completed; [ ] independent reviewer confirmation that this is the intended production schema and that migration/runtime state is aligned. No schema mutation was performed.
+
+## 9. Remaining F1 gates
+
+- [ ] Independent review by a reviewer other than the author/implementer. Do not mark this passed based on owner approval or self-review.
+- [ ] Confirm that the inspected Neon `jerry-core/main` branch is the authoritative production database target and reconcile its migration history with the exact application release/branch intended for funding work.
+- [ ] Confirm supported inbound payment rails and independently verifiable receipt evidence from the actual application/provider integration. Repository keyword search did not provide sufficient evidence to declare any fiat provider supported; this remains unresolved, not proof that no provider exists.
+
+**F2 remains gated.** No implementation or F2 design artifact is started by this follow-up. The next authorized activity is to close these F1 evidence gates; until then the funding roadmap remains documentation-only.
