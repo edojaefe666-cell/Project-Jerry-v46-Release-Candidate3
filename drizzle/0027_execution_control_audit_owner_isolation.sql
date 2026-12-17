@@ -19,8 +19,8 @@ BEGIN
     RAISE EXCEPTION 'Prerequisite: jerry_execution_control_audit_owner must exist as a restricted NOLOGIN role.';
   END IF;
 
-  IF NOT pg_catalog.pg_has_role(current_user, 'jerry_execution_control_audit_owner', 'MEMBER') THEN
-    RAISE EXCEPTION 'Migration principal must be a member of jerry_execution_control_audit_owner before applying migration 0027.';
+  IF NOT pg_catalog.pg_has_role(current_user, 'jerry_execution_control_audit_owner', 'SET') THEN
+    RAISE EXCEPTION 'Migration principal must be able to SET ROLE jerry_execution_control_audit_owner before applying migration 0027.';
   END IF;
 
   IF current_user = 'jerry_runtime'
