@@ -23,6 +23,7 @@ function fakePool(options: {
   existingHash?: string | null;
   stopError?: Error;
   auditError?: Error;
+  evidenceMissing?: boolean;
 } = {}) {
   const calls: string[] = [];
   const row = {
@@ -42,7 +43,7 @@ function fakePool(options: {
       calls.push(sql.trim().split(/\s+/).slice(0, 5).join(' '));
       if (sql.includes('jerry_acquire_execution_lease') && options.stopError) throw options.stopError;
       if (sql.startsWith('INSERT INTO users')) return { rows: [{ id: 42 }] };
-      if (sql.startsWith('SELECT id FROM storage_objects')) return { rows: [{ id: input.evidenceObjectId }] };
+      if (sql.startsWith('SELECT id FROM storage_objects')) return { rows: options.evidenceMissing ? [] : [{ id: input.evidenceObjectId }] };
       if (sql.includes('INSERT INTO jerry_sponsorship_submissions')) {
         return { rows: options.inserted === false ? [] : [row] };
       }
@@ -131,6 +132,27 @@ test('fails closed and rolls back when the shared STOP lease cannot be acquired'
   );
   assert.ok(fake.calls.includes('ROLLBACK'));
   assert.equal(fake.calls.some(call => call.startsWith('INSERT INTO jerry_sponsorship_submissions')), false);
+});
+
+
+test('rejects a changed payload under an existing idempotency key', async () => {
+  const fake = fakePool({ inserted: false, existingHash: '0'.repeat(64) });
+  await assert.rejects(
+    createPendingSponsorshipSubmission(input, { pool: fake.pool, appendAudit: fake.audit }),
+    (error: unknown) => error instanceof SponsorshipSubmissionError && error.statusCode === 409,
+  );
+  assert.ok(fake.calls.includes('ROLLBACK'));
+  assert.equal(fake.calls.includes('AUDIT'), false);
+});
+
+test('rejects evidence that is not owned by the authenticated Jerry user', async () => {
+  const fake = fakePool({ evidenceMissing: true });
+  await assert.rejects(
+    createPendingSponsorshipSubmission(input, { pool: fake.pool, appendAudit: fake.audit }),
+    (error: unknown) => error instanceof SponsorshipSubmissionError && error.statusCode === 404,
+  );
+  assert.ok(fake.calls.includes('ROLLBACK'));
+  assert.equal(fake.calls.some(call => call.includes('INSERT INTO jerry_sponsorship_submissions')), false);
 });
 
 test('validates decimal amount strings without JavaScript floating-point conversion', async () => {
