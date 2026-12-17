@@ -1,6 +1,5 @@
 package com.projectjerry.android.security
 
-import android.util.Base64
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
@@ -105,7 +104,7 @@ class EmergencyStopRecoveryAssertionVerifier(
     private fun decode(value: String): ByteArray? {
         if (!value.matches(Regex("[A-Za-z0-9_-]+"))) return null
         return try {
-            Base64.decode(value, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            java.util.Base64.getUrlDecoder().decode(value)
         } catch (_: IllegalArgumentException) {
             null
         }
