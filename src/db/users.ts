@@ -281,7 +281,7 @@ export async function getRecentDailySummariesForUser(uid: string) {
 }
 
 
-type WorkspaceCommandExecutor = Pick<typeof db, 'select' | 'insert'>;
+type WorkspaceCommandExecutor = Pick<typeof db, 'select' | 'insert' | 'execute'>;
 
 async function runIdempotentWorkspaceCommandCore<T extends object>(
   tx: WorkspaceCommandExecutor,
