@@ -20,6 +20,7 @@ import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from
 import { createRequireRecentAuth } from './src/middleware/recentAuth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
+import { createPendingSponsorshipSubmission, listPendingSponsorshipSubmissions, SponsorshipSubmissionError } from './src/db/sponsorshipSubmissionStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
 import {
@@ -679,6 +680,50 @@ async function startServer() {
       res.json({ approved: true });
     } catch {
       res.status(503).json({ error: 'Secure device approval is unavailable; no device was activated.' });
+    }
+  });
+
+  app.get('/api/sponsorship/submissions', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const limitValue = Number(req.query.limit ?? 50);
+      const submissions = await listPendingSponsorshipSubmissions(
+        req.user!.uid,
+        Number.isFinite(limitValue) ? limitValue : 50,
+      );
+      res.json({ submissions });
+    } catch {
+      res.status(503).json({ error: 'Pending sponsorship submissions are unavailable.' });
+    }
+  });
+
+  // This endpoint records an offer as pending only. The database transaction
+  // acquires the canonical STOP lease and appends the shared audit event.
+  app.post('/api/sponsorship/submissions', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await createPendingSponsorshipSubmission({
+        ownerUid: req.user!.uid,
+        ownerEmail: req.user!.email ?? '',
+        sponsorName: body.sponsorName,
+        amount: body.amount,
+        currencyCode: body.currencyCode,
+        purpose: body.purpose,
+        terms: body.terms,
+        evidenceObjectId: body.evidenceObjectId,
+        idempotencyKey: req.get('Idempotency-Key') ?? body.idempotencyKey,
+      });
+      res.status(result.replayed ? 200 : 201).json(result);
+    } catch (error) {
+      if (error instanceof SponsorshipSubmissionError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      const message = error instanceof Error ? error.message : '';
+      if (/emergency stop is engaged|execution-control row is missing/i.test(message)) {
+        res.status(423).json({ error: 'Jerry emergency stop blocked the sponsorship submission.' });
+        return;
+      }
+      res.status(503).json({ error: 'Sponsorship submission could not be safely recorded.' });
     }
   });
 
