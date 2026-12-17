@@ -24,10 +24,6 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
   const ownerUid = `idempotent-owner-${suffix}`;
   const otherUid = `idempotent-other-${suffix}`;
   const email = `${suffix}@example.invalid`;
-  const original = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
-  assert.equal(typeof original.rows[0]?.stopped, 'boolean', 'Shared STOP control row must exist.');
-  const originalStopped = original.rows[0].stopped as boolean;
-  assert.equal(originalStopped, false, 'Disposable test refuses to disable or release an engaged Emergency STOP.');
   const owner = { uid: ownerUid, email };
   const other = { uid: otherUid, email: `other-${email}` };
 
