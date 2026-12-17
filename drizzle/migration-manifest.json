@@ -173,6 +173,11 @@
       "filename": "0029_sponsorship_runtime_permissions_and_idempotency.sql",
       "sha256": "83051c08cfa4281d1ad97022b4fc199a6a160857a25419bfd3068c6ae8689ca2",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0030_storage_object_content_sha256.sql",
+      "sha256": "c8d420b2e87a81a9c2916a531cca40d019f2bbea3004dca643a2a0479d3f8113",
+      "provenance": "manifest_managed"
     }
   ]
 }
