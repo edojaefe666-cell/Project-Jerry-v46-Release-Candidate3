@@ -60,6 +60,7 @@ function buildApprovalScope(row: Record<string, any>, ownerUid: string, evidence
     sponsorName: String(row.sponsor_name),
     amount: String(row.amount),
     amountUsd,
+    terms,
     currencyCode: String(row.currency_code),
     purpose: String(row.purpose),
     termsHash: digest,
