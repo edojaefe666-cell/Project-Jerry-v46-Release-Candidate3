@@ -110,21 +110,56 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
     assert.equal(rolledBack.rows[0].count, 0,
       'A failed audit append must roll back the pending submission too.');
 
-    await pool.query(
-      "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='sponsorship STOP integration fixture',updated_by='test-fixture',updated_at=now() WHERE id=1",
-    );
+    let enteredAudit!: () => void;
+    let releaseAudit!: () => void;
+    const auditEntered = new Promise<void>((resolve) => { enteredAudit = resolve; });
+    const auditGate = new Promise<void>((resolve) => { releaseAudit = resolve; });
+    const concurrentInput = { ...input, idempotencyKey: `concurrent-stop-${suffix}` };
+    const inFlightSubmission = createPendingSponsorshipSubmission(concurrentInput, {
+      pool,
+      appendAudit: async () => {
+        enteredAudit();
+        await auditGate;
+      },
+    });
+    await Promise.race([
+      auditEntered,
+      new Promise<never>((_, reject) => setTimeout(
+        () => reject(new Error('Timed out waiting for the submission to reach its audit boundary.')),
+        5000,
+      )),
+    ]);
+
+    let stopCommitted = false;
+    const concurrentStop = pool.query(
+      "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='concurrent sponsorship STOP fixture',updated_by='test-fixture',updated_at=now() WHERE id=1",
+    ).then((result) => {
+      stopCommitted = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(stopCommitted, false,
+      'A STOP update must wait while the sponsorship transaction holds its shared execution lease.');
+
+    releaseAudit();
+    const concurrentCreated = await inFlightSubmission;
+    await concurrentStop;
+    assert.equal(concurrentCreated.replayed, false);
+    assert.equal(stopCommitted, true,
+      'STOP must commit immediately after the in-flight leased transaction completes.');
+
     await assert.rejects(
       createPendingSponsorshipSubmission({ ...input, idempotencyKey: `stopped-${suffix}` }, { pool }),
       /emergency stop is engaged/i,
-      'The canonical Emergency STOP lease must reject new pending submissions.',
+      'After STOP commits, the canonical lease must reject new sponsorship submissions.',
     );
 
     const afterStop = await pool.query(
       'SELECT count(*)::int AS count FROM jerry_sponsorship_submissions WHERE owner_user_id=$1',
       [ownerId],
     );
-    assert.equal(afterStop.rows[0].count, 1,
-      'STOP must prevent additional sponsorship submissions.');
+    assert.equal(afterStop.rows[0].count, 2,
+      'Only the original and pre-STOP in-flight submission may exist after STOP commits.');
     assert.notEqual(ownerId, otherId);
   } finally {
     await pool.query(
