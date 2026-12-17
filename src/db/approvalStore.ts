@@ -337,6 +337,18 @@ async function appendSharedSecurityAudit(
      VALUES($1,$2,$3,$4,$5,$6,$7)`,
     [ownerUid,actorUid,event,JSON.stringify(canonicalDetails),createdAt,previousHash,entryHash]);
 }
+/**
+ * Append to the canonical shared security audit chain using the caller's
+ * transaction. The caller owns BEGIN/COMMIT/ROLLBACK so the audit event can
+ * be atomic with the domain mutation it records.
+ */
+export async function appendSharedSecurityAuditInTransaction(
+  client: PoolClient, ownerUid: string, actorUid: string, event: string, details: unknown,
+  createdAt = new Date(),
+): Promise<void> {
+  await appendSharedSecurityAudit(client, ownerUid, actorUid, event, details, createdAt);
+}
+
 export async function listSharedSecurityAudit(ownerUid: string, limit = 100): Promise<SharedSecurityAuditEntry[]> {
   const safeLimit = Math.min(500,Math.max(1,Math.floor(limit)));
   const result = await pool.query(
