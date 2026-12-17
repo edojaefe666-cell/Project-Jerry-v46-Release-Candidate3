@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
@@ -7,6 +7,7 @@ import {
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
   auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus, createSharedContact,
   appendSharedSecurityAuditInTransaction, consumeSharedApproval, consumeSharedApprovalInTransaction,
+  verifySharedSecurityAuditEntries,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -58,7 +59,7 @@ test('shared PostgreSQL approval reservation is single-winner across independent
     }
     await pool.query(
       "UPDATE jerry_execution_control SET stopped=$1,epoch=epoch+1,reason='approval test fixture cleanup',updated_by='test-fixture',updated_at=now() WHERE id=1", [originalStopped]);
-    await pool.end();
+
   }
 });
 test('shared backup restore consumes its scoped approval and cannot revive historical authorizations', {
@@ -132,7 +133,7 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
   } finally {
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -188,7 +189,7 @@ test('shared snapshot restore and contact reactivation serialize without restori
   } finally {
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1', [ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -240,7 +241,7 @@ test('shared security audit streams accept appends and reject update, delete, an
     }
   } finally {
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -283,7 +284,7 @@ test('shared security audit writer participates in the caller transaction', {
     throw error;
   } finally {
     client.release();
-    await pool.end();
+
   }
 });
 
@@ -354,7 +355,7 @@ test('transaction-scoped approval consumption commits and rolls back with caller
     }
   } finally {
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
-    await pool.end();
+
   }
 });
 
@@ -372,4 +373,36 @@ test('standalone approval wrapper refuses financial actions without a caller-own
       `${action} must not be consumed through a transaction wrapper that does not acquire the shared STOP lease.`,
     );
   }
+});
+
+test('shared security audit verifier detects tampered persisted audit details', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Requires disposable PostgreSQL test database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Audit integrity integration requires a disposable PostgreSQL database name containing test/tenant.');
+  const pool = createPool();
+  const ownerUid = `audit-integrity-${randomUUID()}`;
+  // GitHub Actions provisions a fresh PostgreSQL service container for this job.
+  // Keep the uniquely scoped fixture append-only; the disposable service is discarded
+  // with the job, so test cleanup must never DELETE immutable audit evidence.
+  await auditSharedSecurityEvent(ownerUid, 'security.audit.integrity_fixture', { marker: 'original' });
+  assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 });
+  const persisted = await pool.query(
+    'SELECT actor_uid AS "actorUid",event,details,created_at AS "createdAt",previous_hash AS "previousHash",entry_hash AS "entryHash" FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',
+    [ownerUid],
+  );
+  const tamperedSnapshot = persisted.rows.map((row) => ({ ...row, details: { marker: 'tampered' } }));
+  assert.deepEqual(verifySharedSecurityAuditEntries(tamperedSnapshot), { valid: false, count: 1 },
+    'Changing a verification snapshot’s event details must invalidate the cryptographic audit chain.');
+  assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 },
+    'The persisted append-only audit evidence must remain untouched and valid.');
+});
+
+// approvalStore.ts owns a module-scoped singleton pool shared by every test in this file.
+// Close it once after the complete test file, never from an individual test.
+after(async () => {
+  await createPool().end();
 });

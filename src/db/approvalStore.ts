@@ -397,16 +397,26 @@ export async function listSharedSecurityAudit(ownerUid: string, limit = 100): Pr
      FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq DESC LIMIT $2`,[ownerUid,safeLimit]);
   return result.rows;
 }
+export interface SharedSecurityAuditVerificationRow {
+  actorUid: string; event: string; details: unknown; createdAt: string | Date;
+  previousHash: string; entryHash: string;
+}
+
+/** Verify an ordered audit snapshot without mutating persisted evidence. */
+export function verifySharedSecurityAuditEntries(rows: readonly SharedSecurityAuditVerificationRow[]): { valid: boolean; count: number } {
+  let previous = 'GENESIS';
+  for (const row of rows) {
+    const expected = sha256(`${previous}\n${new Date(row.createdAt).toISOString()}\n${row.actorUid}\n${row.event}\n${JSON.stringify(canonicalize(row.details))}`);
+    if (row.previousHash !== previous || row.entryHash !== expected) return { valid: false, count: rows.length };
+    previous = row.entryHash;
+  }
+  return { valid: true, count: rows.length };
+}
+
 export async function verifySharedSecurityAudit(ownerUid: string): Promise<{valid:boolean;count:number}> {
   const result = await pool.query(
     'SELECT actor_uid AS "actorUid",event,details,created_at AS "createdAt",previous_hash AS "previousHash",entry_hash AS "entryHash" FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',[ownerUid]);
-  let previous = 'GENESIS';
-  for (const row of result.rows) {
-    const expected = sha256(`${previous}\n${new Date(row.createdAt).toISOString()}\n${row.actorUid}\n${row.event}\n${JSON.stringify(canonicalize(row.details))}`);
-    if (row.previousHash !== previous || row.entryHash !== expected) return {valid:false,count:result.rows.length};
-    previous = row.entryHash;
-  }
-  return {valid:true,count:result.rows.length};
+  return verifySharedSecurityAuditEntries(result.rows);
 }
 export async function auditSharedSecurityEvent(ownerUid: string, event: string, details: unknown): Promise<void> {
   await transaction(async client => appendSharedSecurityAudit(client,ownerUid,ownerUid,event,details));
