@@ -7,7 +7,7 @@ import type { FactVerificationResult } from './researchEvidence.ts';
 const claim = (assessment: FactVerificationResult['assessment']): FactVerificationResult => ({
   claim: 'A testable market claim', assessment, confidence: 'low',
   supportingSources: [], contradictingSources: [], supportingSourceUrls: [], contradictingSourceUrls: [],
-  independentSourceCount: 0, staleSourceCount: 0, reasons: [],
+  independentSourceCount: 0, staleSourceCount: 0, reasons: [], contextualEvidence: [],
 });
 function review(id: string, topic: string, reviewedAt: string, assessments: FactVerificationResult['assessment'][] = ['corroborated']) {
   return buildResearchMemoryEntry({
