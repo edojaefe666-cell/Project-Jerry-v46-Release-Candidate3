@@ -60,7 +60,7 @@ export function buildOpportunityAlertEvidenceEntries(
             const url = new URL(source.uri);
             return url.protocol !== 'https:' || Boolean(url.username || url.password);
           } catch { return true; }
-        })))) {
+        }))) {
       throw new Error(`Opportunity alert ${index + 1} cannot be safely recorded as evidence.`);
     }
     seen.add(alert.id);
