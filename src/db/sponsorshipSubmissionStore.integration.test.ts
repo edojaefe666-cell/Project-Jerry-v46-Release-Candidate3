@@ -193,6 +193,58 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
     assert.equal(auditAfterPledgeReplay.rows[0].count, 1,
       'An exact pledge replay must not consume approval or append duplicate audit events.');
 
+    // A failure after approval consumption must roll back the approval update,
+    // approval audit, pledge audit and submission transition together.
+    const rollbackSubmission = await createPendingSponsorshipSubmission({
+      ...input,
+      idempotencyKey: `pledge-rollback-${suffix}`,
+    }, { pool });
+    const rollbackScope = {
+      ...approvalScope,
+      submissionId: rollbackSubmission.submission.id,
+    };
+    const rollbackApproval = await createSharedApproval({
+      action: 'financial_commitment',
+      summary: 'Rollback pledge transaction integration fixture',
+      amountUsd: 1250.5,
+      scope: rollbackScope,
+      ownerUid,
+    });
+    await decideSharedApproval(rollbackApproval.id, 'approved', ownerUid);
+    await assert.rejects(
+      pledgeSponsorshipSubmission({
+        ownerUid,
+        submissionId: rollbackSubmission.submission.id,
+        approvalId: rollbackApproval.id,
+      }, {
+        pool,
+        verifyEvidence: async (_uid, _bucket, metadata) => ({
+          objectId: metadata.id,
+          objectKey: metadata.objectKey,
+          byteSize: metadata.byteSize,
+          contentSha256: evidenceDigest,
+        }),
+        appendAudit: async () => { throw new Error('injected pledge audit failure'); },
+      }),
+      /injected pledge audit failure/,
+    );
+    const rollbackState = await pool.query(
+      'SELECT status FROM jerry_sponsorship_submissions WHERE id=$1',
+      [rollbackSubmission.submission.id],
+    );
+    const rollbackApprovalState = await pool.query(
+      'SELECT consumed_at FROM jerry_security_approvals WHERE id=$1',
+      [rollbackApproval.id],
+    );
+    const rollbackApprovalAudit = await pool.query(
+      "SELECT count(*)::int AS count FROM jerry_security_approval_audit WHERE owner_uid=$1 AND event='approval.consumed' AND details->>'id'=$2",
+      [ownerUid, rollbackApproval.id],
+    );
+    assert.equal(rollbackState.rows[0].status, 'pending');
+    assert.equal(rollbackApprovalState.rows[0].consumed_at, null);
+    assert.equal(rollbackApprovalAudit.rows[0].count, 0,
+      'Approval consumption and its audit must roll back with a failed pledge audit.');
+
     let enteredAudit!: () => void;
     const auditEntered = new Promise<void>((resolve) => { enteredAudit = resolve; });
     const auditGate = new Promise<void>((resolve) => { releaseAudit = resolve; });
