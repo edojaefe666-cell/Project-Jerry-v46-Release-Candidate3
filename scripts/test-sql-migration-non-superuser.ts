@@ -81,7 +81,9 @@ async function verify(): Promise<void> {
     'Only the migration principal may join the protected-function owner role and only the app login may join runtime',
   );
 
-  const protectedFunctions = await admin.query(
+  const inspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
+  try {
+  const protectedFunctions = await inspection.query(
     `SELECT p.proname, pg_catalog.pg_get_userbyid(p.proowner) AS owner
        FROM pg_catalog.pg_proc p
        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -93,7 +95,7 @@ async function verify(): Promise<void> {
   assert.ok(protectedFunctions.rows.every((row) => row.owner === 'jerry_execution_control_owner'),
     'Migration 0025 must transfer all three SECURITY DEFINER functions to the restricted owner role');
 
-  const auditTriggerOwner = await admin.query(
+  const auditTriggerOwner = await inspection.query(
     `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner
        FROM pg_catalog.pg_proc p
        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -143,6 +145,9 @@ async function verify(): Promise<void> {
     }
   } finally {
     await appPool.end();
+  }
+  } finally {
+    await inspection.end();
   }
 }
 
