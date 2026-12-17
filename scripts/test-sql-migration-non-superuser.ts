@@ -102,8 +102,36 @@ async function verify(): Promise<void> {
       WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
   );
   assert.equal(auditTriggerOwner.rowCount, 1);
-  assert.equal(auditTriggerOwner.rows[0].owner, migrationRole,
-    'Current migration 0025 leaves the audit trigger function owned by the migration principal; this is a tracked least-privilege gap');
+  assert.equal(auditTriggerOwner.rows[0].owner, 'jerry_execution_control_owner',
+    'Forward migration 0026 must transfer the audit trigger function to the restricted owner role');
+
+  const auditOwnerPrivileges = await inspection.query(`
+    SELECT
+      has_schema_privilege('jerry_execution_control_owner', 'public', 'USAGE') AS can_use_public,
+      has_schema_privilege('jerry_execution_control_owner', 'public', 'CREATE') AS can_create_public_objects,
+      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'INSERT') AS can_insert_audit,
+      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'SELECT') AS can_read_audit,
+      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'UPDATE') AS can_update_audit,
+      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'DELETE') AS can_delete_audit,
+      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'TRUNCATE') AS can_truncate_audit,
+      has_sequence_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit_id_seq', 'USAGE') AS can_use_audit_sequence,
+      has_sequence_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit_id_seq', 'SELECT') AS can_read_audit_sequence,
+      has_sequence_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit_id_seq', 'UPDATE') AS can_update_audit_sequence,
+      has_function_privilege('jerry_runtime', 'public.audit_jerry_execution_control_transition()', 'EXECUTE') AS runtime_can_call_audit_trigger
+  `);
+  assert.deepEqual(auditOwnerPrivileges.rows[0], {
+    can_use_public: true,
+    can_create_public_objects: false,
+    can_insert_audit: true,
+    can_read_audit: false,
+    can_update_audit: false,
+    can_delete_audit: false,
+    can_truncate_audit: false,
+    can_use_audit_sequence: true,
+    can_read_audit_sequence: false,
+    can_update_audit_sequence: false,
+    runtime_can_call_audit_trigger: false,
+  }, 'Audit trigger owner must have append-only privileges, and runtime must not execute it directly');
 
   const appPool = new Pool({
     host, port, user: runtimeRole, password: runtimePassword,
@@ -216,7 +244,7 @@ try {
   }
 
   await verify();
-  process.stdout.write('PASS: full migration set applied by a non-superuser principal; runtime and restricted-owner roles remained separate. Audit trigger owner gap remains explicitly identified.\n');
+  process.stdout.write('PASS: full migration set applied by a non-superuser principal; runtime and restricted-owner roles remained separate. Audit trigger function ownership and append-only grants verified.\n');
 } catch (error) {
   primaryError = error;
   throw error;
