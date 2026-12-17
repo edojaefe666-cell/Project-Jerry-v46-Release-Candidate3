@@ -90,3 +90,13 @@ test('accepts a safe loopback target without an additional SSL environment flag'
     PGDATABASE: 'jerry_test',
   }));
 });
+
+test('rejects URL query parameters that could override the validated target', () => {
+  assert.throws(
+    () => validateTestMigrationTarget({
+      ...base,
+      MIGRATION_DATABASE_URL: 'postgresql://user:secret@localhost/jerry_test?host=remote.example.com',
+    }),
+    /query parameters are not permitted/,
+  );
+});
