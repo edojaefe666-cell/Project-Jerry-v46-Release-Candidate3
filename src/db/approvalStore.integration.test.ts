@@ -190,3 +190,55 @@ test('shared snapshot restore and contact reactivation serialize without restori
     await pool.end();
   }
 });
+
+test('shared security audit streams accept appends and reject update, delete, and truncate', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Append-only audit integration requires a disposable PostgreSQL database.');
+  const pool = createPool();
+  const ownerUid = `audit-append-only-${randomUUID()}`;
+  try {
+    await auditSharedSecurityEvent(ownerUid, 'security.audit.append_only_test', { accepted: true });
+    await createSharedApproval({ action: 'high_impact_change', summary: 'Append-only approval audit fixture', ownerUid });
+    await pool.query(
+      'INSERT INTO jerry_security_legacy_audit_archive(owner_uid,source_entry) VALUES($1,$2::jsonb)',
+      [ownerUid, JSON.stringify({ event: 'archive.append_only_test', actorUid: ownerUid })],
+    );
+
+    const tables = [
+      'jerry_security_audit',
+      'jerry_security_approval_audit',
+      'jerry_security_legacy_audit_archive',
+    ] as const;
+    for (const table of tables) {
+      const before = await pool.query(`SELECT count(*)::int AS count FROM public.${table} WHERE owner_uid=$1`, [ownerUid]);
+      assert.ok(before.rows[0].count > 0, `${table} must accept legitimate append operations.`);
+
+      await assert.rejects(
+        pool.query(`UPDATE public.${table} SET owner_uid=owner_uid WHERE owner_uid=$1`, [ownerUid]),
+        /append-only/i,
+        `${table} must reject UPDATE.`,
+      );
+      await assert.rejects(
+        pool.query(`DELETE FROM public.${table} WHERE owner_uid=$1`, [ownerUid]),
+        /append-only/i,
+        `${table} must reject DELETE.`,
+      );
+      await assert.rejects(
+        pool.query(`TRUNCATE TABLE public.${table}`),
+        /append-only/i,
+        `${table} must reject TRUNCATE.`,
+      );
+
+      const after = await pool.query(`SELECT count(*)::int AS count FROM public.${table} WHERE owner_uid=$1`, [ownerUid]);
+      assert.equal(after.rows[0].count, before.rows[0].count, `${table} evidence must remain unchanged after rejected mutations.`);
+    }
+  } finally {
+    await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
+    await pool.end();
+  }
+});

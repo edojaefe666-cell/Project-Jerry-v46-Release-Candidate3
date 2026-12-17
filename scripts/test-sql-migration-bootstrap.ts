@@ -334,6 +334,30 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
             AND pg_catalog.pg_get_userbyid(p.proowner) = 'jerry_execution_control_owner') AS functions_have_restricted_owner,
         has_schema_privilege('jerry_runtime', 'public', 'CREATE') AS can_create_public_objects
     `);
+    const sharedAuditPrivileges = await pool.query(`
+      SELECT
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'SELECT') AS security_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'INSERT') AS security_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'UPDATE') AS security_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'DELETE') AS security_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'TRUNCATE') AS security_truncate,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'SELECT') AS approval_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'INSERT') AS approval_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'UPDATE') AS approval_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'DELETE') AS approval_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'TRUNCATE') AS approval_truncate,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'SELECT') AS archive_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'INSERT') AS archive_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'UPDATE') AS archive_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'DELETE') AS archive_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'TRUNCATE') AS archive_truncate
+    `);
+    assert.deepEqual(sharedAuditPrivileges.rows[0], {
+      security_read: true, security_insert: true, security_update: false, security_delete: false, security_truncate: false,
+      approval_read: true, approval_insert: true, approval_update: false, approval_delete: false, approval_truncate: false,
+      archive_read: true, archive_insert: true, archive_update: false, archive_delete: false, archive_truncate: false,
+    }, 'Runtime may read and append shared security audit records, but may not rewrite or truncate history.');
+
     assert.deepEqual(runtimePrivileges.rows[0], {
       can_read_control: true,
       can_insert_control: false,
