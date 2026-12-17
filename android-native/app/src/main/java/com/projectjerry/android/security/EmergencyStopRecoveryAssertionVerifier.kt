@@ -1,5 +1,6 @@
 package com.projectjerry.android.security
 
+import android.util.Base64
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
