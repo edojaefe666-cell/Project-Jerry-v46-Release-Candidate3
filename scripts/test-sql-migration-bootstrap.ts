@@ -664,18 +664,6 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
       );
       await runtimeClient.query('ROLLBACK TO SAVEPOINT sponsorship_update_denied');
 
-      await runtimeClient.query('SAVEPOINT pledge_function_execute_checked');
-      await assert.rejects(
-        runtimeClient.query(
-          'SELECT * FROM public.jerry_pledge_sponsorship_submission($1,$2,$3,$4,$5,$6,$7)',
-          ['missing-sponsorship', 'bootstrap-runtime-test', 'missing-approval',
-            'a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'bootstrap-runtime-test'],
-        ),
-        (error: { code?: string }) => error.code === 'P0002',
-        'Runtime can execute the controlled pledge function, which must fail closed for a missing submission.',
-      );
-      await runtimeClient.query('ROLLBACK TO SAVEPOINT pledge_function_execute_checked');
-
       await runtimeClient.query('SAVEPOINT sponsorship_delete_denied');
       await assert.rejects(
         runtimeClient.query('DELETE FROM public.jerry_sponsorship_submissions WHERE false'),
@@ -709,6 +697,18 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
 
       const lease = await runtimeClient.query('SELECT * FROM public.jerry_acquire_execution_lease()');
       assert.equal(lease.rows[0]?.stopped, false, 'Runtime lease function admits work only after controlled resume');
+
+      await runtimeClient.query('SAVEPOINT pledge_function_execute_checked');
+      await assert.rejects(
+        runtimeClient.query(
+          'SELECT * FROM public.jerry_pledge_sponsorship_submission($1,$2,$3,$4,$5,$6,$7)',
+          ['missing-sponsorship', 'bootstrap-runtime-test', 'missing-approval',
+            'a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'bootstrap-runtime-test'],
+        ),
+        (error: { code?: string }) => error.code === 'P0002',
+        'Runtime can execute the controlled pledge function, which must fail closed for a missing submission.',
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT pledge_function_execute_checked');
 
       await runtimeClient.query('RESET ROLE');
       const audit = await runtimeClient.query(
