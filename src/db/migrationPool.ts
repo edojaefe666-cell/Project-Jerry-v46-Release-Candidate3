@@ -12,7 +12,6 @@ type MigrationEnvironment = Record<string, string | undefined>;
 export function validateTestMigrationTarget(env: MigrationEnvironment = process.env): void {
   if (env.NODE_ENV !== 'test') return;
 
-
   const connectionString = env.MIGRATION_DATABASE_URL?.trim() || env.DATABASE_URL?.trim();
   let hostname: string | undefined;
   let databaseName: string;
@@ -26,6 +25,9 @@ export function validateTestMigrationTarget(env: MigrationEnvironment = process.
     }
     if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
       throw new Error('Test migration database URL must use PostgreSQL.');
+    }
+    if (parsed.searchParams.size > 0) {
+      throw new Error('Test migration database URL query parameters are not permitted.');
     }
     hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
