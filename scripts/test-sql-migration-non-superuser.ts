@@ -18,7 +18,7 @@ requiredEnv('PGDATABASE');
 validateBootstrapAdminTarget();
 
 const suffix = `${process.pid}_${Date.now()}`;
-const database = `jerry_non_superuser_${suffix}`;
+const database = `jerry_disposable_non_superuser_${suffix}`;
 const migrationRole = `jerry_migrator_${suffix}`;
 const runtimeRole = `jerry_app_${suffix}`;
 const migrationPassword = randomBytes(24).toString('hex');
