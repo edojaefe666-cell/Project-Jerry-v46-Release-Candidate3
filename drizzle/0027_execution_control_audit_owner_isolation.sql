@@ -88,6 +88,14 @@ BEGIN
 END;
 $jerry$;
 
+-- Strip any pre-existing direct grants before assigning the exact audit role.
+REVOKE ALL ON TABLE public.jerry_execution_control
+  FROM jerry_execution_control_audit_owner;
+REVOKE ALL ON TABLE public.jerry_execution_control_audit
+  FROM jerry_execution_control_audit_owner;
+REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq
+  FROM jerry_execution_control_audit_owner;
+
 REVOKE ALL ON TABLE public.jerry_execution_control_audit
   FROM jerry_execution_control_owner;
 REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq
