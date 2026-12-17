@@ -28,6 +28,7 @@ const claims: FactVerificationResult[] = [
     independentSourceCount: 0,
     staleSourceCount: 1,
     reasons: ['Evidence is insufficient.'],
+    contextualEvidence: [],
   },
 ];
 
