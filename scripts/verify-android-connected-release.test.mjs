@@ -8,7 +8,7 @@ import {
 
 const approvedFingerprint = '8aee0040281b8706123dfbde8327603e7f24e289f4f2a665579fe62e2e9aaead';
 const signerOutput = (fingerprint = approvedFingerprint) =>
-  `Verifies\\nVerified using v2 scheme (APK Signature Scheme v2): true\\nNumber of signers: 1\\nSigner #1 certificate SHA-256 digest: ${fingerprint}\\n`;
+  `Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nNumber of signers: 1\nSigner #1 certificate SHA-256 digest: ${fingerprint}\n`;
 
 const base = {
   env: {
@@ -78,7 +78,7 @@ test('normalizes and validates owner-approved APK signer fingerprints', () => {
 
 test('rejects mismatched, missing, malformed or multiple APK signers', () => {
   assert.ok(validateApkSignerOutput({ output: signerOutput('b'.repeat(64)), expectedFingerprint: approvedFingerprint }).length);
-  for (const output of ['', 'no signer digest', signerOutput() + `Signer #2 certificate SHA-256 digest: ${'c'.repeat(64)}\\n`]) {
+  for (const output of ['', 'no signer digest', signerOutput() + `Signer #2 certificate SHA-256 digest: ${'c'.repeat(64)}\n`]) {
     assert.ok(validateApkSignerOutput({ output, expectedFingerprint: approvedFingerprint }).length);
   }
   assert.ok(validateApkSignerOutput({ output: signerOutput(), expectedFingerprint: approvedFingerprint, exitCode: 1 }).length);
