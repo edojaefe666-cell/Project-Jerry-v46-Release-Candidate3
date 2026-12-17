@@ -60,6 +60,21 @@ BEGIN
     RAISE EXCEPTION 'Only the migration principal may be a member of jerry_execution_control_audit_owner.';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relname IN ('jerry_execution_control', 'jerry_execution_control_audit', 'jerry_emergency_stop_requests')
+       AND c.relowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_audit_owner')
+  ) OR (SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname = 'public')
+       = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_audit_owner')
+    OR EXISTS (
+      SELECT 1 FROM pg_catalog.pg_database
+       WHERE datdba = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_audit_owner')
+    ) THEN
+    RAISE EXCEPTION 'Audit-owner role must not own protected tables, the public schema, or an application database.';
+  END IF;
+
   IF pg_catalog.has_schema_privilege('jerry_execution_control_audit_owner', 'public', 'CREATE')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'SELECT')
      OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'UPDATE')
