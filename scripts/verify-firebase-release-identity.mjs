@@ -56,5 +56,5 @@ export function validateFirebaseReleaseIdentity(env, config, readFile = readFile
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
 if (invokedPath === import.meta.url) {
   validateFirebaseReleaseIdentity(process.env, firebaseConfig);
-  process.stdout.write('Firebase release identity preflight passed.\\n');
+  process.stdout.write('Firebase release identity preflight passed.\n');
 }
