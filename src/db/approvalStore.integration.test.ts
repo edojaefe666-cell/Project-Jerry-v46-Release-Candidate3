@@ -301,7 +301,7 @@ test('transaction-scoped approval consumption commits and rolls back with caller
   const scope = { operation: 'sponsorship_pledge', submissionId: randomUUID(), termsHash: 'a'.repeat(64) };
   const approval = await createSharedApproval({
     action: 'financial_commitment', summary: 'Authorize exact sponsorship pledge', amountUsd: 125,
-    scope: { recipient: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+    scope: { counterparty: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
     ownerUid,
   });
   try {
@@ -311,12 +311,12 @@ test('transaction-scoped approval consumption commits and rolls back with caller
       await client.query('BEGIN');
       const mismatch = await consumeSharedApprovalInTransaction(
         client, approval.id, 'financial_commitment', ownerUid,
-        { recipient: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+        { counterparty: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
       );
       assert.equal(mismatch, null, 'A changed counterparty must not match the approved scope.');
       const consumed = await consumeSharedApprovalInTransaction(
         client, approval.id, 'financial_commitment', ownerUid,
-        { recipient: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+        { counterparty: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
       );
       assert.ok(consumed?.consumedAt);
       await client.query('ROLLBACK');
@@ -331,7 +331,7 @@ test('transaction-scoped approval consumption commits and rolls back with caller
       await committedClient.query('BEGIN');
       const consumed = await consumeSharedApprovalInTransaction(
         committedClient, approval.id, 'financial_commitment', ownerUid,
-        { recipient: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+        { counterparty: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
       );
       assert.ok(consumed?.consumedAt);
       await committedClient.query('COMMIT');
@@ -345,7 +345,7 @@ test('transaction-scoped approval consumption commits and rolls back with caller
       await wrongScopeClient.query('BEGIN');
       const mismatch = await consumeSharedApprovalInTransaction(
         wrongScopeClient, approval.id, 'financial_commitment', ownerUid,
-        { recipient: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+        { counterparty: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
       );
       assert.equal(mismatch, null, 'A changed counterparty must not match the approved scope.');
       await wrongScopeClient.query('ROLLBACK');
