@@ -136,7 +136,7 @@ async function verify(): Promise<void> {
       );
       assert.equal(transition.rows[0]?.stopped, false);
       assert.equal(Number(transition.rows[0]?.epoch), 2);
-      await client.query('ROLLBACK');
+      await client.query('COMMIT');
     } catch (error) {
       try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
       throw error;
@@ -146,6 +146,12 @@ async function verify(): Promise<void> {
   } finally {
     await appPool.end();
   }
+  const audit = await inspection.query(
+    "SELECT actor_uid, reason FROM public.jerry_execution_control_audit WHERE epoch = 2",
+  );
+  assert.equal(audit.rowCount, 1, 'The controlled transition must create its database audit record');
+  assert.equal(audit.rows[0].actor_uid, 'non-superuser-bootstrap-test');
+  assert.equal(audit.rows[0].reason, 'non-superuser migration verification');
   } finally {
     await inspection.end();
   }
@@ -217,7 +223,7 @@ try {
 } finally {
   const cleanupErrors: unknown[] = [];
   if (createdDatabase) {
-    try { await admin.query(`DROP DATABASE IF EXISTS ${quoteIdent(database)} WITH (FORCE)`); }
+    try { await admin.query(`DROP DATABASE IF EXISTS ${quoteIdent(database)}`); }
     catch (error) { cleanupErrors.push(error); }
   }
   if (runtimeMembershipGranted) {
