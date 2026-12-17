@@ -147,8 +147,7 @@ export async function pledgeSponsorshipSubmission(
          JOIN public.storage_objects so
            ON so.id=s.evidence_object_id AND so.user_id=s.owner_user_id
         WHERE s.id=$1 AND u.uid=$2
-        FOR UPDATE OF s
-        FOR SHARE OF so`,
+      `,
       [submissionId, ownerUid],
     );
     const row = locked.rows[0] as Record<string, any> | undefined;
