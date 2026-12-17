@@ -100,3 +100,20 @@ test('rejects URL query parameters that could override the validated target', ()
     /query parameters are not permitted/,
   );
 });
+
+test('accepts the bootstrap workflow sslmode=disable URL parameter', () => {
+  assert.doesNotThrow(() => validateTestMigrationTarget({
+    ...base,
+    MIGRATION_DATABASE_URL: 'postgresql://user:secret@localhost/jerry_test?sslmode=disable',
+  }));
+});
+
+test('rejects test migration URL target overrides alongside sslmode', () => {
+  assert.throws(
+    () => validateTestMigrationTarget({
+      ...base,
+      MIGRATION_DATABASE_URL: 'postgresql://user:secret@localhost/jerry_test?sslmode=disable&host=remote.example.com',
+    }),
+    /query parameters are not permitted/,
+  );
+});
