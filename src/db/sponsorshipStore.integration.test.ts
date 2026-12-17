@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
+import { createPendingSponsorship, listPendingSponsorships, SponsorshipIdempotencyConflictError } from './sponsorshipStore.ts';
+import { verifySharedSecurityAudit } from './approvalStore.ts';
 
 test('pending sponsorship persistence enforces owner-bound evidence and idempotency', {
   skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
@@ -102,6 +104,108 @@ test('pending sponsorship persistence enforces owner-bound evidence and idempote
       );
     }
     await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[ownerAUid, ownerBUid]]);
+    await pool.end();
+  }
+});
+
+
+test('pending sponsorship service fences STOP and atomically audits owner-scoped creation', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Set JERRY_JOURNAL_TEST_DATABASE=1 for a disposable PostgreSQL database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Sponsorship service integration requires a disposable PostgreSQL database.');
+  const pool = createPool();
+  const suffix = randomUUID();
+  const ownerUid = `sponsorship-service-owner-${suffix}`;
+  const otherUid = `sponsorship-service-other-${suffix}`;
+  let ownerId: number | undefined;
+  let otherId: number | undefined;
+  const initial = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
+  assert.equal(typeof initial.rows[0]?.stopped, 'boolean', 'Shared STOP fixture must exist.');
+  const originalStopped = initial.rows[0].stopped as boolean;
+  try {
+    const owner = await pool.query(
+      'INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',
+      [ownerUid, `${ownerUid}@example.invalid`],
+    );
+    ownerId = Number(owner.rows[0].id);
+    const other = await pool.query(
+      'INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',
+      [otherUid, `${otherUid}@example.invalid`],
+    );
+    otherId = Number(other.rows[0].id);
+    const evidenceId = `sponsorship-service-evidence-${suffix}`;
+    await pool.query(
+      'INSERT INTO storage_objects(id,user_id,object_key,content_type,file_name,byte_size) VALUES($1,$2,$3,$4,$5,$6)',
+      [evidenceId, ownerId, `private/${evidenceId}`, 'application/pdf', 'offer.pdf', 2048],
+    );
+
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=false,epoch=epoch+1,reason='disposable sponsorship service fixture',updated_by='test-fixture',updated_at=now() WHERE id=1",
+    );
+    const input = {
+      ownerUid,
+      sponsorName: 'Sponsor One',
+      amount: '1250',
+      currencyCode: 'usd',
+      purpose: 'Support product research and testing',
+      terms: { deliverable: 'research report', durationDays: 30 },
+      evidenceObjectId: evidenceId,
+      idempotencyKey: 'service-idempotency-1',
+    };
+    const created = await createPendingSponsorship(input, pool);
+    assert.equal(created.replayed, false);
+    assert.equal(created.sponsorship.amount, '1250.0000');
+    assert.equal(created.sponsorship.currencyCode, 'USD');
+    assert.equal(created.sponsorship.status, 'pending');
+
+    const replay = await createPendingSponsorship(input, pool);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.sponsorship.id, created.sponsorship.id);
+
+    await assert.rejects(
+      createPendingSponsorship({ ...input, amount: '1300' }, pool),
+      SponsorshipIdempotencyConflictError,
+    );
+
+    const listed = await listPendingSponsorships(ownerUid, pool);
+    assert.equal(listed.items.length, 1);
+    assert.equal(listed.totalsByCurrency.length, 1);
+    assert.deepEqual(listed.totalsByCurrency[0], { currencyCode: 'USD', pendingAmount: '1250.0000' });
+    assert.equal((await listPendingSponsorships(otherUid, pool)).items.length, 0);
+
+    const audit = await pool.query(
+      "SELECT count(*)::int AS count FROM jerry_security_audit WHERE owner_uid=$1 AND event='sponsorship.pending_submission.created'",
+      [ownerUid],
+    );
+    assert.equal(audit.rows[0].count, 1, 'Only the first committed creation should append an audit event.');
+    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 });
+
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=true,epoch=epoch+1,reason='disposable sponsorship STOP fence probe',updated_by='test-fixture',updated_at=now() WHERE id=1",
+    );
+    await assert.rejects(
+      createPendingSponsorship({ ...input, idempotencyKey: 'blocked-while-stopped' }, pool),
+      /Emergency STOP is engaged|shared execution control is unavailable/,
+    );
+    const afterStop = await pool.query(
+      'SELECT count(*)::int AS count FROM jerry_sponsorship_submissions WHERE owner_user_id=$1',
+      [ownerId],
+    );
+    assert.equal(afterStop.rows[0].count, 1, 'STOP must block a new sponsorship mutation.');
+  } finally {
+    await pool.query(
+      "UPDATE jerry_execution_control SET stopped=$1,epoch=epoch+1,reason='restore disposable sponsorship service fixture',updated_by='test-fixture',updated_at=now() WHERE id=1",
+      [originalStopped],
+    );
+    if (ownerId !== undefined && otherId !== undefined) {
+      await pool.query('DELETE FROM jerry_sponsorship_submissions WHERE owner_user_id = ANY($1::int[])', [[ownerId, otherId]]);
+      await pool.query('DELETE FROM storage_objects WHERE user_id = ANY($1::int[])', [[ownerId, otherId]]);
+    }
+    await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[ownerUid, otherUid]]);
     await pool.end();
   }
 });
