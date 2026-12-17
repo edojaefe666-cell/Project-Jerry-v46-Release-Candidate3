@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
-import { updateSharedExecutionControl } from './executionControl.ts';
 import { withWalletCommandTransaction } from './walletCommandTransaction.ts';
 import { runIdempotentWorkspaceCommand, runIdempotentWorkspaceCommandInTransaction } from './users.ts';
 import type { JerryState, WalletTransaction } from '../lib/types.ts';
@@ -28,6 +27,7 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
   const original = await pool.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
   assert.equal(typeof original.rows[0]?.stopped, 'boolean', 'Shared STOP control row must exist.');
   const originalStopped = original.rows[0].stopped as boolean;
+  assert.equal(originalStopped, false, 'Disposable test refuses to disable or release an engaged Emergency STOP.');
   const owner = { uid: ownerUid, email };
   const other = { uid: otherUid, email: `other-${email}` };
 
@@ -40,11 +40,6 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
   });
 
   try {
-    await updateSharedExecutionControl({
-      stopped: false,
-      actorUid: ownerUid,
-      reason: 'Disposable idempotent command integration fixture enabled',
-    });
     const ownerId = await seed(owner);
     const otherId = await seed(other);
     assert.notEqual(ownerId, otherId);
@@ -173,11 +168,6 @@ test('idempotent workspace command core is atomic, owner-scoped and replay-safe 
     }));
     assert.equal(legacy.replayed, false);
   } finally {
-    await updateSharedExecutionControl({
-      stopped: originalStopped,
-      actorUid: ownerUid,
-      reason: 'Restore original STOP state after disposable idempotent command test',
-    });
     await pool.query('DELETE FROM wallet_journal_outbox WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[ownerUid, otherUid]]);
     await pool.query('DELETE FROM ledger_transactions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[ownerUid, otherUid]]);
     await pool.query('DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[ownerUid, otherUid]]);
