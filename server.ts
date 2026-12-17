@@ -1814,9 +1814,16 @@ async function startServer() {
       } catch {
         // The settlement remains BTC-verifiable; USD valuation stays unavailable.
       }
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during settlement verification; settlement was not recorded.' });
+        return;
+      }
 
       const result = await withWalletCommandTransaction({ uid, email }, (context) =>
         runIdempotentWorkspaceCommandInTransaction(context, key, command, async (current) => {
+          if (context.stopEpoch !== dispatched.epoch) {
+            throw new Error('Jerry emergency stop changed during settlement verification; settlement was not recorded.');
+          }
           const currentReceivingAddresses = (current.walletAssets ?? [])
             .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
             .map((asset) => asset.address!.trim());
@@ -1856,7 +1863,9 @@ async function startServer() {
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to submit settlement evidence.';
-      res.status(/already been recorded|Idempotency key is already bound/i.test(message) ? 409 : 500).json({ error: message });
+      const status = /already been recorded|Idempotency key is already bound/i.test(message) ? 409
+        : /emergency stop|execution epoch/i.test(message) ? 423 : 500;
+      res.status(status).json({ error: message });
     }
   });
 
