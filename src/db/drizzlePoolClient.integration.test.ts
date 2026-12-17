@@ -27,7 +27,7 @@ test('Drizzle PoolClient facade uses the caller connection and outer rollback', 
     const clientPid = Number((await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
     const drizzleDb = drizzleForPoolClient(client);
     const drizzlePidResult = await drizzleDb.execute(sql`SELECT pg_backend_pid() AS pid`);
-    const drizzlePid = Number((drizzlePidResult as unknown as { rows: Array<{ pid: number }> }).rows[0].pid);
+    const drizzlePid = Number(drizzlePidResult.rows[0]?.pid);
     assert.equal(drizzlePid, clientPid, 'Drizzle facade must execute on the exact checked-out PoolClient.');
 
     await client.query('BEGIN');
