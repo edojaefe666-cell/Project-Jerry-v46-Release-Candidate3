@@ -122,7 +122,7 @@ async function reversePostedJournalEntryWithinLease(client: PoolClient, input: {
   idempotencyKey: string;
   description?: string;
 }): Promise<PostedJournalEntry> {
-  if (!/^\\d+$/.test(input.originalEntryId)) throw new Error('A valid original journal entry ID is required.');
+  if (!/^\d+$/.test(input.originalEntryId)) throw new Error('A valid original journal entry ID is required.');
   const idempotencyKey = input.idempotencyKey?.trim();
   if (!idempotencyKey || idempotencyKey.length > 200) throw new Error('A valid reversal idempotency key is required.');
   const user = await client.query('SELECT id FROM users WHERE uid = $1', [input.uid]);
