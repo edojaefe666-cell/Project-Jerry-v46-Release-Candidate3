@@ -31,9 +31,9 @@ android {
         applicationId = "com.projectjerry.android"
         minSdk = 29
         targetSdk = 35
-        // Incremented so Android can install this build over the existing v1 app.
-        versionCode = 2
-        versionName = "2.12.3-native-shell"
+        // Must exceed the installed 2.12.3-native-shell versionCode for a safe in-place update.
+        versionCode = 3
+        versionName = "2.12.4-native-shell"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BACKEND_ORIGIN", "\"$configuredBackendOrigin\"")
     }
