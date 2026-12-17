@@ -104,7 +104,7 @@ test('pending sponsorship persistence enforces owner-bound evidence and idempote
       );
     }
     await pool.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[ownerAUid, ownerBUid]]);
-    await pool.end();
+    // The second sequential integration test closes the shared module-level pool.
   }
 });
 
