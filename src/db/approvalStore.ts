@@ -366,11 +366,6 @@ export async function setSharedContactStatus(
   id:string,status:'active'|'revoked',ownerUid:string,approvalId?:string,
 ):Promise<SharedApprovedContact|null>{
   return transaction(async client=>{
-    const existing=await client.query(
-      'SELECT id FROM jerry_security_approved_contacts WHERE id=$1 AND owner_uid=$2 FOR UPDATE',
-      [id,ownerUid],
-    );
-    if(!existing.rows[0])return null;
     if(status==='active'){
       const expectedScope=scopeHash({operation:'approved_contact_reactivation',contactId:id});
       const consumed=await client.query(
@@ -381,6 +376,15 @@ export async function setSharedContactStatus(
         [approvalId ?? '',ownerUid,new Date(Date.now()-TTL_MS),expectedScope]);
       if(consumed.rowCount!==1) throw new Error('A fresh approved contact-reactivation authorization is required.');
       await audit(client,ownerUid,ownerUid,'approval.consumed',{id:approvalId,operation:'approved_contact_reactivation',contactId:id});
+    }
+    // Match snapshot-restore lock ordering: approval/audit first, contact second.
+    const existing=await client.query(
+      'SELECT id FROM jerry_security_approved_contacts WHERE id=$1 AND owner_uid=$2 FOR UPDATE',
+      [id,ownerUid],
+    );
+    if(!existing.rows[0]){
+      if(status==='active') throw new Error('Approved contact not found.');
+      return null;
     }
     const r=await client.query(
       'UPDATE jerry_security_approved_contacts SET status=$1,updated_at=now() WHERE id=$2 AND owner_uid=$3 RETURNING id,name,email,purpose,status,created_at AS "createdAt",updated_at AS "updatedAt"',
