@@ -165,7 +165,7 @@ export interface IncomeStream {
   status: 'active' | 'scaling' | 'pilot';
 }
 
-export type WalletSource = 'Jerry Built-in';
+export type WalletSource = 'Jerry Built-in' | 'External';
 
 export interface WalletAsset {
   id: string;
