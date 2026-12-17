@@ -120,6 +120,21 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
     reason: 'Disposable concurrent STOP lease test complete',
   });
 
+  // The caller-owned primitive must reject autocommit use: otherwise the
+  // STOP row lock would be released before the journal mutation begins.
+  const autocommitClient = await pool.connect();
+  try {
+    await assert.rejects(
+      postJournalEntryInTransaction(autocommitClient, {
+        ...input,
+        idempotencyKey: `autocommit-rejected-${suffix}`,
+      }),
+      /requires an explicit caller-owned BEGIN transaction/,
+    );
+  } finally {
+    autocommitClient.release();
+  }
+
   // The caller-owned journal primitive must leave transaction lifecycle to
   // its caller. A caller rollback must remove the journal entry completely.
   const callerClient = await pool.connect();
