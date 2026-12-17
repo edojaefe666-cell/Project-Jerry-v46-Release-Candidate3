@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
@@ -448,9 +448,19 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
       'SELECT status,external_reference,result_json,failure_code,stop_epoch,fencing_token,lease_expires_at,lease_token_sha256,updated_at FROM jerry_task_executions WHERE execution_id=$1',
       [success.executionId],
     );
+    const successFenceCheck=await pool.query(
+      `SELECT execution_id=$1 AS execution_matches,tenant_id=$2 AS tenant_matches,
+              status='executing' AS status_matches,fencing_token=$3::bigint AS fence_matches,
+              stop_epoch=$4::bigint AS epoch_matches,
+              lease_token_sha256=$5 AS lease_token_matches,
+              lease_expires_at>clock_timestamp() AS lease_live
+       FROM jerry_task_executions WHERE execution_id=$1`,
+      [success.claim.executionId,success.claim.tenantId,success.claim.fencingToken,
+       success.claim.stopEpoch,createHash('sha256').update(success.claim.leaseToken).digest('hex')],
+    );
     assert.deepEqual(successOutcome,{
       status:'succeeded',externalReference:`fake-receipt-${success.executionId}`,
-    }, `Provider success was not durably committed. Ledger row: ${JSON.stringify(successRow.rows[0])}`);
+    }, `Provider success was not durably committed. Ledger row: ${JSON.stringify(successRow.rows[0])}; fence check: ${JSON.stringify(successFenceCheck.rows[0])}`);
     assert.equal(successCalls,1,'The adapter must be invoked exactly once.');
     assert.equal(successRow.rows[0].status,'succeeded');
     assert.equal(successRow.rows[0].external_reference,`fake-receipt-${success.executionId}`);
