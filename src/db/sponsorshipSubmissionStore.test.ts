@@ -42,6 +42,7 @@ function fakePool(options: {
     async query(sql: string) {
       calls.push(sql.trim().split(/\s+/).slice(0, 5).join(' '));
       if (sql.includes('jerry_acquire_execution_lease') && options.stopError) throw options.stopError;
+      if (sql.startsWith('SELECT id FROM users WHERE uid=$1')) return { rows: [{ id: 42 }] };
       if (sql.startsWith('INSERT INTO users')) return { rows: [{ id: 42 }] };
       if (sql.startsWith('SELECT id FROM storage_objects')) return { rows: options.evidenceMissing ? [] : [{ id: input.evidenceObjectId }] };
       if (sql.includes('INSERT INTO jerry_sponsorship_submissions')) {
