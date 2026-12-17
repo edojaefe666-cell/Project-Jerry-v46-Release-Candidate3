@@ -521,7 +521,30 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
     assert.deepEqual(sponsorshipPrivileges.rows[0], {
       can_read: true, can_insert: true, can_update: false, can_delete: false,
       can_truncate: false, can_reference: false, can_trigger: false,
-    }, 'Runtime may read and create pending sponsorship submissions only.');
+    }, 'Runtime may read and create sponsorship submissions only; lifecycle changes use the restricted function.');
+
+    const pledgeFunctionPrivileges = await pool.query(`
+      SELECT
+        has_function_privilege('jerry_runtime',
+          'public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text)', 'EXECUTE') AS runtime_execute,
+        EXISTS (
+          SELECT 1 FROM pg_catalog.pg_proc p
+          CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) acl
+          WHERE p.oid = 'public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text)'::regprocedure
+            AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+        ) AS public_execute,
+        (SELECT pg_catalog.pg_get_userbyid(p.proowner)
+           FROM pg_catalog.pg_proc p
+          WHERE p.oid = 'public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text)'::regprocedure)
+          = (SELECT pg_catalog.pg_get_userbyid(c.relowner)
+               FROM pg_catalog.pg_class c
+              WHERE c.oid = 'public.jerry_sponsorship_submissions'::regclass) AS owner_matches,
+        (SELECT p.prosecdef FROM pg_catalog.pg_proc p
+          WHERE p.oid = 'public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text)'::regprocedure) AS security_definer
+    `);
+    assert.deepEqual(pledgeFunctionPrivileges.rows[0], {
+      runtime_execute: true, public_execute: false, owner_matches: true, security_definer: true,
+    }, 'Only runtime may invoke the pledge function; it must be SECURITY DEFINER owned by the sponsorship table owner.');
 
     const sponsorshipHashColumn = await pool.query(`
       SELECT data_type, character_maximum_length, is_nullable
@@ -674,6 +697,20 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
 
       const lease = await runtimeClient.query('SELECT * FROM public.jerry_acquire_execution_lease()');
       assert.equal(lease.rows[0]?.stopped, false, 'Runtime lease function admits work only after controlled resume');
+
+      await runtimeClient.query('SAVEPOINT pledge_function_execute_checked');
+      await assert.rejects(
+        runtimeClient.query(
+          'SELECT * FROM public.jerry_pledge_sponsorship_submission($1,$2,$3,$4,$5,$6,$7)',
+          ['missing-sponsorship', 'bootstrap-runtime-test', 'missing-approval',
+            'a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64), 'bootstrap-runtime-test'],
+        ),
+        (error: { code?: string; message?: string }) =>
+          error.code === 'P0002' ||
+          (error.code === 'P0001' && /emergency stop is engaged/i.test(error.message || '')),
+        'Runtime can execute the controlled pledge function; it must fail closed on the engaged STOP or missing submission.',
+      );
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT pledge_function_execute_checked');
 
       await runtimeClient.query('RESET ROLE');
       const audit = await runtimeClient.query(

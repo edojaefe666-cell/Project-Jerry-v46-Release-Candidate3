@@ -178,6 +178,11 @@
       "filename": "0030_storage_object_content_sha256.sql",
       "sha256": "c8d420b2e87a81a9c2916a531cca40d019f2bbea3004dca643a2a0479d3f8113",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0031_sponsorship_pledge_transition.sql",
+      "sha256": "b04250ce3cbbce93535a3879bc755b312998fc974e688f27adc8aad97127508a",
+      "provenance": "manifest_managed"
     }
   ]
 }
