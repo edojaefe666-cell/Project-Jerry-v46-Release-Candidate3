@@ -798,3 +798,40 @@ test('PostgreSQL emergency STOP transitions are audited atomically and audit row
     await pool.end();
   }
 });
+
+test('transaction-scoped execution lease uses caller transaction without beginning or releasing it', async () => {
+  const calls: string[] = [];
+  const client = {
+    query: async (query: string) => {
+      calls.push(query);
+      if (query.includes('jerry_acquire_execution_lease')) {
+        return { rows: [{ stopped: false, epoch: '21', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const { acquireSharedExecutionLeaseInTransaction } = await import('./executionControl.ts');
+  const lease = await acquireSharedExecutionLeaseInTransaction(client as unknown as PoolClient);
+  assert.equal(lease.epoch, 21);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes('jerry_acquire_execution_lease'));
+  assert.equal(calls.some((query) => /^(BEGIN|COMMIT|ROLLBACK)$/.test(query)), false,
+    'The caller owns transaction boundaries; lease acquisition must not create a second transaction.');
+});
+
+test('transaction-scoped execution lease fails closed without releasing caller client', async () => {
+  const calls: string[] = [];
+  const client = {
+    query: async (query: string) => {
+      calls.push(query);
+      return { rows: [] };
+    },
+  };
+  const { acquireSharedExecutionLeaseInTransaction } = await import('./executionControl.ts');
+  await assert.rejects(
+    acquireSharedExecutionLeaseInTransaction(client as unknown as PoolClient),
+    /row is missing or invalid/,
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls.some((query) => /^(COMMIT|ROLLBACK)$/.test(query)), false);
+});
