@@ -133,6 +133,8 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
       termsHash,
       terms: input.terms,
       evidenceObjectId: evidenceId,
+      evidenceObjectKey: evidenceKey,
+      evidenceByteSize: 12,
       evidenceSha256: evidenceDigest,
     };
     const approval = await createSharedApproval({
