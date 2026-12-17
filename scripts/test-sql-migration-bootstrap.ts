@@ -23,7 +23,7 @@ const admin = new Pool({
   port,
   user: pgUser,
   password: pgPassword,
-  database: 'postgres',
+  database: process.env.PGDATABASE!,
   ssl: false,
   max: 2,
 });
