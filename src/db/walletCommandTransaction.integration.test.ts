@@ -33,12 +33,10 @@ test('wallet command transaction is STOP-fenced and atomic in disposable Postgre
       reason: 'Disposable wallet transaction integration fixture enabled',
     });
 
-    let callbackConnection: unknown;
     const committed = await withWalletCommandTransaction({
       uid: ownerUid,
       email: `${suffix}@example.invalid`,
     }, async ({ client, userId, stopEpoch }) => {
-      callbackConnection = client;
       assert.ok(userId > 0);
       assert.ok(stopEpoch > 0);
       await client.query(
