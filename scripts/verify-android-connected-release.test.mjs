@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   normalizeCertificateFingerprint,
   validateApkSignerOutput,
@@ -30,7 +31,7 @@ const base = {
 };
 
 const signerOutput = (fingerprint = approvedFingerprint) =>
-  `Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nNumber of signers: 1\nSigner #1 certificate SHA-256 digest: ${fingerprint}\n`;
+  `Verifies\\nVerified using v2 scheme (APK Signature Scheme v2): true\\nNumber of signers: 1\\nSigner #1 certificate SHA-256 digest: ${fingerprint}\\n`;
 
 test('accepts a complete connected release configuration with approved signer fingerprint', () => {
   assert.deepEqual(validateConnectedRelease(base), []);
@@ -74,7 +75,7 @@ test('rejects missing, malformed and multiple signer output', () => {
   for (const output of [
     'Verification succeeded but no certificate digest was printed.',
     'Signer #1 certificate SHA-256 digest: not-a-fingerprint',
-    signerOutput() + `Signer #2 certificate SHA-256 digest: ${'c'.repeat(64)}\n`,
+    signerOutput() + `Signer #2 certificate SHA-256 digest: ${'c'.repeat(64)}\\n`,
   ]) {
     assert.ok(validateApkSignerOutput({
       output,
@@ -124,4 +125,14 @@ test('rejects incomplete signing material and missing keystore', () => {
   });
   assert.ok(errors.some((error) => error.includes('JERRY_ANDROID_KEY_PASSWORD')));
   assert.ok(errors.some((error) => error.includes('keystore file')));
+});
+
+test('requires an Android versionCode newer than the installed 2.12.3 release', () => {
+  const gradle = readFileSync(new URL('../android-native/app/build.gradle.kts', import.meta.url), 'utf8');
+  assert.match(gradle, /applicationId\\s*=\\s*"com\\.projectjerry\\.android"/);
+  assert.match(gradle, /minSdk\\s*=\\s*29/);
+  assert.match(gradle, /versionName\\s*=\\s*"2\\.12\\.4-native-shell"/);
+  const versionCode = Number(gradle.match(/versionCode\\s*=\\s*(\\d+)/)?.[1]);
+  assert.ok(Number.isInteger(versionCode) && versionCode > 2,
+    'Android in-place update versionCode must exceed installed 2.12.3 versionCode 2.');
 });
