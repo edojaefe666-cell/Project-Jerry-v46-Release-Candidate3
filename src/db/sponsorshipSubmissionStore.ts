@@ -191,8 +191,10 @@ export async function createPendingSponsorshipSubmission(
       [ownerUserId, values.idempotencyKey],
     );
     const row = existing.rows[0] as Record<string, any> | undefined;
-    const legacyPayloadMatches = Boolean(row)
-      && !row.payload_hash
+    if (!row) {
+      throw new SponsorshipSubmissionError('Idempotency record could not be verified.', 409);
+    }
+    const legacyPayloadMatches = !row.payload_hash
       && row.sponsor_name === values.sponsorName
       && String(row.amount) === values.amount
       && row.currency_code === values.currencyCode
@@ -200,9 +202,9 @@ export async function createPendingSponsorshipSubmission(
       && JSON.stringify(canonicalize(row.terms_json)) === JSON.stringify(values.terms)
       && row.evidence_object_id === values.evidenceObjectId
       && row.status === 'pending';
-    if (!row || (row.payload_hash
+    if (row.payload_hash
       ? row.payload_hash !== values.payloadHash
-      : !legacyPayloadMatches)) {
+      : !legacyPayloadMatches) {
       throw new SponsorshipSubmissionError('Idempotency key was already used for a different or unverifiable request.', 409);
     }
     await client.query('COMMIT');
