@@ -31,7 +31,7 @@ const base = {
 };
 
 const signerOutput = (fingerprint = approvedFingerprint) =>
-  `Verifies\\nVerified using v2 scheme (APK Signature Scheme v2): true\\nNumber of signers: 1\\nSigner #1 certificate SHA-256 digest: ${fingerprint}\\n`;
+  `Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nNumber of signers: 1\nSigner #1 certificate SHA-256 digest: ${fingerprint}\n`;
 
 test('accepts a complete connected release configuration with approved signer fingerprint', () => {
   assert.deepEqual(validateConnectedRelease(base), []);
