@@ -195,6 +195,7 @@ BEGIN
      OR approval.scope_json->>'counterparty' IS DISTINCT FROM submission.sponsor_name
      OR approval.scope_json->>'sponsorName' IS DISTINCT FROM submission.sponsor_name
      OR approval.scope_json->>'amount' IS DISTINCT FROM submission.amount::text
+     OR approval.amount_usd IS DISTINCT FROM submission.amount
      OR approval.scope_json->>'currencyCode' IS DISTINCT FROM submission.currency_code
      OR approval.scope_json->>'purpose' IS DISTINCT FROM submission.purpose
      OR approval.scope_json->>'termsHash' IS DISTINCT FROM p_terms_hash
