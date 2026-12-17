@@ -191,7 +191,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       ...(claim.reconciliation ? { reconciliation: {
         acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds],
         rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds],
-        comparisons: claim.reconciliation.comparisons.map(item => ({
+        comparisons: claim.reconciliation.comparisons.map((item: NonNullable<FactVerificationResult['reconciliation']>['comparisons'][number]) => ({
           leftAssertionId: item.leftAssertionId.slice(0, 80),
           rightAssertionId: item.rightAssertionId.slice(0, 80),
           ...(item.identityFingerprint ? { identityFingerprint: item.identityFingerprint } : {}),
