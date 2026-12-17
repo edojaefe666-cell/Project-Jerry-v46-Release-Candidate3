@@ -146,7 +146,8 @@ jobs:
           echo "JERRY_ANDROID_KEYSTORE_FILE=$JERRY_ANDROID_KEYSTORE_FILE" >> "$GITHUB_ENV"
           node scripts/verify-android-connected-release.mjs
 
-      - name: Build release APK after connected-release policy validation
+      - name: Build signed connected release APK after policy validation
+        if: vars.JERRY_CONNECTED_RELEASE == 'true'
         working-directory: android-native
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
@@ -157,6 +158,7 @@ jobs:
           gradle --no-daemon :app:assembleRelease
           release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
           test -n "$release_apk"
+          apksigner verify --verbose --print-certs "$release_apk"
           sha256sum "$release_apk" > "$release_apk.sha256"
 
       # Publish compiled candidates even if the emulator smoke test fails, so
