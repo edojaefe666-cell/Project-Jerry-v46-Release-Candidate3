@@ -1,10 +1,57 @@
 import { Pool } from 'pg';
 
+const ALLOWED_TEST_DATABASE = /^jerry_(?:test|ci|disposable|bootstrap|tenant_test)(?:_|$)/i;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
+
+type MigrationEnvironment = Record<string, string | undefined>;
+
+/**
+ * Test-mode migrations may connect only to an explicitly local disposable database.
+ * This guard applies to both URL-based and discrete PG* configuration.
+ */
+export function validateTestMigrationTarget(env: MigrationEnvironment = process.env): void {
+  if (env.NODE_ENV !== 'test') return;
+
+  if (env.JERRY_TEST_DATABASE_SSL !== 'disable') {
+    throw new Error('Test migrations require JERRY_TEST_DATABASE_SSL=disable for an isolated local database.');
+  }
+
+  const connectionString = env.MIGRATION_DATABASE_URL?.trim() || env.DATABASE_URL?.trim();
+  let hostname: string | undefined;
+  let databaseName: string;
+
+  if (connectionString) {
+    let parsed: URL;
+    try {
+      parsed = new URL(connectionString);
+    } catch {
+      throw new Error('Test migration database URL is invalid.');
+    }
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+      throw new Error('Test migration database URL must use PostgreSQL.');
+    }
+    hostname = parsed.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+    databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
+  } else {
+    hostname = (env.SQL_HOST || env.PGHOST || '').trim().toLowerCase().replace(/^\\[|\\]$/g, '');
+    databaseName = (env.SQL_DB_NAME || env.PGDATABASE || '').trim();
+  }
+
+  if (!LOOPBACK_HOSTS.has(hostname || '')) {
+    throw new Error('Test migrations are restricted to a loopback database host.');
+  }
+  if (!ALLOWED_TEST_DATABASE.test(databaseName)) {
+    throw new Error('Test migrations are restricted to an approved disposable database name.');
+  }
+}
+
 /**
  * Creates an isolated pool for the SQL migration runner.
  * This module deliberately has no runtime database-pool singleton or import-time connection.
  */
 export const createMigrationPool = () => {
+  validateTestMigrationTarget();
+
   const migrationDatabaseUrl = process.env.MIGRATION_DATABASE_URL?.trim();
 
   if (process.env.NODE_ENV === 'production' && !migrationDatabaseUrl) {
