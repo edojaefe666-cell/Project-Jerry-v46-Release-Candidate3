@@ -65,7 +65,7 @@ BEGIN
     FROM pg_catalog.pg_class c
    WHERE c.oid = 'public.jerry_sponsorship_submissions'::regclass;
 
-  IF current_user <> trusted_owner OR session_user = current_user THEN
+  IF current_user <> trusted_owner THEN
     RAISE EXCEPTION 'Sponsorship status changes require the controlled pledge transition function.'
       USING ERRCODE = '42501';
   END IF;
