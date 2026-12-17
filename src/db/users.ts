@@ -1,5 +1,7 @@
 import { and, eq, desc, lt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
+import { drizzleForPoolClient } from './drizzlePoolClient.ts';
+import type { WalletCommandTransactionContext } from './walletCommandTransaction.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
 import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
@@ -279,6 +281,94 @@ export async function getRecentDailySummariesForUser(uid: string) {
 }
 
 
+type WorkspaceCommandExecutor = Pick<typeof db, 'select' | 'insert'>;
+
+async function runIdempotentWorkspaceCommandCore<T extends object>(
+  tx: WorkspaceCommandExecutor,
+  userId: number,
+  key: string,
+  command: string,
+  updater: (state: JerryState) => { state: JerryState; response: T } | Promise<{ state: JerryState; response: T }>,
+): Promise<{ replayed: boolean; response: T }> {
+  const existing = await tx.select({ responseJson: idempotencyKeys.responseJson, command: idempotencyKeys.command })
+    .from(idempotencyKeys)
+    .where(sql`${idempotencyKeys.userId} = ${userId} AND ${idempotencyKeys.key} = ${key}`)
+    .limit(1);
+  if (existing[0]) {
+    if (existing[0].command !== command) throw new Error('Idempotency key is already bound to another command.');
+    return { replayed: true, response: existing[0].responseJson as T };
+  }
+
+  const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, userId)).limit(1);
+  const current = rows[0]?.stateJson as JerryState | undefined;
+  if (!current) throw new Error('Workspace does not exist; initialize it through the normal workspace bootstrap path.');
+  const { state, response } = await updater(current);
+
+  await tx.insert(workspaces).values({ userId, stateJson: state, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: state, updatedAt: new Date() } });
+  for (const txRow of state.transactions ?? []) {
+    await tx.insert(ledgerTransactions).values({
+      userId, txRef: txRow.id, timestamp: txRow.timestamp, txType: txRow.type,
+      asset: txRow.asset, network: txRow.network, amount: txRow.amount,
+      usdValue: txRow.usdValue ?? null, usdValuationAt: txRow.usdValuationAt ?? null,
+      usdValuationSource: txRow.usdValuationSource ?? null, fee: txRow.fee,
+      counterparty: txRow.counterparty, status: txRow.status, note: txRow.note,
+      txHash: txRow.txHash ?? null, isVerifiedOnChain: Boolean(txRow.isVerifiedOnChain),
+      confirmationDepth: txRow.confirmationDepth ?? null,
+      verifiedBlockHeight: txRow.verifiedBlockHeight ?? null,
+      verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+    }).onConflictDoUpdate({
+      target: [ledgerTransactions.userId, ledgerTransactions.txRef],
+      set: {
+        timestamp: txRow.timestamp, txType: txRow.type, asset: txRow.asset, network: txRow.network,
+        amount: txRow.amount, usdValue: txRow.usdValue ?? null, usdValuationAt: txRow.usdValuationAt ?? null,
+        usdValuationSource: txRow.usdValuationSource ?? null, fee: txRow.fee, counterparty: txRow.counterparty,
+        status: txRow.status, note: txRow.note, txHash: txRow.txHash ?? null,
+        isVerifiedOnChain: Boolean(txRow.isVerifiedOnChain), confirmationDepth: txRow.confirmationDepth ?? null,
+        verifiedBlockHeight: txRow.verifiedBlockHeight ?? null, verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+      },
+    });
+  }
+  for (const txRow of state.transactions ?? []) {
+    if (isEligibleWalletJournalEvent(txRow)) await enqueueWalletJournalEvent(tx, userId, txRow);
+  }
+  await tx.insert(idempotencyKeys).values({ userId, key, command, responseJson: response });
+  return { replayed: false, response };
+}
+
+/**
+ * Caller-transaction variant for wallet mutations.
+ *
+ * The caller must pass the context from withWalletCommandTransaction and must
+ * keep all work on that context's PoolClient. This function deliberately does
+ * not begin/commit/release a transaction, acquire STOP or owner locks, or
+ * resolve the owner again. The core checks idempotency before invoking updater,
+ * so replay does not regenerate command IDs or repeat workspace side effects.
+ */
+export async function runIdempotentWorkspaceCommandInTransaction<T extends object>(
+  context: WalletCommandTransactionContext,
+  key: string,
+  command: string,
+  updater: (state: JerryState) => { state: JerryState; response: T } | Promise<{ state: JerryState; response: T }>,
+): Promise<{ replayed: boolean; response: T }> {
+  if (!key || key.length > 200) throw new Error('A valid idempotency key is required.');
+  if (!Number.isSafeInteger(context.userId) || context.userId < 1) {
+    throw new Error('A resolved owner ID from the protected wallet transaction is required.');
+  }
+  return runIdempotentWorkspaceCommandCore(
+    drizzleForPoolClient(context.client),
+    context.userId,
+    key,
+    command,
+    updater,
+  );
+}
+
+/**
+ * Backwards-compatible wrapper for existing callers. It retains the existing
+ * Drizzle transaction and owner-lock/resolution behavior while delegating all
+ * idempotency, workspace, ledger and outbox semantics to the shared core.
+ */
 export async function runIdempotentWorkspaceCommand<T extends object>(
   uid: string,
   email: string,
@@ -292,55 +382,9 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
     const userRows = await tx.insert(users).values({ uid, email })
       .onConflictDoUpdate({ target: users.uid, set: { email } }).returning();
     const user = userRows[0];
-    const existing = await tx.select({ responseJson: idempotencyKeys.responseJson, command: idempotencyKeys.command })
-      .from(idempotencyKeys)
-      .where(sql`${idempotencyKeys.userId} = ${user.id} AND ${idempotencyKeys.key} = ${key}`)
-      .limit(1);
-    if (existing[0]) {
-      if (existing[0].command !== command) throw new Error('Idempotency key is already bound to another command.');
-      return { replayed: true, response: existing[0].responseJson as T };
-    }
-
-    const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
-    const current = rows[0]?.stateJson as JerryState | undefined;
-    if (!current) throw new Error('Workspace does not exist; initialize it through the normal workspace bootstrap path.');
-    const { state, response } = await updater(current);
-
-    await tx.insert(workspaces).values({ userId: user.id, stateJson: state, updatedAt: new Date() })
-      .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: state, updatedAt: new Date() } });
-    for (const txRow of state.transactions ?? []) {
-      await tx.insert(ledgerTransactions).values({
-        userId: user.id, txRef: txRow.id, timestamp: txRow.timestamp, txType: txRow.type,
-        asset: txRow.asset, network: txRow.network, amount: txRow.amount,
-        usdValue: txRow.usdValue ?? null, usdValuationAt: txRow.usdValuationAt ?? null,
-        usdValuationSource: txRow.usdValuationSource ?? null, fee: txRow.fee,
-        counterparty: txRow.counterparty, status: txRow.status, note: txRow.note,
-        txHash: txRow.txHash ?? null, isVerifiedOnChain: Boolean(txRow.isVerifiedOnChain),
-        confirmationDepth: txRow.confirmationDepth ?? null,
-        verifiedBlockHeight: txRow.verifiedBlockHeight ?? null,
-        verifiedBlockHash: txRow.verifiedBlockHash ?? null,
-      }).onConflictDoUpdate({
-        target: [ledgerTransactions.userId, ledgerTransactions.txRef],
-        set: {
-          timestamp: txRow.timestamp, txType: txRow.type, asset: txRow.asset, network: txRow.network,
-          amount: txRow.amount, usdValue: txRow.usdValue ?? null, usdValuationAt: txRow.usdValuationAt ?? null,
-          usdValuationSource: txRow.usdValuationSource ?? null, fee: txRow.fee, counterparty: txRow.counterparty,
-          status: txRow.status, note: txRow.note, txHash: txRow.txHash ?? null,
-          isVerifiedOnChain: Boolean(txRow.isVerifiedOnChain), confirmationDepth: txRow.confirmationDepth ?? null,
-          verifiedBlockHeight: txRow.verifiedBlockHeight ?? null, verifiedBlockHash: txRow.verifiedBlockHash ?? null,
-        },
-      });
-    }
-    for (const txRow of state.transactions ?? []) {
-      if (isEligibleWalletJournalEvent(txRow)) {
-        await enqueueWalletJournalEvent(tx, user.id, txRow);
-      }
-    }
-    await tx.insert(idempotencyKeys).values({ userId: user.id, key, command, responseJson: response });
-    return { replayed: false, response };
+    return runIdempotentWorkspaceCommandCore(tx, user.id, key, command, updater);
   });
 }
-
 
 export async function startTaskExecution(
   uid: string,
