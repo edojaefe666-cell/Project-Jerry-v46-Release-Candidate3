@@ -982,13 +982,28 @@ async function startServer() {
   });
 
   app.post('/api/security/contacts/:id/status', requireAuth, async (req: AuthRequest, res) => {
-    const status = (req.body as { status?: string }).status;
+    const body = req.body as { status?: string; approvalId?: string };
+    const status = body.status;
     if (status !== 'active' && status !== 'revoked') {
       res.status(400).json({ error: 'Contact status must be active or revoked.' }); return;
     }
-    const contact = await setSharedContactStatus(req.params.id, status, req.user!.uid);
-    if (!contact) { res.status(404).json({ error: 'Approved contact not found.' }); return; }
-    res.json({ contact });
+    try {
+      const updateContact = () => setSharedContactStatus(req.params.id, status, req.user!.uid, body.approvalId);
+      const contact = status === 'active'
+        ? await withSharedExecutionLease(updateContact)
+        : await updateContact();
+      if (!contact) { res.status(404).json({ error: 'Approved contact not found.' }); return; }
+      res.json({ contact });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Contact status update failed.';
+      if (/emergency stop is engaged/i.test(message)) {
+        res.status(423).json({ error: 'Jerry emergency stop is engaged. Contact reactivation was not started.' }); return;
+      }
+      if (/fresh approved contact-reactivation authorization is required/i.test(message)) {
+        res.status(409).json({ error: message }); return;
+      }
+      throw error;
+    }
   });
 
   app.get('/api/security/audit', requireAuth, async (req: AuthRequest, res) => {
