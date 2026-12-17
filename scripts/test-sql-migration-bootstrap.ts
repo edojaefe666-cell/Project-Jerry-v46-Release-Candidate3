@@ -508,6 +508,31 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
         has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'DELETE') AS archive_delete,
         has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'TRUNCATE') AS archive_truncate
     `);
+    const sponsorshipPrivileges = await pool.query(`
+      SELECT
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'SELECT') AS can_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'INSERT') AS can_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'UPDATE') AS can_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'DELETE') AS can_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'TRUNCATE') AS can_truncate,
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'REFERENCES') AS can_reference,
+        has_table_privilege('jerry_runtime', 'public.jerry_sponsorship_submissions', 'TRIGGER') AS can_trigger
+    `);
+    assert.deepEqual(sponsorshipPrivileges.rows[0], {
+      can_read: true, can_insert: true, can_update: false, can_delete: false,
+      can_truncate: false, can_reference: false, can_trigger: false,
+    }, 'Runtime may read and create pending sponsorship submissions only.');
+
+    const sponsorshipHashColumn = await pool.query(`
+      SELECT data_type, character_maximum_length, is_nullable
+        FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'jerry_sponsorship_submissions'
+         AND column_name = 'payload_hash'
+    `);
+    assert.deepEqual(sponsorshipHashColumn.rows[0], {
+      data_type: 'character varying', character_maximum_length: 64, is_nullable: 'YES',
+    }, 'Payload hash is a nullable 64-character SHA-256 field for safe legacy replay binding.');
+
     const auditOwnership = await pool.query(`
       SELECT
         (SELECT count(*) = 3 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
