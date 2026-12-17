@@ -69,7 +69,7 @@ export function createResearchMemoryId(input: {
     reconciliation: claim.reconciliation ? {
       acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds].sort(),
       rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds].sort(),
-      comparisons: claim.reconciliation.comparisons.map(item => ({
+      comparisons: claim.reconciliation.comparisons.map((item: NonNullable<FactVerificationResult['reconciliation']>['comparisons'][number]) => ({
         leftAssertionId: item.leftAssertionId,
         rightAssertionId: item.rightAssertionId,
         identityFingerprint: item.identityFingerprint ?? null,
@@ -187,7 +187,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       contradictingSourceUrls: [...new Set(claim.contradictingSourceUrls)].filter(url => typeof url === 'string' && /^https?:\/\//i.test(url)).slice(0, 20),
       independentSourceCount: Math.max(0, Math.min(100, Math.floor(claim.independentSourceCount))),
       staleSourceCount: Math.max(0, Math.min(100, Math.floor(claim.staleSourceCount))),
-      reasons: claim.reasons.slice(0, 10).map(reason => String(reason).slice(0, 500)),
+      reasons: claim.reasons.slice(0, 10).map((reason: string) => String(reason).slice(0, 500)),
       ...(claim.reconciliation ? { reconciliation: {
         acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds],
         rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds],
@@ -209,7 +209,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         Array.isArray(context.contextFlags) && context.contextFlags.length <= 4 &&
         context.contextFlags.every((flag: FactVerificationResult['contextualEvidence'][number]['contextFlags'][number]) => ['nearby_negation','qualification','uncertainty','exception_or_contrast'].includes(flag)) &&
         (claim.supportingSourceUrls.includes(context.sourceUrl) || claim.contradictingSourceUrls.includes(context.sourceUrl))
-      ).slice(0, 20).map(context => ({
+      ).slice(0, 20).map((context: FactVerificationResult['contextualEvidence'][number]) => ({
         sourceUrl: context.sourceUrl,
         evidenceQuote: context.evidenceQuote,
         contextBefore: context.contextBefore,
