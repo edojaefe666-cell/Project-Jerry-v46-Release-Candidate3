@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { validateConnectedRelease } from './verify-android-connected-release.mjs';
 
 const base = {
@@ -60,4 +61,13 @@ test('rejects incomplete signing material and missing keystore', () => {
   });
   assert.ok(errors.some((error) => error.includes('JERRY_ANDROID_KEY_PASSWORD')));
   assert.ok(errors.some((error) => error.includes('keystore file')));
+});
+
+test('keeps Android package identity and minimum OS compatible with the installed app', () => {
+  const gradle = readFileSync(new URL('../android-native/app/build.gradle.kts', import.meta.url), 'utf8');
+  assert.match(gradle, /applicationId\s*=\s*"com\.projectjerry\.android"/);
+  assert.match(gradle, /minSdk\s*=\s*29/);
+  const versionCode = Number(gradle.match(/versionCode\s*=\s*(\d+)/)?.[1]);
+  assert.ok(Number.isInteger(versionCode) && versionCode >= 2,
+    'Android update versionCode must be greater than the existing v1 release.');
 });
