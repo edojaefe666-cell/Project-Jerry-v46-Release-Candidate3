@@ -318,8 +318,10 @@ function normalizeSearchProviderResults(
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
     const item = value as Record<string, unknown>;
     const url = normalizeSourceUrl(item[fields.url]);
-    const title = typeof item[fields.title] === 'string' ? item[fields.title].trim().slice(0, 240) : '';
-    const content = typeof item[fields.content] === 'string' ? item[fields.content].trim().slice(0, 6000) : '';
+    const rawTitle = item[fields.title];
+    const rawContent = item[fields.content];
+    const title = typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 240) : '';
+    const content = typeof rawContent === 'string' ? rawContent.trim().slice(0, 6000) : '';
     if (!url || !title || !content || seen.has(url)) continue;
     seen.add(url);
     sources.push({ title, url, content, publishedDate: normalizeDate(item[fields.publishedDate]) });
