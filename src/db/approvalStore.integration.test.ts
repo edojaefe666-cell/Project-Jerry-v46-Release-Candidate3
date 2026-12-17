@@ -7,6 +7,7 @@ import {
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
   auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus, createSharedContact,
   appendSharedSecurityAuditInTransaction, consumeSharedApproval, consumeSharedApprovalInTransaction,
+  verifySharedSecurityAuditEntries,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -387,12 +388,15 @@ test('shared security audit verifier detects tampered persisted audit details', 
   try {
     await auditSharedSecurityEvent(ownerUid, 'security.audit.integrity_fixture', { marker: 'original' });
     assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 });
-    await pool.query(
-      "UPDATE jerry_security_audit SET details=$2::jsonb WHERE owner_uid=$1",
-      [ownerUid, JSON.stringify({ marker: 'tampered' })],
+    const persisted = await pool.query(
+      'SELECT actor_uid AS "actorUid",event,details,created_at AS "createdAt",previous_hash AS "previousHash",entry_hash AS "entryHash" FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',
+      [ownerUid],
     );
-    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: false, count: 1 },
-      'Changing persisted event details must invalidate the cryptographic audit chain.');
+    const tamperedSnapshot = persisted.rows.map((row) => ({ ...row, details: { marker: 'tampered' } }));
+    assert.deepEqual(verifySharedSecurityAuditEntries(tamperedSnapshot), { valid: false, count: 1 },
+      'Changing a verification snapshot’s event details must invalidate the cryptographic audit chain.');
+    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 },
+      'The persisted append-only audit evidence must remain untouched and valid.');
   } finally {
     await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
 
