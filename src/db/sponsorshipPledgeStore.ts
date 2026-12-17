@@ -210,6 +210,48 @@ function evidenceMetadata(row: EvidenceRow) {
 }
 
 /**
+ * Returns the exact scope to use with Jerry's existing financial_commitment
+ * approval workflow. This is a read-only preview; it does not create or approve
+ * an authorization and does not accept any sponsorship obligation.
+ */
+export async function getSponsorshipPledgeApprovalScope(
+  ownerUid: string,
+  submissionId: string,
+  pool: Pool = createPool(),
+): Promise<{ action: 'financial_commitment'; amountUsd: number; summary: string; scope: Record<string, unknown> }> {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim()) {
+    throw new SponsorshipSubmissionError('Authenticated owner identity is required.', 401);
+  }
+  if (typeof submissionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(submissionId)) {
+    throw new SponsorshipSubmissionError('A valid sponsorship submission ID is required.', 400);
+  }
+  const { submission, evidence } = await readOwnedSubmission(pool, ownerUid, submissionId);
+  if (submission.status !== 'pending') {
+    throw new SponsorshipSubmissionError('Only a pending submission can request a pledge approval preview.', 409);
+  }
+  if (submission.currency_code !== 'USD') {
+    throw new SponsorshipSubmissionError('Foreign-currency pledges remain pending until verified FX support is implemented.', 409);
+  }
+  if (!evidence || typeof evidence.content_sha256 !== 'string'
+      || !/^[0-9a-f]{64}$/.test(evidence.content_sha256)) {
+    throw new SponsorshipSubmissionError('Evidence has no verified upload digest; re-upload is required.', 409);
+  }
+  const amountUsd = Number(submission.amount);
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0
+      || !Number.isSafeInteger(amountUsd * 10_000)) {
+    throw new SponsorshipSubmissionError('The exact USD amount cannot be represented safely by the existing approval system.', 409);
+  }
+  const termsHash = termsDigest(submission.terms_json);
+  const scope = buildApprovalScope(submission, ownerUid, termsHash, evidence.content_sha256);
+  return {
+    action: 'financial_commitment',
+    amountUsd,
+    summary: `Sponsorship pledge: ${submission.sponsor_name} — USD ${submission.amount}`,
+    scope,
+  };
+}
+
+/**
  * Converts one pending offer into a pledged commitment only after the existing
  * owner-approved financial_commitment is consumed. Evidence is downloaded and
  * re-hashed before opening the DB transaction; immutable metadata is then
