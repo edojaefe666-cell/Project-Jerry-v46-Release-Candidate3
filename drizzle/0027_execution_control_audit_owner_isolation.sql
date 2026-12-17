@@ -1,0 +1,79 @@
+-- Stage 2AZ.3.8E: isolate the SECURITY DEFINER audit trigger from control-plane privileges.
+-- The audit trigger owner is a dedicated NOLOGIN role with append-only access.
+DO $$
+DECLARE
+  audit_owner record;
+BEGIN
+  SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls
+    INTO audit_owner
+    FROM pg_catalog.pg_roles
+   WHERE rolname = 'jerry_execution_control_audit_owner';
+
+  IF NOT FOUND
+     OR audit_owner.rolcanlogin
+     OR audit_owner.rolsuper
+     OR audit_owner.rolcreatedb
+     OR audit_owner.rolcreaterole
+     OR audit_owner.rolreplication
+     OR audit_owner.rolbypassrls THEN
+    RAISE EXCEPTION 'Prerequisite: jerry_execution_control_audit_owner must exist as a restricted NOLOGIN role.';
+  END IF;
+
+  IF NOT pg_catalog.pg_has_role(current_user, 'jerry_execution_control_audit_owner', 'MEMBER') THEN
+    RAISE EXCEPTION 'Migration principal must be a member of jerry_execution_control_audit_owner before applying migration 0027.';
+  END IF;
+
+  IF current_user = 'jerry_runtime'
+     OR pg_catalog.pg_has_role(current_user, 'jerry_runtime', 'MEMBER') THEN
+    RAISE EXCEPTION 'Migration 0027 must run as a separate migration principal, not a runtime role.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_auth_members
+     WHERE member = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_audit_owner')
+  ) THEN
+    RAISE EXCEPTION 'jerry_execution_control_audit_owner must not inherit privileges from another role.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_auth_members m
+      JOIN pg_catalog.pg_roles member_role ON member_role.oid = m.member
+     WHERE m.roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_audit_owner')
+       AND member_role.rolname <> current_user
+  ) THEN
+    RAISE EXCEPTION 'Only the migration principal may be a member of jerry_execution_control_audit_owner.';
+  END IF;
+
+  IF pg_catalog.has_schema_privilege('jerry_execution_control_audit_owner', 'public', 'CREATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'SELECT')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'UPDATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'SELECT')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'UPDATE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'DELETE')
+     OR pg_catalog.has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'Audit-owner role has unexpected schema or table privileges before migration 0027.';
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON TABLE public.jerry_execution_control_audit
+  FROM jerry_execution_control_owner;
+REVOKE ALL ON SEQUENCE public.jerry_execution_control_audit_id_seq
+  FROM jerry_execution_control_owner;
+
+GRANT USAGE ON SCHEMA public TO jerry_execution_control_audit_owner;
+GRANT INSERT ON TABLE public.jerry_execution_control_audit
+  TO jerry_execution_control_audit_owner;
+GRANT USAGE ON SEQUENCE public.jerry_execution_control_audit_id_seq
+  TO jerry_execution_control_audit_owner;
+
+GRANT CREATE ON SCHEMA public TO jerry_execution_control_audit_owner;
+ALTER FUNCTION public.audit_jerry_execution_control_transition()
+  OWNER TO jerry_execution_control_audit_owner;
+REVOKE CREATE ON SCHEMA public FROM jerry_execution_control_audit_owner;
+
+REVOKE ALL ON FUNCTION public.audit_jerry_execution_control_transition()
+  FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.audit_jerry_execution_control_transition()
+  FROM jerry_runtime;
