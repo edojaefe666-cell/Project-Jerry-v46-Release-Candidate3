@@ -110,6 +110,10 @@ async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise
   } finally { client.release(); }
 }
 
+async function lockSharedSecurityState(client: PoolClient, ownerUid: string): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`jerry-security-state:${ownerUid}`]);
+}
+
 export async function createSharedApproval(input: {
   action: SharedHighImpactAction; summary: string; amountUsd?: number;
   scope?: Record<string, unknown>; ownerUid: string;
@@ -253,6 +257,7 @@ export async function restoreSharedSecuritySnapshot(
   snapshot: SharedSecuritySnapshot, ownerUid: string, approvalId: string,
 ): Promise<void> {
   await transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const expectedScope = scopeHash({ operation: 'security_backup_restore' });
     const consumed = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now()
@@ -352,6 +357,7 @@ export async function auditSharedSecurityEvent(ownerUid: string, event: string, 
 export interface SharedApprovedContact { id:string; name:string; email:string; purpose:string; status:'active'|'revoked'; createdAt:string; updatedAt:string; }
 export async function createSharedContact(input:{name:string;email:string;purpose:string;ownerUid:string}):Promise<SharedApprovedContact>{
   return transaction(async client=>{
+    await lockSharedSecurityState(client, input.ownerUid);
     const id=randomUUID(), createdAt=new Date();
     const result=await client.query("INSERT INTO jerry_security_approved_contacts(id,owner_uid,name,email,purpose,status,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'active',$6,$6) RETURNING id,name,email,purpose,status,created_at AS \"createdAt\",updated_at AS \"updatedAt\"",[id,input.ownerUid,input.name.trim().slice(0,120),input.email.trim().toLowerCase().slice(0,254),input.purpose.trim().slice(0,500),createdAt]);
     await appendSharedSecurityAudit(client,input.ownerUid,input.ownerUid,'approved_contact.created',{id,email:input.email.trim().toLowerCase()});
@@ -366,6 +372,7 @@ export async function setSharedContactStatus(
   id:string,status:'active'|'revoked',ownerUid:string,approvalId?:string,
 ):Promise<SharedApprovedContact|null>{
   return transaction(async client=>{
+    await lockSharedSecurityState(client, ownerUid);
     if(status==='active'){
       const expectedScope=scopeHash({operation:'approved_contact_reactivation',contactId:id});
       const consumed=await client.query(
