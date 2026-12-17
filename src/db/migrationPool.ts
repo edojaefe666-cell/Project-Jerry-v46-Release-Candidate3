@@ -26,8 +26,14 @@ export function validateTestMigrationTarget(env: MigrationEnvironment = process.
     if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
       throw new Error('Test migration database URL must use PostgreSQL.');
     }
-    if (parsed.searchParams.size > 0) {
-      throw new Error('Test migration database URL query parameters are not permitted.');
+    const queryKeys = [...parsed.searchParams.keys()];
+    const sslModes = parsed.searchParams.getAll('sslmode');
+    const hasOnlySafeSslMode = queryKeys.length === 1
+      && queryKeys[0].toLowerCase() === 'sslmode'
+      && sslModes.length === 1
+      && sslModes[0].toLowerCase() === 'disable';
+    if (queryKeys.length > 0 && !hasOnlySafeSslMode) {
+      throw new Error('Test migration database URL query parameters are not permitted except sslmode=disable.');
     }
     hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
     databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
