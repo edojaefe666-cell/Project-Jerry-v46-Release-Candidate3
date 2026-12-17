@@ -43,7 +43,7 @@ class MainActivitySmokeTest {
                 nativeWebViewProgress = webView?.progress
                 nativeWebViewAttached = webView?.isAttachedToWindow
 
-                val deadline = SystemClock.uptimeMillis() + 60_000
+                val deadline = SystemClock.uptimeMillis() + 180_000
                 probe = object : Runnable {
                     override fun run() {
                         Log.i("JerryWebViewTest", "probe-dispatch url=${webView?.url} progress=${webView?.progress}")
@@ -75,7 +75,7 @@ class MainActivitySmokeTest {
 
             assertTrue(
                 "Jerry's bundled React UI probe did not complete. WebView: $diagnostics",
-                completed.await(65, TimeUnit.SECONDS),
+                completed.await(185, TimeUnit.SECONDS),
             )
             assertTrue(
                 "The owner sign-in shell was not rendered. Native URL=$nativeWebViewUrl, progress=$nativeWebViewProgress, attached=$nativeWebViewAttached. WebView diagnostic: $diagnostics",

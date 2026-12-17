@@ -158,6 +158,11 @@
       "filename": "0026_shared_security_audit_append_only.sql",
       "sha256": "debbfcb497876abb3349bde7a30403ce77474c40c23175a15816ae4584d3ee1d",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0027_dedicated_security_audit_owner.sql",
+      "sha256": "da15a0b213ec8edb8c2acfab1dbc9432fff5d9df96af0e1785068d6a285ba62a",
+      "provenance": "manifest_managed"
     }
   ]
 }
