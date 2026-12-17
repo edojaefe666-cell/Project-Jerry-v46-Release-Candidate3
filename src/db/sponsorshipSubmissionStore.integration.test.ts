@@ -295,8 +295,8 @@ test('pending sponsorship service is atomic, owner-scoped and STOP-fenced in dis
       'SELECT count(*)::int AS count FROM jerry_sponsorship_submissions WHERE owner_user_id=$1',
       [ownerId],
     );
-    assert.equal(afterStop.rows[0].count, 2,
-      'Only the original and pre-STOP in-flight submission may exist after STOP commits.');
+    assert.equal(afterStop.rows[0].count, 3,
+      'Only the original pledge, rollback fixture and pre-STOP in-flight submission may exist after STOP commits.');
     assert.notEqual(ownerId, otherId);
   } finally {
     // Always unblock the injected audit gate before cleanup. Otherwise an earlier
