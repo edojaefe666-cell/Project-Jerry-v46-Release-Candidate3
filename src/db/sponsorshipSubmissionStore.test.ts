@@ -37,7 +37,7 @@ function fakePool(options: {
     evidence_object_id: 'owner-evidence-object',
     status: 'pending',
     created_at: new Date('2026-12-17T12:00:00.000Z'),
-    payload_hash: options.existingHash ?? 'hash-not-used',
+    payload_hash: options.existingHash !== undefined ? options.existingHash : 'hash-not-used',
   };
   const client = {
     async query(sql: string) {
@@ -116,15 +116,6 @@ test('rejects a legacy unhashed row when its persisted payload does not exactly 
 });
 
 test('accepts an unhashed legacy row only when every persisted payload field matches', async () => {
-  const expectedHash = (await import('node:crypto')).createHash('sha256')
-    .update(JSON.stringify({
-      sponsorName: 'Example Sponsor',
-      amount: '2500.0000',
-      currencyCode: 'USD',
-      purpose: 'Research and development support',
-      terms: { deliverable: 'Research report', schedule: { months: 3, start: '2027-01-01' } },
-      evidenceObjectId: 'owner-evidence-object',
-    })).digest('hex');
   const fake = fakePool({ inserted: false, existingHash: null });
   const result = await createPendingSponsorshipSubmission(input, {
     pool: fake.pool,
@@ -133,7 +124,6 @@ test('accepts an unhashed legacy row only when every persisted payload field mat
   assert.equal(result.replayed, true);
   assert.equal(fake.calls.includes('AUDIT'), false);
   assert.equal(fake.calls.includes('COMMIT'), true);
-  void expectedHash;
 });
 
 test('rolls back the submission transaction if the shared audit append fails', async () => {
