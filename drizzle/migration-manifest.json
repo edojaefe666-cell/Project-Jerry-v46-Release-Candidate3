@@ -163,6 +163,11 @@
       "filename": "0027_dedicated_security_audit_owner.sql",
       "sha256": "da15a0b213ec8edb8c2acfab1dbc9432fff5d9df96af0e1785068d6a285ba62a",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0028_pending_sponsorship_submissions.sql",
+      "sha256": "2c71b5d5d52fad8b13386a42eddea1fef4bd5a96849a5c26e6a95dc7039d74b0",
+      "provenance": "manifest_managed"
     }
   ]
 }

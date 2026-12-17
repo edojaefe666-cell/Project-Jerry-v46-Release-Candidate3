@@ -62,6 +62,16 @@ jobs:
         run: bun run lint
       - name: SQL migration runner and target guard tests
         run: bun run test:sql-migration-runner
+      - name: Pending sponsorship evidence ownership and idempotency gate
+        if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
+        env:
+          NODE_ENV: test
+          JERRY_JOURNAL_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/sponsorshipStore.integration.test.ts
       - name: WP-01 approval decision verification
         if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         run: bun run test:wp01:approval
