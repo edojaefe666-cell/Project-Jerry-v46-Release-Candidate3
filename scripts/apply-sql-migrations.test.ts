@@ -77,3 +77,48 @@ test('rejects a migration file changed after manifest verification before creati
     await rm(fixture.rootDir, { recursive: true, force: true });
   }
 });
+
+
+test('executes only the exact manifest-verified SQL bytes from memory', async () => {
+  const fixture = await createFixture();
+  const statements: string[] = [];
+  let poolCreated = false;
+  let poolEnded = false;
+  let clientReleased = false;
+  try {
+    await applySqlMigrations({
+      rootDir: fixture.rootDir,
+      createPool: () => {
+        poolCreated = true;
+        return {
+          query: async (sql: string) => {
+            statements.push(sql);
+            return { rowCount: null, rows: [] };
+          },
+          connect: async () => ({
+            query: async (sql: string) => {
+              statements.push(sql);
+              if (sql.startsWith('SELECT 1 FROM app_sql_migrations')) {
+                return { rowCount: 0, rows: [] };
+              }
+              return { rowCount: null, rows: [] };
+            },
+            release: () => { clientReleased = true; },
+          }),
+          end: async () => { poolEnded = true; },
+        } as never;
+      },
+    });
+
+    assert.equal(poolCreated, true);
+    assert.equal(poolEnded, true);
+    assert.equal(clientReleased, true);
+    assert.equal(statements.filter((sql) => sql === fixture.migrationSql).length, 1,
+      'the exact verified migration SQL must be executed once');
+    assert.equal(statements.some((sql) => sql.includes('DROP TABLE')), false);
+    assert.ok(statements.includes("SELECT pg_advisory_xact_lock(hashtext('project-jerry-sql-migrations'))"));
+    assert.ok(statements.some((sql) => sql.startsWith('INSERT INTO app_sql_migrations')));
+  } finally {
+    await rm(fixture.rootDir, { recursive: true, force: true });
+  }
+});
