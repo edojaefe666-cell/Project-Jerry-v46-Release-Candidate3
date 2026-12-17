@@ -36,6 +36,7 @@ import { applyEmergencyStopRequest } from './src/db/emergencyStopRequestStore.ts
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
 import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { withWalletCommandTransaction } from './src/db/walletCommandTransaction.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { getNextWalletJournalCycle } from './src/lib/walletTransactionGenerationPolicy.ts';
 import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
@@ -72,7 +73,9 @@ import {
   saveWorkspaceForUser,
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
-    recoverAllStaleTaskExecutions,
+  getIdempotentWorkspaceCommandReplay,
+  runIdempotentWorkspaceCommandInTransaction,
+  recoverAllStaleTaskExecutions,
     recoverStaleTaskExecutions,
   startTaskExecution,
   completeTaskExecution,
@@ -1735,17 +1738,15 @@ async function startServer() {
         res.status(400).json({ error: 'Only positive BTC settlement evidence on Bitcoin Mainnet is accepted.' });
         return;
       }
-      const txId = `tx-real-${crypto.randomUUID()}`;
-      const approval: ApprovalRequest = {
-        id: `approval-${crypto.randomUUID()}`,
-        kind: 'settlement', subjectId: txId,
-        title: `Settlement: ${input.amount} BTC from ${input.counterparty}`,
-        reason: `Settlement evidence submitted on Bitcoin Mainnet. Independent verification is required before wallet or Profit Reserve credit.`,
-        requestedAt: new Date().toISOString(), decision: 'pending',
-      };
       const cleanHash = input.txHash;
       if (!/^[0-9a-f]{64}$/.test(cleanHash)) {
         res.status(400).json({ error: 'A valid Bitcoin transaction hash is required for every settlement.' });
+        return;
+      }
+      const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
+      const prior = await getIdempotentWorkspaceCommandReplay<{ transaction: WalletTransaction; approval: ApprovalRequest; state: JerryState }>(uid, key, command);
+      if (prior) {
+        res.status(200).json({ ...prior.response, replayed: true });
         return;
       }
       const preflight = await withSharedExecutionLease(async () => {
@@ -1814,34 +1815,44 @@ async function startServer() {
         // The settlement remains BTC-verifiable; USD valuation stays unavailable.
       }
 
-      const tx: WalletTransaction = {
-        id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
-        asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
-        counterparty: input.counterparty, status: 'pending_approval', note: input.note,
-        txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
-        confirmationDepth: verification.confirmationDepth || undefined,
-        verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
-        ...(valuation ? {
-          usdValue: valuation.usdValue,
-          usdValuationAt: valuation.usdValuationAt,
-          usdValuationSource: valuation.usdValuationSource,
-        } : {}),
-        settlementMode: 'on_chain', approvalId: approval.id,
-      };
-      const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
-      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
-        const currentReceivingAddresses = (current.walletAssets ?? [])
-          .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
-          .map((asset) => asset.address!.trim());
-        if (!receivingAddresses.some((address) => currentReceivingAddresses.includes(address))) {
-          throw new Error('Configured Bitcoin receiving address changed during settlement verification; retry.');
-        }
-        if ((current.transactions ?? []).some((item) => item.txHash?.toLowerCase() === cleanHash)) {
-          throw new Error('This Bitcoin transaction hash has already been recorded in this workspace.');
-        }
-        const state = { ...current, approvals: [approval, ...(current.approvals ?? [])], transactions: [tx, ...(current.transactions ?? [])] };
-        return { state, response: { transaction: tx, approval, state } };
-      }));
+      const result = await withWalletCommandTransaction({ uid, email }, (context) =>
+        runIdempotentWorkspaceCommandInTransaction(context, key, command, async (current) => {
+          const currentReceivingAddresses = (current.walletAssets ?? [])
+            .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
+            .map((asset) => asset.address!.trim());
+          if (!receivingAddresses.some((address) => currentReceivingAddresses.includes(address))) {
+            throw new Error('Configured Bitcoin receiving address changed during settlement verification; retry.');
+          }
+          if ((current.transactions ?? []).some((item) => item.txHash?.toLowerCase() === cleanHash)) {
+            throw new Error('This Bitcoin transaction hash has already been recorded in this workspace.');
+          }
+
+          // Generate durable identifiers only after the authoritative idempotency lookup.
+          const txId = `tx-real-${crypto.randomUUID()}`;
+          const approval: ApprovalRequest = {
+            id: `approval-${crypto.randomUUID()}`,
+            kind: 'settlement', subjectId: txId,
+            title: `Settlement: ${input.amount} BTC from ${input.counterparty}`,
+            reason: 'Settlement evidence submitted on Bitcoin Mainnet. Independent verification is required before wallet or Profit Reserve credit.',
+            requestedAt: new Date().toISOString(), decision: 'pending',
+          };
+          const tx: WalletTransaction = {
+            id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
+            asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
+            counterparty: input.counterparty, status: 'pending_approval', note: input.note,
+            txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
+            confirmationDepth: verification.confirmationDepth || undefined,
+            verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
+            ...(valuation ? {
+              usdValue: valuation.usdValue,
+              usdValuationAt: valuation.usdValuationAt,
+              usdValuationSource: valuation.usdValuationSource,
+            } : {}),
+            settlementMode: 'on_chain', approvalId: approval.id,
+          };
+          const state = { ...current, approvals: [approval, ...(current.approvals ?? [])], transactions: [tx, ...(current.transactions ?? [])] };
+          return { state, response: { transaction: tx, approval, state } };
+        }));
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to submit settlement evidence.';
