@@ -113,6 +113,20 @@ export async function isSharedExecutionStopped(): Promise<boolean> {
   return (await readSharedExecutionControl()).stopped;
 }
 
+/**
+ * Acquire the canonical shared STOP row lease inside a caller-owned transaction.
+ * The caller must have issued BEGIN and must keep this exact client/transaction
+ * open through every protected mutation and its COMMIT/ROLLBACK.
+ */
+export async function acquireSharedExecutionLeaseInTransaction(
+  client: Pick<PoolClient, 'query'>,
+): Promise<{ epoch: number }> {
+  const result = await client.query('SELECT * FROM public.jerry_acquire_execution_lease()');
+  const control = mapControl(result.rows[0] as Record<string, unknown> | undefined);
+  if (control.stopped) throw new Error('Jerry shared emergency stop is engaged.');
+  return { epoch: control.epoch };
+}
+
 export interface SharedExecutionLease {
   epoch: number;
   release: () => Promise<void>;

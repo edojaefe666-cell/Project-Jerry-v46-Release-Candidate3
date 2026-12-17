@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
-import { withSharedExecutionLease } from './executionControl.ts';
+import { acquireSharedExecutionLeaseInTransaction } from './executionControl.ts';
 import { reverseJournalLines, validateJournalLines, type JournalLineInput, type NormalizedJournalLine } from '../lib/doubleEntryJournal.ts';
 
 const PG_BIGINT_MAX = 9_223_372_036_854_775_807n;
@@ -98,7 +98,7 @@ async function writePostedEntry(
 }
 
 /** Atomically create accounts, journal lines, and seal a balanced journal entry. */
-async function postJournalEntryWithinLease(input: PostJournalInput): Promise<PostedJournalEntry> {
+async function postJournalEntryWithinLease(client: PoolClient, input: PostJournalInput): Promise<PostedJournalEntry> {
   const uid = input.uid?.trim();
   const idempotencyKey = input.idempotencyKey?.trim();
   const description = input.description?.trim();
@@ -108,26 +108,15 @@ async function postJournalEntryWithinLease(input: PostJournalInput): Promise<Pos
   const lines = validateJournalLines(input.lines);
   assertBoundedAmounts(lines);
   const requestHash = journalRequestHash(description, lines);
-  const client = await createPool().connect();
-  try {
-    await client.query('BEGIN');
-    const user = await client.query('SELECT id FROM users WHERE uid = $1', [uid]);
-    if (!user.rowCount) throw new Error('Journal owner does not exist.');
-    const userId = Number(user.rows[0].id);
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [String(userId), idempotencyKey]);
-    const result = await writePostedEntry(client, { userId, idempotencyKey, description, lines, requestHash });
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await rollbackQuietly(client);
-    throw error;
-  } finally {
-    client.release();
-  }
+  const user = await client.query('SELECT id FROM users WHERE uid = $1', [uid]);
+  if (!user.rowCount) throw new Error('Journal owner does not exist.');
+  const userId = Number(user.rows[0].id);
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [String(userId), idempotencyKey]);
+  return writePostedEntry(client, { userId, idempotencyKey, description, lines, requestHash });
 }
 
 /** Reverse a posted entry exactly once; original rows remain immutable. */
-async function reversePostedJournalEntryWithinLease(input: {
+async function reversePostedJournalEntryWithinLease(client: PoolClient, input: {
   uid: string;
   originalEntryId: string;
   idempotencyKey: string;
@@ -136,61 +125,58 @@ async function reversePostedJournalEntryWithinLease(input: {
   if (!/^\d+$/.test(input.originalEntryId)) throw new Error('A valid original journal entry ID is required.');
   const idempotencyKey = input.idempotencyKey?.trim();
   if (!idempotencyKey || idempotencyKey.length > 200) throw new Error('A valid reversal idempotency key is required.');
+  const user = await client.query('SELECT id FROM users WHERE uid = $1', [input.uid]);
+  if (!user.rowCount) throw new Error('Journal owner does not exist.');
+  const userId = Number(user.rows[0].id);
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [String(userId), `reverse:${input.originalEntryId}`]);
+  const original = await client.query(
+    `SELECT id::text, description, status FROM journal_entries WHERE user_id = $1 AND id = $2 FOR UPDATE`,
+    [userId, input.originalEntryId],
+  );
+  if (!original.rowCount || original.rows[0].status !== 'posted') throw new Error('Only an existing posted journal entry owned by this user can be reversed.');
+  const priorReversal = await client.query(
+    `SELECT id::text, idempotency_key, description, status, reversal_of::text
+       FROM journal_entries WHERE user_id = $1 AND reversal_of = $2 AND status = 'posted'
+       ORDER BY id LIMIT 1`,
+    [userId, input.originalEntryId],
+  );
+  if (priorReversal.rowCount) {
+    const keyCollision = await client.query(
+      'SELECT id::text FROM journal_entries WHERE user_id = $1 AND idempotency_key = $2',
+      [userId, idempotencyKey],
+    );
+    if (keyCollision.rowCount && keyCollision.rows[0].id !== priorReversal.rows[0].id) {
+      throw new Error('Journal idempotency key was already used for a different posting.');
+    }
+    const row = priorReversal.rows[0];
+    return { id: row.id, userId, idempotencyKey: row.idempotency_key, description: row.description,
+      status: 'posted', reversalOf: row.reversal_of, replayed: true };
+  }
+  const sourceLines = await client.query(
+    `SELECT a.account_code, l.asset, l.debit_units::text, l.credit_units::text
+       FROM journal_lines l JOIN journal_accounts a ON a.user_id = l.user_id AND a.id = l.account_id
+      WHERE l.user_id = $1 AND l.journal_entry_id = $2 ORDER BY l.id`,
+    [userId, input.originalEntryId],
+  );
+  const lines = reverseJournalLines(sourceLines.rows.map((row) => ({
+    accountCode: row.account_code, asset: row.asset, debitUnits: row.debit_units, creditUnits: row.credit_units,
+  })));
+  const description = input.description?.trim() || `Reversal of journal entry ${input.originalEntryId}`;
+  const requestHash = journalRequestHash(description, lines);
+  return writePostedEntry(client, { userId, idempotencyKey, description, lines, requestHash, reversalOf: input.originalEntryId });
+}
+
+/**
+ * Every posted journal mutation must hold the shared owner-stop lease for the
+ * complete PostgreSQL transaction. This closes the gap between an HTTP
+ * middleware stop check and the irreversible ledger commit.
+ */
+export async function postJournalEntry(input: PostJournalInput): Promise<PostedJournalEntry> {
   const client = await createPool().connect();
   try {
     await client.query('BEGIN');
-    const user = await client.query('SELECT id FROM users WHERE uid = $1', [input.uid]);
-    if (!user.rowCount) throw new Error('Journal owner does not exist.');
-    const userId = Number(user.rows[0].id);
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [String(userId), `reverse:${input.originalEntryId}`]);
-    const original = await client.query(
-      `SELECT id::text, description, status FROM journal_entries WHERE user_id = $1 AND id = $2 FOR UPDATE`,
-      [userId, input.originalEntryId],
-    );
-    if (!original.rowCount || original.rows[0].status !== 'posted') throw new Error('Only an existing posted journal entry owned by this user can be reversed.');
-    // A reversal is unique per original entry, not merely per caller-supplied key.
-    // The original-row lock above serializes competing reversal requests.
-    const priorReversal = await client.query(
-      `SELECT id::text, idempotency_key, description, status, reversal_of::text
-         FROM journal_entries
-        WHERE user_id = $1 AND reversal_of = $2 AND status = 'posted'
-        ORDER BY id
-        LIMIT 1`,
-      [userId, input.originalEntryId],
-    );
-    if (priorReversal.rowCount) {
-      const keyCollision = await client.query(
-        'SELECT id::text FROM journal_entries WHERE user_id = $1 AND idempotency_key = $2',
-        [userId, idempotencyKey],
-      );
-      if (keyCollision.rowCount && keyCollision.rows[0].id !== priorReversal.rows[0].id) {
-        throw new Error('Journal idempotency key was already used for a different posting.');
-      }
-      const row = priorReversal.rows[0];
-      await client.query('COMMIT');
-      return {
-        id: row.id,
-        userId,
-        idempotencyKey: row.idempotency_key,
-        description: row.description,
-        status: 'posted',
-        reversalOf: row.reversal_of,
-        replayed: true,
-      };
-    }
-
-    const sourceLines = await client.query(
-      `SELECT a.account_code, l.asset, l.debit_units::text, l.credit_units::text
-       FROM journal_lines l JOIN journal_accounts a ON a.user_id = l.user_id AND a.id = l.account_id
-       WHERE l.user_id = $1 AND l.journal_entry_id = $2 ORDER BY l.id`,
-      [userId, input.originalEntryId],
-    );
-    const lines = reverseJournalLines(sourceLines.rows.map((row) => ({
-      accountCode: row.account_code, asset: row.asset, debitUnits: row.debit_units, creditUnits: row.credit_units,
-    })));
-    const description = input.description?.trim() || `Reversal of journal entry ${input.originalEntryId}`;
-    const requestHash = journalRequestHash(description, lines);
-    const result = await writePostedEntry(client, { userId, idempotencyKey, description, lines, requestHash, reversalOf: input.originalEntryId });
+    await acquireSharedExecutionLeaseInTransaction(client);
+    const result = await postJournalEntryWithinLease(client, input);
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -201,22 +187,25 @@ async function reversePostedJournalEntryWithinLease(input: {
   }
 }
 
-/**
- * Every posted journal mutation must hold the shared owner-stop lease for the
- * complete PostgreSQL transaction. This closes the gap between an HTTP
- * middleware stop check and the irreversible ledger commit.
- */
-export async function postJournalEntry(input: PostJournalInput): Promise<PostedJournalEntry> {
-  return withSharedExecutionLease(() => postJournalEntryWithinLease(input));
-}
-
 export async function reversePostedJournalEntry(input: {
   uid: string;
   originalEntryId: string;
   idempotencyKey: string;
   description?: string;
 }): Promise<PostedJournalEntry> {
-  return withSharedExecutionLease(() => reversePostedJournalEntryWithinLease(input));
+  const client = await createPool().connect();
+  try {
+    await client.query('BEGIN');
+    await acquireSharedExecutionLeaseInTransaction(client);
+    const result = await reversePostedJournalEntryWithinLease(client, input);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await rollbackQuietly(client);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /** Return posted net balances, grouped by tenant, account and asset. */

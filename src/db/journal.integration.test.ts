@@ -13,7 +13,7 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
     'Journal integration requires SQL_HOST, SQL_USER and a disposable database name containing test/tenant.');
   const { createPool } = await import('./index.ts');
   const { getOrCreateUser } = await import('./users.ts');
-  const { updateSharedExecutionControl } = await import('./executionControl.ts');
+  const { updateSharedExecutionControl, transitionSharedExecutionControl, acquireSharedExecutionLeaseInTransaction } = await import('./executionControl.ts');
   const { postJournalEntry, reversePostedJournalEntry, getJournalAccountBalances } = await import('./journal.ts');
   const pool = createPool(); // Immutable journal fixtures intentionally remain in this disposable test database.
   const suffix = randomUUID();
@@ -46,6 +46,80 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
       { accountCode: 'equity:btc:clearing', asset: 'BTC', debitUnits: '0', creditUnits: '250000' },
     ],
   };
+  // The public journal mutation must acquire the STOP lease inside the
+  // very same transaction that would insert the entry. A stopped latch must
+  // reject before any journal row is written.
+  await updateSharedExecutionControl({
+    stopped: true,
+    actorUid: uid,
+    reason: 'Disposable journal STOP-fence rejection test',
+  });
+  await assert.rejects(postJournalEntry(input), /emergency stop is engaged/);
+  const stoppedRows = await pool.query(
+    'SELECT id FROM journal_entries WHERE user_id = (SELECT id FROM users WHERE uid = $1) AND idempotency_key = $2',
+    [uid, input.idempotencyKey],
+  );
+  assert.equal(stoppedRows.rowCount, 0, 'STOP must reject journal posting without leaving a partial entry.');
+  await updateSharedExecutionControl({
+    stopped: false,
+    actorUid: uid,
+    reason: 'Disposable journal STOP-fence test complete',
+  });
+
+  // A concurrent owner STOP must wait for the in-flight journal transaction's
+  // FOR SHARE lease. This proves STOP cannot commit between lease admission
+  // and the journal transaction's own COMMIT.
+  const leaseClient = await pool.connect();
+  const stopClient = await pool.connect();
+  let stopTransition: Promise<unknown> | undefined;
+  try {
+    await leaseClient.query('BEGIN');
+    await acquireSharedExecutionLeaseInTransaction(leaseClient);
+    await stopClient.query('BEGIN');
+    stopTransition = transitionSharedExecutionControl(stopClient, {
+      stopped: true,
+      actorUid: uid,
+      reason: 'Disposable concurrent STOP waits for journal transaction',
+    });
+    const deadline = Date.now() + 5000;
+    let stopIsBlockedByLease = false;
+    while (Date.now() < deadline) {
+      const waiting = await pool.query(
+        `SELECT EXISTS (
+           SELECT 1 FROM pg_stat_activity
+            WHERE pid <> pg_backend_pid()
+              AND wait_event_type = 'Lock'
+              AND query ILIKE '%jerry_lock_execution_control%'
+         ) AS waiting`,
+      );
+      if (waiting.rows[0]?.waiting === true) {
+        stopIsBlockedByLease = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(stopIsBlockedByLease, true,
+      'Owner STOP must wait while the journal transaction holds its shared execution lease.');
+    await leaseClient.query('COMMIT');
+    await stopTransition;
+    await stopClient.query('COMMIT');
+  } catch (error) {
+    try { await leaseClient.query('ROLLBACK'); } catch { /* preserve test failure */ }
+    if (stopTransition) {
+      try { await stopTransition; } catch { /* preserve test failure */ }
+    }
+    try { await stopClient.query('ROLLBACK'); } catch { /* preserve test failure */ }
+    throw error;
+  } finally {
+    leaseClient.release();
+    stopClient.release();
+  }
+  await updateSharedExecutionControl({
+    stopped: false,
+    actorUid: uid,
+    reason: 'Disposable concurrent STOP lease test complete',
+  });
+
   const first = await postJournalEntry(input);
   const replay = await postJournalEntry(input);
   assert.equal(first.status, 'posted');
