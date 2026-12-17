@@ -126,3 +126,39 @@ No dedicated funding-domain tables for sponsors, sponsorship offers/agreements, 
 - [ ] Confirm supported inbound payment rails and independently verifiable receipt evidence from the actual application/provider integration. Repository keyword search did not provide sufficient evidence to declare any fiat provider supported; this remains unresolved, not proof that no provider exists.
 
 **F2 remains gated.** No implementation or F2 design artifact is started by this follow-up. The next authorized activity is to close these F1 evidence gates; until then the funding roadmap remains documentation-only.
+
+
+## 10. Read-only migration-ledger and payment-rail reconciliation (2026-12-17)
+
+### 10.1 Migration ledger comparison
+
+A read-only query was run against the connected Neon project `jerry-core` (project ID `blue-cell-72011701`), database `neondb`, default branch `main` (branch ID `br-little-block-bhq1fcf0`). The query selected the existing `public.app_sql_migrations` rows and did not create, update, or delete data.
+
+- Live ledger entries: **25**, from `0000_foundational_schema.sql` through `0022_device_request_nonces.sql`.
+- Repository migration inventory at the PR #79 base branch `fix/test-sql-migration-target-guard-20261217` / base commit `596bff2c586f552fb0c5b9f978c4eb39d96d0f7a`: **28** files, matching the manifest inventory.
+- Repository migrations not recorded in the live ledger: `0023_database_integrity_hardening.sql`, `0024_emergency_stop_audit_integrity.sql`, and `0025_execution_control_runtime_privileges.sql`.
+- The 25 ledger names inspected are present in the repository inventory and manifest; no ledger-only migration filename was observed.
+- Duplicate numeric prefixes `0012` and `0013` are explicitly grandfathered in the repository manifest and migration validator. The migration runner keys on the full filename, not numeric prefix alone; do not reorder or rename these migrations as a shortcut.
+
+This is a filename/ledger reconciliation only. The repository's own ledger-inspector contract explicitly does not prove SQL effects, historical executed-byte checksums, schema equivalence, or production readiness. The connected Neon branch has not been independently established as the authoritative production target.
+
+### 10.2 Pending migration prerequisite warning
+
+The pending `0025_execution_control_runtime_privileges.sql` source requires pre-provisioned NOLOGIN roles `jerry_runtime` and `jerry_execution_control_owner` when the migration principal is not a PostgreSQL superuser, and requires specific role membership/ownership conditions. A read-only catalog query on the inspected Neon branch found neither role. The inspected connection role was `neondb_owner`, with `rolsuper=false`; this connection is not proof of the separately configured migration principal. Therefore migration 0025 is **not safe to assume executable** against this branch: confirm the exact `MIGRATION_DATABASE_URL` principal and complete the documented role prerequisite review before any migration attempt. No migration was attempted.
+
+### 10.3 Payment-rail source evidence
+
+The inspected application source contains an inbound settlement path specifically for **Bitcoin Mainnet (BTC)**: `server.ts` uses Blockstream transaction/status/tip endpoints; `src/lib/bitcoinSettlement.ts` validates transaction identity, receiving address and exact satoshi amount; settlement approval requires finality evidence and six confirmations. The source also documents Coinbase as a separate USD reference valuation source, not receipt verification.
+
+The inspected `package.json` has no Stripe, Paystack, Flutterwave, bank-transfer or other fiat-payment SDK dependency. The inspected provider registry/adapters are AI model providers (Google, OpenAI, Anthropic and local), not payment processors. No fiat inbound webhook/payment-intent verification flow was found in the inspected server source. This supports **BTC Mainnet as the only inbound settlement rail evidenced in this inspected source snapshot**; it does not prove the production BTC path is currently enabled, configured, or operational, and it does not prove that no uninspected external integration exists.
+
+**F1 technical evidence status:**
+- [x] Read-only live migration-ledger filename comparison completed.
+- [x] Pending repository migration filenames identified: 0023, 0024, 0025.
+- [x] Source evidence found for BTC Mainnet settlement and no fiat payment integration in the inspected source snapshot.
+- [ ] Confirm this Neon branch is the authoritative production database target and identify the exact migration principal.
+- [ ] Resolve and independently verify the 0025 role prerequisites before considering that migration executable.
+- [ ] Independently verify whether the BTC settlement path is configured and operational in the intended production environment.
+- [ ] Independent reviewer sign-off remains outstanding.
+
+**Safety disposition:** do not run pending migrations, provision roles, change grants, create payment integrations, or alter production configuration as part of this inspection. F2 remains gated pending the outstanding F1 evidence and independent review.
