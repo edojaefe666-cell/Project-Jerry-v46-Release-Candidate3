@@ -21,6 +21,7 @@ import { createRequireRecentAuth } from './src/middleware/recentAuth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { createPendingSponsorshipSubmission, listPendingSponsorshipSubmissions, SponsorshipSubmissionError } from './src/db/sponsorshipSubmissionStore.ts';
+import { getSponsorshipPledgeApprovalScope, pledgeSponsorshipSubmission } from './src/db/sponsorshipPledgeStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
 import {
@@ -725,6 +726,50 @@ async function startServer() {
         return;
       }
       res.status(503).json({ error: 'Sponsorship submission could not be safely recorded.' });
+    }
+  });
+
+  // Read-only scope preview for Jerry's existing financial_commitment approval flow.
+  // This does not create an approval, accept an offer, or create an obligation.
+  app.get('/api/sponsorship/submissions/:id/pledge-approval-scope', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const preview = await getSponsorshipPledgeApprovalScope(req.user!.uid, req.params.id);
+      res.json(preview);
+    } catch (error) {
+      if (error instanceof SponsorshipSubmissionError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      res.status(503).json({ error: 'Sponsorship approval scope is unavailable.' });
+    }
+  });
+
+  // This transition consumes an existing owner approval and binds its exact
+  // scope to independently re-verified evidence in one STOP-fenced transaction.
+  app.post('/api/sponsorship/submissions/:id/pledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = (req.body ?? {}) as { approvalId?: unknown };
+      const result = await pledgeSponsorshipSubmission(
+        req.user!.uid,
+        req.params.id,
+        body.approvalId as string,
+      );
+      res.status(result.replayed ? 200 : 201).json(result);
+    } catch (error) {
+      if (error instanceof SponsorshipSubmissionError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      const message = error instanceof Error ? error.message : '';
+      if (/emergency stop is engaged|execution-control row is missing/i.test(message)) {
+        res.status(423).json({ error: 'Jerry emergency stop blocked the sponsorship pledge.' });
+        return;
+      }
+      if (/approval scope|approval.*required|already pledged|does not exactly match|evidence digest/i.test(message)) {
+        res.status(409).json({ error: 'The existing approval or evidence does not match this exact sponsorship pledge.' });
+        return;
+      }
+      res.status(503).json({ error: 'Sponsorship pledge could not be safely recorded.' });
     }
   });
 
