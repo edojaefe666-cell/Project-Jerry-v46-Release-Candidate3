@@ -30,10 +30,10 @@ export function validateTestMigrationTarget(env: MigrationEnvironment = process.
     if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
       throw new Error('Test migration database URL must use PostgreSQL.');
     }
-    hostname = parsed.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
-    databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
+    hostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
   } else {
-    hostname = (env.SQL_HOST || env.PGHOST || '').trim().toLowerCase().replace(/^\\[|\\]$/g, '');
+    hostname = (env.SQL_HOST || env.PGHOST || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
     databaseName = (env.SQL_DB_NAME || env.PGDATABASE || '').trim();
   }
 
