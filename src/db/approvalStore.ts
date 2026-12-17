@@ -124,6 +124,7 @@ export async function createSharedApproval(input: {
   validate(input.action, input.amountUsd, input.scope);
   const id = randomUUID();
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const result = await client.query(
       `INSERT INTO jerry_security_approvals(id,owner_uid,action,summary,amount_usd,scope_json,scope_hash,status,created_at)
        VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,'pending',now()) RETURNING *`,
@@ -148,6 +149,7 @@ export async function getSharedApproval(id: string, ownerUid: string): Promise<S
 
 export async function decideSharedApproval(id: string, decision: 'approved'|'rejected', actorUid: string): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, actorUid);
     const cutoff = new Date(Date.now() - TTL_MS);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET status=$1,decided_at=now(),decided_by=$2
@@ -164,6 +166,7 @@ export async function reserveSharedApproval(
   expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const control = await client.query('SELECT stopped FROM jerry_execution_control WHERE id=1');
     if (control.rows[0]?.stopped !== false) throw new Error('Shared emergency stop is active or unavailable.');
     const cutoff = new Date(Date.now() - TTL_MS);
@@ -183,6 +186,7 @@ export async function reserveSharedApproval(
 
 export async function finalizeSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now(),reservation_id=NULL,reserved_at=NULL
        WHERE id=$1 AND owner_uid=$2 AND status='approved' AND consumed_at IS NULL AND reservation_id=$3 RETURNING *`,
@@ -195,6 +199,7 @@ export async function finalizeSharedApprovalReservation(id: string, ownerUid: st
 
 export async function releaseSharedApprovalReservation(id: string, ownerUid: string, reservationId: string): Promise<boolean> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET reservation_id=NULL,reserved_at=NULL
        WHERE id=$1 AND owner_uid=$2 AND consumed_at IS NULL AND reservation_id=$3 RETURNING id`,
@@ -209,6 +214,7 @@ export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
   return transaction(async (client) => {
+    await lockSharedSecurityState(client, ownerUid);
     const cutoff = new Date(Date.now() - TTL_MS);
     const result = await client.query(
       `UPDATE jerry_security_approvals SET consumed_at=now()
