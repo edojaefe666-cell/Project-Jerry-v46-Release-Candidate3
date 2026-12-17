@@ -265,6 +265,21 @@ BEGIN
     RAISE EXCEPTION 'Pledge transition function must be owned by the sponsorship table owner and migration principal.';
   END IF;
 
+  -- The SECURITY DEFINER owner needs read-only access to the records it validates.
+  -- These grants do not widen jerry_runtime and do not grant mutation on audit tables.
+  EXECUTE format(
+    'GRANT SELECT ON TABLE public.users, public.storage_objects, public.jerry_security_approvals, public.jerry_security_approval_audit, public.jerry_security_audit TO %I',
+    table_owner
+  );
+
+  IF NOT pg_catalog.has_table_privilege(table_owner, 'public.users', 'SELECT')
+     OR NOT pg_catalog.has_table_privilege(table_owner, 'public.storage_objects', 'SELECT')
+     OR NOT pg_catalog.has_table_privilege(table_owner, 'public.jerry_security_approvals', 'SELECT')
+     OR NOT pg_catalog.has_table_privilege(table_owner, 'public.jerry_security_approval_audit', 'SELECT')
+     OR NOT pg_catalog.has_table_privilege(table_owner, 'public.jerry_security_audit', 'SELECT') THEN
+    RAISE EXCEPTION 'Pledge transition owner is missing required read-only validation privileges.';
+  END IF;
+
   -- The migration principal is already a member of the isolated execution-
   -- control owner role. Verify inherited EXECUTE without widening runtime access.
   IF NOT pg_catalog.has_function_privilege(table_owner,
