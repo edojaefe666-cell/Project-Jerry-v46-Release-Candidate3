@@ -21,6 +21,7 @@ const suffix = `${process.pid}_${Date.now()}`;
 const database = `jerry_disposable_non_superuser_${suffix}`;
 const migrationRole = `jerry_migrator_${suffix}`;
 const runtimeRole = `jerry_app_${suffix}`;
+const auditOwnerRole = 'jerry_execution_control_audit_owner';
 const migrationPassword = randomBytes(24).toString('hex');
 const runtimePassword = randomBytes(24).toString('hex');
 const quoteIdent = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -32,11 +33,13 @@ const admin = new Pool({
 
 let createdRuntimeGroup = false;
 let createdExecutionOwner = false;
+let createdAuditOwner = false;
 let createdMigrationRole = false;
 let createdApplicationRole = false;
 let createdDatabase = false;
 let runtimeMembershipGranted = false;
 let ownerMembershipGranted = false;
+let auditOwnerMembershipGranted = false;
 let primaryError: unknown;
 
 function migrationUrl(): string {
@@ -55,7 +58,7 @@ async function verify(): Promise<void> {
     `SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolcanlogin
        FROM pg_catalog.pg_roles
       WHERE rolname = ANY($1::text[])`,
-    [[migrationRole, runtimeRole, 'jerry_runtime', 'jerry_execution_control_owner']],
+    [[migrationRole, runtimeRole, 'jerry_runtime', 'jerry_execution_control_owner', auditOwnerRole]],
   );
   const roles = new Map(roleState.rows.map((row) => [row.rolname, row]));
   assert.equal(roles.get(migrationRole)?.rolsuper, false, 'Migration principal must not be superuser');
@@ -67,17 +70,18 @@ async function verify(): Promise<void> {
   assert.equal(roles.get(runtimeRole)?.rolcanlogin, true);
   assert.equal(roles.get('jerry_runtime')?.rolcanlogin, false);
   assert.equal(roles.get('jerry_execution_control_owner')?.rolcanlogin, false);
+  assert.equal(roles.get(auditOwnerRole)?.rolcanlogin, false);
 
   const memberships = await admin.query(
     `SELECT parent.rolname AS parent_role, member.rolname AS member_role
        FROM pg_catalog.pg_auth_members m
        JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
        JOIN pg_catalog.pg_roles member ON member.oid = m.member
-      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner')`,
+      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner')`,
   );
   assert.deepEqual(
     memberships.rows.map((row) => [row.parent_role, row.member_role]).sort(),
-    [['jerry_execution_control_owner', migrationRole], ['jerry_runtime', runtimeRole]].sort(),
+    [['jerry_execution_control_owner', migrationRole], ['jerry_execution_control_audit_owner', migrationRole], ['jerry_runtime', runtimeRole]].sort(),
     'Only the migration principal may join the protected-function owner role and only the app login may join runtime',
   );
 
@@ -102,22 +106,25 @@ async function verify(): Promise<void> {
       WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
   );
   assert.equal(auditTriggerOwner.rowCount, 1);
-  assert.equal(auditTriggerOwner.rows[0].owner, 'jerry_execution_control_owner',
-    'Forward migration 0026 must transfer the audit trigger function to the restricted owner role');
+  assert.equal(auditTriggerOwner.rows[0].owner, auditOwnerRole,
+    'Forward migration 0027 must transfer the audit trigger function to its dedicated audit-only owner role');
 
   const auditOwnerPrivileges = await inspection.query(`
     SELECT
-      has_schema_privilege('jerry_execution_control_owner', 'public', 'USAGE') AS can_use_public,
-      has_schema_privilege('jerry_execution_control_owner', 'public', 'CREATE') AS can_create_public_objects,
-      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'INSERT') AS can_insert_audit,
-      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'SELECT') AS can_read_audit,
-      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'UPDATE') AS can_update_audit,
-      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'DELETE') AS can_delete_audit,
-      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'TRUNCATE') AS can_truncate_audit,
-      has_sequence_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit_id_seq', 'USAGE') AS can_use_audit_sequence,
-      has_sequence_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit_id_seq', 'SELECT') AS can_read_audit_sequence,
-      has_sequence_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit_id_seq', 'UPDATE') AS can_update_audit_sequence,
-      has_function_privilege('jerry_runtime', 'public.audit_jerry_execution_control_transition()', 'EXECUTE') AS runtime_can_call_audit_trigger
+      has_schema_privilege('jerry_execution_control_audit_owner', 'public', 'USAGE') AS can_use_public,
+      has_schema_privilege('jerry_execution_control_audit_owner', 'public', 'CREATE') AS can_create_public_objects,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'INSERT') AS can_insert_audit,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'SELECT') AS can_read_audit,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'UPDATE') AS can_update_audit,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'DELETE') AS can_delete_audit,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit', 'TRUNCATE') AS can_truncate_audit,
+      has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'USAGE') AS can_use_audit_sequence,
+      has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'SELECT') AS can_read_audit_sequence,
+      has_sequence_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control_audit_id_seq', 'UPDATE') AS can_update_audit_sequence,
+      has_function_privilege('jerry_runtime', 'public.audit_jerry_execution_control_transition()', 'EXECUTE') AS runtime_can_call_audit_trigger,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'SELECT') AS audit_owner_can_read_control,
+      has_table_privilege('jerry_execution_control_audit_owner', 'public.jerry_execution_control', 'UPDATE') AS audit_owner_can_update_control,
+      has_table_privilege('jerry_execution_control_owner', 'public.jerry_execution_control_audit', 'INSERT') AS execution_owner_can_insert_audit
   `);
   assert.deepEqual(auditOwnerPrivileges.rows[0], {
     can_use_public: true,
@@ -131,6 +138,9 @@ async function verify(): Promise<void> {
     can_read_audit_sequence: false,
     can_update_audit_sequence: false,
     runtime_can_call_audit_trigger: false,
+    audit_owner_can_read_control: false,
+    audit_owner_can_update_control: false,
+    execution_owner_can_insert_audit: false,
   }, 'Audit trigger owner must have append-only privileges, and runtime must not execute it directly');
 
   const appPool = new Pool({
@@ -197,7 +207,7 @@ try {
 
   const existing = await admin.query(
     `SELECT rolname FROM pg_catalog.pg_roles
-      WHERE rolname IN ('jerry_runtime', 'jerry_execution_control_owner')`,
+      WHERE rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner')`,
   );
   if (!existing.rows.some((row) => row.rolname === 'jerry_runtime')) {
     await admin.query('CREATE ROLE jerry_runtime NOLOGIN');
@@ -206,6 +216,10 @@ try {
   if (!existing.rows.some((row) => row.rolname === 'jerry_execution_control_owner')) {
     await admin.query('CREATE ROLE jerry_execution_control_owner NOLOGIN');
     createdExecutionOwner = true;
+  }
+  if (!existing.rows.some((row) => row.rolname === auditOwnerRole)) {
+    await admin.query(`CREATE ROLE ${quoteIdent(auditOwnerRole)} NOLOGIN`);
+    createdAuditOwner = true;
   }
 
   const preexistingMembers = await admin.query(
@@ -282,16 +296,40 @@ try {
     await inspection.end();
   }
 
-  // Add only the missing prerequisite, then retry the same database.
+  // Satisfy migration 0025 but deliberately omit the separate audit-owner
+  // membership. Migration 0026 applies; migration 0027 must fail atomically.
   await admin.query(`GRANT jerry_execution_control_owner TO ${quoteIdent(migrationRole)}`);
   ownerMembershipGranted = true;
+  const missingAuditOwner = runMigrations();
+  assert.notEqual(missingAuditOwner.status, 0, 'Migration 0027 must reject a principal without audit-owner membership');
+  assert.match(`${missingAuditOwner.stdout}\\n${missingAuditOwner.stderr}`,
+    /Migration principal must be a member of jerry_execution_control_audit_owner/i);
+
+  const partialInspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
+  try {
+    const ledger = await partialInspection.query(
+      'SELECT migration_name FROM public.app_sql_migrations WHERE migration_name IN ($1, $2, $3)',
+      ['0025_execution_control_runtime_privileges.sql', '0026_execution_control_audit_function_owner.sql', '0027_execution_control_audit_owner_isolation.sql'],
+    );
+    assert.deepEqual(ledger.rows.map((row) => row.migration_name).sort(),
+      ['0025_execution_control_runtime_privileges.sql', '0026_execution_control_audit_function_owner.sql'].sort());
+    const owner = await partialInspection.query(
+      `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner FROM pg_catalog.pg_proc p
+        JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
+    );
+    assert.equal(owner.rows[0].owner, 'jerry_execution_control_owner',
+      'Rejected migration 0027 must roll back the audit function ownership transfer');
+  } finally { await partialInspection.end(); }
+
+  await admin.query(`GRANT ${quoteIdent(auditOwnerRole)} TO ${quoteIdent(migrationRole)}`);
+  auditOwnerMembershipGranted = true;
   const migration = runMigrations();
   if (migration.status !== 0) {
     throw new Error(`Non-superuser migration retry failed.\\n${migration.stdout}\\n${migration.stderr}`);
   }
-
   await verify();
-  process.stdout.write('PASS: missing owner-role membership was rejected atomically; after the prerequisite was granted, the full migration set applied under a non-superuser principal. Runtime and restricted-owner separation, audit trigger ownership, and append-only grants verified.\\n');
+  process.stdout.write('PASS: missing execution-owner and audit-owner memberships were rejected; migration 0027 applied after its prerequisite was granted. Role separation verified.\\n');
 } catch (error) {
   primaryError = error;
   throw error;
@@ -309,6 +347,10 @@ try {
     try { await admin.query(`REVOKE jerry_execution_control_owner FROM ${quoteIdent(migrationRole)}`); }
     catch (error) { cleanupErrors.push(error); }
   }
+  if (auditOwnerMembershipGranted) {
+    try { await admin.query(`REVOKE ${quoteIdent(auditOwnerRole)} FROM ${quoteIdent(migrationRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
   if (createdApplicationRole) {
     try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(runtimeRole)}`); }
     catch (error) { cleanupErrors.push(error); }
@@ -323,6 +365,10 @@ try {
   }
   if (createdExecutionOwner) {
     try { await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdAuditOwner) {
+    try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(auditOwnerRole)}`); }
     catch (error) { cleanupErrors.push(error); }
   }
   try { await admin.end(); } catch (error) { cleanupErrors.push(error); }
