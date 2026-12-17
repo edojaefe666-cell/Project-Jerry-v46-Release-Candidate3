@@ -309,6 +309,11 @@ test('transaction-scoped approval consumption commits and rolls back with caller
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      const mismatch = await consumeSharedApprovalInTransaction(
+        client, approval.id, 'financial_commitment', ownerUid,
+        { recipient: 'Different Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
+      );
+      assert.equal(mismatch, null, 'A changed counterparty must not match the approved scope.');
       const consumed = await consumeSharedApprovalInTransaction(
         client, approval.id, 'financial_commitment', ownerUid,
         { recipient: 'Sponsor Counterparty', purpose: 'Sponsorship commitment under exact approved terms', ...scope },
