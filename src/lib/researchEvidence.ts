@@ -253,7 +253,8 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" was stale or invalidly dated.`);
       continue;
     }
-    const domains = new Set(signal.sourceUrls.map(normalizedHost).filter((x): x is string => Boolean(x)));
+    const sourceUrls: readonly string[] = signal.sourceUrls as readonly string[];
+    const domains = new Set<string>(sourceUrls.map((url: string) => normalizedHost(url)).filter((host): host is string => Boolean(host)));
     if (domains.size === 0) {
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" had no valid source URL.`);
       continue;
@@ -313,7 +314,7 @@ function canonicalCoverageUrl(value: string): string | null {
   }
 }
 
-function parseStrictPublicationDate(value: string): number | null {
+export function parseStrictPublicationDate(value: string): number | null {
   if (typeof value !== 'string' || value.length > MAX_RESEARCH_PUBLICATION_DATE_LENGTH) return null;
   // Accept calendar dates or ISO-8601 timestamps with an explicit timezone.
   // Date.parse alone is permissive for some impossible calendar dates.
