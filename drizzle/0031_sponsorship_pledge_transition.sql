@@ -229,7 +229,9 @@ BEGIN
   IF pg_catalog.has_table_privilege('jerry_runtime',
        'public.jerry_sponsorship_submissions', 'UPDATE')
      OR EXISTS (
-       SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) acl
+       SELECT 1
+         FROM pg_catalog.pg_proc p
+         CROSS JOIN LATERAL pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) acl
         WHERE p.oid = 'public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text)'::regprocedure
           AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
      ) THEN
