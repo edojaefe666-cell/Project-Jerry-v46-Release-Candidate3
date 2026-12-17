@@ -140,7 +140,7 @@ export async function createPendingSponsorshipSubmission(
     );
     if (!user.rows[0]) {
       const email = typeof input.ownerEmail === 'string' ? input.ownerEmail.trim() : '';
-      if (!email || email.length > 320 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      if (!email || email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         throw new SponsorshipSubmissionError('A valid account email is required to create the Jerry owner record.', 400);
       }
       user = await client.query(
