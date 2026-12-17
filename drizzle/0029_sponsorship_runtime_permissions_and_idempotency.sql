@@ -21,9 +21,9 @@ BEGIN
 
   -- Revoke only grants to PUBLIC and the dedicated runtime role. Do not revoke
   -- ACLs from shared group roles, which could unexpectedly affect other apps.
-  REVOKE ALL ON TABLE public.jerry_sponsorship_submissions FROM PUBLIC;
-  REVOKE ALL ON TABLE public.jerry_sponsorship_submissions FROM jerry_runtime;
-  GRANT SELECT, INSERT ON TABLE public.jerry_sponsorship_submissions TO jerry_runtime;
+  EXECUTE 'REVOKE ALL ON TABLE public.jerry_sponsorship_submissions FROM PUBLIC';
+  EXECUTE 'REVOKE ALL ON TABLE public.jerry_sponsorship_submissions FROM jerry_runtime';
+  EXECUTE 'GRANT SELECT, INSERT ON TABLE public.jerry_sponsorship_submissions TO jerry_runtime';
 
   IF EXISTS (
     SELECT 1
