@@ -268,9 +268,12 @@ BEGIN
     RAISE EXCEPTION 'Pledge transition function must be owned by the sponsorship table owner and migration principal.';
   END IF;
 
-  -- SECURITY DEFINER executes as the sponsorship table owner; permit that
-  -- owner to acquire (but not alter or release) the canonical shared STOP lease.
-  EXECUTE format('GRANT EXECUTE ON FUNCTION public.jerry_acquire_execution_lease() TO %I', table_owner);
+  -- The migration principal is already a member of the isolated execution-
+  -- control owner role. Verify inherited EXECUTE without widening runtime access.
+  IF NOT pg_catalog.has_function_privilege(table_owner,
+       'public.jerry_acquire_execution_lease()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Sponsorship transition owner cannot acquire the shared Emergency STOP lease.';
+  END IF;
 
   REVOKE ALL ON FUNCTION public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text) FROM PUBLIC;
   REVOKE ALL ON FUNCTION public.jerry_pledge_sponsorship_submission(text,text,text,text,text,text,text) FROM jerry_runtime;
