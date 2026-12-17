@@ -153,6 +153,11 @@
       "filename": "0025_execution_control_runtime_privileges.sql",
       "sha256": "258a18573a0810c075ea369e3a46cfe2fb0ed8658d4026c4ef4a32fd056dd566",
       "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0026_shared_security_audit_append_only.sql",
+      "sha256": "debbfcb497876abb3349bde7a30403ce77474c40c23175a15816ae4584d3ee1d",
+      "provenance": "manifest_managed"
     }
   ]
 }
