@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   normalizeCertificateFingerprint,
   validateApkSignerOutput,
@@ -90,4 +91,15 @@ test('rejects a missing or malformed owner-approved fingerprint', () => {
     assert.ok(validateConnectedRelease({ ...base, env: { ...base.env, JERRY_ANDROID_EXPECTED_CERT_SHA256: fingerprint } })
       .some((error) => error.includes('JERRY_ANDROID_EXPECTED_CERT_SHA256')));
   }
+});
+
+
+test('requires an Android versionCode newer than the installed 2.12.3 release', () => {
+  const gradle = readFileSync(new URL('../android-native/app/build.gradle.kts', import.meta.url), 'utf8');
+  assert.match(gradle, /applicationId\\s*=\\s*"com\\.projectjerry\\.android"/);
+  assert.match(gradle, /minSdk\\s*=\\s*29/);
+  assert.match(gradle, /versionName\\s*=\\s*"2\\.12\\.4-native-shell"/);
+  const versionCode = Number(gradle.match(/versionCode\\s*=\\s*(\\d+)/)?.[1]);
+  assert.ok(Number.isInteger(versionCode) && versionCode > 2,
+    'Android in-place update versionCode must exceed installed 2.12.3 versionCode 2.');
 });
