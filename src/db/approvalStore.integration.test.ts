@@ -385,22 +385,20 @@ test('shared security audit verifier detects tampered persisted audit details', 
     'Audit integrity integration requires a disposable PostgreSQL database name containing test/tenant.');
   const pool = createPool();
   const ownerUid = `audit-integrity-${randomUUID()}`;
-  try {
-    await auditSharedSecurityEvent(ownerUid, 'security.audit.integrity_fixture', { marker: 'original' });
-    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 });
-    const persisted = await pool.query(
-      'SELECT actor_uid AS "actorUid",event,details,created_at AS "createdAt",previous_hash AS "previousHash",entry_hash AS "entryHash" FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',
-      [ownerUid],
-    );
-    const tamperedSnapshot = persisted.rows.map((row) => ({ ...row, details: { marker: 'tampered' } }));
-    assert.deepEqual(verifySharedSecurityAuditEntries(tamperedSnapshot), { valid: false, count: 1 },
-      'Changing a verification snapshot’s event details must invalidate the cryptographic audit chain.');
-    assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 },
-      'The persisted append-only audit evidence must remain untouched and valid.');
-  } finally {
-    await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1', [ownerUid]);
-
-  }
+  // GitHub Actions provisions a fresh PostgreSQL service container for this job.
+  // Keep the uniquely scoped fixture append-only; the disposable service is discarded
+  // with the job, so test cleanup must never DELETE immutable audit evidence.
+  await auditSharedSecurityEvent(ownerUid, 'security.audit.integrity_fixture', { marker: 'original' });
+  assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 });
+  const persisted = await pool.query(
+    'SELECT actor_uid AS "actorUid",event,details,created_at AS "createdAt",previous_hash AS "previousHash",entry_hash AS "entryHash" FROM jerry_security_audit WHERE owner_uid=$1 ORDER BY seq',
+    [ownerUid],
+  );
+  const tamperedSnapshot = persisted.rows.map((row) => ({ ...row, details: { marker: 'tampered' } }));
+  assert.deepEqual(verifySharedSecurityAuditEntries(tamperedSnapshot), { valid: false, count: 1 },
+    'Changing a verification snapshot’s event details must invalidate the cryptographic audit chain.');
+  assert.deepEqual(await verifySharedSecurityAudit(ownerUid), { valid: true, count: 1 },
+    'The persisted append-only audit evidence must remain untouched and valid.');
 });
 
 // approvalStore.ts owns a module-scoped singleton pool shared by every test in this file.
