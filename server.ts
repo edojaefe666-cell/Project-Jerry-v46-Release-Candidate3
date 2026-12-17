@@ -1824,11 +1824,13 @@ async function startServer() {
           if (context.stopEpoch !== dispatched.epoch) {
             throw new Error('Jerry emergency stop changed during settlement verification; settlement was not recorded.');
           }
-          const currentReceivingAddresses = (current.walletAssets ?? [])
+          const currentReceivingAddresses = [...new Set((current.walletAssets ?? [])
             .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
-            .map((asset) => asset.address!.trim());
-          if (!receivingAddresses.some((address) => currentReceivingAddresses.includes(address))) {
-            throw new Error('Configured Bitcoin receiving address changed during settlement verification; retry.');
+            .map((asset) => asset.address!.trim())
+            .filter((address) => /^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address)))].sort();
+          const verifiedReceivingAddresses = [...new Set(receivingAddresses)].sort();
+          if (JSON.stringify(currentReceivingAddresses) !== JSON.stringify(verifiedReceivingAddresses)) {
+            throw new Error('Configured Bitcoin receiving addresses changed during settlement verification; retry.');
           }
           if ((current.transactions ?? []).some((item) => item.txHash?.toLowerCase() === cleanHash)) {
             throw new Error('This Bitcoin transaction hash has already been recorded in this workspace.');
