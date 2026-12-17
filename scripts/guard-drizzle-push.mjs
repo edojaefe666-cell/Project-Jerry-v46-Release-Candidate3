@@ -5,7 +5,7 @@ const ALLOWED_DATABASE = /^jerry_(?:test|ci|disposable|bootstrap|tenant_test)(?:
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 function assertLoopbackHost(hostname) {
-  const normalized = String(hostname ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const normalized = String(hostname ?? '').trim().toLowerCase().replace(/^\\[|\\]$/g, '');
   if (!LOOPBACK_HOSTS.has(normalized)) {
     throw new Error('Refusing forced schema push: database host must be loopback.');
   }
@@ -23,8 +23,17 @@ function databaseTargetFromEnvironment(env) {
     if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
       throw new Error('Database URL must use PostgreSQL; refusing forced schema push.');
     }
+    const queryKeys = [...parsed.searchParams.keys()];
+    const sslModes = parsed.searchParams.getAll('sslmode');
+    const hasOnlySafeSslMode = queryKeys.length === 1
+      && queryKeys[0].toLowerCase() === 'sslmode'
+      && sslModes.length === 1
+      && sslModes[0].toLowerCase() === 'disable';
+    if (queryKeys.length > 0 && !hasOnlySafeSslMode) {
+      throw new Error('Database URL query parameters are not permitted except sslmode=disable; refusing forced schema push.');
+    }
     assertLoopbackHost(parsed.hostname);
-    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
+    const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ''));
     if (!databaseName) throw new Error('Database URL does not identify a database.');
     return databaseName;
   }
