@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import {
   createSharedApproval, decideSharedApproval, reserveSharedApproval,
   finalizeSharedApprovalReservation, getSharedApproval, restoreSharedSecuritySnapshot,
-  auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus,
+  auditSharedSecurityEvent, verifySharedSecurityAudit, setSharedContactStatus, createSharedContact,
 } from './approvalStore.ts';
 
 test('shared PostgreSQL approval reservation is single-winner across independent requests', {
@@ -131,6 +131,62 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
   } finally {
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
+    await pool.end();
+  }
+});
+
+
+test('shared snapshot restore and contact reactivation serialize without restoring external-share trust', {
+  skip: process.env.JERRY_JOURNAL_TEST_DATABASE !== '1'
+    ? 'Requires disposable PostgreSQL test database.'
+    : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(process.env.SQL_DB_NAME ?? ''),
+    'Contact restore race integration requires a disposable PostgreSQL database.');
+  const pool = createPool();
+  const ownerUid = `security-contact-race-${randomUUID()}`;
+  try {
+    const contact = await createSharedContact({
+      name: 'Race Test Contact', email: 'race@example.invalid', purpose: 'Restore race test', ownerUid,
+    });
+    const restoreApproval = await createSharedApproval({
+      action: 'high_impact_change', summary: 'Authorize concurrent security restore', ownerUid,
+      scope: { operation: 'security_backup_restore' },
+    });
+    assert.equal((await decideSharedApproval(restoreApproval.id, 'approved', ownerUid))?.status, 'approved');
+    const reactivationApproval = await createSharedApproval({
+      action: 'high_impact_change', summary: 'Authorize concurrent contact reactivation', ownerUid,
+      scope: { operation: 'approved_contact_reactivation', contactId: contact.id },
+    });
+    assert.equal((await decideSharedApproval(reactivationApproval.id, 'approved', ownerUid))?.status, 'approved');
+
+    const snapshot = {
+      version: 1 as const,
+      approvals: [],
+      contacts: [{
+        id: contact.id, name: contact.name, email: contact.email, purpose: contact.purpose,
+        status: 'active', createdAt: contact.createdAt, updatedAt: contact.updatedAt,
+      }],
+      audit: [],
+    };
+    const outcomes = await Promise.allSettled([
+      restoreSharedSecuritySnapshot(snapshot, ownerUid, restoreApproval.id),
+      setSharedContactStatus(contact.id, 'active', ownerUid, reactivationApproval.id),
+    ]);
+    assert.equal(outcomes[0].status, 'fulfilled', 'The approved restore must complete.');
+    const finalContact = await pool.query(
+      'SELECT status FROM jerry_security_approved_contacts WHERE id=$1 AND owner_uid=$2',
+      [contact.id, ownerUid],
+    );
+    assert.equal(finalContact.rows[0]?.status, 'revoked',
+      'Regardless of transaction order, restoration must leave the contact revoked.');
+    const finalApproval = await getSharedApproval(reactivationApproval.id, ownerUid);
+    assert.ok(finalApproval?.consumedAt,
+      'The competing reactivation approval must be consumed or invalidated by the serialized restore.');
+  } finally {
+    await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1', [ownerUid]);
+    await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
     await pool.end();
   }
 });
