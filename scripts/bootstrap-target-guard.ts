@@ -24,4 +24,7 @@ export function validateBootstrapAdminTarget(env: BootstrapEnvironment = process
   if (!env.PGUSER?.trim() || !env.PGPASSWORD || !env.PGDATABASE?.trim()) {
     throw new Error("PGUSER, PGPASSWORD, and PGDATABASE are required for the disposable bootstrap harness.");
   }
+  if (env.PGDATABASE.trim() !== "postgres") {
+    throw new Error("The bootstrap administrator database must be the dedicated local postgres maintenance database.");
+  }
 }
