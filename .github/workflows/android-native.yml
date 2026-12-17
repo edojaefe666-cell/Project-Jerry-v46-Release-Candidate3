@@ -224,7 +224,7 @@ jobs:
           # this constrained API 29 image that ADB call can break the pipe after boot.
           disable-animations: false
           script: bash scripts/android-emulator-smoke.sh
-
+ 
       # A connected release is published only after emulator smoke succeeds and
       # the APK's sole signer exactly matches the owner-approved certificate.
       - name: Verify connected release APK signer against owner-approved certificate
@@ -260,4 +260,3 @@ jobs:
             Jerry-2.12.4-connected-release.zip.sha256
           if-no-files-found: error
           retention-days: 14
-
