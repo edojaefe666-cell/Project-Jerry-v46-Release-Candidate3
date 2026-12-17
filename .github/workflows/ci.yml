@@ -50,6 +50,8 @@ jobs:
         run: bun run db:test:push
       - name: TypeScript lint verification
         run: bun run lint
+      - name: SQL migration runner and target guard tests
+        run: bun run test:sql-migration-runner
       - name: WP-01 approval decision verification
         if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         run: bun run test:wp01:approval
