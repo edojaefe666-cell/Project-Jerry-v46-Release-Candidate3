@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMigrationPool, isSqlMigrationFilename } from '../src/db/migrationPool.ts';
+import { createMigrationPool } from '../src/db/migrationPool.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
@@ -13,7 +13,7 @@ try {
     applied_at timestamptz NOT NULL DEFAULT now()
   )`);
   const files = (await fs.readdir(migrationDirectory))
-    .filter(isSqlMigrationFilename)
+    .filter((name) => /^\\d{4}_.+\\.sql$/.test(name))
     .sort();
 
   for (const name of files) {
