@@ -139,13 +139,19 @@ run_instrumentation_test() {
   rm -f "$normalized_output_file" "$output_file"
 }
 
-# Device signing key / owner approval proof tests.
-run_instrumentation_test \
-  'com.projectjerry.android.security.DeviceSigningKeyStoreTest#createsNonExportableKeyAndSignsChallengeVerifiableByRegisteredPublicKey' 180 \
-  "non-exportable device signing key"
-run_instrumentation_test \
-  'com.projectjerry.android.security.DeviceSigningKeyStoreTest#signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge' 180 \
-  "owner-bound approval challenge"
+# Device-signing tests belong to the Android signing change. Run them only
+# when their source is included in this PR's Android instrumentation APK;
+# otherwise the Android runner reports ClassNotFoundException before UI smoke.
+if [[ -f android-native/app/src/androidTest/java/com/projectjerry/android/security/DeviceSigningKeyStoreTest.kt ]]; then
+  run_instrumentation_test \
+    'com.projectjerry.android.security.DeviceSigningKeyStoreTest#createsNonExportableKeyAndSignsChallengeVerifiableByRegisteredPublicKey' 180 \
+    "non-exportable device signing key"
+  run_instrumentation_test \
+    'com.projectjerry.android.security.DeviceSigningKeyStoreTest#signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge' 180 \
+    "owner-bound approval challenge"
+else
+  echo "Device-signing instrumentation tests are not in this PR's source set; no signing-test selectors will be sent to AndroidJUnitRunner."
+fi
 
 # Bundled app WebView must render the actual Jerry sign-in shell.
 run_instrumentation_test \
