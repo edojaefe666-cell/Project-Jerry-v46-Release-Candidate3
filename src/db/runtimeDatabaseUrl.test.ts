@@ -49,6 +49,7 @@ test('rejects query parameters that can replace the URL endpoint or credentials'
 });
 
 test('rejects non-PostgreSQL and malformed URLs', () => {
-  assert.throws(() => assertSafePostgresConnectionUrl('https://example.test'), /valid PostgreSQL URL/);
+  assert.throws(() => assertSafePostgresConnectionUrl('not-a-url'), /valid PostgreSQL URL/);
+  assert.throws(() => assertSafePostgresConnectionUrl('https://example.test'), /PostgreSQL protocol/);
   assert.throws(() => assertSafePostgresConnectionUrl('file:///tmp/db'), /PostgreSQL protocol/);
 });
