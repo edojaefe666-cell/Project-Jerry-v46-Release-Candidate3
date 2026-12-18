@@ -194,6 +194,30 @@ export interface ApprovalRequest {
   consumedAt?: string;
 }
 
+export type BitcoinReconciliationState = 'finalized' | 'reorg_pending' | 'reorged';
+
+export type BitcoinReconciliationOutcome =
+  | 'verified_finalized'
+  | 'temporarily_unconfirmed'
+  | 'verification_unavailable'
+  | 'invalid_output'
+  | 'transaction_missing'
+  | 'reorg_detected'
+  | 'remined';
+
+export interface BitcoinReconciliationEvidence {
+  checkedAt: string;
+  outcome: BitcoinReconciliationOutcome;
+  txHash: string;
+  source: string;
+  blockHash?: string;
+  blockHeight?: number;
+  confirmationDepth?: number;
+  receivingAddress?: string;
+  expectedSats?: number;
+  observedSats?: number;
+}
+
 export interface WalletTransaction {
   id: string;
   timestamp: string;
@@ -216,6 +240,18 @@ export interface WalletTransaction {
   confirmationDepth?: number;
   verifiedBlockHeight?: number;
   verifiedBlockHash?: string;
+  /** Exact satoshis credited at initial verification; never recomputed from BTC floats. */
+  verifiedAmountSats?: number;
+  /** Historical address that received the verified settlement output. */
+  verifiedReceivingAddress?: string;
+  /** SHA-256 of the canonical tx/address/sats/block evidence baseline. */
+  reconciliationEvidenceFingerprint?: string;
+  /** SHA-256 of the latest observed chain evidence; separate from the canonical baseline. */
+  reconciliationObservedEvidenceFingerprint?: string;
+  /** Chain lifecycle is independent from the financial transaction status. */
+  reconciliationState?: BitcoinReconciliationState;
+  reconciliationPendingSince?: string;
+  reconciliationEvidence?: BitcoinReconciliationEvidence;
   /** Monotonic journal generation; increments only after a reorged tx is reconfirmed. */
   journalCycle?: number;
   approvalId?: string;

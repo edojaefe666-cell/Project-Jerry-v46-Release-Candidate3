@@ -9,7 +9,9 @@ import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
-import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
+import { validateIncomingBitcoinPayment, validateBitcoinSettlementOutputs } from './src/lib/bitcoinSettlement.ts';
+import { decideBitcoinReconciliation } from './src/lib/bitcoinReconciliationLifecycle.ts';
+import { fingerprintBitcoinSettlementEvidence } from './src/lib/bitcoinReconciliationPolicy.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -25,7 +27,7 @@ import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
-import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
+import { ensureWalletTransactionJournaled, hasPostedReversalForWalletTransaction } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
@@ -225,7 +227,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0017_provider_token_reservations.sql'
+        WHERE migration_name = '0018_bitcoin_reconciliation_lifecycle.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
@@ -1207,13 +1209,49 @@ async function startServer() {
         res.status(409).json({ error: `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.` });
         return;
       }
+      const verifiedBlockHeight = Number(verification.blockHeight);
+      const verifiedBlockHash = verification.blockHash ?? '';
+      const verifiedReceivingAddress = payment.receivingAddress;
+      if (!verifiedReceivingAddress || !Number.isSafeInteger(verifiedBlockHeight) || verifiedBlockHeight <= 0 || !verifiedBlockHash) {
+        res.status(409).json({ error: 'Bitcoin settlement lacks complete canonical block or receiving-address evidence; it was not recorded.' });
+        return;
+      }
+      const checkedAt = new Date().toISOString();
+      const canonicalEvidenceFingerprint = fingerprintBitcoinSettlementEvidence({
+        txHash: cleanHash,
+        receivingAddress: verifiedReceivingAddress,
+        amountSats: payment.receivedSatoshis,
+        blockHash: verifiedBlockHash,
+        blockHeight: verifiedBlockHeight,
+      });
+      if (!canonicalEvidenceFingerprint) {
+        res.status(409).json({ error: 'Bitcoin settlement evidence could not be fingerprinted safely; it was not recorded.' });
+        return;
+      }
       const tx: WalletTransaction = {
-        id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
+        id: txId, timestamp: checkedAt, type: 'business_revenue',
         asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
         counterparty: input.counterparty, status: 'pending_approval', note: input.note,
         txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
         confirmationDepth: verification.confirmationDepth || undefined,
-        verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
+        verifiedBlockHeight, verifiedBlockHash,
+        verifiedAmountSats: payment.receivedSatoshis,
+        verifiedReceivingAddress,
+        reconciliationEvidenceFingerprint: canonicalEvidenceFingerprint,
+        reconciliationObservedEvidenceFingerprint: canonicalEvidenceFingerprint,
+        reconciliationState: 'finalized',
+        reconciliationEvidence: {
+          checkedAt,
+          outcome: 'verified_finalized',
+          txHash: cleanHash,
+          source: 'blockstream.status+tx+tip',
+          blockHash: verifiedBlockHash,
+          blockHeight: verifiedBlockHeight,
+          confirmationDepth,
+          receivingAddress: verifiedReceivingAddress,
+          expectedSats: payment.receivedSatoshis,
+          observedSats: payment.receivedSatoshis,
+        },
         settlementMode: 'on_chain', approvalId: approval.id,
       };
       const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
@@ -1543,76 +1581,250 @@ async function startServer() {
       }
 
       const cleanHash = existing.txHash.trim().toLowerCase();
-      await reserveExternalServiceOperations(uid, 2);
-      const [txResp, tipResp] = await Promise.all([
+      const key = String(req.header('Idempotency-Key') ?? '').trim();
+      if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
+
+      await reserveExternalServiceOperations(uid, 3);
+      const [detailsResp, statusResp, tipResp] = await Promise.all([
+        fetch(`https://blockstream.info/api/tx/${cleanHash}`, { signal: AbortSignal.timeout(5000) }),
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
       ]);
-      if (!txResp.ok || !tipResp.ok) {
-        res.status(503).json({ error: 'Bitcoin verification service is unavailable; durable transaction state was not changed.' });
+
+      const checkedAt = new Date().toISOString();
+      let observation: {
+        checkedAt: string;
+        outcome: 'verified_finalized' | 'temporarily_unconfirmed' | 'verification_unavailable' | 'invalid_output' | 'transaction_missing' | 'reorg_detected' | 'remined';
+        txHash: string;
+        source: string;
+        confirmationDepth?: number;
+        blockHash?: string;
+        blockHeight?: number;
+        receivingAddress?: string;
+        observedSats?: number;
+      };
+
+      if (detailsResp.status === 404 && statusResp.status === 404) {
+        observation = {
+          checkedAt, outcome: 'transaction_missing', txHash: cleanHash,
+          source: 'blockstream.mainnet', receivingAddress: existing.verifiedReceivingAddress,
+        };
+      } else if (!detailsResp.ok || !statusResp.ok || !tipResp.ok) {
+        res.status(503).json({ error: 'Bitcoin verification service is unavailable or returned inconsistent evidence; durable transaction state was not changed.' });
+        return;
+      } else {
+        const chainDetails = (await detailsResp.json()) as {
+          txid?: string;
+          vout?: Array<{ scriptpubkey_address?: string; value?: number }>;
+        };
+        const chainStatus = (await statusResp.json()) as {
+          confirmed?: boolean;
+          block_height?: number;
+          block_hash?: string;
+        };
+        const tipHeight = Number(await tipResp.text());
+        if (!Number.isSafeInteger(tipHeight) || tipHeight <= 0) {
+          res.status(503).json({ error: 'Bitcoin chain tip evidence is invalid; durable transaction state was not changed.' });
+          return;
+        }
+
+        if (!existing.verifiedReceivingAddress ||
+            !Number.isSafeInteger(existing.verifiedAmountSats) ||
+            (existing.verifiedAmountSats ?? 0) <= 0) {
+          observation = {
+            checkedAt, outcome: 'verification_unavailable', txHash: cleanHash,
+            source: 'blockstream.mainnet',
+          };
+        } else {
+          const outputProof = validateBitcoinSettlementOutputs({
+            txHash: cleanHash,
+            expectedSatoshis: existing.verifiedAmountSats!,
+            receivingAddresses: [existing.verifiedReceivingAddress],
+            transaction: chainDetails,
+          });
+          const confirmationDepth = chainStatus.confirmed && chainStatus.block_height
+            ? Math.max(0, tipHeight - chainStatus.block_height + 1)
+            : 0;
+          const hasFinality = Boolean(
+            chainStatus.confirmed &&
+            confirmationDepth >= 6 &&
+            Number.isSafeInteger(chainStatus.block_height) &&
+            chainStatus.block_height! > 0 &&
+            /^[0-9a-f]{64}$/i.test(chainStatus.block_hash ?? ''),
+          );
+
+          if (!outputProof.valid && outputProof.reason?.startsWith('Transaction pays ')) {
+            observation = {
+              checkedAt, outcome: 'invalid_output', txHash: cleanHash,
+              source: 'blockstream.mainnet.tx.outputs',
+              receivingAddress: existing.verifiedReceivingAddress,
+              observedSats: outputProof.receivedSatoshis,
+              confirmationDepth,
+              blockHash: chainStatus.block_hash,
+              blockHeight: chainStatus.block_height,
+            };
+          } else if (!outputProof.valid) {
+            observation = {
+              checkedAt, outcome: 'verification_unavailable', txHash: cleanHash,
+              source: 'blockstream.mainnet.tx.outputs',
+            };
+          } else if (!hasFinality) {
+            observation = {
+              checkedAt, outcome: 'temporarily_unconfirmed', txHash: cleanHash,
+              source: 'blockstream.mainnet',
+              receivingAddress: outputProof.receivingAddress,
+              observedSats: outputProof.receivedSatoshis,
+              confirmationDepth,
+              blockHash: chainStatus.block_hash,
+              blockHeight: chainStatus.block_height,
+            };
+          } else {
+            const blockChanged = Boolean(
+              existing.verifiedBlockHash &&
+              (existing.verifiedBlockHash.toLowerCase() !== chainStatus.block_hash!.toLowerCase() ||
+               existing.verifiedBlockHeight !== chainStatus.block_height),
+            );
+            observation = {
+              checkedAt,
+              outcome: blockChanged ? 'remined' : 'verified_finalized',
+              txHash: cleanHash,
+              source: 'blockstream.mainnet',
+              receivingAddress: outputProof.receivingAddress,
+              observedSats: outputProof.receivedSatoshis,
+              confirmationDepth,
+              blockHash: chainStatus.block_hash,
+              blockHeight: chainStatus.block_height,
+            };
+          }
+        }
+      }
+
+      const originalJournalGenerationReversed = existing.status === 'reorged'
+        ? await hasPostedReversalForWalletTransaction(uid, existing)
+        : false;
+      const approval = existing.approvalId
+        ? (current?.approvals ?? []).find((item) => item.id === existing.approvalId)
+        : undefined;
+      if (existing.status === 'confirmed' && approval?.decision !== 'approved') {
+        res.status(409).json({
+          error: 'Confirmed wallet credit has no matching approved settlement record; automatic reconciliation is blocked for owner review.',
+          durableStateChanged: false,
+        });
+        return;
+      }
+      const decision = decideBitcoinReconciliation(existing, observation, {
+        originalJournalGenerationReversed: originalJournalGenerationReversed && approval?.decision === 'approved',
+      });
+
+      if (decision.action === 'ignore_ineligible') {
+        res.status(400).json({ error: decision.reason });
+        return;
+      }
+      if (decision.action === 'preserve_existing_state') {
+        const unavailable = observation.outcome === 'verification_unavailable';
+        res.status(unavailable ? 503 : 409).json({
+          error: decision.reason,
+          verified: false,
+          chainFinal: false,
+          durableStateChanged: false,
+        });
         return;
       }
 
-      const chainTx = (await txResp.json()) as { confirmed?: boolean; block_height?: number; block_hash?: string };
-      const tipHeight = Number(await tipResp.text());
-      const confirmationDepth = chainTx.confirmed && chainTx.block_height
-        ? Math.max(0, tipHeight - chainTx.block_height + 1)
-        : 0;
-      const final = Boolean(
-        chainTx.confirmed &&
-        confirmationDepth >= 6 &&
-        chainTx.block_height &&
-        chainTx.block_hash,
-      );
-
-      const key = String(req.header('Idempotency-Key') ?? '').trim();
-      if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
       const result = await withSharedExecutionLease(async () => {
-        const commandResult = await runIdempotentWorkspaceCommand(uid, email, key, `wallet-reconcile:${txId}:${cleanHash}`, (state) => {
-        const latest = (state.transactions ?? []).find((item) => item.id === txId);
-        if (!latest || latest.txHash?.toLowerCase() !== cleanHash) throw new Error('Transaction changed during reconciliation; retry with a fresh request.');
-        const latestWasFinal = Boolean(latest.isVerifiedOnChain && latest.verifiedBlockHeight && latest.verifiedBlockHash);
-        const latestBlockChanged = Boolean(latestWasFinal && chainTx.confirmed && chainTx.block_hash && chainTx.block_height && (chainTx.block_hash !== latest.verifiedBlockHash || chainTx.block_height !== latest.verifiedBlockHeight));
-        const latestDisappeared = latestWasFinal && !chainTx.confirmed;
-        const finalityLost = latestBlockChanged || latestDisappeared || (latest.status === 'confirmed' && !final);
-        const latestApproval = latest.approvalId ? (state.approvals ?? []).find((item) => item.id === latest.approvalId) : undefined;
-        const latestApproved = latestApproval?.decision === 'approved';
-        const committedStatus = finalityLost ? 'reorged' as const : final && latestApproved ? 'confirmed' as const : latest.status;
-        const nextState = {
-          ...state,
-          transactions: (state.transactions ?? []).map((item) => item.id !== txId ? item : {
-            ...item,
-            status: committedStatus,
-            isVerifiedOnChain: final && !finalityLost,
-            confirmationDepth,
-            // Preserve the previously verified block as audit evidence when
-            // finality is lost; never replace it with an unverified/undefined
-            // current-chain value.
-            verifiedBlockHeight: finalityLost ? item.verifiedBlockHeight : chainTx.block_height,
-            verifiedBlockHash: finalityLost ? item.verifiedBlockHash : chainTx.block_hash,
-            // A fresh journal cycle is created only when a previously reorged
-            // transaction is independently confirmed again.
-            journalCycle: item.status === 'reorged' && final && latestApproved
-              ? (item.journalCycle ?? 0) + 1
-              : (item.journalCycle ?? 0),
-            note: finalityLost
-              ? `${item.note} Bitcoin chain reconciliation detected loss of finality or a possible reorg; prior finality evidence is retained for audit history.`
-              : item.note,
-          }),
-        };
-        const reconciled = nextState.transactions.find((item) => item.id === txId)!;
-        return { state: nextState, response: {
-          transaction: reconciled,
-          verified: final && latestApproved && !latestBlockChanged && !latestDisappeared,
-          chainFinal: final,
-          approvalRequired: !latestApproved,
-          reorgDetected: latestBlockChanged || latestDisappeared,
-          confirmationDepth,
-          blockHeight: chainTx.block_height,
-          blockHash: chainTx.block_hash,
-        } };
-        });
-        const journal = await ensureWalletTransactionJournaled(uid, commandResult.response.transaction);
+        const commandResult = await runIdempotentWorkspaceCommand(
+          uid, email, key, `wallet-reconcile:${txId}:${cleanHash}`,
+          (state) => {
+            const latest = (state.transactions ?? []).find((item) => item.id === txId);
+            if (!latest || latest.txHash?.toLowerCase() !== cleanHash) {
+              throw new Error('Transaction changed during reconciliation; retry with a fresh request.');
+            }
+            if (latest.status !== existing.status ||
+                latest.journalCycle !== existing.journalCycle ||
+                latest.verifiedBlockHash !== existing.verifiedBlockHash ||
+                latest.verifiedBlockHeight !== existing.verifiedBlockHeight ||
+                latest.verifiedAmountSats !== existing.verifiedAmountSats ||
+                latest.verifiedReceivingAddress !== existing.verifiedReceivingAddress ||
+                latest.reconciliationEvidenceFingerprint !== existing.reconciliationEvidenceFingerprint ||
+                latest.reconciliationObservedEvidenceFingerprint !== existing.reconciliationObservedEvidenceFingerprint) {
+              throw new Error('Settlement or journal generation changed during reconciliation; stale observation was rejected.');
+            }
+            const latestApproval = latest.approvalId
+              ? (state.approvals ?? []).find((item) => item.id === latest.approvalId)
+              : undefined;
+            if (decision.action === 'reconfirm_after_reversal' && latestApproval?.decision !== 'approved') {
+              throw new Error('Owner approval is required before a reversed settlement can create a new journal credit.');
+            }
+
+            const changes = (() => {
+              if (decision.action === 'mark_reorg_pending' || decision.action === 'flag_exact_output_mismatch') {
+                return {
+                  reconciliationState: 'reorg_pending' as const,
+                  reconciliationPendingSince: latest.reconciliationPendingSince ?? observation.checkedAt,
+                  reconciliationEvidence: decision.evidence,
+                };
+              }
+              if (decision.action === 'record_finalized_observation') {
+                return {
+                  status: latest.status === 'pending_approval' && latestApproval?.decision === 'approved'
+                    ? 'confirmed' as const
+                    : latest.status,
+                  reconciliationState: 'finalized' as const,
+                  reconciliationPendingSince: undefined,
+                  reconciliationEvidence: decision.evidence,
+                  reconciliationObservedEvidenceFingerprint: decision.observedFingerprint,
+                  confirmationDepth: observation.confirmationDepth,
+                  isVerifiedOnChain: true,
+                };
+              }
+              return {
+                status: 'confirmed' as const,
+                isVerifiedOnChain: true,
+                confirmationDepth: observation.confirmationDepth,
+                verifiedBlockHeight: observation.blockHeight,
+                verifiedBlockHash: observation.blockHash,
+                reconciliationState: 'finalized' as const,
+                reconciliationPendingSince: undefined,
+                reconciliationEvidence: decision.evidence,
+                reconciliationEvidenceFingerprint: decision.observedFingerprint,
+                reconciliationObservedEvidenceFingerprint: decision.observedFingerprint,
+                journalCycle: decision.nextJournalCycle,
+              };
+            })();
+
+            const nextState = {
+              ...state,
+              transactions: (state.transactions ?? []).map((item) =>
+                item.id === txId ? { ...item, ...changes } : item,
+              ),
+            };
+            const reconciled = nextState.transactions.find((item) => item.id === txId)!;
+            return {
+              state: nextState,
+              response: {
+                transaction: reconciled,
+                verified: (decision.action === 'record_finalized_observation' ||
+                  decision.action === 'reconfirm_after_reversal') &&
+                  latestApproval?.decision === 'approved',
+                chainFinal: decision.action === 'record_finalized_observation' ||
+                  decision.action === 'reconfirm_after_reversal',
+                approvalRequired: latestApproval?.decision !== 'approved',
+                reorgDetected: decision.action === 'mark_reorg_pending' ||
+                  decision.action === 'flag_exact_output_mismatch',
+                reversalReviewRequired: decision.action === 'flag_exact_output_mismatch',
+                confirmationDepth: observation.confirmationDepth ?? 0,
+                blockHeight: observation.blockHeight,
+                blockHash: observation.blockHash,
+                reconciliationState: reconciled.reconciliationState,
+              },
+            };
+          },
+        );
+        const journal = commandResult.response.transaction.status === 'confirmed' &&
+          commandResult.response.transaction.isVerifiedOnChain &&
+          !commandResult.response.approvalRequired
+          ? await ensureWalletTransactionJournaled(uid, commandResult.response.transaction)
+          : { action: 'not-eligible' as const };
         return { ...commandResult, journal };
       });
       res.json({ ...result.response, journal: result.journal, replayed: result.replayed });

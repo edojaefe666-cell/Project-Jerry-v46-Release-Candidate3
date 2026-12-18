@@ -90,7 +90,7 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   // A transaction can be confirmed, reorged, reconfirmed in a new block
   // generation, and reorged again. Each confirmation must have its own
   // independently reversible journal posting.
-  const { ensureWalletTransactionJournaled } = await import('./walletJournal.ts');
+  const { ensureWalletTransactionJournaled, hasPostedReversalForWalletTransaction } = await import('./walletJournal.ts');
   const lifecycleTx = {
     id: `lifecycle-${suffix}`,
     timestamp: new Date().toISOString(),
@@ -110,6 +110,8 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   };
   const firstConfirmation = await ensureWalletTransactionJournaled(uid, lifecycleTx);
   assert.equal(firstConfirmation.action, 'posted');
+  assert.equal(await hasPostedReversalForWalletTransaction(uid, lifecycleTx), false,
+    'A fresh journal generation must not be considered reversed.');
   const firstReorgTx = {
     ...lifecycleTx,
     status: 'reorged' as const,
@@ -118,6 +120,8 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   const firstReversal = await ensureWalletTransactionJournaled(uid, firstReorgTx);
   const firstReversalReplay = await ensureWalletTransactionJournaled(uid, firstReorgTx);
   assert.equal(firstReversal.action, 'reversed');
+  assert.equal(await hasPostedReversalForWalletTransaction(uid, lifecycleTx), true,
+    'A posted reversal linked to the exact original generation must be detected.');
   assert.equal(firstReversalReplay.journalEntryId, firstReversal.journalEntryId,
     'Re-delivery of the first reorg must replay the same reversal.');
 
@@ -138,6 +142,8 @@ test('PostgreSQL journal posting, idempotency, reversal and tenant isolation', {
   const secondReversal = await ensureWalletTransactionJournaled(uid, secondReorgTx);
   const secondReversalReplay = await ensureWalletTransactionJournaled(uid, secondReorgTx);
   assert.equal(secondReversal.action, 'reversed');
+  assert.equal(await hasPostedReversalForWalletTransaction(uid, secondConfirmationTx), true,
+    'The second generation must independently have its own posted reversal.');
   assert.equal(secondReversalReplay.journalEntryId, secondReversal.journalEntryId,
     'Re-delivery of the second reorg must replay the same reversal.');
 
