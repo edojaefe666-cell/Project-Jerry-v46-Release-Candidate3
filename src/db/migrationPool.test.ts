@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validateTestMigrationTarget } from './migrationPool.ts';
+import { resolveMigrationDatabaseUrl, validateProductionMigrationUrl, validateTestMigrationTarget } from './migrationPool.ts';
 
 const base = {
   NODE_ENV: 'test',
@@ -115,5 +115,54 @@ test('rejects test migration URL target overrides alongside sslmode', () => {
       MIGRATION_DATABASE_URL: 'postgresql://user:secret@localhost/jerry_test?sslmode=disable&host=remote.example.com',
     }),
     /query parameters are not permitted/,
+  );
+});
+
+test('production migration URL requires a separate direct endpoint', () => {
+  assert.throws(() => resolveMigrationDatabaseUrl({ NODE_ENV: 'production' }), /MIGRATION_DATABASE_URL must be set/);
+});
+
+test('accepts a direct production migration URL with no URI overrides', () => {
+  const url = 'postgresql://migration:secret@ep-example.region.aws.neon.tech/jerry';
+  assert.equal(validateProductionMigrationUrl(url), url);
+});
+
+test('rejects pooled production migration endpoints', () => {
+  assert.throws(
+    () => validateProductionMigrationUrl('postgresql://migration:secret@ep-example-pooler.region.aws.neon.tech/jerry'),
+    /direct database endpoint/,
+  );
+});
+
+test('rejects production SSL and endpoint overrides that replace explicit Pool configuration', () => {
+  for (const query of [
+    'ssl=0', 'ssl=false', 'sslmode=require', 'sslmode=no-verify',
+    'sslcert=/tmp/client.crt', 'sslkey=/tmp/client.key', 'sslrootcert=/tmp/root.crt',
+    'sslpassword=secret', 'sslnegotiation=direct', 'uselibpqcompat=true',
+    'host=other.example.test', 'hostaddr=192.0.2.1', 'port=6543', 'dbname=other',
+  ]) {
+    assert.throws(
+      () => validateProductionMigrationUrl(`postgresql://migration:secret@ep-example.region.aws.neon.tech/jerry?${query}`),
+      /connection-string overrides/,
+      query,
+    );
+  }
+});
+
+test('test migration resolver permits only the validated loopback sslmode=disable exception', () => {
+  const url = 'postgresql://jerry_test:secret@127.0.0.1:5432/jerry_test?sslmode=disable';
+  assert.equal(resolveMigrationDatabaseUrl({
+    NODE_ENV: 'test',
+    MIGRATION_DATABASE_URL: url,
+  }), url);
+});
+
+test('test migration resolver rejects remote hosts even with sslmode=disable', () => {
+  assert.throws(
+    () => resolveMigrationDatabaseUrl({
+      NODE_ENV: 'test',
+      MIGRATION_DATABASE_URL: 'postgresql://user:secret@db.example.test/jerry_test?sslmode=disable',
+    }),
+    /loopback database host/,
   );
 });
