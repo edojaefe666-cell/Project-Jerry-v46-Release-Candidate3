@@ -13,6 +13,7 @@ import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
+import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
 import { deletePrivateStorageObject } from './src/lib/privateStorageDeletion.ts';
 import { uploadPrivateStorageObject } from './src/lib/privateStorageUpload.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser, type StoredObjectMetadata } from './src/db/storageStore.ts';
@@ -403,8 +404,8 @@ async function startServer() {
           return;
         }
         const contentType = String(req.header('x-jerry-file-type') ?? '').trim().toLowerCase();
-        if (!allowedStorageContentTypes.has(contentType)) {
-          res.status(415).json({ error: 'This file type is not supported.' });
+        if (!allowedStorageContentTypes.has(contentType) || !matchesPrivateStorageContentType(req.body, contentType)) {
+          res.status(415).json({ error: 'The file content does not match a supported file type.' });
           return;
         }
         const ownerUid = req.user!.uid;
