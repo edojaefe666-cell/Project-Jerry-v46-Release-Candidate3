@@ -6,10 +6,22 @@ import {
   unwrapNativeDeviceMemoryKeyEnvelope,
   createNativeInitialDeviceMemoryKey,
   wrapNativeMemoryKeyForApprovedDevice,
+  isNativeDeviceMemoryKeyInstalled,
 } from './nativeDeviceSigning.ts';
 import type { DevicePublicKey } from './memoryKeyEnvelope.ts';
 import type { EncryptedMemoryRecord } from './encryptedMemoryRecord.ts';
 import type { DeviceKeyEnvelope } from './memoryKeyEnvelope.ts';
+
+/** Checks key presence without exporting key material from Android Keystore. */
+export async function isAndroidMemoryKeyInstalled(
+  ownerUid: string,
+  keyVersion: number,
+): Promise<boolean> {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 160 ||
+      !Number.isSafeInteger(keyVersion) || keyVersion < 1) {
+    throw new Error('Memory-key owner or version is invalid.');
+  }
+  return isNativeDeviceMemoryKeyInstalled(ownerUid, getOrCreateJerryDeviceId(), keyVersion);
 
 export interface StoredEncryptedMemoryRecord extends EncryptedMemoryRecord {
   createdAt: string;
