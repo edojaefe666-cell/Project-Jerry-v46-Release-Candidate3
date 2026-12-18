@@ -21,6 +21,15 @@ export interface NativeDeviceHttpProof {
   signature: string;
 }
 
+export interface OwnerMemoryRecoveryEnvelope {
+  version: 1;
+  algorithm: 'HKDF-SHA256-AES-256-GCM';
+  context: { ownerUid: string; keyVersion: number };
+  salt: string;
+  iv: string;
+  ciphertext: string;
+}
+
 type NativeBridgeReply = {
   requestId?: string;
   ok?: boolean;
@@ -33,6 +42,8 @@ type NativeBridgeReply = {
   plaintextJson?: string;
   created?: boolean;
   envelope?: DeviceKeyEnvelope;
+  recoveryKey?: string;
+  recoveryEnvelope?: OwnerMemoryRecoveryEnvelope;
 };
 
 type NativeBridge = {
@@ -308,4 +319,67 @@ export async function wrapNativeMemoryKeyForApprovedDevice(
     throw new Error('Android did not return a correctly scoped memory-key envelope.');
   }
   return reply.envelope;
+}
+
+function assertRecoveryContext(ownerUid: string, deviceId: string, keyVersion: number): void {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 160 ||
+      !/^[A-Za-z0-9_-]{16,128}$/.test(deviceId) ||
+      !Number.isSafeInteger(keyVersion) || keyVersion < 1 || keyVersion > 999_999_999) {
+    throw new Error('Owner memory recovery context is invalid.');
+  }
+}
+
+function assertRecoveryEnvelope(
+  envelope: OwnerMemoryRecoveryEnvelope,
+  ownerUid: string,
+  keyVersion: number,
+): void {
+  if (!envelope || typeof envelope !== 'object' ||
+      Object.keys(envelope).sort().join(',') !== 'algorithm,ciphertext,context,iv,salt,version' ||
+      envelope.version !== 1 || envelope.algorithm !== 'HKDF-SHA256-AES-256-GCM' ||
+      !envelope.context || Object.keys(envelope.context).sort().join(',') !== 'keyVersion,ownerUid' ||
+      envelope.context.ownerUid !== ownerUid || envelope.context.keyVersion !== keyVersion ||
+      !/^[A-Za-z0-9_-]{43}$/.test(envelope.salt) ||
+      !/^[A-Za-z0-9_-]{16}$/.test(envelope.iv) ||
+      !/^[A-Za-z0-9_-]{64}$/.test(envelope.ciphertext)) {
+    throw new Error('Owner memory recovery envelope is invalid or belongs to another owner/version.');
+  }
+}
+
+/** Creates a random owner-held recovery secret and ciphertext envelope in native code. */
+export async function createNativeOwnerMemoryRecoveryEnvelope(
+  ownerUid: string,
+  deviceId: string,
+  keyVersion: number,
+): Promise<{ recoveryKey: string; envelope: OwnerMemoryRecoveryEnvelope }> {
+  assertRecoveryContext(ownerUid, deviceId, keyVersion);
+  const reply = await requestNative<NativeBridgeReply>('createOwnerMemoryRecoveryEnvelope', {
+    ownerUid, deviceId, keyVersion,
+  });
+  if (typeof reply.recoveryKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(reply.recoveryKey)) {
+    throw new Error('Android did not return a valid one-time owner recovery secret.');
+  }
+  assertRecoveryEnvelope(reply.recoveryEnvelope as OwnerMemoryRecoveryEnvelope, ownerUid, keyVersion);
+  return { recoveryKey: reply.recoveryKey, envelope: reply.recoveryEnvelope as OwnerMemoryRecoveryEnvelope };
+}
+
+/** Restores an owner-bound memory key locally; the recovery secret is never sent to the backend. */
+export async function restoreNativeOwnerMemoryRecoveryEnvelope(
+  envelope: OwnerMemoryRecoveryEnvelope,
+  recoveryKey: string,
+  ownerUid: string,
+  deviceId: string,
+  keyVersion: number,
+): Promise<void> {
+  assertRecoveryContext(ownerUid, deviceId, keyVersion);
+  if (typeof recoveryKey !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(recoveryKey)) {
+    throw new Error('Owner memory recovery secret is invalid.');
+  }
+  assertRecoveryEnvelope(envelope, ownerUid, keyVersion);
+  const reply = await requestNative<NativeBridgeReply>('restoreOwnerMemoryRecoveryEnvelope', {
+    recoveryEnvelope: envelope, recoveryKey, ownerUid, deviceId, keyVersion,
+  });
+  if (reply.installed !== true) {
+    throw new Error('Android did not confirm protected owner memory-key recovery.');
+  }
 }
