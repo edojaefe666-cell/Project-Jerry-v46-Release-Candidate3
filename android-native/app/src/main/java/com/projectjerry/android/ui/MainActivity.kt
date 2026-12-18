@@ -148,7 +148,8 @@ class MainActivity : AppCompatActivity() {
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                    Log.e("JerryWebView", "console: " + message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")")
+                    // Never write page-provided console text or source URLs to device logs.
+                    Log.e("JerryWebView", "console event level=" + message.messageLevel() + " line=" + message.lineNumber())
                     return true
                 }
 
@@ -212,7 +213,7 @@ class MainActivity : AppCompatActivity() {
                     error: WebResourceErrorCompat
                 ) {
                     if (request.isForMainFrame) {
-                        Log.e("JerryWebView", "main-frame load error " + error.errorCode + ": " + error.description + " url=" + request.url.encodedPath)
+                        Log.e("JerryWebView", "main-frame load error code=" + error.errorCode + " url=" + request.url.encodedPath)
                     }
                 }
 
