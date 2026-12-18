@@ -1668,14 +1668,715 @@ Use only these states: **Missing → Designed → Scaffolded → Implemented →
 - No test suite, typecheck, build, browser session, PostgreSQL integration, Android build/device test, financial backfill, wallet operation, signing, broadcast, deployment or merge was performed. PR #52 remains open/draft/unmerged; its base is `feature/android-keystore-device-signing-v2`.
 - Next: review the wallet dashboard's data-loading lifecycle and error/retry behavior, then inspect the complete PR diff for unintended scope before selecting the next safe source-only improvement.
 
-## Milestone 121 — Wallet financial-truth fetch lifecycle hardening (2026-12-06)
+## Milestone 122 — generation-bound native STOP/RESUME recovery (2026-12-06)
 
-- Reviewed the wallet dashboard mount path and confirmed it is rendered only inside the authenticated owner application shell; API requests use the shared Firebase-authenticated `apiFetch` client.
-- Hardened the financial-truth GET request with `cache: 'no-store'`, an AbortController, monotonically increasing request identity, and unmount cancellation. This prevents an obsolete response from replacing a newer report and prevents a late response from setting state after the dashboard unmounts.
-- Added runtime payload validation for every report field consumed by the UI: required string fields, nonnegative safe-integer counts, string-only finding arrays, and Boolean integrity/balance flags. Malformed or incomplete responses are treated as unavailable rather than reaching rendering code or appearing clean.
-- On a failed current request, the previously displayed report is cleared and the panel explicitly reports unavailable, avoiding presentation of stale audit data as current.
-- Commit on `feature/android-independent-emergency-stop`: `1e316944b288f28befaad6c65e4e6b93fe0ec7e9`.
-- Re-fetched the committed source and confirmed the validator, no-store request, abort handling, request identity guard and unmount cleanup are present.
-- CI runs `47642768320` (Jerry CI) and `47642768339` (Android verification) both failed with jobs exposing `steps: null`; no workflow step logs were available. This remains consistent with the previously observed runner provisioning failure and does not establish a source-code test/build result.
-- No tests, typecheck, build, browser session, database integration, Android build/device test, wallet operation, deployment or merge was performed. PR #52 remains open/draft/unmerged.
-- Next: continue review of native emergency-stop synchronization and its retry lifecycle, prioritizing duplicate dispatch, process-recreation and owner-resume race boundaries without weakening fail-closed behavior.
+- Audited native STOP/RESUME synchronization after Milestone 121. Existing UI blocked resume while a pending STOP request was recorded, but did not bind the recorded server confirmation to the exact local emergency-stop sequence. A lost pending-sync marker after process recreation could therefore leave insufficient evidence about whether the current local STOP generation had reached the server.
+- Added `EmergencyStopResumePolicy`: resume eligibility requires a positive, non-exhausted local STOP sequence exactly equal to the persisted server-confirmed sequence, and no interrupted-resume marker.
+- On successful server STOP synchronization, MainActivity atomically clears pending retry metadata and stores the exact confirmed local sequence. New STOP requests persist their local sequence.
+- Before sending a server RESUME, MainActivity now requires the matching confirmation and durably commits a `resume_pending` marker. If confirmation is missing/stale or an earlier resume was interrupted, Jerry remains locally stopped and first re-synchronizes the shared STOP. The interrupted-resume marker is preserved until that STOP is actually confirmed.
+- After successful server RESUME, the local emergency-stop controller is released; its sequence advances, so the previous server-confirmed STOP generation cannot authorize another resume. A failed server resume leaves the durable interrupted-resume marker, forcing STOP reconciliation before another attempt.
+- Added four JVM policy tests for matching sequence, missing/stale confirmation, interrupted resume, and zero/exhausted sequence. Test source is committed but not executed.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `1d7d2b6278aec53a28a30a884a938c1ada0b2a16` — policy
+  - `f132cdd3b4e091fe278798a560bc0165d416de39` — initial tests
+  - `4249dab61fd3262f4a12b9c9e7a672f66224212e` — MainActivity sequence-bound STOP confirmation and resume recovery
+  - `ada1f498a9b3a661c9acbaf3a97af4e204ee6b48` — policy import
+  - `bff3fb03d8127f260d757a855eea6b24630c8e50` — preserve interrupted-resume marker until STOP confirmation
+  - `46888134d1fdff071cb9d33e113dbc93825f3377` — fail closed at exhausted generation counter
+  - `1edb3305754766d8bbc8ac9f6babfdf1b4acac0a` — exhausted-generation regression test
+- Repository hygiene correction: an intermediate contents-API write omitted the feature-branch argument and briefly added a duplicate MainActivity file on the default branch (commit `852b88a97c62f3be9f918f4a5ec7cd84d28efa01`). This was immediately removed in commit `812217c92e679c90bd91f988fae53e9a3bad72ff`. The intended changes are now on the feature branch; no merge, release or deployment occurred.
+- Source review only. No Android/Kotlin tests, Gradle build, APK build, emulator/device run, backend integration or server request was executed. PR #52 remains open/draft/unmerged.
+- Next: inspect native STOP/RESUME event delivery and retry callback behavior for duplicate or lost WebView bridge events, then re-check the full PR state and CI runner provisioning.
+
+## Milestone 123 — native emergency-stop bridge-ready replay (2026-12-06)
+
+- Reviewed the native-to-React event delivery path. MainActivity previously replayed pending STOP after a fixed 500 ms page-finished delay, but there was no acknowledgement that React had installed its AuthContext STOP/RESUME event listeners. If the event arrived before listener registration, it could be lost without a retry being scheduled.
+- AuthContext now posts a small `emergencyStopBridgeReady` message after registering the native STOP/RESUME listeners. The existing trusted HTTPS localhost main-frame WebMessageListener handles that message and asks MainActivity to replay any durable pending STOP request.
+- The readiness message carries no credential or authorization. Native origin and main-frame restrictions remain in force, and request-ID validation still applies.
+- Retained the page-finished delayed replay as a secondary recovery path. Duplicate STOP event delivery remains idempotently coalesced by the React request-ID in-flight guard and the native active request ID.
+- Updated `android-native/EMERGENCY_STOP.md` with the generation-bound RESUME and bridge-ready recovery behavior.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `37c91078c8c7f154aa891660e473c21521453bc7` — AuthContext bridge-ready signal
+  - `7fc6bdd1e167944c7341a812214d2de2041914ed` — native trusted bridge-ready handler
+  - `0505dfcd255a02d25f62b48c51b8ef4cfc12ea7c` — emergency-stop documentation
+- Re-fetched source and confirmed both sides of the handshake and the documentation are present. PR #52 remains open/draft/unmerged and mergeable at the time of inspection.
+- No TypeScript tests, Gradle/JVM tests, APK build, emulator/device test, backend request, database operation, deployment or merge was performed. CI was not triggered by the final documentation-only commit; prior runner failures remain unresolved.
+- Next: inspect whether the native bridge-ready signal can race the native WebView initialization or be replayed before pending state is restored, then perform a final branch/PR safety check.
+
+
+## Milestone 125 — retry-aware duplicate native STOP delivery (2026-12-06)
+
+- Follow-up inspection corrected an overstatement in Milestone 123: the React in-flight Set coalesced concurrent STOP token requests, but removed its key as soon as token retrieval completed. A duplicate native replay after that point could request another token before MainActivity's retry timer fired.
+- Added `shouldDispatchNativeStopDelivery` in `src/lib/nativeStopDispatchPolicy.ts`. It permits the first delivery, suppresses repeats inside the 5-second native retry interval, and permits a new attempt once that interval has elapsed. Invalid timestamps/intervals and clock rollback fail closed.
+- AuthContext now keys both in-flight and recent-delivery tracking by owner UID plus native request ID. The in-flight key is captured before asynchronous token work and removed using that exact key in `finally`, even if the authenticated user changes during the request.
+- Kept the existing owner/request pending-auth policy. No permanent sent marker was introduced: native retry after the 5-second interval can request a fresh Firebase ID token, preserving recovery after offline, signed-out, or token-refresh failures.
+- Added three deterministic tests covering duplicate suppression inside the retry window, re-dispatch at the retry boundary, and invalid timestamp/interval handling. These tests are committed but have not been executed.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `c5e0f508e1b1685ad163a10b1b42463336c2c68f` — retry-window delivery policy
+  - `659a9782f768e44b1c2a6cacf8c77fe57f1777e9` — policy regression tests
+  - `542528434f1372bed79abd77e9b651084b3e8638` — AuthContext duplicate-delivery coalescing
+  - `a32d9a8eee8add9510e85327f594b0d60b321818` — stable in-flight key across auth changes
+- No native origin restrictions, owner authorization, server endpoint, STOP persistence, or RESUME rules were weakened.
+- Source changes only. No TypeScript tests, typecheck, Gradle/JVM tests, APK build, emulator/device test, backend request, deployment, or merge was performed. PR #52 remains draft/open/unmerged pending final status recheck.
+
+
+## Milestone 126 — interrupted RESUME crash recovery (2026-12-06)
+
+- Audited the durable `resume_pending` lifecycle and found a crash window: after the server accepted RESUME and the local encrypted STOP record was released, the app ignored the Boolean result of clearing `resume_pending`. If the process crashed in this window, startup did not consult the marker, so the local controller could restore RUNNING while the durable marker still said an owner resume was interrupted.
+- Added `EmergencyStopResumePolicy.shouldReengageAfterInterruptedResume`. On app startup, before WebView construction/navigation, a durable interrupted-resume marker now restores local STOP when the encrypted controller otherwise restores RUNNING. Existing STOPPED or LOCKED states are preserved; recovery does not overwrite an unverified LOCKED state.
+- After server-confirmed RESUME, MainActivity now checks the commit result when clearing `resume_pending`. If cleanup fails or the controller is not RUNNING, it restores STOP when safely possible and requests shared STOP re-engagement. A LOCKED controller remains LOCKED while shared STOP re-engagement is attempted.
+- Added a JVM policy regression test for interrupted-resume recovery after process recreation.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `f413e6bba52d074481f13c36437c99defec76049` — initial recovery policy (subsequently corrected for Kotlin object scope)
+  - `d639350b18826b85c0da5948d2e3d2fc7b7d53d2` — initial test placement (subsequently corrected for test class scope)
+  - `9e6bf3aac818c7e3c9273f84fba0c0009ead98b1` — MainActivity startup and resume cleanup recovery
+  - `15ae33d57a36b0ad371ecdd92765579b1b326415` — corrected policy object scope
+  - `7ff4320c3e8cc89d4e0988a807d846ef2a63db27` — corrected test class scope
+  - `8630ff2a9495dfb7d40bfa47f20f483d9130031a` — preserve LOCKED state during recovery
+- Source review only. No Kotlin/JVM tests, Gradle build, APK build, emulator/device test, backend request, deployment or merge was performed. PR #52 remains open/draft/unmerged.
+
+
+## Milestone 127 — encrypted STOP latch crash-boundary regression (2026-12-06)
+
+- Audited the Android Keystore AES-GCM record and separate synchronous latch write ordering.
+- Confirmed the intended release sequence is encrypted RUNNING record first, then clear the independent STOP latch. Reads prioritize an engaged latch over the encrypted record. Thus a crash after the encrypted RUNNING write but before latch-clear persistence must still restore STOP.
+- Added an Android instrumentation regression test, `engagedLatchWinsOverNewerEncryptedRunningRecordDuringInterruptedRelease`, which simulates that exact persisted-state combination and asserts the latch wins, including its STOP sequence and reason.
+- Commit on `feature/android-independent-emergency-stop`: `09054e11f6dea8b31f8e2b4af378fa51d2bf07ec`.
+- Existing tests also cover a missing encrypted record while the latch remains engaged, a missing record with a surviving Keystore key, fresh initialization, and corrupted ciphertext.
+- Source/test authored only. Instrumentation test has not run; no Gradle/APK/emulator/physical-device verification, backend request, deployment or merge.
+
+
+## Milestone 128 — ignore late native sync callbacks after Activity destruction (2026-12-06)
+
+- Reviewed the native STOP/RESUME request lifecycle across Activity recreation and process recovery.
+- Confirmed pending STOP request IDs and intent are persisted in app-private preferences; a recreated Activity restores the request ID and replays it after the trusted bridge becomes ready. The native retry Handler is removed on destroy and the connectivity callback is unregistered; a new Activity registers its own callback.
+- Identified a late-response edge case: the native HTTPS worker could finish after its Activity was destroyed, then its queued UI callback could still attempt to mutate synchronization state or display stale feedback from the dead Activity.
+- Added a lifecycle guard at the start of the UI response callback. If the Activity is finishing/destroyed, it leaves durable STOP/RESUME recovery markers untouched. The next Activity instance replays pending STOP; an interrupted RESUME marker causes startup to re-engage local STOP before WebView creation.
+- Commit on `feature/android-independent-emergency-stop`: `c65a0996597e4e66de7c2c86966ca57f59e05526`.
+- Source inspection and edit only. No Kotlin/Gradle tests, APK build, emulator/physical-device test, backend request, deployment or merge.
+
+
+## Milestone 129 — deduplicate overlapping native STOP/RESUME submissions (2026-12-06)
+
+- Reviewed repeated dispatch sources: bridge-ready replay, page-finished replay, network-availability callbacks, and bounded retry scheduling can all request delivery of the same persisted STOP request.
+- React-side retry-window suppression reduces duplicate token delivery, but the native bridge previously had no final in-flight guard for an identical action/request ID. A repeated message could start a second HTTPS call while the first was still running or its UI result was queued.
+- Added an Activity-local concurrent request-key set keyed by action plus request ID. Only the first matching native submission starts HTTPS; overlapping duplicates receive an accepted/duplicate acknowledgement without starting another request. The key remains claimed through the UI result/state-commit callback and is released in its finally block.
+- This is an in-process duplicate guard only. A new Activity/process can replay the durable request, so backend STOP/RESUME endpoints must remain idempotent; this change does not create cross-process exactly-once delivery.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `82af5bd42345e19d6abe11d42a35c65b48286e14` — add native in-flight deduplication
+  - `c7446149a7e5c0929856ee7d207221cabdcc2da0` — hold deduplication through UI state handling
+  - `85aa48226e76901519027f93b2a1d67f38220269` — correct worker lifecycle block
+- Source review/edit only. No Kotlin compile, tests, Gradle build, APK, emulator/device test, backend request, deployment or merge.
+
+
+## Milestone 130 — durable backend idempotency for native emergency STOP/RESUME (2026-12-06)
+
+- Re-audited the current Android client and corrected the previous finding: the native client already includes its stable `requestId` in the JSON request body. The missing link was backend acceptance and durable processing, not Android request generation.
+- Added migration `drizzle/0013_emergency_stop_request_idempotency.sql` creating owner-scoped `jerry_emergency_stop_requests` receipts with a composite primary key on owner UID + request ID, action, SHA-256 payload fingerprint, resulting epoch and creation timestamp.
+- Added `src/db/emergencyStopRequestStore.ts`. It validates request identity and payload, serializes identical owner/request pairs with a PostgreSQL transaction-scoped advisory lock, rejects reuse of an ID with a different action/reason, locks the singleton shared-control row, updates the shared STOP epoch and audit row in the same transaction, and records the idempotency receipt atomically.
+- Replay handling does not reapply the historical action. It synchronizes the local mirror from the current canonical shared state, preventing an old RESUME receipt from clearing a newer STOP.
+- Preserved the fail-safe resume ordering: for a fresh RESUME, the local instance is released inside the database transaction before the shared latch is changed; if the transaction fails, the route re-engages local STOP and the execution registry remains blocked. Duplicate RESUME receipts do not repeat the local release callback.
+- Updated `POST /api/security/emergency-stop` to require a stable 8–128 character request ID, call the durable store, return request ID/replay status, return 409 for same-ID/different-payload reuse, and fail closed on persistence errors.
+- Added `src/db/emergencyStopRequestStore.test.ts` covering one-time processing across retries, payload-conflict rejection, local-before-shared resume ordering, and no local release callback on replay. Registered it in the package test script.
+- Relevant commits on `feature/android-independent-emergency-stop`:
+  - `63d3f0c219a3467531a60265654254ac3a616fdd` — durable idempotency store
+  - `6542fd3fdcd7792a95e610be31fe3dd769e1436b` — database migration
+  - `28b60db0453c28576e7431ede30f6e9340084dfb` — resume callback ordering
+  - `4c837cf6f6a5d4b4582dcf3d29c185e5783cb771` — route integration
+  - `6d5d7594cbab12649fbf60232122e6e59be9e97a` — local STOP re-engagement on failed transaction
+  - `51a5d7d9200de46a2adeedd9962edd4dbd20686f` — idempotency regression tests
+  - `86c86c85bf72528d7f1d2b95f1eb2b1e9ca97712` — register tests in release suite
+- PR #52 remains open, draft, and unmerged. The latest PR head observed during this milestone was `24322c720d8886c056307186254d421a92bfc1ad`; compare showed no commits behind the observed base. No merge or deployment was performed.
+- Source and tests authored only. No TypeScript tests, typecheck, build, PostgreSQL migration/integration test, Android compile, APK build, emulator/phone test, or live backend request was executed. Migration 0013 must be applied to the configured database before this endpoint can accept requests successfully.
+
+
+## Milestone 130 — durable backend emergency STOP/RESUME idempotency review and regression coverage (2026-12-06)
+
+- Audited the native STOP/RESUME request from Android through the authenticated backend route and PostgreSQL request store.
+- Confirmed the feature branch contains a durable jerry_emergency_stop_requests receipt table keyed by (owner_uid, request_id), with action, SHA-256 payload fingerprint, resulting epoch and creation time.
+- applyEmergencyStopRequest serializes the same owner/request pair with a transaction-scoped PostgreSQL advisory lock; checks an existing receipt before changing shared state; rejects request-ID reuse with a different action/reason; and commits the shared control-row mutation, audit entry and idempotency receipt in one transaction.
+- A replay returns the current shared execution-control row and a replayed marker. The server route synchronizes local state from the current shared row rather than reapplying the original STOP/RESUME action, preventing a delayed duplicate STOP from undoing a later RESUME or a delayed duplicate RESUME from clearing a later STOP.
+- Confirmed the native HTTPS request now transmits its persisted request ID alongside action/reason. The backend requires a bounded request ID, keeps owner authentication, and retains explicit RESUME confirmation and the out-of-band hard-stop guard.
+- Added src/db/emergencyStopRequestStore.test.ts covering atomic STOP/audit/receipt flow, replay without a second state transition, conflicting request-ID reuse, and rollback on audit failure. Registered it in the release test script.
+- Commits authored in this continuation include:
+  - 96926ee5264b89dad42feb47757ff28d313d84e5 — add request-store regression tests
+  - a0586a3c5eb97f2d3725a726909fd2dd4a9d124c — register tests in release suite
+  - f32ecc0cccd754a31045a4059b9fac56425b4976, 24322c720d8886c056307186254d421a92bfc1ad, c0abc9ce78cceff332e620955bc6240af4ebeb65 — remove redundant, unused duplicate implementation/tests/import discovered during source review
+- Existing migration drizzle/0013_emergency_stop_request_idempotency.sql is retained because it creates the table used by the actual request store.
+- Source review and test authoring only. No TypeScript test execution, typecheck, database migration, live HTTP request, Kotlin/Gradle build, APK, emulator/device verification, deployment or merge. PR #52 remains open/draft/unmerged.
+
+- Additional Milestone 130 coverage: added a disposable-PostgreSQL integration test that runs two concurrent copies of the same owner/request ID, asserts exactly one epoch transition, exactly one durable receipt, and one replay result. Commit: 0c0dd37111a3b8d727eb403943e80980200e8807. This test is gated by JERRY_JOURNAL_TEST_DATABASE=1 and has not been executed.
+
+
+## Milestone 131 — generation-bound RESUME and STOP/RESUME race fencing (2026-12-06)
+
+- Concurrency review found that checking only `sharedControl.stopped` was insufficient: a RESUME request created for an earlier STOP could wait behind a newer STOP and still release it.
+- Every distinct STOP request now advances the shared execution-control epoch, even when the latch was already stopped. Same-request retries are intercepted by the durable receipt and do not advance it again.
+- RESUME now requires the exact positive `expectedEpoch` of the server-confirmed STOP generation. The backend validates it while holding the singleton shared-control row lock. A stale epoch or already-running state returns HTTP 409 without invoking the local release callback.
+- The expected epoch is included in the idempotency payload fingerprint, so a request ID cannot be reused with a different generation.
+- Android stores the shared epoch only after a successful STOP response with a valid positive epoch and a durable preference commit. A RESUME request sends that exact epoch; missing epoch or failed persistence keeps the phone stopped.
+- Added unit coverage for every-distinct-STOP epoch advancement and stale/already-running RESUME rejection. Added a PostgreSQL integration race test: concurrent distinct STOP and RESUME from a stopped fixture must end stopped; either RESUME wins first and STOP fences it afterward, or STOP wins first and stale RESUME is rejected.
+- Removed a duplicate test-file entry from the package test script.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `8a6bd48084009f3efbd7af999228b30cd028fa8f` — advance epoch on each distinct STOP and reject RESUME when running
+  - `ac4a7a15a36685689663c22523d896ba9e039e89` — add unit tests for epoch fencing
+  - `ad5e68db826acd2f8d90d42f98ac70b7110ccdb0` — add PostgreSQL STOP/RESUME race test
+  - `e7ef122fdd42291fdeb3a2f163c8bf16c02ff854` — remove duplicate test registration
+  - `f72019bd2f451cfb135e26d93dc147ba034cd1b4` — require exact confirmed STOP epoch in store
+  - `b91757ef4ba28a7e08d060069bc83203548f4c84` — enforce expected epoch in backend route
+  - `cc4e5d961a9ecef38662c8543d728689855421e9` — native Android stores/sends confirmed shared epoch
+  - `9b17dea239fcbb9e813e31cb4ee6f7497d553578` — update tests for expected epoch
+  - `2cbd7e065f80ada741e31f30baa13adb5525ce5c` — fix fresh-RESUME test fixture
+  - `d4f550f4dd73232d463f439dac16dd6777f3cf2f` — fail closed when STOP response omits shared epoch
+- PR #52 remains open, draft and unmerged. No merge, deployment or production database migration was performed.
+- Source/tests authored only. No TypeScript/JVM tests, typecheck, build, PostgreSQL race test, Gradle/APK build, emulator or physical-device test, or live backend request was executed.
+
+- Follow-up regression: `bf4f3a603884046ab7d523ca0ed85cab9fcc402a` adds a deterministic test proving that a newer STOP invalidates a waiting RESUME even while the shared latch remains stopped; the local-release callback must not run.
+
+
+## Milestone 132 — Android STOP completion epoch preservation and worker-launch recovery (2026-12-06)
+
+- Audited native STOP/RESUME recovery and found a regression introduced by generation-bound RESUME: successful STOP cleanup called `SharedPreferences.Editor.clear()`, which also erased `server_shared_stop_epoch`. The local STOP confirmation sequence remained, but the next RESUME would fail closed because its required server epoch had disappeared.
+- Added `EmergencyStopResumePolicy.stopSyncCompletionState(serverEpoch, localStopSequence)`. It returns a completion record only when both values are valid positive, non-exhausted generations.
+- STOP completion now clears transient retry/request metadata while explicitly retaining the confirmed shared server epoch and local STOP sequence. If either value is invalid, cleanup does not commit and STOP synchronisation remains pending.
+- Added JVM unit tests verifying both values are retained for valid completion and invalid generations cannot finalize cleanup.
+- Hardened the native HTTPS worker launch: if `Thread.start()` throws a runtime exception, the Activity releases the in-flight request key; STOP remains pending and retry is scheduled, while RESUME remains stopped and its pending in-memory request is cleared with owner-visible feedback.
+- Re-reviewed Activity destruction handling: late callbacks return without clearing durable markers; startup still restores local STOP when an interrupted-resume marker survives. Network callback and retry Handler cleanup remain in `onDestroy()`.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `f5ef2404a4476976889c478811c7e49d1b4e4863` — preserve confirmed server epoch through STOP metadata cleanup
+  - `fa6b81e126aca2f59f1824519231538e2156ce81` — recover if native worker thread cannot start
+  - `36835b172c8681344aec0797e81e24c5734ef397` — add validated STOP completion state policy
+  - `3053f70ad66f0ff682be11d70846f6bcad43e77e` — integrate completion state into MainActivity
+  - `4f5c414c8976a330dd555ce5965c61b910e20528` — add STOP epoch-preservation tests
+  - `cc2e07f9a4a43073614c3b42235574e16be4c110` — make test assertions Kotlin-null-safe
+- Source and tests authored only. No Gradle/JVM tests, Kotlin compile, APK build, emulator or physical-device test was run. No server deployment or merge.
+
+
+## Milestone 133 — monotonic Android server STOP epoch persistence (2026-12-06)
+
+- Follow-up concurrency audit identified an out-of-order response race: two distinct STOP requests can be in flight; a delayed response for the older request could arrive after a newer STOP response and overwrite the saved server epoch with a lower value.
+- Added `EmergencyStopResumePolicy.newestConfirmedServerEpoch(currentEpoch, responseEpoch)`, rejecting invalid response generations and selecting the greater valid epoch.
+- Native STOP response persistence now reads/merges/commits the epoch under a shared-preferences synchronization block. This prevents a delayed older STOP response from rolling back the newer server generation. The existing request-ID callback guard still prevents an obsolete response from clearing current pending STOP metadata.
+- Added JVM unit tests for both response orderings and invalid epochs. The policy test file now contains nine test methods.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `49a6bbc4eb21be9629c373ebbdf5d472e8f3ed40` — monotonic epoch policy
+  - `8e6a1a392f6127901872b7cea5bb9aef27f893cd` — synchronized monotonic persistence
+  - `096721f629f131b625f1892b3f6ecab923c9e164` — regression tests
+- Source/tests authored only. No Kotlin compile, JVM/Gradle test execution, APK build, emulator or physical-device verification, backend deployment or merge.
+
+
+## Milestone 134 — strict server STOP epoch response validation (2026-12-06)
+
+- Continued native response-boundary audit. The previous code used permissive `JSONObject.optLong`, which can coerce numeric strings and accept values that were not represented as a valid integer JSON epoch.
+- Added `EmergencyStopResumePolicy.parsePositiveServerEpoch`. It accepts only actual integral JSON number types in the positive, non-exhausted Long range; rejects strings, fractional values, non-finite values, zero, negatives and exhausted values.
+- Native STOP confirmation now requires strict epoch parsing before persisting the shared STOP generation. It then applies the monotonic epoch merge from Milestone 133 under synchronized preference read/commit.
+- Added JVM regression coverage for Long, Int and integral Double values plus string, fractional, zero, negative and Long.MAX_VALUE rejection.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `76fad23925d11f644859ee693dd0d6fd7c1fd709` — strict epoch parser
+  - `588c59e7ce3ec60b2dc0e8fbe5e3f945a20b31a0` — require strict parsing in native response handling
+  - `9d59a61bcde572d91df17cbf9781897e78f40322` — parser regression tests
+- Source/tests authored only. No Kotlin compile, JVM/Gradle test execution, APK build, emulator or physical-device verification, backend deployment or merge.
+
+
+## Milestone 135 — interrupted RESUME restores the shared STOP (2026-12-06)
+
+- Lifecycle audit found a cross-device recovery gap: after the backend committed RESUME, Android could crash before local release/recovery-marker cleanup. Startup restored the phone's local STOP, but did not necessarily re-engage the shared server STOP, potentially leaving cloud execution enabled while the phone appeared stopped.
+- Startup now checks the durable `resume_pending` marker and, unless a durable `pending_stop` already exists, creates a fresh owner-authenticated STOP request with a new idempotency request ID before WebView construction. The existing trusted bridge-ready flow replays it after authentication becomes available.
+- The existing interrupted-resume marker is preserved until the fresh STOP is server-confirmed. If preference persistence fails, the marker remains the recovery anchor for the next launch; local STOP remains engaged.
+- Added `EmergencyStopResumePolicy.shouldQueueServerStopAfterInterruptedResume` and JVM unit coverage for queueing when needed, preserving an already-pending STOP, and ignoring absent interrupted-resume markers.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `57571eca262468ad92421a4cdcf18be043177931` — add shared STOP recovery policy
+  - `15c4c01af03a3d641097761850aab410f43ea8ef` — add regression tests
+  - `72f844bb1430ee32fb26c048b2e6db683d22d082` — queue shared STOP during interrupted-resume startup recovery
+- PR #52 remains open, draft and unmerged. Source and tests authored only. No JVM/Gradle test, Kotlin compile, APK build, emulator or physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 136 — reassert shared STOP after uncertain RESUME (2026-12-06)
+
+- Extended the RESUME failure-path audit. A rejected/uncertain server RESUME, unavailable owner-auth token, or native worker-thread launch failure previously left the phone locally stopped but could leave the shared server state dependent on the reason for failure.
+- Each of those failure paths now creates a fresh durable native STOP request through the existing owner-authenticated synchronization flow. The local STOP remains engaged, the interrupted-resume marker remains until shared STOP confirmation, and the standard retry/backoff path handles unavailable network/authentication.
+- Successful RESUME behavior is unchanged; failures never release the local controller. Existing release/marker-cleanup failures already re-engaged shared STOP and remain covered by that path.
+- Commit on `feature/android-independent-emergency-stop`: `a64e4e25980f7a8e6eab0ed0dd3084ce5ba44b4a` — reassert shared STOP after uncertain resume.
+- PR #52 remains draft/open/unmerged. Source-only change; no Kotlin/JVM/Gradle test, compile, APK, emulator/device, live backend request, deployment or merge was performed.
+
+
+## Milestone 137 — bind owner RESUME to the exact confirmed STOP epoch (2026-12-06)
+
+- Native concurrency audit found a time-of-check/time-of-use gap: the worker read `server_shared_stop_epoch` when constructing the HTTPS request, after the owner had confirmed RESUME. A newer STOP response arriving between confirmation and worker dispatch could therefore change the epoch sent by the already-confirmed RESUME.
+- RESUME now snapshots the valid server STOP epoch synchronously when the owner confirms, and atomically persists it as `resume_expected_epoch` with the durable `resume_pending` marker. The HTTPS worker reads only this captured epoch; it never substitutes a newer value from the shared-epoch preference.
+- Added `captureConfirmedResumeEpoch` policy and JVM regression coverage for valid, missing, zero and exhausted generations. MainActivity now validates the snapshot through this policy before persisting/sending it.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `b9bc201d42d02c0edceffde8ecd9ed605713740f` — bind owner RESUME request to captured epoch
+  - `bc1b61dcaf4190fdb9ca715f48083ace704dbe0b` — add epoch capture policy
+  - `30be1a4d653a671f4482fc0b59acd3ef83028be5` — add regression tests
+  - `537e8679d2bc99aba445553276bdc46dc7e95c74` — validate and persist captured epoch in MainActivity
+- Source/tests authored only. No Kotlin/JVM/Gradle test execution, compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 138 — verify exact backend RESUME response epoch (2026-12-06)
+
+- Backend response audit found native RESUME release relied on HTTP 2xx plus `sharedControl.stopped=false` and `executionBlocked=false`, but did not verify the returned epoch corresponded to the exact owner-confirmed STOP generation.
+- Added `confirmsEmergencyStopServerEpoch`: STOP requires a valid positive returned epoch; RESUME additionally requires a valid captured `expectedResumeEpoch` and exact returned epoch `expectedResumeEpoch + 1`. Missing, malformed, stale, unexpected or exhausted epoch values fail closed.
+- Integrated the epoch policy into `postEmergencyStopToOwnerBackend` before the response can be treated as confirmed; the existing caller releases local STOP only after this validation and the other strict shared-state checks.
+- Added JVM unit coverage for exact expected epoch, mismatched/stale/missing/exhausted values, STOP epoch presence and unknown actions.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `c524218afabffac8c6c4b7dddded1b70f40cce11` — response epoch policy
+  - `36f995202edadd38a943e24b0290f8ce90927952` — regression tests
+  - `5c731002479d43b3ebf108fe2490a648b4dad7d0` — MainActivity integration
+- Source/tests authored only. No JVM/Gradle test execution, Kotlin compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 138 — prevent duplicate owner RESUME submissions (2026-12-06)
+
+- Native lifecycle review found the STOPPED button remained visually available as a fresh RESUME action while `resume_pending` or an in-memory pending resume request was already active. A second tap could enter the generic invalid-resume path and unnecessarily create a new shared STOP request.
+- STOPPED UI now explicitly shows `RESUME PENDING • STOPPED` while server confirmation is in progress. Repeated taps show a keep-stopped explanation and do not create another request. Jerry remains stopped until the original server response is validated and local recovery completes.
+- Commit on `feature/android-independent-emergency-stop`: `fb6000c0512e22af8b1f70d298344c4aa7392697` — prevent duplicate owner resume while confirmation pending.
+- PR #52 remains draft/open/unmerged. Source-only UI/lifecycle change; no Kotlin compile, tests, Gradle, APK, emulator/physical-device test, backend request, deployment or merge.
+
+
+## Milestone 139 — bind backend acknowledgements to the native request ID (2026-12-06)
+
+- Response-validation audit found native code validated HTTP status, shared STOP state and epoch, but did not compare the backend's echoed `requestId` with the exact UUID submitted by this Activity. A mismatched/stale response could otherwise be considered for local state transition if its other fields happened to match.
+- Added `matchesEmergencyStopRequestId` and integrated it before parsing/accepting shared control state. Missing, malformed or different IDs fail closed for both STOP and RESUME.
+- Added JVM policy tests for exact match, missing ID, mismatched ID and invalid submitted ID.
+- Commits on `feature/android-independent-emergency-stop`:
+  - `7486892af237e136e1c5297d2a92ea73a13abae7` — require exact native request ID in stop acknowledgements
+  - `f44223de796f32ca76a943007c809119074dade6` — add response request-ID regression tests
+  - `6af0da9c9190282764523ca9dd9f937989940244` — reject mismatched acknowledgement IDs in MainActivity
+- Source/tests authored only. No Kotlin/JVM/Gradle tests, compile, APK, emulator/device verification, live backend request, deployment or merge performed.
+
+
+## Milestone 140 — verify current shared state before accepting RESUME (2026-12-06)
+
+- Race review found a delayed successful RESUME POST response is only a transaction-time snapshot. A newer STOP can commit on another owner-authorized session before the phone receives that response; the old response could still show the expected resulting epoch and running state.
+- Native RESUME now performs a second authenticated GET of the exact emergency-stop status endpoint after validating the POST acknowledgement. Local STOP release is accepted only if the current shared state is still running, execution is not blocked, and the current epoch remains exactly the generation produced by the confirmed RESUME. A newer STOP, unavailable status endpoint, malformed state, or changed epoch fails closed and follows the existing shared STOP reassertion path.
+- Extended the exact endpoint policy to allow only GET status reads and POST owner updates; all other methods, hosts and paths remain rejected. Added regression tests for GET allowlisting, non-POST/GET method rejection and stale/current RESUME readback.
+- Commits on feature/android-independent-emergency-stop: 7b2785cf0310ee6f56f9052e819eb54d520810e3; a36feb45e77f6f16ae5325acb9e8e55d3c84e4a8; 53712919069eb2b90412dfaf4ad34c01323743bb; 1e667c20c5b3a89ebeb52ff82e18385b465d60c4; 4b9120d235a306ae12735eeab7158f07ea9dcbd9.
+- Source and tests authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed. The additional GET narrows the stale-response race but cannot make a phone-local UI transition atomic with future server-side STOPs; the shared server execution gate remains authoritative.
+
+
+## Milestone 141 — clear captured RESUME generation on durable completion (2026-12-06)
+
+- Follow-up lifecycle review confirmed the successful RESUME path durably cleared resume_pending but retained the captured resume_expected_epoch preference. The stale value was not reused while the marker was false, but retaining it was unnecessary recovery state and could confuse later diagnostics.
+- The successful local-release completion now removes resume_expected_epoch in the same synchronous preference commit that clears resume_pending. If the commit fails or the process is interrupted, both recovery markers remain available and the existing fail-closed recovery path remains active.
+- Commit on feature/android-independent-emergency-stop: 9056cae63e25ab2949278bd698594459db72b5bc.
+- Backend review confirmed GET /api/security/emergency-stop is owner-authenticated, reads PostgreSQL shared execution control, synchronizes the local SQLite mirror by shared epoch, and returns sharedControl plus executionBlocked. The fresh GET readback therefore uses the intended canonical state and fails closed on store/synchronization errors.
+- Source-only review/change. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 143 — atomic local STOP compare-and-release (2026-12-06)
+
+- Follow-up concurrency review found that Milestone 142's Activity-level sequence comparison and subsequent controller release were two separate synchronized operations. A concurrent native STOP could theoretically engage between the comparison and release.
+- Added `EmergencyStopController.releaseIfSequence(ownerConfirmed, expectedSequence)`. It checks the exact positive, non-exhausted local STOP generation and performs the durable release under the controller's single lock. If a newer STOP acquired the lock first, the method returns null and leaves STOP engaged; if the release acquires the lock first, a later STOP runs after it and re-engages STOP. This closes the local check/release TOCTOU window.
+- MainActivity now uses the atomic controller API and routes a superseded/failed release through the existing fail-closed shared STOP reassertion path. Updated feedback no longer claims every failure necessarily means LOCKED.
+- Added controller tests for stale-generation rejection, exact-generation success and required owner confirmation.
+- Commits on `feature/android-independent-emergency-stop`: `7e765b1dfd0292c3c5b7a91608aeb63f2c967d08`; `cdb8b455a253da37bc3fb5bbf9389399de38d93f`; `78eaa2568d2a2ec622833b1b67af5b08119073f6`; `471dae5b4d270e91df25b95890cf6b966ae59b06`.
+- Source/tests authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 144 — test atomic RESUME persistence failure (2026-12-06)
+
+- Reviewed the encrypted STOP store and controller release failure path. If `releaseIfSequence` passes the generation check but the durable RUNNING write fails, `persistOrLock` must leave the in-memory controller LOCKED; the memory store's previously persisted STOP record must remain engaged. The Android encrypted store also writes the RUNNING ciphertext before clearing its independent latch, so a failed latch clear remains fail-closed.
+- Added controller regression tests proving atomic RESUME persistence failure transitions to LOCKED while the stored STOP remains engaged, and zero/exhausted expected local sequences are rejected without changing STOP state.
+- Commit on `feature/android-independent-emergency-stop`: `1a7631c6eb0f8bc3d09a846940d9a7a2e0e43db0`.
+- Source/test authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 145 — reject release at exhausted local STOP generation (2026-12-06)
+
+- Reviewed both native controller release APIs. `releaseIfSequence` already rejected `Long.MAX_VALUE`, but the general owner-confirmed `release()` path reached `releaseLocked()` and could persist RUNNING with the exhausted generation unchanged. That created inconsistent release semantics and removed the local STOP latch without a fresh generation.
+- `releaseLocked()` now rejects an exhausted sequence before timestamp or persistence work. The controller therefore remains STOPPED and the existing durable STOP record remains engaged. Added a regression test initializing an exhausted persisted STOP and proving the general owner release throws while preserving STOPPED/sequence/record.
+- Commits on `feature/android-independent-emergency-stop`: `a3283ec415c1930b6f976b4219581d4413c76323` (controller guard), `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45` (regression test).
+- Source/test authored only. No Kotlin/JVM/Gradle tests, compile, APK build, emulator/physical-device test, live backend request, deployment or merge performed.
+
+
+## Milestone 146 — native emergency-stop recovery audit (2026-12-06)
+
+- Reviewed the latest native Android emergency-stop controller, encrypted store, and MainActivity at feature head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`.
+- Generation exhaustion is fail-closed: STOP can remain engaged at Long.MAX_VALUE, while both release paths reject an exhausted generation. Production MainActivity uses the atomic `releaseIfSequence` method; a newer local STOP cannot be released by an older RESUME callback.
+- Encrypted persistence ordering remains conservative: STOP commits the independent latch before the encrypted record; RESUME commits encrypted RUNNING state before clearing the latch. A failed persistence operation leaves the controller blocked/LOCKED or the durable latch engaged.
+- RESUME captures the owner-confirmed server epoch and local STOP sequence before dispatch. Interrupted/uncertain resume paths reassert shared STOP. The native worker's Thread.start RuntimeException path removes its in-flight key and routes to retry/reassertion; this previously identified edge is already handled.
+- No new code change was justified by this audit. PR #52 remains draft/open/unmerged. No Kotlin/JVM tests, Gradle compile, APK build, emulator/physical-device test, live backend request, deployment or merge was performed.
+
+
+## Milestone 147 — Android network and app-boundary audit (2026-12-06)
+
+- Reviewed native emergency-stop URL allowlisting, its unit tests, AndroidManifest.xml, and android-native/app/build.gradle.kts at PR #52 head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`.
+- Native sync allowlist permits only GET/POST to the exact configured HTTPS emergency-stop origin/path and rejects alternate/lookalike hosts, extra paths, query/fragment, user-info credentials, HTTP, and mismatched ports.
+- Manifest disables Android backup and cleartext traffic. App minSdk is 29 (Android 10), targetSdk 35, compileSdk 35; backend origin build configuration rejects non-HTTPS or path/query/user-info-bearing origins.
+- No concrete defect identified; no code change warranted. Source review only; no Kotlin/JVM tests, Gradle compile, APK build, emulator/device test, live backend request, deployment or merge performed.
+
+
+## 9. Verification update — 2026-12-06 (Milestone 148)
+
+- [x] Audited Android native Activity startup and lifecycle recovery at PR #52 head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`: startup restores an interrupted local RESUME to STOP before WebView construction and queues a fresh shared STOP when a prior RESUME may have reached the server.
+- [x] Confirmed pending STOP metadata is persisted before dispatch; bridge-ready and page-finished callbacks replay pending delivery after the web bridge is available. Network callbacks and retry handlers are unregistered/removed on Activity destruction.
+- [x] Confirmed an HTTPS worker completing after Activity destruction leaves durable markers untouched; a later Activity can recover. Duplicate native submissions are suppressed per Activity/request/action, while backend idempotency remains the cross-instance safety boundary.
+- [x] Audited Firebase token delivery: token retrieval is followed by a current-UID check; token-observer results are generation/UID guarded; pending STOP is retried after sign-in; listeners are removed on provider teardown.
+- [x] Confirmed the WebMessageListener accepts only the trusted `https://localhost` main frame, STOP synchronization remains available while stopped, and device-approval signing rechecks the local execution gate at confirmation time.
+- [!] No source change was justified by this source review. A RESUME request ID is Activity-local; if the Activity is recreated mid-RESUME, startup deliberately treats the durable `resume_pending` marker as interrupted and reasserts STOP rather than attempting an automatic resume. This is conservative and fail-closed.
+- [!] Source inspection only. No Kotlin compilation, JVM/instrumentation tests, Firebase token exchange, live backend request, emulator, APK installation or physical-device lifecycle test was run. Backend origin remains a deployment prerequisite.
+- [x] PR #52 remains open, draft, unmerged and mergeable at the reviewed head. No merge or deployment performed.
+
+
+## 10. Verification update — 2026-12-06 (Milestone 149)
+
+- [x] Audited the native Android device-signing key lifecycle and WebView bridge commands at PR #52 head `cdbbe39e43ef67312186b7ed6e8a6e8352ea1f45`.
+- [!] Found that the trusted-main-frame bridge exposed `deleteDeviceSigningKey` as a direct destructive operation without a separate native owner confirmation.
+- [x] Patched `MainActivity.kt` on PR #52: key deletion now requires the emergency-stop execution gate to be open, displays an Android-native confirmation dialog, and rechecks the gate immediately before deletion. Cancel/back paths report rejection; web content cannot silently erase the key.
+- [x] Commit: `e1a14b18a5abceaaf863333f2d53bb9bff24fd9b`.
+- [!] Source inspection and patch review only. No Kotlin compile, unit/instrumentation test, APK build, emulator or physical-device test was run. The UI callback's cancellation and dialog lifecycle behavior remain to be covered by Android tests/device verification.
+- [!] Public-key retrieval remains non-destructive; signing still requires the native owner approval dialog and rechecks the emergency-stop gate. The private key remains non-exportable Android Keystore material.
+- [x] PR #52 remains draft and unmerged; no deployment or external action performed.
+
+
+## 11. Verification update — 2026-12-06 (Milestone 150)
+
+- [x] Audited device enrollment and approval challenge implementation at PR #52 head `e1a14b18a5abceaaf863333f2d53bb9bff24fd9b`: `deviceRegistrationStore.ts`, `deviceApprovalChallengeStore.ts`, `deviceApprovalSigningProof.ts`, schema migration `0021`, related tests, and the `/api/devices` routes in `server.ts`.
+- [x] Confirmed new registrations are pending by default; approval requires an active, separately enrolled approver with a signing public key; approver and target registrations must differ.
+- [x] Confirmed the ECDSA P-256 proof binds purpose, challenge ID, nonce, owner UID, approver device ID, target registration ID and expiry; server fetches the challenge under authenticated owner scope and verifies against the active approver's stored public key.
+- [x] Confirmed 5-minute challenge lifetime at issuance, shared owner rate limiting on enrollment/challenge/complete routes, and transactional challenge consumption + target activation with row locks and conditional updates. A consumed challenge cannot activate a target a second time.
+- [x] Confirmed direct registration activation helper is not imported by `server.ts`; the reviewed HTTP activation path uses the signed challenge flow.
+- [!] No confirmed self-approval or replay bypass found in this source review. No source change justified.
+- [!] Remaining assurance gaps: no runtime route/database concurrency tests or penetration test were run in this milestone; Android signing key is configured with `setUserAuthenticationRequired(false)`, so it relies on the native confirmation UI and app process boundary rather than per-signature biometric/device-credential gating. Consider a future opt-in biometric-bound key design with explicit recovery/re-enrollment behavior; do not silently change it because it materially changes device UX and recovery.
+- [!] Source inspection only. No test/build/database migration/live Firebase/API/emulator/device verification performed.
+- [x] PR #52 remains draft and unmerged; no deployment or external action performed.
+
+
+## 12. Verification update — 2026-12-06 (Milestone 151)
+
+- [x] Audited device revocation and recovery at PR #52 head `e1a14b18a5abceaaf863333f2d53bb9bff24fd9b`: device registration schema/store, challenge store, server routes, Firebase auth middleware, Android Keystore signing store and instrumentation test sources.
+- [x] Confirmed registration status supports `pending`, `active`, and `revoked`; `revokeDeviceRegistrationForUser` updates active registration to revoked, owner-scoped in SQL.
+- [!] Confirmed the reviewed `server.ts` exposes list/register/approval-challenge/approval-complete routes, but no device revocation route. The store-level revoke helper is not imported by the server.
+- [!] Confirmed `requireAuth` verifies Firebase ID tokens (and production owner UID), but does not bind requests to an active device registration or check registry revocation. Therefore registry status alone does not immediately revoke a Firebase session or block that device's other authenticated API requests. Device registry is not yet an access-revocation enforcement layer.
+- [!] No complete lost-device recovery or signing-key rotation workflow found in the reviewed files. Android Keystore signing key is non-exportable and has a delete operation, but deleting a local key is not server-side session/device revocation.
+- [!] No code change made: adding a superficial revoke endpoint would not solve API access while the API authenticates bearer Firebase tokens without device binding. Correct remediation requires an explicit device-bound session/request authorization design, revocation checks on protected routes, secure owner recovery, and tests for existing sessions/in-flight requests. This changes the security architecture and must be implemented coherently rather than by adding an isolated endpoint.
+- [!] Source inspection only. No runtime tests, build, database migration, live Firebase/API, emulator or device test performed.
+- [x] PR #52 remains draft and unmerged; no deployment or external action performed.
+
+
+## 13. Implementation update — 2026-12-06 (Milestone 152, foundation)
+
+- [x] Added `src/lib/deviceRequestProof.ts` on PR #52: canonical newline-delimited request proof binds protocol version, Firebase owner UID, registered device ID, HTTP method, exact path, SHA-256 body digest, 13-digit millisecond timestamp, and per-request nonce. ECDSA P-256/SHA-256 verification uses the registered public JWK; private key material is rejected.
+- [x] Added `src/lib/deviceRequestProof.test.ts` covering valid signature, method/path/body/owner tampering, stale timestamp, malformed signature, path traversal/query rejection, and unsupported method.
+- [x] Registered the new test file in `package.json` test command.
+- [!] This is a cryptographic verification primitive only, deliberately not an authorization middleware. It does not yet load an active device, atomically consume a nonce in shared PostgreSQL, enforce device revocation on an API route, or have an Android client request-signing bridge. Do not use it to authorize requests until those controls are integrated.
+- [!] The verifier enforces a 60-second clock-skew window. Replay prevention still requires a shared durable unique nonce store and an atomic active-device check; in-memory replay caches are explicitly unsuitable for multi-instance production.
+- [!] Source changes reviewed only. No TypeScript test, lint, build, APK, backend/database integration, emulator or device test ran (Termux Bun remains unavailable and CI runner jobs have not started).
+- [x] PR #52 remains draft/open/unmerged; no deployment or external action performed.
+
+
+## 14. Implementation update — 2026-12-06 (Milestone 153, narrow device authorization pilot)
+
+- [x] Added SQL migration `drizzle/0022_device_request_nonces.sql` and Drizzle schema for durable request nonces, unique per device registration + nonce, with expiry index.
+- [x] Added `src/db/deviceRequestNonceStore.ts`: reads the active owner-scoped device signing key; atomically locks the device registration row, verifies it remains active, removes expired nonce rows, and inserts the presented nonce under a shared PostgreSQL uniqueness constraint. Duplicate nonce => replay result; revoked/missing device => inactive result.
+- [x] Added fail-closed `src/middleware/deviceRequestAuth.ts`: requires prior Firebase auth, exact owner UID/method/path binding, rejects query strings and non-empty request bodies, verifies ECDSA proof against the active registered public key, then consumes the nonce. Database errors return 503; invalid proof 401; inactive device 403; replay 409.
+- [x] Added `GET /api/security/device-session-check` protected by Firebase auth, a shared owner rate limit (120/minute), and device proof middleware. The endpoint returns only an authorization confirmation and owner UID; it performs no sensitive operation.
+- [x] Updated readiness check to require migration `0022_device_request_nonces.sql`.
+- [x] Added middleware rejection tests and registered them with the existing proof tests in the package test command.
+- [!] Not yet integrated with Android request signing: `DeviceSigningKeyStore` still needs a native method/bridge to sign the exact canonical request and send the proof header. The endpoint cannot yet be used by the Android UI until that integration is completed.
+- [!] This is a narrow read-only pilot, not blanket device-bound enforcement. Other authenticated API routes still rely on Firebase authentication only. No device-revocation route or full lost-device recovery has been added.
+- [!] The public key is loaded before the nonce transaction; the transaction rechecks and row-locks active device status before consuming. This protects the pilot against revocation before nonce consumption. Since the pilot handler is read-only, no operation is held under the row lock after consumption; future mutating endpoints need an execution/authorization lease spanning the protected operation or an equivalent final revocation check.
+- [!] No database migration applied, TypeScript tests, lint, build, CI job steps, emulator, APK or physical-device verification performed. Termux Bun remains unavailable; prior GitHub Actions runner provisioning issue remains unresolved.
+- [x] PR #52 remains open/draft/unmerged; no deployment or production action performed.
+
+
+## 15. Implementation update — 2026-12-06 (Milestone 154, Android native device-request signing bridge)
+
+- [x] Extended `DeviceSigningKeyStore` with `signDeviceSessionCheck(ownerUid, deviceId)`. It generates a fresh 32-byte cryptographic nonce and millisecond timestamp, fixes method to `GET`, path to `/api/security/device-session-check`, and body digest to SHA-256 of the empty body, then signs the exact newline-delimited `jerry-device-request-v1` canonical payload using the existing non-exportable P-256 Android Keystore key.
+- [x] Native method emits the signed proof and URL-safe base64 proof header expected by the server middleware. Corrected the canonical delimiter to actual newline characters (not literal backslash+n).
+- [x] Added trusted-origin/main-frame WebMessage command `signDeviceSessionCheck`; native host checks the emergency-stop execution gate before signing and again before returning the proof to WebView. It only signs the fixed read-only endpoint; JavaScript cannot choose arbitrary method/path/body for this bridge operation.
+- [x] Added TypeScript bridge helper `signNativeDeviceSessionCheck` and connected Device Management's “Verify this device session” action to the protected API endpoint. The normal API client supplies the Firebase bearer token; the new header carries the device proof.
+- [x] Added Android instrumentation test covering the exact fixed route, empty-body digest shape, timestamp/nonce fields, base64url header encoding, and ECDSA signature verification against the registered public JWK.
+- [!] Android instrumentation test, Kotlin compilation, APK build, TypeScript lint/tests and backend integration have not been run. No emulator or physical phone verification. The previously observed CI jobs failed before steps started; no fresh successful runner evidence.
+- [!] This bridge is limited to the read-only session-check pilot. It does not yet sign arbitrary API requests and does not retrofit device-bound authorization onto other endpoints. The owner device must already be enrolled and active; the configured HTTPS backend and migration 0022 must be deployed/applied before a live check can succeed.
+- [x] PR #52 remains open/draft/unmerged. No merge, deployment, external account changes, or destructive actions performed.
+
+- [x] Additional fail-closed hardening after review: request signing now requires the already-enrolled Android Keystore alias and reads its existing certificate; it does not call the enrollment key-creation path. If the key is missing after reinstall/reset, signing fails rather than silently generating a replacement that cannot match the server registry. Added an instrumentation regression test asserting no alias is created.
+
+
+## 16. Implementation update — 2026-12-06 (Milestone 155, signed device revocation pilot)
+
+- [x] Added owner-scoped transactional `revokeOtherDeviceRegistrationForUser`. It locks the active device rows in stable order, allows revoking only a different active device, and refuses to revoke the final active recovery device. The state change and deletion of that device's outstanding request nonces commit in one transaction.
+- [x] Added pure `deviceRevocationPolicy.ts` and tests for eligible revocation, final-device protection, inactive/missing target, and self-revocation rejection; registered the suite in `package.json`.
+- [x] Extended device request proof allowlist to one narrowly scoped bodyless `DELETE /api/devices/{registration UUID}/revoke` operation, in addition to the existing read-only session-check. UUID path is canonical; query strings, arbitrary methods/routes and request bodies remain rejected. Verified proof's Firebase UID, active device public key, signature, timestamp and shared one-time nonce before the route handler.
+- [x] Added rate-limited `DELETE /api/devices/:registrationId/revoke` route. It requires Firebase auth plus a valid proof from another active registered device. The route does not require the execution gate, so owner security revocation remains available during emergency STOP.
+- [x] Added Android Keystore signing for the exact DELETE path with a fresh nonce/timestamp and empty-body digest. Native bridge shows an explicit confirmation dialog and rechecks emergency STOP before and after signing. Existing enrolled key is required; it does not silently create a replacement.
+- [x] Added TypeScript bridge helper and Device Management action. The UI can revoke another active device from the current active Android device and refreshes the registry after server confirmation.
+- [x] Added Android instrumentation test for canonical DELETE proof and ECDSA signature verification; added route allowlist and revocation policy tests.
+- [!] Revocation is effective for routes that enforce device-bound proof (currently session-check and this revocation route). It does NOT yet invalidate Firebase ID tokens or automatically block the revoked device from the rest of the Firebase-only API routes. Extending device proof across all API operations requires explicit client integration for Android, web and desktop; no blanket lockout was introduced.
+- [!] The final active device cannot be revoked through this route. A separately designed owner recovery/rotation process is still required for lost-device scenarios where no other active device remains.
+- [!] No tests, TypeScript build, Android compilation, instrumentation, database migration or emulator/device execution performed. Termux Bun remains unavailable and previous hosted Actions failures occurred before steps. Changes are source-reviewed only.
+- [x] PR #52 remains open/draft/unmerged; no deployment or production action performed.
+
+
+## Milestone 156 — device-bound authorization coverage audit (2026-12-06)
+
+- Reviewed PR #52 current feature head `7304ff07dcaf7e9cdc5a33a5e5443df400515936`, server route registration, Firebase auth middleware, device proof middleware, device registration store, nonce store and API client.
+- Confirmed Firebase authentication calls Firebase Admin `verifyIdToken(token, true)`; production additionally pins the configured `JERRY_OWNER_UID`.
+- Confirmed device-bound request proof is currently enforced only on `GET /api/security/device-session-check` and `DELETE /api/devices/:registrationId/revoke`. Both require an active enrolled device key and one-time PostgreSQL nonce.
+- Confirmed revocation is owner-scoped, requires a different active device, serializes active-device changes, refuses revocation of the final active recovery device and deletes the target device's outstanding nonces.
+- Critical finding: revoking a device registration does not itself invalidate Firebase tokens. Other Firebase-only API routes remain accessible to a still-valid Firebase session, including sensitive wallet, security, storage, workspace and task routes. Their other approval/STOP controls remain separate safeguards.
+- Added `docs/DEVICE_BOUND_AUTHORIZATION_AUDIT_MILESTONE_156.md` to PR #52. It records route families, current boundaries and a safe phased rollout.
+- No route middleware was broadened in this milestone: the current request-proof protocol is restricted to fixed bodyless endpoints, and global enforcement would break browser/desktop clients or risk owner lockout. General method/path/raw-body signing plus client recovery must be implemented before selected high-impact routes are enforced.
+- Verification: source inspection only. No migration, tests, typecheck, lint, Android compile, APK, emulator, backend or physical-device test was run. No merge or deployment.
+- PR #52 remains open, draft and unmerged. Its mergeability currently reports false; investigate base-branch conflicts/checks before any future merge consideration.
+- PR #54 remains open, unmerged and currently reports mergeable=false.
+
+
+## Milestone 157 — general device-request signing protocol groundwork (2026-12-06)
+
+- Added `src/lib/deviceRequestProtocol.ts`: creates signed-request fields from exact raw request bytes, hashes those bytes with SHA-256, uppercases/validates HTTP method, rejects query/fragment/traversal/backslash paths and caps request body at 1 MiB.
+- Added `src/lib/deviceRequestProtocol.test.ts`: covers exact body-byte digest binding (including JSON whitespace/key-order changes), empty body hashing, path/method rejection and body-size/type rejection. Registered test in package.json.
+- Added `docs/GENERAL_DEVICE_REQUEST_SIGNING_PROTOCOL.md`: specifies canonical fields, exact raw-body requirements, server verification, nonce/revocation serialization and staged route rollout.
+- Existing signature verifier and current two-route allowlist were not broadened. No claim of general device-bound API enforcement.
+- Important integration gaps remain: Express raw-body capture, generic server middleware, Android native bridge signing and sending identical request bytes, web/desktop enrollment/signing or scoped session alternative, and high-impact route enforcement.
+- Verification: source files and test cases added only. No test runner, typecheck, lint, build, Android compile, APK, emulator, backend or physical-device test was run. No migration, merge or deployment.
+
+
+## Milestone 158 — server-side raw-body verification pilot (2026-12-06)
+
+- Updated the global Express JSON parser with a `verify` hook that preserves the exact request bytes as `req.rawBody` before JSON parsing.
+- Extended `requireDeviceRequestProof` to hash captured raw bytes, enforce a 1 MiB cap, require captured `application/json` bytes for signed POST requests, reject bodies on the existing GET/DELETE pilots, and retain the active-device lookup, ECDSA verification and durable nonce consumption.
+- Added one read-only signed JSON pilot endpoint: `POST /api/security/device-request-body-check`. It accepts only the expected probe marker and returns the captured byte count and SHA-256 digest; it performs no mutation.
+- Expanded the explicit route allowlist and middleware route-policy test for this pilot. Existing GET session-check and DELETE revocation routes remain enabled.
+- This does not yet provide a general API signing bridge: Android cannot yet sign arbitrary request body bytes and submit the same bytes through the API client; web/desktop integration and high-impact route enforcement remain outstanding.
+- No endpoint beyond the dedicated read-only probe was newly protected. No DB migration or deployment.
+- Verification: source review only. Tests, typecheck, lint, build, HTTP integration, Android compile/APK/emulator/device test were not run.
+
+
+## Milestone 159 — Android Keystore signed-body pilot integration (2026-12-06)
+
+- Added `DeviceSigningKeyStore.signDeviceRequestBodyCheck(ownerUid, deviceId)`. Native code fixes method `POST`, path `/api/security/device-request-body-check`, and the exact JSON body `{"probe":"device-proof-body-v1"}`; hashes those UTF-8 bytes and signs the standard device-request canonical fields with the existing non-exportable enrolled P-256 Keystore key.
+- The native method refuses to create an enrollment key and returns the exact body string alongside its proof header. The canonical delimiter is a real newline.
+- Added trusted WebMessage command `signDeviceRequestBodyCheck` in MainActivity. It checks the emergency-stop execution gate before signing and again before returning the signed body to the WebView. JavaScript cannot select the method, path, or body.
+- Added `signNativeDeviceRequestBodyCheck` and a Device Management action that sends the returned body string unchanged to the read-only pilot endpoint. The UI independently hashes the same string and compares byte count and digest with the server response.
+- Added Android instrumentation source test covering fixed body, raw-body digest, and ECDSA signature verification.
+- Scope remains the single fixed read-only probe. No arbitrary method/path/body signing, no mutation endpoint, no general API-client interception, no web/desktop proof client and no sensitive route rollout.
+- Source inspection only. Kotlin/Android instrumentation, TypeScript tests, typecheck, lint, build, HTTP integration, APK, emulator and physical-device verification were not run. No merge, migration or deployment.
+
+- Follow-up source review corrected the instrumentation verifier to use the exact newline canonical delimiter and added a fail-closed test asserting the body signer does not create a missing enrollment key.
+
+
+## Milestone 160 — signed-body authorization middleware verification (2026-12-06)
+
+- Refactored `requireDeviceRequestProof` into `createDeviceRequestProofMiddleware(dependencies)`; production remains wired to the real active-key lookup, ECDSA verifier, PostgreSQL transactional nonce consumer and SHA-256 helper. Tests can now exercise the complete middleware decision path without connecting to production services.
+- Expanded `src/middleware/deviceRequestAuth.test.ts` with real P-256 WebCrypto key generation and signed proof construction. Cases cover valid signature + exact captured JSON body + fresh nonce; changed body bytes and altered whitespace; missing/malformed proof and Firebase identity; query-string rejection and explicit route allowlist; inactive/revoked device before nonce consumption; revocation between key lookup and nonce consume; replayed nonce; simulated concurrent same-nonce requests; database failure; missing raw-body capture; and payloads over 1 MiB.
+- The concurrent nonce test uses a deterministic in-memory fake. It does not replace a PostgreSQL concurrency/integration test. Production row-lock + unique-index behaviour remains source-inspected only.
+- Test file is already registered in `package.json`; no package script change required.
+- Verification: source inspection only. Node test suite, TypeScript, lint, build, PostgreSQL integration, HTTP server integration, Android instrumentation, APK, emulator and physical-device tests were not run. No migration, merge or deployment.
+
+
+## Milestone 161 — PostgreSQL device nonce integration suite (2026-12-06)
+
+- Added `src/db/deviceRequestNonceStore.integration.test.ts`, gated by `JERRY_DEVICE_NONCE_TEST_DATABASE=1`, non-production `NODE_ENV`, and `SQL_HOST` / `SQL_USER` / a database name containing `test` or `tenant`.
+- Against a disposable PostgreSQL database, the suite:
+  - races two independent nonce-consumption calls using the same device+nonce and asserts exactly one is consumed and one is replayed;
+  - races target-device nonce consumption against owner-authorized revocation while retaining a separate requesting/recovery device; accepts only the valid serialized outcomes and verifies later requests fail as inactive;
+  - installs a uniquely named, narrowly scoped temporary trigger to force a real insert failure inside the transaction, verifies expired-nonce cleanup rolls back, removes the trigger/function, then retries the same nonce successfully.
+- Trigger/function names are UUID-derived and cleanup is in `finally`; the test is explicitly blocked from production. It mutates only its disposable test database schema temporarily. The suite must only be run against an isolated throwaway PostgreSQL database.
+- Registered the suite in the `package.json` test script.
+- Verification: source inspection only. The integration test has NOT been executed; PostgreSQL service and disposable database credentials were not available in this work session. No tests/typecheck/lint/build, migration, merge or deployment.
+
+- Follow-up safety hardening: the integration suite also requires `DATABASE_URL` to be unset because the shared pool factory gives it precedence over the explicit `SQL_HOST` test connection. This prevents a misleading safe test database name from accidentally routing the suite to a different configured database.
+
+## Milestone 162 — distributed device-authorization failure review (2026-12-06)
+
+- Reviewed the current PR #52 head after Milestone 161. Each application process owns its own PostgreSQL pool, while the nonce table's unique (device_registration_id, nonce) constraint and PostgreSQL registration-row locks provide the shared cross-process coordination point. consumeDeviceRequestNonceForUser and revokeOtherDeviceRegistrationForUser both lock the active registration row; a request that reaches nonce consumption after revocation commits is rejected as inactive.
+- Confirmed the preliminary active-public-key lookup is not the final authorization decision: nonce consumption re-checks active registration status under a row lock before allowing middleware to call the route. The middleware catches key lookup, proof verification and nonce-store failures and returns HTTP 503 without calling the route handler.
+- Added a middleware regression test for a database outage during active signing-key lookup. It asserts HTTP 503, zero nonce-consumption attempts and zero route-handler calls. Existing nonce-store outage test continues to cover failure during nonce consumption.
+- Important boundary: a request that successfully consumes its nonce immediately before a later revocation is already admitted; this is normal request-admission ordering, not a guarantee that revocation can cancel an already-authorized in-flight route. High-impact routes will need their own transaction/lease recheck immediately before side effects.
+- Multi-instance verification is still pending. The PostgreSQL integration suite races independent transactions through the shared test pool, but has not been run and does not yet launch separate application processes or verify independent pool connections/server workers. Add a true two-process/independent-pool integration test before claiming deployment-level multi-instance proof.
+- Verification: source inspection and GitHub commit only. No Node tests, TypeScript, lint, build, PostgreSQL integration, HTTP integration, Android instrumentation, APK, emulator or physical-device tests were run. No migration, merge or deployment.
+
+## Milestone 163 — independent-process PostgreSQL nonce replay test (2026-12-06)
+
+- Extended the disposable-PostgreSQL integration suite to launch two independent Node.js child processes concurrently. Each child imports a fresh module graph and creates its own `pg.Pool`; neither process shares JavaScript memory, locks or a pool with the other.
+- Both child processes submit the exact same owner/device/nonce tuple to `consumeDeviceRequestNonceForUser`. The integration assertion requires the two outcomes to be exactly one `consumed` and one `replayed`, validating the database-backed serialization path across process boundaries.
+- The child processes inherit the explicitly configured disposable SQL host/user/password/database, force `NODE_ENV=test`, and use an empty `DATABASE_URL` so the shared pool factory selects the explicit test connection. The parent integration test retains its production guard and test/tenant database-name check.
+- This is an integration test addition only. It has not been executed because no isolated PostgreSQL service/credentials were available. No evidence yet from two live server instances, no TypeScript/test/lint/build result, and no deployment-level claim.
+- Verification: source inspection and GitHub commit only. No migration, merge or deployment.
+
+## Milestone 164 — device-proof HTTP instance concurrency coverage (2026-12-06)
+
+- Extended the disposable-PostgreSQL integration suite to start two independent Express HTTP listeners on separate ephemeral localhost ports. Both listeners use the actual production `requireDeviceRequestProof` middleware and the shared PostgreSQL-backed active-key/nonce stores.
+- The fixture now generates a real P-256 signing key pair and stores only its public JWK in the device registration. The test signs the exact JSON body, owner UID, device ID, method, path, timestamp and nonce, then sends the same signed request concurrently to both HTTP listeners.
+- The assertion requires exactly one HTTP 200 and one HTTP 409. This checks that replay protection is enforced at the HTTP middleware boundary across two server instances, not just by direct store calls. The earlier Milestone 163 child-process test separately exercises the nonce store from two independent Node processes/pools.
+- Scope limitation: the two Express listeners run in one integration-test process and use the shared test database pool in that process; they are separate HTTP server instances, but this test alone is not a full multi-process HTTP deployment simulation. Cross-process nonce-store coverage remains in the child-process test.
+- Database outage behavior remains fail-closed at middleware level (HTTP 503 before route execution) and is covered by dependency-injected middleware tests. A live HTTP/database-disconnect fault injection has not been run or added here.
+- Verification: source edits and GitHub commit only. No PostgreSQL test execution, HTTP test execution, TypeScript, lint, build, Android instrumentation, migration, merge or deployment.
+
+## Milestone 165 — live HTTP database-outage fail-closed regression (2026-12-06)
+
+- Added `src/middleware/deviceRequestAuth.http.test.ts`, a standalone HTTP integration regression that creates an isolated PostgreSQL `pg.Pool` aimed at a locally reserved then closed ephemeral TCP port. It does not read or connect to the configured Jerry database and cannot affect production data.
+- The test creates a valid P-256 signed request and sends it twice through an Express HTTP server using `createDeviceRequestProofMiddleware`. The active-key dependency performs a real PostgreSQL `SELECT 1`, which fails because the isolated endpoint is unavailable.
+- Assertions require HTTP 503 on both attempts, a fresh database lookup on each request, zero nonce-consumption attempts, and zero protected-route executions. This demonstrates no cached active-device authorization is used after the database connection fails.
+- Registered the test in the package `test` script. Existing middleware tests also cover failure during nonce consumption; this new HTTP test focuses on failure at the active-key lookup stage.
+- Verification: source changes only. The HTTP test, PostgreSQL integration suite, TypeScript, lint, build, Android tests and APK were not run in this environment.
+
+
+## Milestone 166 — revocation race at protected-operation boundary (2026-12-06)
+
+- Audited the current device-proof middleware, PostgreSQL nonce consumption, device revocation transaction, and shared execution-control lease. Confirmed the proof middleware atomically checks the signing device as active while consuming its nonce, but route execution occurs after that admission transaction has committed. A later revocation cannot retroactively cancel an already-admitted request.
+- Found a concrete race in `revokeOtherDeviceRegistrationForUser`: the revocation transaction locked the owner's active-device rows and checked that the target was active and not the requester, but the pure policy did not explicitly require the requesting device to still be present in that locked active-device set. If the requester was revoked after nonce admission but before the route transaction, the earlier proof could otherwise remain sufficient to revoke another device.
+- Fixed `assessDeviceRevocation` to require the requesting device to remain active in the transaction's locked snapshot, returning `requester_not_active` before target/recovery checks. The store converts this decision to an explicit error; the route returns HTTP 403. The requester check is deliberately evaluated before the one-active-device guard so a revoked requester is classified as unauthorized, not merely as the last recovery device.
+- Added a regression test representing the exact interleaving: proof admitted, requester subsequently absent from the active-device set, then attempted revocation. Expected result is `requester_not_active`.
+- Commits on PR #52 branch: policy `f9d8a1a44f8a791fca67a8d294dcc6a347208fd7`; policy test `73e8dc083fdc743eb432c0623fc537d9ad47b91e`; transactional store `b79679f014a853c43c3c4a713aaa31102bc92dd2`; route response `9f7fab8da870ef62417b2ff13f8213c9c876d594`; policy ordering correction `82c8fa90ff82549579178cb988e7869fc1f5fe79`.
+- Broader audit finding: device-bound proof is still intentionally enforced only on the two read-only probes and device-revocation endpoint; other Firebase-authenticated routes are not yet generally device-bound. Do not interpret this patch as global device authorization coverage.
+- Emergency STOP remains separately enforced by shared execution-control leases/epoch checks on protected execution paths. The revocation endpoint intentionally remains usable as a recovery/security control while execution is stopped; this change does not add a general STOP gate to device revocation.
+- Verification: source inspection and GitHub writes only. Tests, TypeScript, lint, build, PostgreSQL integration, HTTP race execution, Android instrumentation, APK, emulator and physical-device tests were not run. No production database, migration, merge or deployment.
+
+
+## Milestone 167 — high-impact execution route race audit (2026-12-06)
+
+- Audited the current server route implementations for wallet income/transfer staging, on-chain sync and reconciliation, settlement approval, task creation/execution, provider dispatch, private storage upload/download/deletion, security restore, and shared STOP/epoch handling. This was a source-level audit; no production operations were performed.
+- Financial routes: incoming BTC settlement evidence performs read-only chain verification through `dispatchWithSharedExecutionLease`, rechecks the dispatch epoch, then records the pending settlement and approval under `withSharedExecutionLease`. Outgoing BTC transfer validates the exact approved `bitcoin_transfer` scope (asset, network, destination, amount, fee), reserves the approval and records only a pending transfer under the shared lease. The route does not broadcast a Bitcoin transaction or move funds. Wallet reconciliation and sync fence remote reads by STOP epoch and persist state under a shared execution lease.
+- Owner approval: settlement approval refreshes Bitcoin finality outside the long-held STOP lock, binds the refreshed evidence to a transaction snapshot, and rechecks that snapshot while committing the approval under the shared lease. Task approval and self-upgrade approval are committed with their linked state; self-upgrade approval requires security audit and test status to have passed.
+- Task execution: task admission and durable start occur under shared leases; adapter dispatch is fenced by a short lease; a STOP/epoch monitor aborts the research adapter; durable completion and response handoff occur under a final shared lease. The currently registered adapter remains read-only research. This audit does not establish that all task categories are executable.
+- Provider dispatch: provider token/cost reservations are protected by shared leases; outbound requests dispatch under a short lease and await responses lock-free; responses are rejected if the STOP epoch changes. Provider fallback does not continue after a stale-epoch rejection.
+- Private storage: upload is admitted under STOP, dispatches under a short lease, checks epoch after upload, and records metadata under a final lease. Deletion intentionally holds the shared lease across external object deletion and metadata removal. Download URL generation is owner-scoped read access and is not an execution mutation; it remains available during STOP by design. The upload compensation path may issue a DELETE for the newly created, not-yet-recorded object after STOP; this is cleanup of the request's own orphan candidate, not deletion of an existing owner file. This exception should remain narrowly scoped and audited.
+- No additional race requiring a code change was confirmed in the reviewed high-impact paths. The central invariant is that admission middleware alone is insufficient; the routes above use shared leases or epoch rechecks at the durable side-effect boundary. Some read-only/account-management routes intentionally remain accessible during STOP. The device-proof middleware is still not rolled out globally to every Firebase-authenticated API; that remains a separate security rollout requiring compatibility and lockout planning.
+- Scope limitation: no actual Bitcoin transaction broadcast or external wallet signing is implemented by the reviewed transfer-staging route. Do not describe it as a functioning send-money feature. No real financial transfer, payment, provider charge, file deletion, cloud mutation, or production deployment was performed.
+- Verification: source inspection only; no test, typecheck, lint, build, PostgreSQL integration, HTTP race, provider, Android instrumentation, APK, emulator or physical-device execution. No source code change, migration, merge or deployment in this milestone.
+
+
+## Milestone 168 — staged device-bound authorization rollout design (2026-12-06)
+
+- Inspected current `deviceRequestAuth` middleware, owner Firebase authentication, exact raw-body proof protocol, route allowlist, Android signing support, and current server route inventory.
+- Confirmed proof enforcement remains limited to GET `/api/security/device-session-check`, POST `/api/security/device-request-body-check`, and DELETE `/api/devices/:registrationId/revoke`. The native client has fixed probe flows; a generic arbitrary-path signing interface is not established. Therefore a blanket middleware rollout now would risk breaking owner access or locking out recovery.
+- Added `docs/DEVICE_BOUND_AUTHORIZATION_ROLLOUT.md` defining the invariant and staged rollout tiers. It requires Firebase owner identity + active enrolled device + exact method/path/raw-body proof + transactional nonce + operation-specific approval + shared STOP/epoch check + idempotency/tenant checks. Admission proof is explicitly not a permanent authorization lease.
+- Tier 1 candidate is owner approval decision after a constrained native operation-descriptor signing bridge exists. Tier 2 includes wallet staging/settlement, task execution/recovery, self-upgrade, provider dispatch, private storage mutations and restore. Tier 3 covers remaining state-changing APIs. Global enforcement is deferred until supported clients, recovery and integration tests are proven.
+- Added compatibility safeguards: no arbitrary JS-supplied signing paths, no Firebase-only fallback after a route becomes device-proof-required, no automatic fail-open when PostgreSQL is unavailable, STOP must preserve inspection/recovery access, and no global rollout before Android instrumentation and race tests pass.
+- Documentation commit on PR #52 branch: `b98bc79adc036a2f654edbab5f14ff47d576946c`.
+- No runtime code changed. No tests, typecheck, lint, build, PostgreSQL, HTTP, Android instrumentation, APK, emulator, physical-device, production policy, merge or deployment changes. This milestone is a design/coverage-control step, not an implementation claim of global device-bound authorization.
+
+
+## Milestone 169 — constrained Android approval decision signing pilot (2026-12-06)
+
+- Added `DeviceSigningKeyStore.signApprovalDecisionRequest` on PR #52 branch. It accepts only owner UID, registered device ID, a UUID approval ID and the literal decisions `approved` / `rejected`; constructs POST `/api/security/approvals/:id/decision` and exact JSON body `{"decision":"..."}`; hashes the exact UTF-8 body and signs the canonical method/path/body/owner/device/timestamp/nonce with the existing non-exportable Android Keystore P-256 key.
+- Added a native WebMessage operation `signApprovalDecisionRequest`. It presents an explicit confirmation dialog for both approval and rejection, checks the local emergency-stop gate before presenting, immediately before signing, and immediately before returning the proof. It accepts no arbitrary method, path, body or digest from JavaScript.
+- Added `signNativeApprovalDecisionRequest` and wired the Security Center approval decision action to use native signing when hosted in the Jerry Android app. Browser fallback remains for compatibility while the pilot is disabled.
+- Extended server-owned device proof allowlist for only POST `/api/security/approvals/{UUID}/decision`. Added allowlist tests and Android instrumentation coverage that checks exact body digest, canonical signature verification and rejects invalid decision/path input.
+- Added opt-in route enforcement in `server.ts`: when `JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS=1`, the route requires Firebase owner auth, execution STOP gate, shared device-approval rate limit, device proof, and a shared execution lease around the approval decision commit. The flag is OFF by default to preserve web compatibility until the Android flow is actually built, tested and deployed. With the flag enabled, Firebase-only calls cannot reach the handler.
+- Documentation updated: `docs/DEVICE_BOUND_AUTHORIZATION_ROLLOUT.md`.
+- Source commits on PR #52 branch include: `a5c4f5111e83697e3938c75132e05e5fad9e5618`, `8e851333d924c0c73ef34abb6d9fbee06792fc4c`, `484ef8f8bf11a93fa0b77404040c89842e9f4f8e`, `779af31577313e0f2dddfd9d97a8744724db0488`, `33ffca7eefdca09903586dddfacb0b0689ef7942`, `720bf4a764006d5f1b2b1c491fdd47b9a65bd16e`, `c7f3c0fd465821440449773e06eff63d26201efc`, `e24246b62049754813a66fc44cfbef388518871d`, `436ac43a4d9158b36c28567f3bb506d193ad154e`, `c1512514d023767eda400a414bce0d7ef32e43c9`, `7df9c166605237eecaaada1674750216e256dae4`, `258a2f8db21e387ed13af322ed040b8f164b5a20`.
+- Important limitation: this is an opt-in pilot implementation, not global device-bound enforcement. The feature flag remains disabled by default. Do not enable it in production until Android instrumentation, TypeScript typecheck, lint, build, HTTP + PostgreSQL integration and Android 10 APK installation tests pass.
+- No tests, typecheck, lint, build, migrations, APK packaging, emulator/physical-device run, production flag change, merge or deployment were executed in this milestone.
+
+
+### Milestone 169 follow-up verification note
+
+- Added native pre-dialog validation for owner UID, device ID, UUID approval ID and allowed decision; increased the bridge timeout for explicit owner confirmation to 120 seconds so a normal human confirmation pause does not discard the request.
+- Added middleware-level valid-signature admission test for exact UUID-scoped approval route; instrumentation test canonical newline encoding was aligned with the server's LF-delimited protocol.
+- Final code head observed on PR #52: `bb19c9216391f705cf4db017a936e66aad264da3`. PR #52 remains open/draft/unmerged and currently reports mergeable. No workflow run is associated with this latest head at time of check. The previous observed runs for head `0d58716768f852dd806d2404c0fbf2aa226a7c00` failed before steps were created (`steps: null`); no build/test commands executed.
+- No production feature flag was enabled. No tests, typecheck, lint, build, APK, emulator or Android 10 physical-device verification has run.
+
+## Milestone 170 — signed approval HTTP / PostgreSQL integration coverage (2026-12-06)
+
+- Extended the existing disposable-PostgreSQL-gated `src/db/deviceRequestNonceStore.integration.test.ts` with an HTTP approval-decision harness using the production `requireDeviceRequestProof` middleware, the real shared PostgreSQL approval store, and `withSharedExecutionLease`.
+- The harness captures exact raw JSON bytes before parsing and submits an actual ECDSA P-256 signed `POST /api/security/approvals/{UUID}/decision` request. It asserts a valid owner/device proof reaches the decision handler and persists the approval as approved.
+- Added replay coverage against a fresh pending approval: first use succeeds and the duplicate signed nonce receives HTTP 409.
+- Added tenant isolation coverage: a valid proof from the authenticated owner cannot decide an approval belonging to a different owner; the foreign approval remains pending. A proof whose signed owner UID differs from the verified Firebase UID is rejected with HTTP 401.
+- Added shared emergency-STOP coverage: an otherwise valid signed approval request while the shared execution control is stopped receives HTTP 423 and leaves the approval pending. The test saves and restores the prior STOP state and cleans up test approval/audit rows.
+- Existing companion coverage remains in place: independent Node processes with separate PostgreSQL pools race on the same nonce; two HTTP listeners race through production proof middleware; revocation races and post-revocation denial; SQL-trigger failure and transaction rollback recovery; Android instrumentation checks exact approval body digest, fixed route, canonical signature, and rejects arbitrary operation inputs.
+- Code commits on PR #52 branch: `198da93a5b9b767184fc403c4b295941c4f3016a` (HTTP approval decision harness, replay, STOP) and `45cbb118b03109ace6bda1b0ddece8e6093be384` (replay test uses a fresh pending approval), followed by `05ed95e26d1c2a2c8f0181dd906d9c29a65566d4` (owner identity and cross-owner isolation).
+- The integration suite is gated by `JERRY_DEVICE_NONCE_TEST_DATABASE=1` and requires a disposable PostgreSQL database. It has NOT been executed. No PostgreSQL service/credentials were available in this continuation, and no test, typecheck, lint, build, migration, APK packaging, emulator, Android 10 physical-device, or live HTTP server test was run.
+- This test harness exercises the actual middleware, database stores and STOP lease but is not a boot of the complete production Express server with Firebase Admin authentication. Its auth context is a test fixture. The feature flag `JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS` remains OFF by default; do not enable until CI, full-server/Firebase integration, PostgreSQL tests and Android API 29 instrumentation pass.
+- PR #52 remains open, draft and unmerged. No merge, production flag change, deployment, financial action or external side effect occurred.
+
+### Milestone 170 CI allocation check
+
+- New PR-triggered runs were created for code head `05ed95e26d1c2a2c8f0181dd906d9c29a65566d4`: Android Native Verification run `47699374887` and Jerry CI run `47699375086`.
+- Both jobs completed as failure before runner allocation: Android job `android` and CI job `verify` each reported `runner_id=0`, empty runner name, and zero steps. No workflow command ran. This is runner provisioning/account-level evidence, not a test failure in the changed code. It still does not identify the underlying account quota/billing/availability cause.
+- Do not rerun repeatedly or treat these as test results. Continue local/disposable test preparation; resume CI verification when GitHub allocates a runner and returns named steps/logs.
+
+## Milestone 171 — shared production approval route boundary (2026-12-06)
+
+- Added `src/middleware/approvalDecisionRoute.ts` as a single source of truth for the opt-in approval-decision middleware composition and handler. The middleware builder preserves the old Firebase-auth compatibility chain while the flag is OFF; when ON, the order is Firebase owner auth, execution gate, shared owner rate limit, then device proof.
+- Refactored production `server.ts` to use the shared middleware builder and shared handler. The handler centralizes authenticated-owner binding, strict `approved|rejected` decision validation, approval-store invocation, shared execution lease wrapping when device proof is enabled, 409 unresolved/foreign-owner mapping, 423 STOP mapping, and fail-closed 503 error mapping.
+- Refactored the disposable-PostgreSQL HTTP approval integration harness to use the same production handler and middleware builder, removing the duplicated route logic from the test. The test Firebase identity and execution/rate middleware remain injected fixtures; this is not yet a full production Firebase Admin server boot.
+- Added `src/middleware/approvalDecisionRoute.test.ts` and registered it in `package.json`. Six focused tests cover OFF/ON middleware ordering, authenticated owner binding, execution-lease wrapping, missing identity, invalid decision without storage call, unresolved/foreign-owner conflict, STOP 423 and DB outage 503.
+- Follow-up source review removed the superseded middleware alias constants and explicitly typed the generic execution-lease wrapper in production and integration code.
+- Code commits on PR #52 branch: `8ab3688a72d2ac500021c9f51c279ec3a3cb20db` (shared route module), `7590d758e5c668a239f994dbdde16cd6bc1f9c6c` (production route uses shared module), `8e550fb18e4c7ccfd57538fb33c047085b7d2415` (integration harness uses shared module), `d375b95e8c2892356cbdf6fe34496587c61fb154` (unit tests), `1b8f25d2935977ea2051ef4dd8a5ee4e5594cf87` (test registration), `9d3ef222894b716ef38c7c85def88e4ffd203678` (remove superseded aliases), and `13b6a2fed0bddae68f09052fd6b4f72530dc1648` (explicit lease typing).
+- Updated `docs/DEVICE_BOUND_AUTHORIZATION_ROLLOUT.md` with the shared production/test route boundary and its verification limits (commit `cef584770212ed9b6d7b86383b39b6194dc5dfce`).
+- Latest PR #52 code head before ledger update: `13b6a2fed0bddae68f09052fd6b4f72530dc1648`. PR remains open, draft, unmerged, and GitHub reports mergeable. No merge, deployment, migration, feature-flag enablement, financial action or external commitment occurred.
+- **Verification status:** source-level refactor and GitHub file inspection only. No Node tests, TypeScript check, lint, build, PostgreSQL integration, full Express/Firebase HTTP test, Android instrumentation, APK build, emulator or physical Android 10 test was executed. Previous CI runs failed before runner allocation; no new successful runner-backed test result is claimed. Production feature flag remains OFF.
+- Next gate: obtain runner-backed unit/typecheck/build results; execute the disposable PostgreSQL suite; then add a full-server Firebase Admin HTTP test before considering any device-proof rollout. Do not enable the feature flag until these gates and Android API 29 verification pass.
+
+### Milestone 171 CI allocation check
+
+- GitHub automatically created new push and pull-request workflow runs for the route refactor. The latest paired PR runs were Jerry CI `47700362881` and Jerry Android Native Verification `47700362835`, on code/docs head `cef584770212ed9b6d7b86383b39b6194dc5dfce`.
+- Both jobs completed as failure before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name, and zero steps. No install, tests, TypeScript, build, Gradle, emulator or APK command executed. These are runner-provisioning failures, not source test results. Root account/billing/quota cause remains unconfirmed.
+- Do not keep triggering new runs to probe the same issue. Resume CI verification when GitHub allocates a runner and supplies named steps/logs.
+
+## Milestone 172 — Firebase bearer-auth boundary coverage (2026-12-06)
+
+- Extended `src/middleware/approvalDecisionRoute.test.ts` with live localhost HTTP tests through `createRequireAuth`, the same testable auth implementation wired by production `src/middleware/auth.ts`. The injected token verifier asserts revocation checking is requested. Coverage: valid owner bearer token reaches handler; other UID receives 403; invalid/revoked token receives 401; missing bearer receives 401 before verifier invocation; missing production owner UID returns 503 before token verification.
+- Refactored the disposable PostgreSQL approval HTTP harness in `src/db/deviceRequestNonceStore.integration.test.ts` to use `createRequireAuth` with configured owner UID and a bearer-token verifier fixture instead of middleware that directly assigned `req.user`. All seven approval HTTP requests now carry the test bearer credential before the existing device-proof middleware. The flow then exercises real ECDSA proof verification, active device key lookup, PostgreSQL nonce consumption, approval persistence, replay rejection, cross-owner isolation and shared STOP blocking.
+- Added an explicit correction after source review: the request helper calls native `fetch` and injects only a test bearer token; no auth bypass middleware remains in the approval harness.
+- Documentation update: `docs/DEVICE_BOUND_AUTHORIZATION_ROLLOUT.md` commit `c32341a850aabb18aea843a61221466cf067a08c`.
+- Code commits on PR #52 branch: `90b1e993a60c225bd8b37eee28d2b1ae10bb4a07` (bearer-auth HTTP tests), `2f71a0743ceac28f1680ea8a6384bba47188e3f4` (integration harness uses authCore), and `2be154db5db911f05693dccccf8de0d46ea77c71` (fix request helper to call native fetch).
+- **Scope limitation:** the verifier is injected and deterministic. This exercises the same production auth policy and middleware order, but it does NOT validate Firebase Admin cryptographic token verification, live token revocation/network behavior, real Firebase project credentials, or a full production server boot. Those require a dedicated Firebase emulator/project test environment and credentials. No real tokens or secrets are stored.
+- **Verification status:** source changes and GitHub file inspection only. No Node tests, TypeScript check, lint, build, PostgreSQL suite, Firebase emulator/live Firebase test, full-server HTTP integration, Android instrumentation, APK build, emulator or physical Android 10 test was executed. GitHub Actions runner allocation remains unresolved. No feature flag enabled, merge, deployment, migration or financial action occurred.
+- PR #52 remains open, draft and unmerged. Device-bound approval feature flag remains OFF.
+- Next gate: execute focused route/auth tests and disposable PostgreSQL suite on an allocated runner; provision a Firebase emulator or dedicated non-production Firebase project for actual Admin token verification; then run Android API 29 signing/confirmation instrumentation. Do not enable the production feature flag until all gates pass.
+
+### Milestone 172 CI allocation check
+
+- Latest paired PR workflows for head `c32341a850aabb18aea843a61221466cf067a08c`: Jerry CI run `47700674209` and Jerry Android Native Verification run `47700674176`.
+- Both jobs failed before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name and zero steps. No workflow command executed. These are not source/test results. Root GitHub account, billing or runner-availability cause remains unconfirmed. Avoid repeated reruns until runner allocation is restored.
+
+## Milestone 173 — Firebase Auth Emulator integration test (2026-12-06)
+
+- Added `src/middleware/firebaseAuthEmulator.integration.test.ts`, an opt-in localhost HTTP integration test that creates disposable Firebase Auth Emulator users through the emulator REST API, obtains actual emulator-issued ID tokens, and verifies them with production `adminAuth.verifyIdToken(token, checkRevoked)` through `createRequireAuth`.
+- The test routes requests through the same owner-auth policy and approval decision handler: configured owner token must reach the handler; another valid Firebase user must receive 403; malformed token must receive 401. This is the first test source in this branch that uses actual Firebase Admin token verification instead of an injected verifier.
+- Safety gates: `JERRY_FIREBASE_AUTH_EMULATOR_TEST=1`, `NODE_ENV=test`, and `FIREBASE_AUTH_EMULATOR_HOST` must match localhost/loopback with an explicit port. Random disposable users are created and cleanup is attempted through the emulator API. No production Firebase project, service-account key, real user or token is used. Test is registered in `package.json` but skips unless explicitly enabled.
+- Code commits: `3107ae6c08bc7458796f19ceed8a2392885b307b` (test), `b1d9de4f5104cdb9d19303ee382132236671675e` (test registration). Documentation commit: `68c4c2fdd92195b05dacb9a798c138bb1a8ef7d1`.
+- **Verification limitation:** Firebase Auth Emulator was not running; test has NOT been executed. No claim of Firebase Admin live verification, token revocation verification, PostgreSQL integration, Node tests, TypeScript, lint, build, Android instrumentation, APK, emulator or physical Android 10 validation.
+- Latest PR #52 code head before ledger update: `b1d9de4f5104cdb9d19303ee382132236671675e`. PR remains open, draft and unmerged. Device-bound approval feature flag remains OFF.
+- Next gates: first run the focused auth unit suite and emulator integration against a disposable local Firebase Auth Emulator; then run the disposable PostgreSQL proof/approval suite; then Android API 29 signing/confirmation instrumentation. Do not enable the production flag until every gate passes.
+
+### Milestone 173 CI allocation check
+
+- Latest paired PR workflows for head `68c4c2fdd92195b05dacb9a798c138bb1a8ef7d1`: Jerry CI `47700794371` and Jerry Android Native Verification `47700794375`.
+- Both jobs failed before runner allocation: `verify` and `android` each reported `runner_id=0`, empty runner name and zero steps. No tests, emulator integration, lint, typecheck, build, Gradle or APK commands executed. The Firebase Auth Emulator test remains opt-in and unexecuted; no Firebase emulator is running here. Root GitHub runner/account cause remains unconfirmed.
+
+## Milestone 174 — reproducible local Firebase Auth Emulator setup (2026-12-07)
+
+- Added minimal `firebase.json` configuring only Auth Emulator at loopback `127.0.0.1:9099`; emulator UI disabled; no Hosting, Functions, Firestore, Storage or deploy targets.
+- Added package command `test:firebase:emulator` for the opt-in Firebase bearer-token HTTP integration test.
+- Hardened `src/lib/firebase-admin.ts`: a Firebase Admin project ID override is accepted only when `NODE_ENV=test`, `JERRY_FIREBASE_AUTH_EMULATOR_TEST=1`, a loopback `FIREBASE_AUTH_EMULATOR_HOST`, and explicit `JERRY_FIREBASE_TEST_PROJECT_ID` are all present. All other processes use the repository's existing Firebase client config project ID unchanged.
+- Documented two-terminal local setup in `docs/DEVICE_BOUND_AUTHORIZATION_ROLLOUT.md`: start Auth Emulator with `npx --yes firebase-tools emulators:start --only auth --project demo-jerry-auth --config firebase.json`; run `NODE_ENV=test JERRY_FIREBASE_AUTH_EMULATOR_TEST=1 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 JERRY_FIREBASE_TEST_PROJECT_ID=demo-jerry-auth bun run test:firebase:emulator`. Demo project ID is intentional and avoids connecting to a production Firebase project.
+- Source review found repository `firebase-applet-config.json` currently identifies `automated-form-f7cvm`, while the previously designated Jerry deployment project is separate. The emulator procedure deliberately overrides only the isolated Admin test process to `demo-jerry-auth`; no production/client Firebase project configuration was changed. This mismatch should be reconciled as a separate owner-approved configuration task before any production Firebase integration.
+- Commits on PR #52: `4cd8fe3c154e57e88703cd5cd1517fc5df5cd7a2` (explicit project identity), `bf2d533bf94da0ddb9a4d0e62612d971b143fe13` and `32ef9c41ac26c22a610f28269a031d77462e5627` (test-only Admin project isolation), `6196e7c7930ccd8bfcc3550674fa12e3a066a058` (emulator config), `1092a859d0e2d8926a2f8cdfa87c1f06cbc3c20f` (package command), `3b90a6328f09204be5f7cb6067270173d7c6d6a3` (setup docs).
+- **Verification status:** no emulator was started; no test, lint, typecheck, build, PostgreSQL suite, APK build, Android instrumentation or device test executed. The setup is prepared, not passed. No production project was contacted, no feature flag enabled, no merge or deployment.
+- Next: run the local Auth Emulator test and focused route/auth tests; then provision a disposable PostgreSQL database and execute nonce/approval integration tests. Keep the production device-proof flag OFF until these plus Android API 29 tests pass.
+
+### Milestone 174 CI allocation check
+
+- Latest paired PR workflows for head `32ef9c41ac26c22a610f28269a031d77462e5627`: Jerry CI `47796154595` and Jerry Android Native Verification `47796154600`.
+- Both failed before runner allocation. Jobs `verify` and `android` report `runner_id=0`, empty runner name and zero steps. No dependency install, tests, TypeScript, lint, build, emulator or Android Gradle commands ran. This is not a source-test failure; root account/runner cause remains unknown. No further reruns until allocation is restored.
+
+## Milestone 175 — Android 10 Termux verification preparation (2026-12-07)
+
+- Added read-only `scripts/termux-safe-preflight.sh`. It reports Android release/API, kernel architecture, Termux prefix, working directory, free storage, Node/npm/Git/Python/Bun versions, and presence of required repo files plus dedicated test scripts. It performs no network access, package install, build, test or file mutation. It returns PASS only for environment/file prerequisites, not app correctness.
+- Added `docs/TERMUX_ANDROID10_VERIFICATION_RUNBOOK.md` with staged owner-run procedure: confirm branch/worktree, run read-only preflight, inspect Bun package availability before install, use only frozen `bun.lock`, install dependencies, run lint and focused auth tests, run local Auth Emulator using demo project `demo-jerry-auth`, then Vite build. It explicitly excludes production credentials, database migrations, production deployments, and claims of APK/physical-device verification.
+- Added package script `test:auth:focused` to run only `approvalDecisionRoute.test.ts`, `auth.test.ts`, `deviceRequestProof.test.ts`, and `deviceRequestProtocol.test.ts` using Node test runner + tsx; runbook uses the dedicated script instead of appending arguments to the full suite. Preflight verifies both focused auth and emulator scripts are registered.
+- Safety notes: Bun availability and compatibility on Android/Termux are not assumed. Runbook asks user to inspect `pkg search '^bun$'` first; only install if Termux provides a compatible package. It warns native dependencies may lack Android ARM64 builds. Firebase emulator step checks Java first. No fallback to unlocked npm install or lockfile mutation.
+- Commits on PR #52 branch: `9a4cedf965ac7ed9649b7ef931108f201fa9a62a` (preflight script), `7d959df5eabafd80041b25557ffb99c08b52eacf` (runbook), `a3c3231dc3eb8431e898505798e54cd01a9cec8b` (focused auth test script), `95c677c851c85d454f2bad6d9f325640947bdd9f` (runbook correction), `c89cfcde61627fe5ed38201a018bf1b0d35fbddf` (preflight check update).
+- **Verification status:** source contents reviewed through GitHub only. Preflight script has NOT been executed on the phone; dependencies not installed; no Bun compatibility test, Node tests, lint, emulator, build, PostgreSQL suite, APK build, Android instrumentation or physical Android 10 test executed. CI runner allocation issue persists from prior milestone; this milestone did not rerun CI. No user device commands were executed remotely.
+- PR #52 remains open/draft/unmerged; production approval device-proof flag remains OFF. No migration, merge, deployment, production configuration change or financial action.
+- Next owner-run action: update local checkout to the recorded PR #52 branch head, run `bash scripts/termux-safe-preflight.sh`, and share only non-secret output. Stop if worktree is dirty or Bun is unavailable/unsupported; preserve error output.
+
+## Milestone 176 — native Android toolchain and verification-route audit (2026-12-07)
+
+- Inspected native Gradle project and Android CI workflow on PR #52. Native app configuration is `minSdk 29`, `compileSdk 35`, `targetSdk 35`, Java 17, Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. CI explicitly provisions Gradle 8.9, Android SDK platform/build-tools 35 and an API 29 x86_64 Google APIs emulator.
+- Confirmed this branch does not contain `android-native/gradlew` or Gradle wrapper properties. CI uses the installed Gradle 8.9 action rather than a wrapper. Therefore Termux web/source tests and `bun run build` must not be described as APK/native build verification; local Android SDK/Gradle setup is a separate, heavier toolchain.
+- Reviewed manifest: cleartext traffic disabled, backup disabled, launcher activity exported, INTERNET and ACCESS_NETWORK_STATE declared. RECORD_AUDIO/MODIFY_AUDIO_SETTINGS and legacy BLUETOOTH permission capped at API 30 are present; call screening/in-call service declarations are present but are not proof of call automation behavior. No claim of verified phone call-control capability.
+- Reviewed API 29 emulator smoke script: it checks booted SDK 29, waits for Package Manager, builds Android test APK, installs app + instrumentation APK, checks JUnit output explicitly, launches MainActivity and confirms process. Script source is present; none of these steps has run successfully yet because GitHub runner allocation has failed before workflow steps.
+- Extended `scripts/termux-safe-preflight.sh` to report Java/Gradle/ADB availability, ANDROID_HOME/ANDROID_SDK_ROOT and native Gradle/manifest/emulator-smoke files; it reports missing Gradle wrapper as informational because CI provisions Gradle 8.9.
+- Updated `docs/TERMUX_ANDROID10_VERIFICATION_RUNBOOK.md` with exact native toolchain versions and the supported native verification route: successful GitHub Actions API 29 emulator workflow -> download exact successful run's debug APK -> verify SHA-256 -> separately install/test on physical Android 10. It warns not to install stale artifacts or infer APK success from web build.
+- Commits on PR #52 branch: `7fcbc71638746f326b385dcd8fc10a92c203c272` (native toolchain preflight), `59a9bb7b5e4597c788b20880a05f84ab975e7dac` (native verification route documentation).
+- **Verification status:** source inspection only. Updated preflight not run on phone; no Gradle/JDK/SDK/ADB build, unit tests, lint, API 29 emulator, APK, instrumentation or physical-device run executed. CI not rerun. No device commands executed remotely.
+- PR #52 remains open/draft/unmerged; production device-proof feature flag remains OFF. No migration, merge, deployment, production configuration change or financial action.
+- Next step: owner runs the expanded read-only preflight on the Infinix. Native APK verification remains blocked on a successful CI runner allocation and a successful API 29 emulator job.
