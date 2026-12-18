@@ -10,7 +10,7 @@ const validServiceAccount = {
   type: 'service_account',
   project_id: config.projectId,
   client_email: 'firebase-ci@example.invalid',
-  private_key: '-----BEGIN PRIVATE KEY-----\\nsynthetic-test-material\\n-----END PRIVATE KEY-----\\n',
+  private_key: '-----BEGIN PRIVATE KEY-----\nsynthetic-test-material\n-----END PRIVATE KEY-----\n',
 };
 
 function fixture(overrides = {}, credentials = validServiceAccount) {
