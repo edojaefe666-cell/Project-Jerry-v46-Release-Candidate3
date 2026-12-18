@@ -156,6 +156,10 @@ jobs:
             for attempt in $(seq 1 60); do boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"; if [ "$boot_completed" = "1" ]; then break; fi; sleep 2; done
             test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
             test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
+            # sys.boot_completed may precede PackageManager service readiness on API 29.
+            package_manager_ready=false
+            for attempt in $(seq 1 60); do if adb shell cmd package list packages >/dev/null 2>&1; then package_manager_ready=true; break; fi; sleep 2; done
+            if [ "$package_manager_ready" != "true" ]; then adb shell service check package || true; adb shell getprop | grep -E 'init\.svc\.(package|system_server)|sys\.boot_completed' || true; exit 1; fi
             gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
             adb install -r android-native/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
