@@ -135,6 +135,7 @@ jobs:
           name: jerry-android-candidates-${{ github.sha }}
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
+            android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: warn
           retention-days: 14
