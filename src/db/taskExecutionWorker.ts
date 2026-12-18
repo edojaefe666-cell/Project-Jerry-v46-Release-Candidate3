@@ -447,9 +447,9 @@ export async function beginTaskExecution(
     throw new Error('Worker identity and the exact claimed lease credentials are required.');
   }
 
-  const task = await validateClaimedTaskExecutionSnapshot(pool, claim);
+  const validatedTask = await validateClaimedTaskExecutionSnapshot(pool, claim);
   const expectedScope = buildTaskExecutionApprovalScope({
-    task,
+    task: validatedTask,
     ownerUid: claim.ownerUid,
     action: claim.action as SharedHighImpactAction,
     payload: claim.payload,
@@ -511,6 +511,59 @@ export async function beginTaskExecution(
       await client.query('ROLLBACK');
       return false;
     }
+
+    // Move the canonical task into executing in the same transaction that
+    // consumes its exact owner approval and advances the execution ledger.
+    // A provider call must never start while the canonical task remains queued.
+    const lockedTask = await client.query<{ task_json: Task | string; version: number; status: string }>(
+      `SELECT task_json,version,status
+       FROM jerry_tasks
+       WHERE task_id=$1 AND tenant_id=$2
+       FOR UPDATE`,
+      [claim.taskId,claim.tenantId],
+    );
+    if (lockedTask.rowCount !== 1 || lockedTask.rows[0].status !== 'queued') {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const rawTask = lockedTask.rows[0].task_json;
+    const currentTask = typeof rawTask === 'string' ? JSON.parse(rawTask) as Task : rawTask;
+    if (!currentTask || currentTask.entityType !== 'task' ||
+        currentTask.id !== claim.taskId || currentTask.tenantId !== claim.tenantId ||
+        currentTask.status !== 'queued' || currentTask.authorizationId !== claim.approvalId ||
+        currentTask.version !== Number(lockedTask.rows[0].version) ||
+        currentTask.version !== validatedTask.version || currentTask.archivedAt !== null) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const transitionAt = new Date().toISOString() as Task['updatedAt'];
+    const systemActorId = randomUUID() as Task['updatedBy']['id'];
+    const executingTask: Task = {
+      ...currentTask,
+      status: 'executing',
+      version: currentTask.version + 1,
+      updatedAt: transitionAt,
+      updatedBy: { kind: 'system', id: systemActorId },
+    };
+    const taskChanged = await client.query(
+      `UPDATE jerry_tasks
+       SET status='executing',version=$3,task_json=$4::jsonb,updated_at=$5
+       WHERE task_id=$1 AND tenant_id=$2 AND version=$6 AND status='queued'
+       RETURNING task_id`,
+      [claim.taskId,claim.tenantId,executingTask.version,
+       JSON.stringify(executingTask),transitionAt,currentTask.version],
+    );
+    if (taskChanged.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    await client.query(
+      `INSERT INTO jerry_task_transition_audit
+       (tenant_id,task_id,task_version,actor_id,action,from_status,to_status,occurred_at,reason)
+       VALUES($1,$2,$3,$4,'task.execution_started','queued','executing',$5,$6)`,
+      [claim.tenantId,claim.taskId,executingTask.version,systemActorId,transitionAt,
+       `Approved task entered execution under worker ${workerId}`],
+    );
 
     await client.query(
       `INSERT INTO jerry_task_execution_events
