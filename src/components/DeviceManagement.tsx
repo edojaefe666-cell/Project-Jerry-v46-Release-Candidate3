@@ -3,6 +3,7 @@ import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } fr
 import { apiJson } from '../lib/apiClient';
 import { signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
 import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment } from '../lib/deviceEnrollmentApi';
+import { initializeAndroidMemoryKey, fetchAndInstallDeviceMemoryKeyEnvelope, shareAndroidMemoryKeyWithApprovedDevice } from '../lib/encryptedMemoryApi';
 import { useAuth } from '../lib/AuthContext';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 
@@ -41,6 +42,7 @@ export function DeviceManagement() {
   const [deviceName, setDeviceName] = useState('Jerry Android phone');
   const [sessionCheck, setSessionCheck] = useState<string | null>(null);
   const [signedBodyCheck, setSignedBodyCheck] = useState<string | null>(null);
+  const [memoryKeyStatus, setMemoryKeyStatus] = useState<string | null>(null);
   const { user } = useAuth();
 
   const currentDeviceId = useMemo(() => {
@@ -99,6 +101,61 @@ export function DeviceManagement() {
       await loadDevices();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'First-device bootstrap failed. Recent owner reauthentication may be required.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const initializeMemoryKey = async () => {
+    if (!user?.uid || !currentDeviceId || currentRecord?.status !== 'active' || !nativeAvailable) {
+      setError('Initialize encrypted memory only from an active, owner-approved Android device.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMemoryKeyStatus(null);
+    try {
+      await initializeAndroidMemoryKey(user.uid, 1);
+      setMemoryKeyStatus('Encrypted memory key is initialized or already present in Android-protected storage on this device.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Encrypted memory key initialization failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const installMemoryKey = async () => {
+    if (!user?.uid || currentRecord?.status !== 'active' || !nativeAvailable) {
+      setError('Install a shared memory key only on an active, owner-approved Android device.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMemoryKeyStatus(null);
+    try {
+      await fetchAndInstallDeviceMemoryKeyEnvelope(user.uid, 1);
+      setMemoryKeyStatus('The owner-approved memory key envelope was verified and installed in Android-protected storage.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Memory key installation failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shareMemoryKey = async (target: DeviceRecord) => {
+    if (!user?.uid || !currentDeviceId || currentRecord?.status !== 'active' ||
+        target.status !== 'active' || !target.exchangePublicKey || !nativeAvailable) {
+      setError('Memory-key sharing requires two active owner-approved devices with published exchange public keys.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMemoryKeyStatus(null);
+    try {
+      await shareAndroidMemoryKeyWithApprovedDevice(user.uid, target.deviceId, target.exchangePublicKey, 1);
+      setMemoryKeyStatus(`An encrypted memory-key envelope was created for ${target.deviceName}. The key itself was not sent to the server.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Memory key sharing failed.');
     } finally {
       setBusy(false);
     }
@@ -230,6 +287,15 @@ export function DeviceManagement() {
         {currentRecord && <p className="mt-4 rounded-lg border border-slate-700 p-3 text-xs text-slate-300">This phone: <strong>{currentRecord.status}</strong> · Device ID <span className="font-mono">{currentRecord.deviceId}</span></p>}
         {currentRecord?.status === 'pending' && !devices.some((device) => device.status === 'active') && <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"><p className="text-xs text-amber-100">No trusted owner device exists yet. First-device setup requires recent owner reauthentication and a native confirmation on this phone.</p><button type="button" onClick={() => void bootstrapFirstDevice()} disabled={busy || !nativeAvailable || !user} className="mt-3 rounded-lg bg-amber-300 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Working…' : 'Trust this phone as first device'}</button></div>}
         {currentRecord?.status === 'active' && <div className="mt-3 space-y-2">
+          <div className="rounded-lg border border-slate-700 p-3">
+            <p className="text-xs font-semibold text-slate-200">Encrypted memory key · version 1</p>
+            <p className="mt-1 text-[11px] text-slate-500">The data key remains on approved devices. Sharing creates an encrypted envelope for the recipient's public exchange key.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void initializeMemoryKey()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-200 disabled:opacity-40">Initialize local memory key</button>
+              <button type="button" onClick={() => void installMemoryKey()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-sky-500/40 px-3 py-2 text-xs font-semibold text-sky-200 disabled:opacity-40">Install shared memory key</button>
+            </div>
+            {memoryKeyStatus && <p role="status" className="mt-2 text-xs text-emerald-300">{memoryKeyStatus}</p>}
+          </div>
           <button type="button" onClick={() => void verifyThisDeviceSession()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify this device session'}</button>
           {sessionCheck && <p role="status" className="text-xs text-emerald-300">{sessionCheck}</p>}
           <button type="button" onClick={() => void verifySignedBodyRequest()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-sky-500/40 px-4 py-2 text-xs font-semibold text-sky-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify signed request body'}</button>
@@ -256,6 +322,7 @@ export function DeviceManagement() {
             {device.status === 'pending' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void approveDevice(device)} disabled={busy || !nativeAvailable || !currentRecord || currentRecord.status !== 'active'} className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> Approve from this active device</button>}
             {device.status === 'pending' && device.deviceId === currentDeviceId && <p className="mt-3 flex items-center gap-2 text-xs text-amber-200"><Clock3 className="h-3.5 w-3.5" /> Waiting for approval from another active device.</p>}
             {device.status === 'active' && <p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><CheckCircle2 className="h-3.5 w-3.5" /> Owner-approved device</p>}
+            {device.status === 'active' && device.deviceId !== currentDeviceId && <div className="mt-3 space-y-1"><p className="text-[11px] text-slate-500">{device.exchangePublicKey ? 'Memory exchange public key available' : 'Memory sharing unavailable until this device is re-enrolled with an exchange key.'}</p><button type="button" onClick={() => void shareMemoryKey(device)} disabled={busy || !nativeAvailable || !user || currentRecord?.status !== 'active' || !device.exchangePublicKey} className="rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-200 disabled:opacity-40">Share encrypted memory key</button></div>}
             {device.status === 'active' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void revokeDevice(device)} disabled={busy || !nativeAvailable || currentRecord?.status !== 'active'} className="mt-3 rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-40">Revoke from this active device</button>}
           </article>
         ))}
