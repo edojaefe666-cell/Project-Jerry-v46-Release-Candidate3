@@ -48,7 +48,7 @@ import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, isOwnerMemoryRecoveryEnvelopeConflict, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
-import { parseOwnerMemoryRecoveryEnvelopeBody, parseOwnerMemoryRecoveryKeyVersion } from './src/lib/ownerMemoryRecoveryHttp.ts';
+import { createOwnerMemoryRecoveryRouteHandlers } from './src/lib/ownerMemoryRecoveryRoutes.ts';
 import {
   createDeviceApprovalChallengeForUser,
   getDeviceApprovalChallengeForUser,
@@ -479,65 +479,16 @@ async function startServer() {
   const encryptedMemoryRateLimit = createSharedOwnerRateLimiter('encrypted-memory', 60, 60_000);
 
   // Owner-held recovery stores ciphertext only. The offline secret is never accepted by Jerry.
-  app.post('/api/memory/recovery-envelope', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
-    const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
-    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
-      res.status(401).json({ error: 'Recent owner reauthentication is required for memory recovery setup.' });
-      return;
-    }
-    const parsedBody = parseOwnerMemoryRecoveryEnvelopeBody(req.body);
-    if (!parsedBody.ok) {
-      res.status(400).json({ error: parsedBody.error });
-      return;
-    }
-    const envelope = parsedBody.envelope;
-    const validationError = validateOwnerMemoryRecoveryEnvelope(envelope, ownerUid);
-    if (validationError) {
-      res.status(400).json({ error: validationError });
-      return;
-    }
-    try {
-      const stored = await withSharedExecutionLease(() =>
-        createOwnerMemoryRecoveryEnvelopeForUser(ownerUid, ownerEmail, envelope as Parameters<typeof createOwnerMemoryRecoveryEnvelopeForUser>[2]));
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
-      res.status(201).json({ envelope: stored });
-    } catch (error) {
-      if (isOwnerMemoryRecoveryEnvelopeConflict(error)) {
-        res.status(409).json({ error: 'A recovery envelope already exists for this memory-key version. Existing recovery data was not overwritten.' });
-      } else {
-        res.status(503).json({ error: 'Owner memory recovery storage is temporarily unavailable. No existing recovery data was changed.' });
-      }
-    }
+  const ownerMemoryRecoveryHandlers = createOwnerMemoryRecoveryRouteHandlers({
+    hasRecentAuthentication: hasRecentOwnerAuthentication,
+    withExecutionLease: (work) => withSharedExecutionLease(work),
+    validateEnvelope: validateOwnerMemoryRecoveryEnvelope,
+    isConflict: isOwnerMemoryRecoveryEnvelopeConflict,
+    createEnvelope: createOwnerMemoryRecoveryEnvelopeForUser,
+    getEnvelope: getOwnerMemoryRecoveryEnvelopeForUser,
   });
-
-  app.get('/api/memory/recovery-envelope/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
-    const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
-    if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
-      res.status(401).json({ error: 'Recent owner reauthentication is required to retrieve memory recovery data.' });
-      return;
-    }
-    const keyVersion = parseOwnerMemoryRecoveryKeyVersion(req.params.keyVersion);
-    if (keyVersion === null) {
-      res.status(400).json({ error: 'A valid memory-key version is required.' });
-      return;
-    }
-    try {
-      const envelope = await withSharedExecutionLease(() =>
-        getOwnerMemoryRecoveryEnvelopeForUser(ownerUid, ownerEmail, keyVersion));
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
-      if (!envelope) {
-        res.status(404).json({ error: 'No owner recovery envelope exists for this memory-key version.' });
-        return;
-      }
-      res.json({ envelope });
-    } catch {
-      res.status(503).json({ error: 'Owner memory recovery data is temporarily unavailable.' });
-    }
-  });
+  app.post('/api/memory/recovery-envelope', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, ownerMemoryRecoveryHandlers.store);
+  app.get('/api/memory/recovery-envelope/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, ownerMemoryRecoveryHandlers.retrieve);
 
   type RawBodyAuthRequest = AuthRequest & { rawBody?: Buffer };
 
