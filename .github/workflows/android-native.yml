@@ -18,6 +18,7 @@ on:
     paths:
       - "android-native/**"
       - "src/**"
+      - "scripts/**"
       - "vite.config.ts"
       - "package.json"
       - "bun.lock"
