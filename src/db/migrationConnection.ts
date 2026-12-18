@@ -21,6 +21,11 @@ export function resolveMigrationDatabaseUrl(
     throw new Error('MIGRATION_DATABASE_URL must be a valid URL.');
   }
 
+  const protocol = new URL(directUrl).protocol;
+  if (protocol !== 'postgres:' && protocol !== 'postgresql:') {
+    throw new Error('MIGRATION_DATABASE_URL must use the PostgreSQL protocol.');
+  }
+
   if (hostname.includes('-pooler')) {
     throw new Error('MIGRATION_DATABASE_URL must use a direct database endpoint, not a pooled endpoint.');
   }
