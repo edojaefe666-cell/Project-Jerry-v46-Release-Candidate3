@@ -7,7 +7,8 @@ export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
     // Android 10 WebView baseline; the post-build esbuild pass lowers newer JS syntax to Chrome 74.
-    build: { target: 'chrome74' },
+    // Android 10 ships Chromium/WebView 74; transpile modern JS and CSS for that runtime.
+    build: { target: 'chrome74', cssTarget: 'chrome74' },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
