@@ -40,6 +40,10 @@ try {
       client.release();
     }
   }
+
+  // The migration principal owns this registry. The restricted application
+  // role needs read-only access so /readyz can verify the applied migration set.
+  await pool.query('GRANT SELECT ON TABLE public.app_sql_migrations TO jerry_runtime');
 } finally {
   await pool.end();
 }
