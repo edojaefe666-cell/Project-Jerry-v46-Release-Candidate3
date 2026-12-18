@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequireAuth, type AuthRequest, type OwnerAuthPolicy } from './authCore.ts';
+import { createRequireAuth, createOwnerOnlyAuthPolicy, type AuthRequest, type OwnerAuthPolicy } from './authCore.ts';
 import type { Response, NextFunction } from 'express';
 
 function setup(header?: string, verify?: (token: string, checkRevoked: boolean) => Promise<any>, policy: OwnerAuthPolicy = {}) {
@@ -50,4 +50,14 @@ test('rejects invalid or revoked tokens', async () => {
   const x = setup('Bearer token', async () => { throw new Error('revoked'); });
   await x.middleware(x.req, x.res, x.next);
   assert.equal(x.res.code, 401); assert.equal(x.nextCalls, 0);
+});
+
+
+test('owner-only server policy fails closed when UID is absent in every environment', async () => {
+  const policy = createOwnerOnlyAuthPolicy(undefined);
+  assert.equal(policy.requireOwner, true);
+  const x = setup('Bearer token', async () => ({ uid: 'any' } as any), policy);
+  await x.middleware(x.req, x.res, x.next);
+  assert.equal(x.res.code, 503);
+  assert.equal(x.nextCalls, 0);
 });
