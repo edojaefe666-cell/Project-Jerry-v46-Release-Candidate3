@@ -16,12 +16,6 @@ import {
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
 
-declare global {
-  interface Window {
-    JerryNativeAuth?: { postMessage: (message: string) => void };
-  }
-}
-
 interface AuthContextValue {
   user: User | null;
   idToken: string | null;
