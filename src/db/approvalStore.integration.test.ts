@@ -53,6 +53,7 @@ test('shared PostgreSQL approval reservation is single-winner across independent
     assert.ok((await getSharedApproval(approval.id, ownerUid))?.consumedAt);
   } finally {
     if (approvalId) {
+      await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1', [ownerUid]);
       await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1', [ownerUid]);
     }
     await pool.query(
@@ -130,6 +131,9 @@ test('shared backup restore consumes its scoped approval and cannot revive histo
       'Imported backup audit entries must be retained as archived evidence, not inserted into the live chain.');
   } finally {
     await pool.query('DELETE FROM jerry_security_approved_contacts WHERE owner_uid=$1',[ownerUid]);
+    await pool.query('DELETE FROM jerry_security_approval_audit WHERE owner_uid=$1',[ownerUid]);
+    await pool.query('DELETE FROM jerry_security_audit WHERE owner_uid=$1',[ownerUid]);
+    await pool.query('DELETE FROM jerry_security_legacy_audit_archive WHERE owner_uid=$1',[ownerUid]);
     await pool.query('DELETE FROM jerry_security_approvals WHERE owner_uid=$1',[ownerUid]);
     await pool.end();
   }
