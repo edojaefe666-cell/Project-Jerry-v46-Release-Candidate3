@@ -243,6 +243,23 @@ export async function decryptNativeMemoryRecordPayload(
   return JSON.parse(reply.plaintextJson) as unknown;
 }
 
+/** Checks local key presence without exporting key material. */
+export async function isNativeDeviceMemoryKeyInstalled(
+  ownerUid: string,
+  deviceId: string,
+  keyVersion: number,
+): Promise<boolean> {
+  const reply = await requestNative<NativeBridgeReply>('isDeviceMemoryKeyInstalled', {
+    ownerUid,
+    deviceId,
+    keyVersion,
+  });
+  if (typeof reply.installed !== 'boolean') {
+    throw new Error('Android did not return protected memory-key status.');
+  }
+  return reply.installed;
+}
+
 /** Creates the first local memory data key after native owner confirmation. */
 export async function createNativeInitialDeviceMemoryKey(
   ownerUid: string,
