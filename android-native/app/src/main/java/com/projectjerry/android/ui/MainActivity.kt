@@ -264,6 +264,115 @@ class MainActivity : AppCompatActivity() {
                     )
                     true
                 }
+                "createOwnerMemoryRecoveryEnvelope" -> {
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val keyVersion = message.optInt("keyVersion", -1)
+                    require(ownerUid.isNotBlank() && ownerUid.length <= 160) { "Memory recovery owner is invalid." }
+                    require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Memory recovery device ID is invalid." }
+                    require(keyVersion in 1..999_999_999) { "Memory recovery key version is invalid." }
+                    require(deviceMemoryExchangeKeyStore.hasInstalledMemoryKey(ownerUid, deviceId, keyVersion)) {
+                        "This device does not have the protected memory key for this owner and version."
+                    }
+                    val replied = AtomicBoolean(false)
+                    val replyOnce: (JSONObject) -> Unit = { response ->
+                        if (replied.compareAndSet(false, true)) replyProxy.postMessage(response.toString())
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Create an offline Jerry recovery key?")
+                        .setMessage(
+                            "Jerry will create a random 256-bit recovery key for your encrypted memory. " +
+                                "It will be shown once so you can store it offline. Anyone with this key and your account access " +
+                                "may restore your memory key. If you lose it and every trusted device, encrypted memory cannot be recovered. " +
+                                "Jerry and the cloud server will not receive the recovery key. Do not save it in screenshots or chat."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                .put("error", "Owner memory recovery setup was cancelled."))
+                        }
+                        .setPositiveButton("Create recovery key") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                val result = deviceMemoryExchangeKeyStore.createOwnerRecoveryEnvelope(ownerUid, deviceId, keyVersion)
+                                replyOnce(JSONObject().put("ok", true).put("requestId", requestId)
+                                    .put("recoveryKey", result.getString("recoveryKey"))
+                                    .put("recoveryEnvelope", result.getJSONObject("envelope")))
+                            } catch (_: Exception) {
+                                replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner recovery envelope creation failed."))
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                .put("error", "Owner memory recovery setup was cancelled."))
+                        }
+                        .show()
+                    true
+                }
+                "restoreOwnerMemoryRecoveryEnvelope" -> {
+                    val envelope = message.optJSONObject("recoveryEnvelope")
+                        ?: throw IllegalArgumentException("Owner recovery envelope is required.")
+                    val recoveryKey = message.optString("recoveryKey")
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val keyVersion = message.optInt("keyVersion", -1)
+                    require(ownerUid.isNotBlank() && ownerUid.length <= 160) { "Memory recovery owner is invalid." }
+                    require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Memory recovery device ID is invalid." }
+                    require(keyVersion in 1..999_999_999) { "Memory recovery key version is invalid." }
+                    require(recoveryKey.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Owner recovery key is invalid." }
+                    require(envelope.toString().length in 2..8_192) { "Owner recovery envelope is invalid." }
+                    require(envelope.optInt("version", -1) == 1 &&
+                        envelope.optString("algorithm") == "HKDF-SHA256-AES-256-GCM") {
+                        "Owner recovery envelope format is unsupported."
+                    }
+                    val context = envelope.optJSONObject("context")
+                        ?: throw IllegalArgumentException("Owner recovery context is invalid.")
+                    require(context.optString("ownerUid") == ownerUid &&
+                        context.optInt("keyVersion", -1) == keyVersion) {
+                        "Owner recovery envelope belongs to a different owner or key version."
+                    }
+                    require(envelope.keys().asSequence().toSet() ==
+                        setOf("version", "algorithm", "context", "salt", "iv", "ciphertext") &&
+                        context.keys().asSequence().toSet() == setOf("ownerUid", "keyVersion")) {
+                        "Owner recovery envelope fields are invalid."
+                    }
+                    val replied = AtomicBoolean(false)
+                    val replyOnce: (JSONObject) -> Unit = { response ->
+                        if (replied.compareAndSet(false, true)) replyProxy.postMessage(response.toString())
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Restore Jerry's encrypted memory key?")
+                        .setMessage(
+                            "This uses your offline recovery key to restore encrypted memory for this owner account " +
+                                "onto this Android device. The secret is processed locally and is not sent to Jerry's server. " +
+                                "Continue only if you initiated this recovery."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                .put("error", "Owner memory-key recovery was cancelled."))
+                        }
+                        .setPositiveButton("Restore memory key") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                val restored = deviceMemoryExchangeKeyStore.restoreMemoryKeyFromOwnerRecoveryEnvelope(
+                                    envelope.toString(), recoveryKey, ownerUid, deviceId, keyVersion
+                                )
+                                replyOnce(JSONObject().put("ok", true).put("requestId", requestId)
+                                    .put("installed", restored))
+                            } catch (_: Exception) {
+                                replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner memory-key recovery failed."))
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                .put("error", "Owner memory-key recovery was cancelled."))
+                        }
+                        .show()
+                    true
+                }
                 "encryptMemoryRecordPayload" -> {
                     val result = deviceMemoryExchangeKeyStore.encryptMemoryRecordPayload(
                         message.optString("ownerUid"),
