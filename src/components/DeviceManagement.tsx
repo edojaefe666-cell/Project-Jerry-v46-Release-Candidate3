@@ -47,7 +47,13 @@ export function DeviceManagement() {
     setRecoveryInput('');
     setRecoveryBackupAcknowledged(false);
     setRecoveryConfigured(false);
-    return () => { lifecycleRef.current += 1; };
+    return () => {
+      lifecycleRef.current += 1;
+      setRecoverySecret('');
+      setRecoveryEnvelope(null);
+      setRecoveryInput('');
+      setRecoveryBackupAcknowledged(false);
+    };
   }, [user?.uid]);
 
   const currentDeviceId = useMemo(() => {
