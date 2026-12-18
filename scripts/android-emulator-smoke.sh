@@ -126,7 +126,7 @@ run_instrumentation_test() {
   normalized_output_file="$(mktemp)"
   tr -d '\r' < "$output_file" > "$normalized_output_file"
   if grep -q 'FAILURES!!!' "$normalized_output_file" ||
-     ! grep -Eq '^[[:space:]]*OK \([0-9]+ tests?\)[[:space:]]*
+     ! grep -Eq '^[[:space:]]*OK \([0-9]+ tests?\)[[:space:]]*$' "$normalized_output_file"; then
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
     rm -f "$normalized_output_file"
