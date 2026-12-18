@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
 import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment, approvePendingJerryDevice } from '../lib/deviceEnrollmentApi';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
+import { useAuth } from '../lib/AuthContext';
+import { CURRENT_MEMORY_KEY_VERSION, getOwnerMemoryRecoveryEnvelope, isAndroidMemoryKeyInstalled, storeOwnerMemoryRecoveryEnvelope } from '../lib/encryptedMemoryApi';
+import { createNativeOwnerMemoryRecoveryEnvelope, restoreNativeOwnerMemoryRecoveryEnvelope, type OwnerMemoryRecoveryEnvelope } from '../lib/nativeDeviceSigning';
 
 interface DeviceRecord {
   id: string;
@@ -27,6 +30,25 @@ export function DeviceManagement() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [deviceName, setDeviceName] = useState('Jerry Android phone');
+  const [recoverySecret, setRecoverySecret] = useState('');
+  const [recoveryEnvelope, setRecoveryEnvelope] = useState<OwnerMemoryRecoveryEnvelope | null>(null);
+  const [recoveryInput, setRecoveryInput] = useState('');
+  const [recoveryBackupAcknowledged, setRecoveryBackupAcknowledged] = useState(false);
+  const [recoveryConfigured, setRecoveryConfigured] = useState(false);
+  const { user, reauthenticateWithGoogle } = useAuth();
+  const ownerUidRef = useRef<string | null>(user?.uid ?? null);
+  const lifecycleRef = useRef(0);
+
+  useEffect(() => {
+    lifecycleRef.current += 1;
+    ownerUidRef.current = user?.uid ?? null;
+    setRecoverySecret('');
+    setRecoveryEnvelope(null);
+    setRecoveryInput('');
+    setRecoveryBackupAcknowledged(false);
+    setRecoveryConfigured(false);
+    return () => { lifecycleRef.current += 1; };
+  }, [user?.uid]);
 
   const currentDeviceId = useMemo(() => {
     try { return getOrCreateJerryDeviceId(); } catch { return null; }
@@ -102,6 +124,94 @@ export function DeviceManagement() {
     }
   };
 
+  const createRecoveryBackup = async () => {
+    const ownerUid = user?.uid;
+    if (!ownerUid || !currentRecord || currentRecord.status !== 'active' || !nativeAvailable) return;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid;
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      await reauthenticateWithGoogle();
+      if (!stillCurrent()) return;
+      const existing = await getOwnerMemoryRecoveryEnvelope(ownerUid, CURRENT_MEMORY_KEY_VERSION);
+      if (!stillCurrent()) return;
+      if (existing) {
+        setRecoveryConfigured(true);
+        setMessage('An encrypted recovery envelope already exists for the current memory-key version. Jerry will not overwrite it.');
+        return;
+      }
+      if (!(await isAndroidMemoryKeyInstalled(ownerUid, CURRENT_MEMORY_KEY_VERSION))) {
+        throw new Error('The current protected memory key is not installed on this phone.');
+      }
+      if (!stillCurrent()) return;
+      const created = await createNativeOwnerMemoryRecoveryEnvelope(
+        ownerUid, currentDeviceId || getOrCreateJerryDeviceId(), CURRENT_MEMORY_KEY_VERSION,
+      );
+      if (!stillCurrent()) return;
+      setRecoverySecret(created.recoveryKey);
+      setRecoveryEnvelope(created.envelope);
+      setRecoveryBackupAcknowledged(false);
+      setMessage('Your one-time recovery secret is ready. Store it offline before saving the encrypted envelope.');
+    } catch {
+      if (stillCurrent()) setError('Recovery setup could not be completed. Check owner authentication, connection and protected memory-key status.');
+    } finally {
+      if (stillCurrent()) setBusy(false);
+    }
+  };
+
+  const storeRecoveryBackup = async () => {
+    const ownerUid = user?.uid;
+    if (!ownerUid || !recoverySecret || !recoveryEnvelope || !recoveryBackupAcknowledged) return;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid;
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      await reauthenticateWithGoogle();
+      if (!stillCurrent()) return;
+      await storeOwnerMemoryRecoveryEnvelope(recoveryEnvelope, ownerUid, CURRENT_MEMORY_KEY_VERSION);
+      if (!stillCurrent()) return;
+      setRecoverySecret('');
+      setRecoveryEnvelope(null);
+      setRecoveryBackupAcknowledged(false);
+      setRecoveryConfigured(true);
+      setMessage('Encrypted recovery envelope stored. The recovery secret was not sent to Jerry.');
+    } catch {
+      if (stillCurrent()) setError('Recovery storage was not confirmed. Keep your offline secret safe and check the existing envelope before retrying.');
+    } finally {
+      if (stillCurrent()) setBusy(false);
+    }
+  };
+
+  const restoreFromOwnerRecovery = async () => {
+    const ownerUid = user?.uid;
+    const suppliedRecoveryKey = recoveryInput.trim();
+    if (!ownerUid || !nativeAvailable || !/^[A-Za-z0-9_-]{43}$/.test(suppliedRecoveryKey)) return;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid;
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      await reauthenticateWithGoogle();
+      if (!stillCurrent()) return;
+      const stored = await getOwnerMemoryRecoveryEnvelope(ownerUid, CURRENT_MEMORY_KEY_VERSION);
+      if (!stillCurrent()) return;
+      if (!stored) throw new Error('No recovery envelope exists for the supported key version.');
+      await restoreNativeOwnerMemoryRecoveryEnvelope(
+        stored, suppliedRecoveryKey, ownerUid, getOrCreateJerryDeviceId(), CURRENT_MEMORY_KEY_VERSION,
+      );
+      if (!stillCurrent()) return;
+      if (!(await isAndroidMemoryKeyInstalled(ownerUid, CURRENT_MEMORY_KEY_VERSION))) {
+        throw new Error('Android did not confirm local memory-key installation.');
+      }
+      if (!stillCurrent()) return;
+      setRecoveryInput('');
+      setMessage('Owner-held recovery succeeded. The memory key is protected locally on this phone; encrypted records were not changed.');
+    } catch {
+      if (stillCurrent()) setError('Memory recovery failed. Confirm the owner account, offline secret, network connection and supported key version.');
+    } finally {
+      if (stillCurrent()) setBusy(false);
+    }
+  };
+
   const currentRecord = devices.find((device) => device.deviceId === currentDeviceId);
   const pendingDevices = devices.filter((device) => device.status === 'pending' && device.deviceId !== currentDeviceId);
 
@@ -128,6 +238,42 @@ export function DeviceManagement() {
         </div>}
         <p className="mt-3 text-[11px] text-slate-500">Enrollment stores only public keys on Jerry’s server. Android signing keys remain in Android Keystore; the Android 10 exchange private key is locally encrypted using an Android Keystore-protected AES key.</p>
       </div>
+
+      <section className="rounded-xl border border-cyan-900/60 bg-slate-950/60 p-5 space-y-4">
+        <div>
+          <h2 className="text-sm font-semibold text-white">Owner-held encrypted memory recovery</h2>
+          <p className="mt-1 text-xs text-slate-400">Your offline recovery secret stays with you. Jerry stores only the encrypted envelope. Recovery uses the app's currently supported memory-key version.</p>
+        </div>
+        {currentRecord?.status === 'active' && !recoverySecret && !recoveryConfigured && (
+          <button type="button" onClick={() => void createRecoveryBackup()} disabled={busy || !nativeAvailable || !user?.uid} className="rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 disabled:opacity-40">
+            {busy ? 'Working…' : 'Create one-time recovery secret'}
+          </button>
+        )}
+        {recoveryConfigured && <p className="rounded-lg border border-emerald-500/30 p-3 text-xs text-emerald-200">An encrypted recovery envelope already exists for the currently supported memory-key version. Existing recovery data cannot be overwritten.</p>}
+        {recoverySecret && recoveryEnvelope && (
+          <div className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4">
+            <p className="text-xs font-semibold text-amber-100">Your recovery secret — shown once</p>
+            <p className="text-xs text-amber-200">Write it down or store it in a secure offline password manager. Do not send it to anyone, paste it into a chat, or capture a screenshot.</p>
+            <div className="break-all rounded-lg bg-slate-900 p-3 font-mono text-sm tracking-wider text-white select-all">{recoverySecret}</div>
+            <label className="flex items-start gap-2 text-xs text-slate-200">
+              <input type="checkbox" checked={recoveryBackupAcknowledged} onChange={(event) => setRecoveryBackupAcknowledged(event.target.checked)} />
+              I have stored this secret offline and understand that losing it together with every trusted device makes encrypted memory unrecoverable.
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => void storeRecoveryBackup()} disabled={busy || !recoveryBackupAcknowledged} className="rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">Store encrypted envelope</button>
+              <button type="button" onClick={() => { setRecoverySecret(''); setRecoveryEnvelope(null); setRecoveryBackupAcknowledged(false); }} disabled={busy} className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-200">Discard secret</button>
+            </div>
+          </div>
+        )}
+        <div className="space-y-2 border-t border-slate-800 pt-4">
+          <h3 className="text-xs font-semibold text-white">Recover on a replacement phone</h3>
+          <p className="text-xs text-slate-400">Sign in to the same Jerry owner account, enter your offline recovery secret, and restore locally after reauthentication.</p>
+          <input type="password" autoComplete="off" spellCheck={false} maxLength={43} value={recoveryInput} onChange={(event) => setRecoveryInput(event.target.value)} placeholder="43-character offline recovery secret" aria-label="Owner memory recovery secret" className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white" />
+          <button type="button" onClick={() => void restoreFromOwnerRecovery()} disabled={busy || !nativeAvailable || !user?.uid || !/^[A-Za-z0-9_-]{43}$/.test(recoveryInput.trim())} className="rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 disabled:opacity-40">
+            {busy ? 'Working…' : 'Reauthenticate and restore memory'}
+          </button>
+        </div>
+      </section>
 
       {error && <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
       {message && <p role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{message}</p>}
