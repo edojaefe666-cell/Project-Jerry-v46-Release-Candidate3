@@ -38,6 +38,7 @@ testRunner('creates a short-lived private Neon GET URL', () => {
     method: 'GET',
     bucket: 'jerry-private-storage',
     objectKey: 'owner/owner-123/avatar.png',
+    downloadAsAttachment: true,
     now: fixedTime,
   }, environment);
 
@@ -45,6 +46,7 @@ testRunner('creates a short-lived private Neon GET URL', () => {
   assert.equal(result.method, 'GET');
   assert.deepEqual(result.headers, {});
   assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), 'host');
+  assert.equal(url.searchParams.get('response-content-disposition'), 'attachment');
   assert.match(url.searchParams.get('X-Amz-Signature') ?? '', /^[a-f0-9]{64}$/);
 });
 
@@ -85,4 +87,14 @@ testRunner('creates a signed private Neon DELETE request for upload compensation
   assert.deepEqual(result.headers, {});
   assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), 'host');
   assert.match(url.searchParams.get('X-Amz-Signature') ?? '', /^[a-f0-9]{64}$/);
+});
+
+testRunner('rejects attachment disposition for non-download methods', () => {
+  assert.throws(() => createNeonStoragePresignedUrl({
+    method: 'DELETE',
+    bucket: 'jerry-private-storage',
+    objectKey: 'owners/abc/uploads/object-id',
+    downloadAsAttachment: true,
+    now: fixedTime,
+  }, environment), /only permitted for storage downloads/);
 });
