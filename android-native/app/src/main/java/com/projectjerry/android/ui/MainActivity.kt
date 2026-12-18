@@ -347,7 +347,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     val replied = AtomicBoolean(false)
                     val replyOnce: (JSONObject) -> Unit = { response ->
-                        if (replied.compareAndSet(false, true)) replyProxy.postMessage(response.toString())
+                        if (replied.compareAndSet(false, true)) {
+                            pendingRecoveryDialogCancels.remove(requestId)
+                            runCatching { replyProxy.postMessage(response.toString()) }
+                        }
                     }
                     pendingRecoveryDialogCancels[requestId] = {
                         replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
@@ -770,6 +773,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pendingRecoveryDialogCancels.values.toList().forEach { cancel -> cancel() }
+        pendingRecoveryDialogCancels.clear()
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
         if (::webView.isInitialized) {
