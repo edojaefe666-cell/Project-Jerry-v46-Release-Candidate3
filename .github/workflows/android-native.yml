@@ -134,6 +134,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Validate Android emulator smoke-test shell syntax
+        run: bash -n scripts/android-emulator-smoke.sh
+
       - name: Smoke test Jerry on an Android 10 emulator
         timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@v2
