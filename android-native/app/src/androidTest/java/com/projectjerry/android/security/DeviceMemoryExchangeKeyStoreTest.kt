@@ -183,6 +183,9 @@ class DeviceMemoryExchangeKeyStoreTest {
 
             assertEquals(true, store.unwrapAndStoreMemoryKey(envelope.toString(), ownerUid, deviceId, keyVersion))
             assertEquals(true, store.hasInstalledMemoryKey(ownerUid, deviceId, keyVersion))
+            assertEquals(false, store.hasInstalledMemoryKey(ownerUid, "other_device_123456", keyVersion))
+            assertEquals(false, store.hasInstalledMemoryKey("other-owner", deviceId, keyVersion))
+            assertEquals(false, store.hasInstalledMemoryKey(ownerUid, deviceId, keyVersion + 1))
 
             // Validate native record ciphertext against the exact TypeScript AAD contract.
             val recordId = "memory_record_12345"
