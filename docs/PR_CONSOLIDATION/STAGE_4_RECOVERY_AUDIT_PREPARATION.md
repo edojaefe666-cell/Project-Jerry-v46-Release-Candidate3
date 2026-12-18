@@ -126,3 +126,16 @@ No production database migration is authorized by this register.
 ## Final source disposition rule
 
 Keep every source PR open until the final Stage 4 diff, migration ledger, tests and source-to-canonical capability matrix prove that every unique implementation change is preserved. Only then may superseded source PRs be closed with a link to the canonical PR and an explicit disposition. Preserve source history and never close a source solely because its title or description overlaps.
+
+
+## Capability gaps identified before Stage 3
+
+The reviewed source set is not yet a complete Stage 4 implementation:
+
+- **Encrypted backup/restore:** the inspected #190 implementation stores encrypted memory records and device key envelopes; #25 provides recovery envelopes and rotation snapshots. Neither inspected source proves a complete owner-controlled encrypted backup export/import, backup retention policy, staged restore, or verified recovery drill. Do not equate a rotation snapshot with a restorable backup.
+- **Audit history:** #110 is a source audit of the journal/STOP transaction boundary. It is not an append-only audit-history implementation for backup, restore, recovery, key rotation and device actions.
+- **Integrity anchoring:** #190's design explicitly notes that AES-GCM alone cannot detect rollback of an entire old database snapshot. A signed/independently anchored checkpoint and audit-chain verification remain to be implemented or located in another verified source.
+- **Recovery completeness:** #25's recovery envelope schema is only one part of recovery. Owner authorization, recovery-factor lifecycle, recovery tests, conflict semantics, disaster recovery and safe restore behavior must all be evidenced.
+- **Migration lineage:** the 0025–0027 versus 0041–0043 migration numbering conflict must be resolved against the exact post-Stage-3 migration ledger. No production migration is to be run.
+
+Therefore, do not call Stage 4 feature-complete merely after transplanting #190 and #25. These gaps are explicit acceptance criteria for the canonical implementation.
