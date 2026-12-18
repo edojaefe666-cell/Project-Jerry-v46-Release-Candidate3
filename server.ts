@@ -433,6 +433,11 @@ async function startServer() {
               value.ownerEmail,
               { id: value.objectId, objectKey: value.objectKey, contentType: value.contentType, fileName: value.fileName, byteSize: value.byteSize },
             ),
+            recordCleanupFailure: (value) => auditSharedSecurityEvent(value.ownerUid, 'private_storage.upload_compensation_failed', {
+              objectId: value.objectId,
+              objectKey: value.objectKey,
+              failureCategory: value.failureCategory,
+            }),
             deleteStoredObject: async (key) => {
               const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: key, expiresInSeconds: 120 });
               const removed = await fetch(cleanup.url, { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
