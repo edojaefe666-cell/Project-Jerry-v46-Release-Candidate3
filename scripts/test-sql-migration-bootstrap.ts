@@ -18,6 +18,9 @@ requiredEnv('PGDATABASE');
 // This script creates/drops databases and roles: validate its separate admin target first.
 validateBootstrapAdminTarget();
 const port = Number(process.env.PGPORT || 5432);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error('PGPORT must be an integer between 1 and 65535.');
+}
 const admin = new Pool({
   host: pgHost,
   port,
@@ -40,6 +43,8 @@ const databases = [
   `jerry_bootstrap_partial_${suffix}`,
 ];
 const createdDatabases: string[] = [];
+let primaryError: unknown;
+let failed = false;
 try {
 const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
@@ -116,19 +121,44 @@ function migrationUrl(database: string): string {
   return url.toString();
 }
 
+const migrationTimeoutMs = 120_000;
+
 function runMigrations(database: string): void {
+  // Pass only the variables needed by the migration subprocess. In particular,
+  // do not leak unrelated credentials or a production DATABASE_URL.
+  const childEnv: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    TMPDIR: process.env.TMPDIR,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+    SystemRoot: process.env.SystemRoot,
+    NODE_ENV: 'test',
+    JERRY_TEST_DATABASE_SSL: 'disable',
+    MIGRATION_DATABASE_URL: migrationUrl(database),
+  };
   const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/apply-sql-migrations.ts'], {
     cwd: process.cwd(),
     encoding: 'utf8',
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      JERRY_TEST_DATABASE_SSL: 'disable',
-      MIGRATION_DATABASE_URL: migrationUrl(database),
-    },
+    env: childEnv,
+    timeout: migrationTimeoutMs,
+    killSignal: 'SIGKILL',
+    maxBuffer: 10 * 1024 * 1024,
   });
+  if (result.error) {
+    const timeout = (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
+      ? ` after ${migrationTimeoutMs}ms` : '';
+    const reason = `${result.error.message}${timeout}`;
+    throw new Error(
+      `Migration runner could not complete for ${database} (${reason}).\n${result.stdout || ''}\n${result.stderr || ''}`,
+      { cause: result.error },
+    );
+  }
   if (result.status !== 0) {
-    throw new Error(`Migration runner failed for ${database}.\n${result.stdout}\n${result.stderr}`);
+    const timeout = result.signal === 'SIGKILL' ? ` (timeout after ${migrationTimeoutMs}ms)` : '';
+    throw new Error(
+      `Migration runner failed for ${database}${timeout}; exit=${result.status}, signal=${result.signal || 'none'}.\n${result.stdout || ''}\n${result.stderr || ''}`,
+    );
   }
 }
 
@@ -657,6 +687,9 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
   process.stdout.write(
     `PASS: fresh, existing-data, and partial-history databases; ${migrationFiles.length} migrations; repeat runs idempotent; ${duplicatePrefixGroups} duplicate-prefix groups audited.\n`,
   );
+} catch (error) {
+  failed = true;
+  primaryError = error;
 } finally {
   const cleanupErrors: unknown[] = [];
   for (const database of createdDatabases.reverse()) {
@@ -689,5 +722,13 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
   }
   try { await admin.end(); }
   catch (error) { cleanupErrors.push(error); }
-  if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'One or more SQL migration bootstrap cleanup operations failed.');
+  if (failed) {
+    if (cleanupErrors.length) {
+      process.stderr.write(`Cleanup also reported ${cleanupErrors.length} error(s).\n`);
+    }
+  } else if (cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, 'One or more SQL migration bootstrap cleanup operations failed.');
+  }
 }
+
+if (failed) throw primaryError;
