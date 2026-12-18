@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "android-native/**"
+      - "firebase-applet-config.json"
       - "src/**"
       - "scripts/**"
       - "vite.config.ts"
@@ -16,6 +17,7 @@ on:
       - "work/**"
     paths:
       - "android-native/**"
+      - "firebase-applet-config.json"
       - "src/**"
       - "scripts/**"
       - "vite.config.ts"
@@ -147,6 +149,7 @@ jobs:
           node scripts/verify-android-connected-release.mjs
 
       - name: Build release APK after connected-release policy validation
+        if: vars.JERRY_CONNECTED_RELEASE == 'true'
         working-directory: android-native
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
