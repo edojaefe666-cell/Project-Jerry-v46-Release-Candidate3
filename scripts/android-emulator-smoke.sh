@@ -156,12 +156,12 @@ run_instrumentation_test \
 # ANRing under emulator load, even though the ActivityScenario UI test passed.
 # Start asynchronously, then verify the actual resumed component and live process.
 launch_output="$(adb_safe shell am start -n com.projectjerry.android/.ui.MainActivity 2>&1)" || true
-printf '%s\\n' "$launch_output"
+printf '%s\n' "$launch_output"
 resumed=false
 for attempt in $(seq 1 45); do
   activity_state="$(timeout --foreground 12s adb shell dumpsys activity activities 2>/dev/null || true)"
-  process_id="$(timeout --foreground 12s adb shell pidof com.projectjerry.android 2>/dev/null | tr -d '\\r' || true)"
-  if printf '%s\\n' "$activity_state" | grep -Fq 'com.projectjerry.android/.ui.MainActivity' &&
+  process_id="$(timeout --foreground 12s adb shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  if printf '%s\n' "$activity_state" | grep -Fq 'com.projectjerry.android/.ui.MainActivity' &&
      [[ -n "$process_id" ]]; then
     resumed=true
     echo "Jerry MainActivity is present in ActivityManager and process is running (attempt $attempt): $process_id"
