@@ -30,6 +30,8 @@ jobs:
       
     steps:
       - uses: actions/checkout@v4
+      - name: Firebase release identity preflight regression tests
+        run: node --test scripts/verify-firebase-release-identity.test.mjs scripts/verify-firebase-source-alignment.test.mjs
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
@@ -39,6 +41,8 @@ jobs:
       - name: Prepare disposable PostgreSQL schema
         id: prepare_db
         env:
+          NODE_ENV: test
+          JERRY_ALLOW_DRIZZLE_PUSH: "1"
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test
