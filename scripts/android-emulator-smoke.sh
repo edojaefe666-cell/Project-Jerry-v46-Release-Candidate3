@@ -77,7 +77,16 @@ wait_for_package_manager() {
   return 1
 }
 
-gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
+# Force a fresh instrumentation compile: a stale Gradle test APK previously omitted
+# DeviceMemoryExchangeKeyStoreTest even though the Kotlin compile task reported success.
+gradle --no-daemon --rerun-tasks -p android-native :app:assembleDebugAndroidTest
+test_apk="android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+test -s "$test_apk"
+if ! unzip -p "$test_apk" 'classes*.dex' | grep -aF 'DeviceMemoryExchangeKeyStoreTest' >/dev/null; then
+  echo "The AndroidTest APK is missing DeviceMemoryExchangeKeyStoreTest."
+  unzip -l "$test_apk" || true
+  exit 1
+fi
 wait_for_package_manager
 
 install_with_retry() {
@@ -137,6 +146,21 @@ run_instrumentation_test() {
   echo "Instrumentation test passed: $label"
   rm -f "$normalized_output_file" "$output_file"
 }
+
+# Device memory exchange / encrypted-memory security: each method is a
+# separately reported test. Never skip a method to make the emulator green.
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#persistsPublicIdentityAcrossStoreInstancesAndDerivesMatchingEcdhSecret' 180 \
+  "memory exchange identity and ECDH"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#isolatesDifferentDeviceAliasesAndDetectsTamperedStoredCiphertext' 180 \
+  "memory exchange alias isolation and tamper detection"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#unwrapsContextBoundEnvelopeAndPersistsOnlyProtectedDataKey' 180 \
+  "context-bound memory-key envelope"
+run_instrumentation_test \
+  'com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest#senderWrapsMemoryKeyForRecipientAndRecipientDecryptsSenderRecord' 180 \
+  "sender-to-recipient encrypted memory"
 
 # Device signing key / owner approval proof tests.
 run_instrumentation_test \

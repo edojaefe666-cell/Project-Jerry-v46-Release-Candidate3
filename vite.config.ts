@@ -7,8 +7,8 @@ export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
     plugins: [react(), tailwindcss()],
-    // Android 10 WebView 74 does not parse optional chaining/nullish coalescing.
-    build: { target: 'es2017' },
+    // Android 10 ships Chromium/WebView 74; transpile modern syntax and CSS for that runtime.
+    build: { target: 'chrome74', cssTarget: 'chrome74' },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
