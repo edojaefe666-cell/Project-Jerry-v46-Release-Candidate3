@@ -41,11 +41,13 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      NODE_ENV: test
+      JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST: "1"
       PGHOST: 127.0.0.1
       PGPORT: 5432
       PGUSER: jerry_test
       PGPASSWORD: jerry_test_only
-      PGDATABASE: jerry_test
+      PGDATABASE: postgres
       JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST: "1"
     steps:
       - uses: actions/checkout@v4
