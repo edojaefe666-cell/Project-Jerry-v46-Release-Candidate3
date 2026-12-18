@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - "reconcile/jerry-owner-only-auth"
+      - "fix/android-api29-instrumentation-isolation"
     paths:
       - "android-native/**"
       - "src/**"
@@ -57,7 +58,7 @@ jobs:
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
       - name: Verify connected release configuration and prepare signing keystore
-        if: vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
           JERRY_FIREBASE_PROJECT_ID: ${{ vars.JERRY_FIREBASE_PROJECT_ID }}
@@ -113,18 +114,15 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug and release APKs, run unit tests and lint
+      - name: Build debug APK, run unit tests and lint
         working-directory: android-native
         env:
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:lintRelease
+          gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
-          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
-          test -n "$release_apk"
-          sha256sum "$release_apk" > "$release_apk.sha256"
 
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
@@ -137,8 +135,6 @@ jobs:
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
-            android-native/app/build/outputs/apk/release/*.apk
-            android-native/app/build/outputs/apk/release/*.sha256
           if-no-files-found: warn
           retention-days: 14
 
@@ -164,10 +160,20 @@ jobs:
           # userdata partition needs ~7.4 GB and aborts before ADB starts.
           # Keep the Android 10 test image within the available disk budget.
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 2048 -cores 2 -wipe-data
+          # Give API 29 system_server more headroom; prior diagnostics showed Settings/PackageManager service restarts and Google Play Services ANRs.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           # Do not ask the emulator action to mutate global animation settings: on
           # this constrained API 29 image that ADB call can break the pipe after boot.
           disable-animations: false
           script: bash scripts/android-emulator-smoke.sh
 
+      - name: Publish Android instrumentation APK for diagnosis
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-android-instrumentation-${{ github.sha }}
+          path: android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: warn
+          retention-days: 14
