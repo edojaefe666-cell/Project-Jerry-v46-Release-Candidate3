@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMigrationPool } from '../src/db/migrationPool.ts';
+import { validateMigrationFilenameSequence } from '../src/db/migrationFilenamePolicy.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
@@ -15,6 +16,8 @@ try {
   const files = (await fs.readdir(migrationDirectory))
     .filter((name) => /^\d{4}_.+\.sql$/.test(name))
     .sort();
+  const sequenceError = validateMigrationFilenameSequence(files);
+  if (sequenceError) throw new Error(sequenceError);
 
   for (const name of files) {
     const client = await pool.connect();
