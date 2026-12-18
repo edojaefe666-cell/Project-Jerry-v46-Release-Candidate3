@@ -16,6 +16,7 @@ import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts
 import { validateSettlementFinalityForApproval } from './src/lib/settlementFinalityPolicy.ts';
 import { createSettlementApprovalSnapshot, matchesSettlementApprovalSnapshot, type SettlementApprovalSnapshot } from './src/lib/settlementApprovalSnapshot.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { requireDeviceRequestProof } from './src/middleware/deviceRequestAuth.ts';
 import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from './src/middleware/approvalDecisionRoute.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
@@ -230,6 +231,10 @@ async function generateDirectGeminiWithBudget<T extends {
 
 async function startServer() {
   const app = express();
+
+  // Allow only Jerry's Android WebView origin to reach cross-origin HTTPS APIs.
+  // Keep this before /readyz so the app's readiness probe receives CORS headers too.
+  app.use(androidWebViewCors);
 
   // Liveness is intentionally independent of PostgreSQL so an orchestrator
   // can distinguish a running process from a dependency-readiness failure.
