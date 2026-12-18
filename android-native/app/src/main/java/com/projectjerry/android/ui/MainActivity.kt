@@ -57,7 +57,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun beginNativeGoogleSignIn() {
+    private fun beginNativeGoogleSignIn(isReauthentication: Boolean = false) {
         if (isFinishing || isDestroyed || !authRequestInProgress.compareAndSet(false, true)) return
 
         val googleIdOption = GetGoogleIdOption.Builder()
@@ -84,9 +84,9 @@ class MainActivity : AppCompatActivity() {
                         ) {
                             try {
                                 val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
-                                dispatchNativeAuthResult(idToken)
+                                dispatchNativeAuthResult(idToken, isReauthentication)
                             } catch (_: Exception) {
-                                dispatchNativeAuthError()
+                                dispatchNativeAuthError(isReauthentication)
                             }
                         } else {
                             dispatchNativeAuthError()
@@ -615,22 +615,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchNativeAuthResult(idToken: String) {
+    private fun dispatchNativeAuthResult(idToken: String, isReauthentication: Boolean) {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
         val quotedToken = JSONObject.quote(idToken)
+        val mode = if (isReauthentication) "reauthenticate" else "sign-in"
+        val quotedMode = JSONObject.quote(mode)
         webView.post {
             webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('jerry-native-auth-result',{detail:{idToken:$quotedToken}}))",
+                "window.dispatchEvent(new CustomEvent('jerry-native-auth-result',{detail:{idToken:$quotedToken,mode:$quotedMode}}))",
                 null
             )
         }
     }
 
-    private fun dispatchNativeAuthError() {
+    private fun dispatchNativeAuthError(isReauthentication: Boolean) {
         if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val mode = if (isReauthentication) "reauthenticate" else "sign-in"
+        val quotedMode = JSONObject.quote(mode)
         webView.post {
             webView.evaluateJavascript(
-                "window.dispatchEvent(new CustomEvent('jerry-native-auth-error',{detail:{message:'Google sign-in was cancelled or unavailable.'}}))",
+                "window.dispatchEvent(new CustomEvent('jerry-native-auth-error',{detail:{message:'Google authentication was cancelled or unavailable.',mode:$quotedMode}}))",
                 null
             )
         }
@@ -738,7 +742,9 @@ class MainActivity : AppCompatActivity() {
                         return
                     }
                     if (data == "signInWithGoogle") {
-                        runOnUiThread { beginNativeGoogleSignIn() }
+                        runOnUiThread { beginNativeGoogleSignIn(false) }
+                    } else if (data == "reauthenticateWithGoogle") {
+                        runOnUiThread { beginNativeGoogleSignIn(true) }
                     } else {
                         handleNativeDeviceSigningMessage(data, replyProxy)
                     }
