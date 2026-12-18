@@ -25,6 +25,8 @@ export async function isAndroidMemoryKeyInstalled(
   return isNativeDeviceMemoryKeyInstalled(ownerUid, getOrCreateJerryDeviceId(), keyVersion);
 }
 
+export const CURRENT_MEMORY_KEY_VERSION = 1; // Only app-supported memory-key version until a tested rotation contract exists.
+
 export interface StoredEncryptedMemoryRecord extends EncryptedMemoryRecord {
   createdAt: string;
   updatedAt: string;
@@ -156,7 +158,7 @@ export async function fetchAndInstallDeviceMemoryKeyEnvelope(
 /** Initializes a local memory key after an explicit native owner confirmation. */
 export async function initializeAndroidMemoryKey(
   ownerUid: string,
-  keyVersion = 1,
+  keyVersion = CURRENT_MEMORY_KEY_VERSION,
 ): Promise<void> {
   if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 160 ||
       !Number.isSafeInteger(keyVersion) || keyVersion < 1) {
@@ -174,7 +176,7 @@ export async function shareAndroidMemoryKeyWithApprovedDevice(
   ownerUid: string,
   recipientDeviceId: string,
   recipientPublicKey: DevicePublicKey,
-  keyVersion = 1,
+  keyVersion = CURRENT_MEMORY_KEY_VERSION,
 ): Promise<void> {
   if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 160 ||
       !Number.isSafeInteger(keyVersion) || keyVersion < 1 ||
