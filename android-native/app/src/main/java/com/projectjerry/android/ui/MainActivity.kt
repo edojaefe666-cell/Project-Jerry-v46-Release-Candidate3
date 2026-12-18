@@ -23,6 +23,7 @@ import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import androidx.webkit.WebResourceErrorCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebMessageCompat
@@ -185,7 +186,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onReceivedError(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
-                    error: android.webkit.WebResourceError
+                    error: WebResourceErrorCompat
                 ) {
                     if (request.isForMainFrame) {
                         Log.e("JerryWebView", "main-frame load error " + error.errorCode + ": " + error.description + " url=" + request.url)
