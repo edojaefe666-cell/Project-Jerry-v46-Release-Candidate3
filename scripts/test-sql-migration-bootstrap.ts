@@ -34,14 +34,6 @@ let createdControlOwnerRole = false;
 let createdAuditOwnerRole = false;
 let addedOwnerMembership = false;
 let addedAuditOwnerMembership = false;
-const auditOwnerMembership = await admin.query(
-  "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner') AND member = $1",
-  [adminRole.rows[0].oid],
-);
-if (!auditOwnerMembership.rowCount) {
-  await admin.query(`GRANT jerry_security_audit_owner TO "${testRoleOwner}"`);
-  addedAuditOwnerMembership = true;
-}
 const databases = [
   `jerry_bootstrap_empty_${suffix}`,
   `jerry_bootstrap_existing_${suffix}`,
@@ -86,6 +78,14 @@ const ownerMembership = await admin.query(
 if (!ownerMembership.rowCount) {
   await admin.query(`GRANT jerry_execution_control_owner TO "${testRoleOwner}"`);
   addedOwnerMembership = true;
+}
+const auditOwnerMembership = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner') AND member = $1",
+  [adminRole.rows[0].oid],
+);
+if (!auditOwnerMembership.rowCount) {
+  await admin.query(`GRANT jerry_security_audit_owner TO "${testRoleOwner}"`);
+  addedAuditOwnerMembership = true;
 }
 
 assert.ok(migrationFiles.includes('0000_foundational_schema.sql'),
