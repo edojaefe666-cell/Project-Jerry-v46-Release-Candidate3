@@ -1,0 +1,95 @@
+# Stage 2 — Owner Security: canonical consolidation plan
+
+Status: **PREPARATION CHECKPOINT — WAITING FOR STAGE 1; NOT IMPLEMENTED OR MERGE-READY**
+
+## Canonical dependency anchor
+
+This branch is intentionally based on the exact Stage 1 candidate head:
+- Stage 1 PR: #204
+- Stage 1 branch: `stage1/private-vault-canonical-20261218`
+- Anchored commit: `217cbfca6a97d3fcd7253825018bb3bff925f5eb`
+- Stage 1 PR base at audit time: `reconcile/jerry-owner-only-auth`
+- Stage 1 remains open and draft. Stage 2 must not be merged ahead of Stage 1.
+
+The Stage 2 branch is separate and must be rebased/retargeted onto the final merged Stage 1 result after Stage 1 is accepted. Do not silently change the Stage 1 anchor.
+
+## Scope of the one canonical Stage 2 PR
+
+Consolidate owner isolation and owner-controlled security capabilities:
+1. Owner-scoped device enrollment and registry; active/revoked state and owner approval.
+2. Device-bound public-key registration and cryptographic approval proofs.
+3. Single-use, expiring, method/path/body-bound device approval challenges; replay prevention and atomic consumption.
+4. Android Keystore signing and native bridge, including Android 10/WebView compatibility.
+5. Ciphertext-only encrypted memory records; no server-side plaintext memory fields or search.
+6. Owner-controlled vault UI; local encryption/decryption and local-only search.
+7. Explicit owner-controlled sharing/restoration only between already-approved devices.
+8. Owner-authorized device revocation, including invalidation of access and future key sharing.
+9. Owner-held recovery secret and encrypted recovery envelope; server stores envelope only, never recovery secret or plaintext key.
+10. Recovery setup/restore, recent owner reauthentication, rate limits, no-store behavior, and fail-closed STOP enforcement.
+11. Recovery conflict/storage-outage error distinction.
+12. Client-side key rotation primitive and its explicit limitations; full-account rotation remains blocked until transactional/CAS persistence, envelope rotation, resumable checkpoints, STOP handling, and rollback are implemented.
+13. Cross-platform HKDF known-answer vectors, tenant-isolation, replay, revocation, tamper, and Android regression tests.
+
+## Source-to-canonical mapping
+
+| Source | Capability / lineage | Required treatment |
+|---|---|---|
+| #9 | Device-bound encrypted memory key envelopes | Preserve; first source in the device/key chain. |
+| #10 | Owner-scoped device enrollment registry | Preserve after #9. |
+| #11 | Cryptographic device approval signing proofs | Preserve after #10. |
+| #12 | Persisted single-use device approval challenges | Preserve after #11. |
+| #13 | Earlier Android Keystore signing implementation | Superseded by #14; retain provenance, do not transplant duplicate implementation. |
+| #14 | Expanded Android Keystore signing, native bridge and smoke coverage | Already merged into its feature lineage; preserve that exact implementation and revalidate exact-head CI/Android checks. |
+| #15 | Ciphertext-only memory record format and authenticated API | Preserve capability, but use #190 as the STOP/migration-aware integration replacement; do not merge both implementations. |
+| #16 | Owner-controlled encrypted-memory vault UI | Preserve; current source PR reports a merge conflict against #15. Reconcile against the selected #190 implementation, not by dropping UI behavior. |
+| #17 | Owner-controlled key sharing and restore to approved devices | Preserve unique UI/native behavior; verify against canonical API and approved-device rules. |
+| #18 | Owner-authorized device revocation | Preserve; verify revocation invalidates challenge/key access and cannot be bypassed by cached state. |
+| #19 | Owner-held encrypted recovery primitive and native bridge | Merged in source lineage; preserve. |
+| #20 | Encrypted recovery-envelope persistence and retrieval | Merged in source lineage; preserve; verify schema/API against Stage 1 migration chain. |
+| #21 | Owner reauthentication, one-time secret display, backup acknowledgement and restore UI | Merged in source lineage; preserve. |
+| #22 | Cross-platform HKDF-SHA256 known-answer vectors | Merged in source lineage; preserve. |
+| #23 | Recovery tenant-isolation and immutability tests | Merged in source lineage; preserve. |
+| #24 | Distinguish recovery conflicts from storage outages | Preserve; open source PR, currently mergeable on its own base. |
+| #25 | Verified client-side memory-key rotation primitive | Preserve; open source PR currently reports mergeable=false. Do not claim full-account rotation. |
+| #190 | STOP- and migration-aware ciphertext-only memory integration replacement for #15 | Preserve as the integration source, not as a second independent implementation. Resolve divergent history and migration manifest before transplant. |
+
+Source PRs remain open unless already merged/closed in GitHub. No source PR is to be closed as superseded until its unique changes have been demonstrated in the canonical Stage 2 tree and its provenance recorded.
+
+## Known blockers to resolve after Stage 1
+
+### 1. Divergent integration lineage
+PR #190 is based on `security/reconcile-stop-audit-migration-sequence-20261218`, not the Stage 1 branch. Its current head is `d198706c76468d044af8092faf30220b904c6505`. The earlier comparison against Stage 1 candidate #204 reported divergent history (25 ahead / 1,240 behind, merge base `80600d0cf6d1adf027254dac22a1801824121d86`). Do not merge or transplant the branch wholesale. Reconcile file-by-file or by narrowly selected commits against the final Stage 1 base.
+
+### 2. Migration ordering
+PR #190 introduces encrypted-memory migrations 0041–0043. Its audit notes that migration 0040 is introduced separately by PR #199 (OAuth state). Reconcile the final ordered migration manifest across Stages 1, 2 and 5. Check duplicate prefixes, missing manifest entries, SQL idempotency, rollback expectations, and fresh-database bootstrap. Never apply these migrations to production as part of PR preparation.
+
+### 3. STOP and authenticated server boundary
+The integrated memory and challenge endpoints must use the shared execution lease and fail closed when STOP is active. Owner Firebase authentication, active registered device, one-use signed challenge, body binding, owner-scoped queries, and transactional challenge consumption must all be enforced server-side. UI-only controls are not security boundaries.
+
+### 4. Android security claims
+PR #190's audit documents that P-256 ECDH private material is briefly software-resident and then encrypted under a non-exportable Android Keystore AES-GCM wrapping key; it is not hardware-backed ECDH. Preserve this limitation in security documentation and user-facing claims. Do not describe it as hardware-backed ECDH.
+
+### 5. Key rotation completeness
+PR #25 is only a local decrypt/re-encrypt primitive. Do not enable or advertise account-wide rotation until the complete server-side transactional migration, device-envelope updates, recovery-envelope updates, resumability, STOP integration, and rollback window are implemented and tested.
+
+## Required validation before Stage 2 can leave draft
+
+- [ ] Final Stage 1 has merged; record resulting commit SHA and retarget Stage 2 to it.
+- [ ] Source-to-canonical file/blob/behavior matrix completed for every source PR above.
+- [ ] All conflicts resolved without replacing later integrated code with stale source files.
+- [ ] Migration manifest and fresh PostgreSQL bootstrap are coherent across Stages 1, 2 and 5.
+- [ ] Backend unit/integration tests pass, including disposable PostgreSQL tenant isolation.
+- [ ] Owner authentication, owner isolation, device approval, signature/body binding, replay and atomic challenge consumption tests pass.
+- [ ] Revocation, recovery, rate-limit, immutable-envelope, conflict/outage, and STOP fail-closed tests pass.
+- [ ] Android unit tests, lint, build and instrumentation pass on exact final head; Android 10/WebView 74 compatibility verified.
+- [ ] Security documentation accurately states key custody and Android Keystore limitations.
+- [ ] Independent security review completed; no fabricated approval or review.
+- [ ] Only after all above: mark canonical Stage 2 PR ready for review/merge, then close only fully-preserved superseded source PRs with explicit mapping comments.
+
+## Explicit non-actions
+
+This preparation branch does not authorize production migrations, deployments, Firebase configuration changes, secret/credential rotation, paid resources, disabling Emergency STOP, or merging Stage 2 before Stage 1. No source PR is closed by this checkpoint.
+
+## Canonical destination
+
+One canonical Stage 2 PR: this branch, based on the Stage 1 canonical branch. No separate final integration PR unless a verified cross-stage change genuinely cannot be owned by its stage PR.
