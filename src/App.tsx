@@ -1133,7 +1133,7 @@ export default function App() {
           <p className="mt-3 text-center text-sm text-slate-300">{workspaceLoadError}</p>
           <button
             type="button"
-            onClick={() => { setWorkspaceLoadError(false); setBackendReady(null); setBackendProbeAttempt((value) => value + 1); }}
+            onClick={() => { setWorkspaceLoadError(null); setBackendReady(null); setBackendProbeAttempt((value) => value + 1); }}
             className="mt-6 w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-500"
           >
             Retry secure workspace loading
