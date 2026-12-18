@@ -215,8 +215,7 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
   const limitingFactors: string[] = [];
   let valid = 0;
   const acceptedSignalPublisherHosts = new Set<string>();
-  const signals = input.signals as readonly PredictiveSignal[];
-  for (const signal of signals) {
+  for (const signal of input.signals) {
     if (!signal || typeof signal.label !== 'string' || !signal.label.trim() ||
         !['positive', 'negative', 'neutral'].includes(signal.direction) ||
         !Number.isFinite(signal.strength) || signal.strength < 0 || signal.strength > 1 ||
@@ -227,10 +226,9 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
     // Every cited URL must be a unique, credential-free HTTP(S) reference.
     // Silently accepting a valid URL beside a forged/unsafe URL would make
     // the signal's provenance ambiguous.
-    const sourceUrls = signal.sourceUrls as readonly string[];
     const canonicalUrls: string[] = [];
     let sourceUrlsValid = true;
-    for (const value of sourceUrls) {
+    for (const value of signal.sourceUrls) {
       if (typeof value !== 'string') { sourceUrlsValid = false; break; }
       try {
         const parsed = new URL(value);
@@ -255,8 +253,8 @@ export function assessPredictiveScenario(input: PredictiveScenario, asOf = new D
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" was stale or invalidly dated.`);
       continue;
     }
-    const domains = new Set<string>(sourceUrls.map((sourceUrl: string) => normalizedHost(sourceUrl))
-      .filter((host): host is string => Boolean(host)));
+    const sourceUrls: readonly string[] = signal.sourceUrls as readonly string[];
+    const domains = new Set<string>(sourceUrls.map((url: string) => normalizedHost(url)).filter((host): host is string => Boolean(host)));
     if (domains.size === 0) {
       limitingFactors.push(`Signal "${signal.label.trim().slice(0, 120)}" had no valid source URL.`);
       continue;

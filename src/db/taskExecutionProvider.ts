@@ -394,7 +394,7 @@ async function persistOutcome(
         : outcome.status === 'cancelled'
           ? 'interrupted'
           : 'recovery_required';
-    const transitionAt = new Date().toISOString();
+    const transitionAt = new Date().toISOString() as Task['updatedAt'];
     const failure = outcome.status === 'succeeded' ? null : {
       code: outcome.failureCode ?? outcome.status,
       message: outcome.status === 'reconciliation_required'
@@ -592,6 +592,11 @@ export async function runClaimedTaskExecution(
       externalReference:receipt.externalReference,
       result,
       details:{provider:providerName,resultMetadataRejected},
+    }).catch(error => {
+      // Surface the underlying SQL failure only in the disposable integration
+      // test harness; production callers retain the fail-closed outcome.
+      if (process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1') throw error;
+      return false;
     });
     if (!saved) return {status:'reconciliation_required',reason:'Provider returned a receipt but the fenced durable completion write was rejected.'};
     return {status:'succeeded',externalReference:receipt.externalReference};
@@ -622,7 +627,12 @@ export async function runClaimedTaskExecution(
       status:'reconciliation_required',eventType:'reconciliation_required',
       failureCode:safeFailureCode(error),
       details:{provider:providerName,dispatchStarted:true,heartbeatLost},
-    }).catch(() => false);
+    }).catch(persistenceError => {
+      // Preserve diagnostics in disposable PostgreSQL tests without exposing
+      // database errors through production task outcomes.
+      if (process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1') throw persistenceError;
+      return false;
+    });
     return {
       status:'reconciliation_required',
       reason:saved

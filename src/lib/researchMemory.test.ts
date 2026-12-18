@@ -15,6 +15,7 @@ const claims: FactVerificationResult[] = [
     independentSourceCount: 2,
     staleSourceCount: 0,
     reasons: ['Two independent domains support this claim.'],
+    contextualEvidence: [],
   },
   {
     claim: 'The market will double next year.',
@@ -27,6 +28,7 @@ const claims: FactVerificationResult[] = [
     independentSourceCount: 0,
     staleSourceCount: 1,
     reasons: ['Evidence is insufficient.'],
+    contextualEvidence: [],
   },
 ];
 

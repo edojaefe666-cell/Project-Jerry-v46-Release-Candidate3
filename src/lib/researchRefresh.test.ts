@@ -7,7 +7,7 @@ import type { FactVerificationResult } from './researchEvidence.ts';
 const claim = (text: string, assessment: FactVerificationResult['assessment']): FactVerificationResult => ({
   claim: text, assessment, confidence: assessment === 'corroborated' ? 'moderate' : 'low',
   supportingSources: [], contradictingSources: [], supportingSourceUrls: [], contradictingSourceUrls: [],
-  independentSourceCount: 0, staleSourceCount: 0, reasons: [],
+  independentSourceCount: 0, staleSourceCount: 0, reasons: [], contextualEvidence: [],
 });
 const makeReview = (id: string, sources: Array<{ title: string; url: string; publishedDate: string | null; content: string }>,
   claims: FactVerificationResult[], createdAt: string,

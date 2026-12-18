@@ -12,23 +12,23 @@ function normalizeRetrievalSummary(value: ResearchRetrievalSummary | undefined):
   if (value === undefined) return null;
   const validId = (id: unknown) => typeof id === 'string' && /^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id);
   if (!Array.isArray(value.providersAttempted) || value.providersAttempted.length < 1 || value.providersAttempted.length > 8 ||
-      value.providersAttempted.some(id => !validId(id)) || new Set(value.providersAttempted).size !== value.providersAttempted.length ||
+      value.providersAttempted.some((id: string) => !validId(id)) || new Set(value.providersAttempted).size !== value.providersAttempted.length ||
       !Array.isArray(value.providersSucceeded) || value.providersSucceeded.length > 8 ||
-      value.providersSucceeded.some(id => !validId(id) || !value.providersAttempted.includes(id)) ||
+      value.providersSucceeded.some((id: string) => !validId(id) || !value.providersAttempted.includes(id)) ||
       new Set(value.providersSucceeded).size !== value.providersSucceeded.length ||
       !Array.isArray(value.providerFailures) || value.providerFailures.length > 8 ||
-      value.providerFailures.some(item => !item || !validId(item.providerId) || !value.providersAttempted.includes(item.providerId) ||
+      value.providerFailures.some((item: ResearchRetrievalSummary['providerFailures'][number]) => !item || !validId(item.providerId) || !value.providersAttempted.includes(item.providerId) ||
         !['provider_request_aborted','provider_request_failed','provider_returned_invalid_source_list'].includes(item.reason)) ||
       new Set(value.providerFailures.map(item => item.providerId)).size !== value.providerFailures.length ||
-      value.providersSucceeded.some(id => value.providerFailures.some(item => item.providerId === id)) ||
-      value.providersAttempted.some(id => !value.providersSucceeded.includes(id) &&
-        !value.providerFailures.some(item => item.providerId === id))) {
+      value.providersSucceeded.some((id: string) => value.providerFailures.some((item: ResearchRetrievalSummary['providerFailures'][number]) => item.providerId === id)) ||
+      value.providersAttempted.some((id: string) => !value.providersSucceeded.includes(id) &&
+        !value.providerFailures.some((item: ResearchRetrievalSummary['providerFailures'][number]) => item.providerId === id))) {
     throw new Error('Research provider outcome summary is malformed.');
   }
   return {
     providersAttempted: [...value.providersAttempted],
     providersSucceeded: [...value.providersSucceeded],
-    providerFailures: value.providerFailures.map(item => ({ providerId: item.providerId, reason: item.reason })),
+    providerFailures: value.providerFailures.map((item: ResearchRetrievalSummary['providerFailures'][number]) => ({ providerId: item.providerId, reason: item.reason })),
   };
 }
 
@@ -69,7 +69,7 @@ export function createResearchMemoryId(input: {
     reconciliation: claim.reconciliation ? {
       acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds].sort(),
       rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds].sort(),
-      comparisons: claim.reconciliation.comparisons.map(item => ({
+      comparisons: claim.reconciliation.comparisons.map((item: NonNullable<FactVerificationResult['reconciliation']>['comparisons'][number]) => ({
         leftAssertionId: item.leftAssertionId,
         rightAssertionId: item.rightAssertionId,
         identityFingerprint: item.identityFingerprint ?? null,
@@ -117,14 +117,13 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
     if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > 5) {
       throw new Error('Research provenance requires 1–5 retrieved sources.');
     }
-    const sources = input.sources as NonNullable<ResearchMemoryInput['sources']>;
-    return sources.map((source, index) => {
+    return input.sources.map((source, index) => {
       if (!source || typeof source.title !== 'string' || !source.title.trim() || source.title.length > 240 ||
           typeof source.url !== 'string' || source.url.length > 2048 ||
           typeof source.content !== 'string' || !source.content.trim() || source.content.length > 6_000 ||
           (source.publishedDate !== null && (typeof source.publishedDate !== 'string' || Number.isNaN(new Date(source.publishedDate).getTime()))) ||
           (source.retrievedByProviders !== undefined && (!Array.isArray(source.retrievedByProviders) ||
-            source.retrievedByProviders.length > 8 || source.retrievedByProviders.some(id =>
+            source.retrievedByProviders.length > 8 || source.retrievedByProviders.some((id: string) =>
               typeof id !== 'string' || !/^[a-z0-9][a-z0-9._-]{1,79}$/i.test(id))))) {
         throw new Error(`Research source ${index + 1} is malformed.`);
       }
@@ -143,8 +142,7 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       };
     }).sort((a, b) => a.url.localeCompare(b.url));
   })();
-  const claimInputs = input.claims as readonly FactVerificationResult[];
-  const claims = claimInputs.map((claim, index) => {
+  const claims = input.claims.map((claim, index) => {
     if (!claim || typeof claim.claim !== 'string' || !claim.claim.trim() ||
         !['corroborated', 'conflicted', 'insufficient'].includes(claim.assessment) ||
         !['low', 'moderate', 'high'].includes(claim.confidence) ||
@@ -159,20 +157,20 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       if (!Array.isArray(reconciliation.acceptedAssertionIds) || reconciliation.acceptedAssertionIds.length > 100 ||
           !Array.isArray(reconciliation.rejectedAssertionIds) || reconciliation.rejectedAssertionIds.length > 100 ||
           !Array.isArray(reconciliation.comparisons) || reconciliation.comparisons.length > 495 ||
-          reconciliation.acceptedAssertionIds.some(id => !validAssertionId(id)) ||
-          reconciliation.rejectedAssertionIds.some(id => !validAssertionId(id)) ||
+          reconciliation.acceptedAssertionIds.some((id: string) => !validAssertionId(id)) ||
+          reconciliation.rejectedAssertionIds.some((id: string) => !validAssertionId(id)) ||
           reconciliation.acceptedAssertionIds.length + reconciliation.rejectedAssertionIds.length > 100 ||
           new Set(reconciliation.acceptedAssertionIds).size !== reconciliation.acceptedAssertionIds.length ||
           new Set(reconciliation.rejectedAssertionIds).size !== reconciliation.rejectedAssertionIds.length ||
-          reconciliation.acceptedAssertionIds.some(id => reconciliation.rejectedAssertionIds.includes(id)) ||
-          reconciliation.comparisons.some(item => !item ||
+          reconciliation.acceptedAssertionIds.some((id: string) => reconciliation.rejectedAssertionIds.includes(id)) ||
+          reconciliation.comparisons.some((item: NonNullable<FactVerificationResult['reconciliation']>['comparisons'][number]) => !item ||
             !validAssertionId(item.leftAssertionId) || !validAssertionId(item.rightAssertionId) ||
             item.leftAssertionId === item.rightAssertionId ||
             !['contradiction_candidate','value_disagreement_candidate','directionally_consistent','not_comparable'].includes(item.status) ||
             (item.identityFingerprint !== undefined && (typeof item.identityFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(item.identityFingerprint))) ||
             typeof item.reason !== 'string' || !item.reason.trim() || item.reason.length > 500) ||
           !Number.isInteger(reconciliation.unresolvedCount) || reconciliation.unresolvedCount < 0 ||
-          reconciliation.unresolvedCount !== reconciliation.comparisons.filter(item =>
+          reconciliation.unresolvedCount !== reconciliation.comparisons.filter((item: NonNullable<FactVerificationResult['reconciliation']>['comparisons'][number]) =>
             item.status === 'contradiction_candidate' || item.status === 'value_disagreement_candidate' || item.status === 'not_comparable').length ||
           typeof reconciliation.disclaimer !== 'string' || !reconciliation.disclaimer.trim() ||
           reconciliation.disclaimer.length > 1_000) {
@@ -189,11 +187,11 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
       contradictingSourceUrls: [...new Set(claim.contradictingSourceUrls)].filter(url => typeof url === 'string' && /^https?:\/\//i.test(url)).slice(0, 20),
       independentSourceCount: Math.max(0, Math.min(100, Math.floor(claim.independentSourceCount))),
       staleSourceCount: Math.max(0, Math.min(100, Math.floor(claim.staleSourceCount))),
-      reasons: claim.reasons.slice(0, 10).map(reason => String(reason).slice(0, 500)),
+      reasons: claim.reasons.slice(0, 10).map((reason: string) => String(reason).slice(0, 500)),
       ...(claim.reconciliation ? { reconciliation: {
         acceptedAssertionIds: [...claim.reconciliation.acceptedAssertionIds],
         rejectedAssertionIds: [...claim.reconciliation.rejectedAssertionIds],
-        comparisons: claim.reconciliation.comparisons.map(item => ({
+        comparisons: claim.reconciliation.comparisons.map((item: NonNullable<FactVerificationResult['reconciliation']>['comparisons'][number]) => ({
           leftAssertionId: item.leftAssertionId.slice(0, 80),
           rightAssertionId: item.rightAssertionId.slice(0, 80),
           ...(item.identityFingerprint ? { identityFingerprint: item.identityFingerprint } : {}),
@@ -203,15 +201,15 @@ export function buildResearchMemoryEntry(input: ResearchMemoryInput): MemoryEntr
         unresolvedCount: Math.max(0, Math.min(4950, Math.floor(claim.reconciliation.unresolvedCount))),
         disclaimer: String(claim.reconciliation.disclaimer).slice(0, 1_000),
       } } : {}),
-      contextualEvidence: (claim.contextualEvidence ?? []).filter(context =>
+      contextualEvidence: (claim.contextualEvidence ?? []).filter((context: FactVerificationResult['contextualEvidence'][number]) =>
         context && typeof context.sourceUrl === 'string' && context.sourceUrl.length <= 2_048 &&
         typeof context.evidenceQuote === 'string' && context.evidenceQuote.length >= 12 && context.evidenceQuote.length <= 1_000 &&
         typeof context.contextBefore === 'string' && context.contextBefore.length <= 400 &&
         typeof context.contextAfter === 'string' && context.contextAfter.length <= 400 &&
         Array.isArray(context.contextFlags) && context.contextFlags.length <= 4 &&
-        context.contextFlags.every(flag => ['nearby_negation','qualification','uncertainty','exception_or_contrast'].includes(flag)) &&
+        context.contextFlags.every((flag: FactVerificationResult['contextualEvidence'][number]['contextFlags'][number]) => ['nearby_negation','qualification','uncertainty','exception_or_contrast'].includes(flag)) &&
         (claim.supportingSourceUrls.includes(context.sourceUrl) || claim.contradictingSourceUrls.includes(context.sourceUrl))
-      ).slice(0, 20).map(context => ({
+      ).slice(0, 20).map((context: FactVerificationResult['contextualEvidence'][number]) => ({
         sourceUrl: context.sourceUrl,
         evidenceQuote: context.evidenceQuote,
         contextBefore: context.contextBefore,

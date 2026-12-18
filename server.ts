@@ -1,4 +1,8 @@
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
+import express from 'express';
+import dotenv from 'dotenv';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { INITIAL_JERRY_STATE } from './src/lib/seedData';
 import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
@@ -7,7 +11,7 @@ import { runRegisteredTaskAdapter } from './src/lib/taskAdapterRegistry.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { decideBitcoinReconciliation } from './src/lib/bitcoinReconciliationLifecycle.ts';
 import { fingerprintBitcoinSettlementEvidence } from './src/lib/bitcoinReconciliationPolicy.ts';
-import { acquireSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { acquireSharedExecutionLease, dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { validateIncomingBitcoinPayment, validateBitcoinSettlementOutputs } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
@@ -33,7 +37,7 @@ import type { Task, TaskKind, UUID, ISODateTime } from './src/lib/orchestration/
 import { OrchestratorService, OrchestratorError } from './src/lib/orchestration/orchestrator.ts';
 import { isOwnerManagedTaskStatus } from './src/lib/taskOwnerTransition.ts';
 import { ensureWalletTransactionJournaled, hasPostedReversalForWalletTransaction } from './src/db/walletJournal.ts';
-import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
+import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis, getVerifiedRealizedRevenueForUser } from './src/db/financialReconciliation.ts';
 import { createRealizedRevenueHandler } from './src/lib/realizedRevenueHandler.ts';
 import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser, saveResearchMemoryEntryForUser, getMemoryEntryForUserById } from './src/db/memoryStore.ts';
@@ -2682,7 +2686,7 @@ async function startServer() {
       res.status(503).json({ error: error instanceof Error ? error.message : 'Provider connectivity check failed.' });
     } finally {
       res.removeListener('close', cancelOnDisconnect);
-      execution.finish();
+      await execution.release();
     }
   });
 
@@ -5880,7 +5884,6 @@ async function startServer() {
         failedResearchProviders: result.failedResearchProviders,
         evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
         sources: result.sources,
-        evidenceAnalysis: result.evidenceAnalysis,
       }));
     } catch (error) {
       if (execution.signal.aborted) { if (!res.headersSent && !res.destroyed) res.status(423).json({ status: 'cancelled', alerts: [], error: 'Jerry research request cancelled.' }); return; }

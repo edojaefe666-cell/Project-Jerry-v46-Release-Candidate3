@@ -1,35 +1,103 @@
+import { createHash } from 'node:crypto';
+import { reconcileResearchAssertions, type ResearchAssertion } from './researchClaimReconciliation.ts';
 import type { MemoryEntry } from './types.ts';
 import type { ResearchSource } from './liveResearch.ts';
+import { verifyResearchClaim, type FactVerificationResult, type ResearchContextEvidence } from './researchEvidence.ts';
+import { resolveResearchPublisherIdentity } from './researchPublisherRegistry.ts';
+import { buildResearchMemoryEntry, createResearchMemoryId, type ResearchRetrievalSummary } from './researchMemory.ts';
 
-export type ResearchClaimAssessment = 'corroborated' | 'contested' | 'single_source' | 'unsupported';
-
-export interface ReviewedResearchClaim {
+export interface ResearchReviewCandidate {
   claim: string;
-  assessment: ResearchClaimAssessment;
-  supportingSources: string[];
-  contradictingSources: string[];
-  rationale: string;
+  evidence: Array<{
+    sourceUrl: string;
+    evidenceQuote: string;
+    supportsClaim: boolean;
+    contradictsClaim: boolean;
+    relevance: number;
+  }>;
+}
+
+
+const RESEARCH_STOP_WORDS = new Set([
+  'a','an','and','are','as','at','be','by','for','from','in','into','is','it','of','on','or','that','the','their','this','to','was','were','with',
+]);
+function evidenceToken(token: string): string {
+  const lower = token.toLowerCase();
+  if (lower.length > 5 && lower.endsWith('ies')) return lower.slice(0, -3) + 'y';
+  if (lower.length > 5 && lower.endsWith('ing')) return lower.slice(0, -3);
+  if (lower.length > 4 && lower.endsWith('ed')) return lower.slice(0, -2);
+  if (lower.length > 4 && lower.endsWith('es')) return lower.slice(0, -2);
+  if (lower.length > 3 && lower.endsWith('s')) return lower.slice(0, -1);
+  return lower;
+}
+/**
+ * Conservative lexical relevance gate only. Token overlap cannot establish
+ * entailment, polarity, causality, or whether omitted context reverses meaning.
+ */
+function quoteHasClaimTerms(claim: string, quote: string): boolean {
+  const terms = [...new Set(claim.toLowerCase().match(/[a-z0-9]+/g)
+    ?.map(evidenceToken).filter(token => token.length > 1 && !RESEARCH_STOP_WORDS.has(token)) ?? [])];
+  if (terms.length === 0) return false;
+  const quoteTerms = new Set((quote.toLowerCase().match(/[a-z0-9]+/g) ?? []).map(evidenceToken));
+  const matched = terms.filter(term => quoteTerms.has(term)).length;
+  return matched >= Math.max(1, Math.ceil(terms.length * 0.5));
+}
+
+
+const RESEARCH_NEGATION_TERMS = new Set([
+  'not','no','never','neither','nor','none','cannot','cant','isnt','arent','wasnt','werent','doesnt','didnt','wont','wouldnt','couldnt','shouldnt','without','lack','lacks','lacking','failed','fails','declined','decreased','fell','falling','rejected',
+]);
+function hasExplicitNegation(value: string): boolean {
+  return (value.toLowerCase().match(/[a-z]+/g) ?? [])
+    .map(evidenceToken).some(token => RESEARCH_NEGATION_TERMS.has(token));
+}
+/**
+ * Conservative stance consistency check. This catches explicit polarity
+ * reversals, not subtle scope, sarcasm, double-negation, or semantic entailment.
+ */
+function annotationMatchesExplicitPolarity(
+  claim: string,
+  quote: string,
+  supportsClaim: boolean,
+  contradictsClaim: boolean,
+): boolean {
+  if (supportsClaim === contradictsClaim) return false;
+  const samePolarity = hasExplicitNegation(claim) === hasExplicitNegation(quote);
+  return samePolarity ? supportsClaim : contradictsClaim;
+}
+
+const MAX_CONTEXT_CHARS = 400;
+
+/** Extracts bounded verbatim context around one uniquely occurring quote. */
+function extractSourceContext(source: ResearchSource, quote: string): ResearchContextEvidence | null {
+  const start = source.content.indexOf(quote);
+  if (start < 0 || source.content.indexOf(quote, start + 1) !== -1) return null;
+  const end = start + quote.length;
+  const contextBefore = source.content.slice(Math.max(0, start - MAX_CONTEXT_CHARS), start);
+  const contextAfter = source.content.slice(end, Math.min(source.content.length, end + MAX_CONTEXT_CHARS));
+  const surrounding = `${contextBefore} ${contextAfter}`.toLowerCase();
+  const contextFlags: ResearchContextEvidence['contextFlags'] = [];
+  if (/\b(not|no|never|without|cannot|neither|nor)\b/.test(surrounding)) contextFlags.push('nearby_negation');
+  if (/\b(only|except|unless|however|although|but|subject to|excluding)\b/.test(surrounding)) contextFlags.push('exception_or_contrast');
+  if (/\b(preliminary|estimated?|approximate|limited|conditional|qualified|sample)\b/.test(surrounding)) contextFlags.push('qualification');
+  if (/\b(may|might|could|possibly|potentially|uncertain|unconfirmed|reportedly|allegedly)\b/.test(surrounding)) contextFlags.push('uncertainty');
+  return { sourceUrl: source.url, evidenceQuote: quote, contextBefore, contextAfter, contextFlags };
 }
 
 export interface ResearchReviewResult {
-  id: string;
   topic: string;
-  createdAt: string;
-  claims: ReviewedResearchClaim[];
-  sources: ResearchSource[];
-  limitations: string[];
+  claims: FactVerificationResult[];
   memoryEntry: MemoryEntry;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  sourceCount: number;
+  retrievalSummary: ResearchRetrievalSummary | null;
 }
 
 /**
- * Deterministically checks model-supplied claim annotations against the exact
- * source URLs retrieved for this review. It does not independently prove that
- * a page is authoritative or that its content supports a claim; the assessment
- * records the supplied annotations and keeps that limitation explicit.
+ * Validates model-extracted claim/evidence annotations against the exact
+ * retrieved source set, then performs deterministic evidence triage.
+ * The annotations are untrusted assessments, not proof that a page supports
+ * a claim. Verbatim quote and lexical-overlap gates reject obvious mismatches,
+ * but cannot establish semantic entailment or resolve subtle negation scope and omitted context.
  */
 export function buildLiveResearchReview(input: {
   id: string;
@@ -37,106 +105,74 @@ export function buildLiveResearchReview(input: {
   createdAt: string;
   candidates: unknown;
   sources: readonly ResearchSource[];
+  retrievalSummary?: ResearchRetrievalSummary;
 }): ResearchReviewResult {
-  if (typeof input.id !== 'string' || !input.id.trim() || input.id.length > 160 ||
-      typeof input.topic !== 'string' || !input.topic.trim() || input.topic.length > 500 ||
-      typeof input.createdAt !== 'string' || !Number.isFinite(Date.parse(input.createdAt))) {
-    throw new Error('Research review identity, topic or timestamp is invalid.');
-  }
   if (!Array.isArray(input.candidates) || input.candidates.length < 1 || input.candidates.length > 50) {
-    throw new Error('Research review requires 1–50 structured claim annotations.');
+    throw new Error('Research review requires 1–50 candidate claims.');
   }
-  if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > 20) {
-    throw new Error('Research review requires 1–20 retrieved sources.');
+  if (!Array.isArray(input.sources) || input.sources.length < 1 || input.sources.length > 5) {
+    throw new Error('Research review requires 1–5 retrieved sources.');
   }
-
-  const sources = input.sources.map(source => {
-    if (!source || typeof source.title !== 'string' || !source.title.trim() ||
-        typeof source.content !== 'string' || !source.content.trim() ||
-        typeof source.url !== 'string' || source.url.length > 2048) {
-      throw new Error('Research source record is malformed.');
+  const sourceByUrl = new Map<string, ResearchSource>(input.sources.map(source => [source.url, source] as const));
+  const claims = input.candidates.map((candidate, index) => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+      throw new Error(`Research claim ${index + 1} is malformed.`);
     }
-    const url = new URL(source.url);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
-      throw new Error('Research source URL is not an acceptable public HTTP(S) URL.');
+    const record = candidate as Record<string, unknown>;
+    if (typeof record.claim !== 'string' || !record.claim.trim() || record.claim.length > 2_000 ||
+        !Array.isArray(record.evidence) || record.evidence.length > 20) {
+      throw new Error(`Research claim ${index + 1} is malformed.`);
     }
-    return { ...source, url: url.toString() };
+    const contextualEvidence: ResearchContextEvidence[] = [];
+    const evidence = record.evidence.flatMap(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+      const annotation = item as Record<string, unknown>;
+      if (typeof annotation.sourceUrl !== 'string' || typeof annotation.evidenceQuote !== 'string') return [];
+      const source = sourceByUrl.get(annotation.sourceUrl);
+      const quote = annotation.evidenceQuote.trim();
+      // A model annotation is eligible only when its quoted passage is present
+      // verbatim in the retrieved extract; URL attribution alone is insufficient.
+      if (!source || quote.length < 12 || quote.length > 1_000 || !source.content.includes(quote) ||
+          !quoteHasClaimTerms(record.claim as string, quote) ||
+          typeof annotation.supportsClaim !== 'boolean' ||
+          typeof annotation.contradictsClaim !== 'boolean' ||
+          !annotationMatchesExplicitPolarity(
+            record.claim as string, quote, annotation.supportsClaim, annotation.contradictsClaim,
+          ) ||
+          !Number.isFinite(annotation.relevance) ||
+          (annotation.relevance as number) < 0 || (annotation.relevance as number) > 1) return [];
+      const context = extractSourceContext(source, quote);
+      if (context) contextualEvidence.push(context);
+      const publisherIdentity = resolveResearchPublisherIdentity(source.url);
+      return [{
+        sourceUrl: source.url,
+        publishedAt: source.publishedDate,
+        supportsClaim: annotation.supportsClaim,
+        contradictsClaim: annotation.contradictsClaim,
+        relevance: annotation.relevance as number,
+        contentFingerprint: createHash('sha256').update(source.content.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()).digest('hex'),
+        ...(publisherIdentity ? { publisherIdentity } : {}),
+      }];
+    });
+    const verified = verifyResearchClaim({ claim: record.claim, evidence });
+    let reconciliation: ReturnType<typeof reconcileResearchAssertions> | undefined;
+    if (Array.isArray(record.reconciliationAssertions) && record.reconciliationAssertions.length > 0) {
+      if (record.reconciliationAssertions.length > 100) throw new Error(`Research claim ${index + 1} has too many reconciliation assertions.`);
+      reconciliation = reconcileResearchAssertions(
+        record.reconciliationAssertions as ResearchAssertion[],
+        input.sources.map(source => ({ url: source.url, content: source.content })),
+      );
+    }
+    const countedUrls = new Set([...verified.supportingSourceUrls, ...verified.contradictingSourceUrls]);
+    return { ...verified, contextualEvidence: contextualEvidence.filter(item => countedUrls.has(item.sourceUrl)), ...(reconciliation ? { reconciliation } : {}) };
   });
-  const sourceByUrl = new Map(sources.map(source => [source.url, source]));
-  const claims: ReviewedResearchClaim[] = input.candidates.map((candidate, index) => {
-    if (!isRecord(candidate) || typeof candidate.claim !== 'string' ||
-        !candidate.claim.trim() || candidate.claim.trim().length > 1200 ||
-        !Array.isArray(candidate.evidence) || candidate.evidence.length > 20) {
-      throw new Error(`Research claim annotation ${index + 1} is malformed.`);
-    }
-    const supporting = new Set<string>();
-    const contradicting = new Set<string>();
-    for (const item of candidate.evidence) {
-      if (!isRecord(item) || typeof item.sourceUrl !== 'string' ||
-          typeof item.supportsClaim !== 'boolean' || typeof item.contradictsClaim !== 'boolean' ||
-          item.supportsClaim === item.contradictsClaim ||
-          typeof item.relevance !== 'number' || !Number.isFinite(item.relevance) ||
-          item.relevance < 0 || item.relevance > 1) {
-        throw new Error(`Research evidence annotation for claim ${index + 1} is malformed.`);
-      }
-      const matched = sourceByUrl.get(item.sourceUrl);
-      if (!matched) continue;
-      if (item.relevance < 0.65) continue;
-      if (item.supportsClaim) supporting.add(matched.url);
-      if (item.contradictsClaim) contradicting.add(matched.url);
-    }
-    const assessment: ResearchClaimAssessment = contradicting.size > 0
-      ? 'contested'
-      : supporting.size >= 2
-        ? 'corroborated'
-        : supporting.size === 1
-          ? 'single_source'
-          : 'unsupported';
-    const rationale = assessment === 'corroborated'
-      ? 'At least two retrieved sources were annotated as supporting this claim; human source and claim review is still required.'
-      : assessment === 'contested'
-        ? 'At least one retrieved source was annotated as contradicting this claim; resolve the conflict before relying on it.'
-        : assessment === 'single_source'
-          ? 'Only one retrieved source was annotated as supporting this claim; independent corroboration is absent.'
-          : 'No sufficiently relevant annotation matched the retrieved source set.';
-    return {
-      claim: candidate.claim.trim(),
-      assessment,
-      supportingSources: [...supporting],
-      contradictingSources: [...contradicting],
-      rationale,
-    };
-  });
-
-  const summary = claims.map((claim, index) =>
-    `${index + 1}. [${claim.assessment}] ${claim.claim}\n   ${claim.rationale}`,
-  ).join('\n');
-  const memoryEntry: MemoryEntry = {
-    id: input.id,
-    category: 'lesson',
-    area: 'knowledge_experience',
-    title: `Research review: ${input.topic.trim().slice(0, 120)}`,
-    content: [
-      `Topic: ${input.topic.trim()}`,
-      'This is a structured review of retrieved source material and model-supplied annotations, not independently verified truth.',
-      summary,
-      `Retrieved sources: ${sources.length}.`,
-    ].join('\n\n'),
-    outcome: 'insight',
-    tags: ['research-review', 'source-evidence', 'owner-review-required'],
-    createdAt: new Date(input.createdAt).toISOString(),
-  };
-  return {
-    id: input.id,
-    topic: input.topic.trim(),
-    createdAt: new Date(input.createdAt).toISOString(),
+  const memoryEntry = buildResearchMemoryEntry({
+    id: createResearchMemoryId({ topic: input.topic, createdAt: input.createdAt, sources: input.sources, claims, retrievalSummary: input.retrievalSummary }),
+    topic: input.topic,
+    createdAt: input.createdAt,
     claims,
-    sources,
-    limitations: [
-      'Claim support and contradiction flags are model-supplied annotations, not independent proof.',
-      'Retrieved URLs and excerpts have not been independently authenticated or fact-checked by this assessment.',
-      'Owner review is required before a claim is used for a consequential decision or external publication.',
-    ],
-    memoryEntry,
-  };
+    sources: input.sources,
+    retrievalSummary: input.retrievalSummary,
+  });
+  return { topic: input.topic.trim(), claims, memoryEntry, sourceCount: sourceByUrl.size, retrievalSummary: input.retrievalSummary ?? null };
 }

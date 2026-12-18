@@ -35,7 +35,7 @@ function makePurchaseTask(tenantId: UUID): Task {
     attemptCount: 0, maxAttempts: 2, nextAttemptAt: null, startedAt: null,
     completedAt: null, checkpointRef: null, resultSummary: null, acceptanceCriteria: [],
     authorizationId: null, verificationId: null,
-    resourceBudget: { maxUsdMinor: 5000, maxDurationSeconds: 60, maxAttempts: 2, allowedScopes: ['purchase.submit'] },
+    resourceBudget: { maxUsdMinor: 5000 as Task['resourceBudget']['maxUsdMinor'], maxDurationSeconds: 60, maxAttempts: 2, allowedScopes: ['purchase.submit'] },
     failure: null,
   };
 }
@@ -356,6 +356,20 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     registry.register({
       name: 'fake-integration-provider',
       actions: ['contract'],
+      idempotency: {
+        mode: 'native',
+        keyScope: 'provider_account',
+        retentionSeconds: 604800,
+        sameKeySamePayloadReturnsOriginalResult: true,
+        sameKeyDifferentPayloadRejected: true,
+      },
+      verification: {
+        status: 'verified',
+        evidenceRef: 'disposable-fake-provider-contract-test',
+        contractTestSha256: 'a'.repeat(64),
+        verifiedAt: new Date().toISOString(),
+        verifiedBy: 'disposable-integration-test',
+      },
       provider: {
         execute: async request => {
           providerCalls += 1;
@@ -517,8 +531,8 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     const now=new Date();
     const issuedAt=new Date(now.getTime()-30_000).toISOString();
     const expiresAt=new Date(now.getTime()+5*60_000).toISOString();
-    const registry=createTrustedProviderReceiptKeyRegistry();
-    registry.register({
+    const trustedReceiptKeyRegistry=createTrustedProviderReceiptKeyRegistry();
+    trustedReceiptKeyRegistry.register({
       providerName:'fake-provider',keyId:'fake-ed25519-1',
       publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
       actions:[String(executionBinding.rows[0].action)],
@@ -535,7 +549,7 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     const signatureHex=signEd25519(null,Buffer.from(serializeTrustedProviderReceipt(signedReceipt),'utf8'),privateKey).toString('hex');
     const trustedReceipt=await verifyAndRecordTrustedProviderReceipt({
       ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
-      expectedProviderName:'fake-provider',signatureHex,registry,database:pool,now,
+      expectedProviderName:'fake-provider',signatureHex,registry:trustedReceiptKeyRegistry,database:pool,now,
     });
     assert.equal(trustedReceipt.verification.verified,true);
     assert.equal(trustedReceipt.record.outcome,'settled');
@@ -563,7 +577,7 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
       providerName:persistedKey.providerName,executionId:admitted.executionId,
       idempotencyKey:String(executionBinding.rows[0].idempotency_key),
       action:String(executionBinding.rows[0].action),now,
-    }).verified,true,'A durable public key should be available after registry reload.');
+    }).verified,true,'A durable public key should be available after trustedReceiptKeyRegistry reload.');
     await revokeTrustedProviderKey({
       providerName:persistedKey.providerName,keyId:persistedKey.keyId,
       revokedAt:now.toISOString(),revokedBy:'disposable-integration-test',
@@ -609,7 +623,7 @@ test('owner-approved admission flows through the dispatcher to a fake provider e
     await assert.rejects(
       verifyAndRecordTrustedProviderReceipt({
         ownerUid,executionId:admitted.executionId,receipt:signedReceipt,
-        expectedProviderName:'fake-provider',signatureHex,registry,database:pool,now,
+        expectedProviderName:'fake-provider',signatureHex,registry:trustedReceiptKeyRegistry,database:pool,now,
       }),
       /duplicate key|unique constraint/i,
       'A previously recorded provider/key/receipt identity must not be replayed.',

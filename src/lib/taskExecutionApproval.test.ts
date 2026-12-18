@@ -134,7 +134,7 @@ test('persisted execution snapshot rehashes payload, task definition and exact a
 });
 
 test('financial task approval binds exact USD amount recipient and purpose', () => {
-  const t = task({ kind: 'purchase', resourceBudget: { maxUsdMinor: 5000, maxDurationSeconds: 60, maxAttempts: 1, allowedScopes: ['purchase.submit'] } });
+  const t = task({ kind: 'purchase', resourceBudget: { maxUsdMinor: 5000 as Task['resourceBudget']['maxUsdMinor'], maxDurationSeconds: 60, maxAttempts: 1, allowedScopes: ['purchase.submit'] } });
   const ownerUid = 'firebase-owner-uid';
   const payload = {
     amountUsd: 42.5,
@@ -167,7 +167,7 @@ test('financial task approval binds exact USD amount recipient and purpose', () 
     payload: { amountUsd: 42.5, recipient: 'vendor@example.invalid', purpose: 'short' },
   }), /exact USD amount, recipient and purpose/i);
   assert.throws(() => buildTaskExecutionApprovalScope({
-    task: { ...t, resourceBudget: { ...t.resourceBudget, maxUsdMinor: 1000 } },
+    task: { ...t, resourceBudget: { ...t.resourceBudget, maxUsdMinor: 1000 as Task['resourceBudget']['maxUsdMinor'] } },
     ownerUid, action: 'purchase', payload,
   }), /exceeds or lacks an explicit owner-approved task budget/i);
   assert.throws(() => buildTaskExecutionApprovalScope({

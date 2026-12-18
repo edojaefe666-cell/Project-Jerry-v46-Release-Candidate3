@@ -160,7 +160,7 @@ test('calculateUnifiedPortfolio sums explicit wallet and income fixtures without
       { id: 'asset-built-in', symbol: 'BTC', network: 'Bitcoin Mainnet', balance: 0.01, usdPrice: 50000, source: 'Jerry Built-in', address: '' },
       { id: 'asset-external', symbol: 'BTC', network: 'Bitcoin Mainnet', balance: 0.02, usdPrice: 50000, source: 'External', address: '' },
     ],
-    [{ id: 'stream-fixture', name: 'Test stream', monthlyRevenueUsd: 1200, monthlyExpenseUsd: 300, status: 'active' }]
+    [{ id: 'stream-fixture', name: 'Test stream', channel: 'fixture', monthlyRevenueUsd: 1200, monthlyExpenseUsd: 300, automationLevel: 'Manual', status: 'active' }]
   );
   assert.equal(summary.totalBalanceUsd, 1500);
   assert.equal(summary.builtInBalanceUsd, 500);

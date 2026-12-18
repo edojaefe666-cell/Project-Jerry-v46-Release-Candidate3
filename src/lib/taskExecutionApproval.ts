@@ -52,15 +52,16 @@ export function buildTaskExecutionApprovalScope(input: {
     recipient: String(input.payload.recipient ?? input.payload.destination ?? '').trim(),
     purpose: String(input.payload.purpose ?? '').trim(),
   } : {};
-  if (financialActions.includes(input.action) &&
-      (typeof financialScope.amountUsd !== 'number' || !Number.isFinite(financialScope.amountUsd) ||
-       financialScope.amountUsd <= 0 || !financialScope.recipient || financialScope.purpose.length < 5)) {
-    throw new Error('Financial task approval must bind an exact USD amount, recipient and purpose.');
-  }
-  if (financialActions.includes(input.action) &&
-      (input.task.resourceBudget.maxUsdMinor === null ||
-       financialScope.amountUsd * 100 > input.task.resourceBudget.maxUsdMinor)) {
-    throw new Error('Financial task amount exceeds or lacks an explicit owner-approved task budget.');
+  if (financialActions.includes(input.action)) {
+    const amountUsd = financialScope.amountUsd;
+    if (typeof amountUsd !== 'number' || !Number.isFinite(amountUsd) ||
+        amountUsd <= 0 || !financialScope.recipient || financialScope.purpose.length < 5) {
+      throw new Error('Financial task approval must bind an exact USD amount, recipient and purpose.');
+    }
+    if (input.task.resourceBudget.maxUsdMinor === null ||
+        amountUsd * 100 > input.task.resourceBudget.maxUsdMinor) {
+      throw new Error('Financial task amount exceeds or lacks an explicit owner-approved task budget.');
+    }
   }
   const bitcoinScope = input.action === 'bitcoin_transfer' ? {
     asset: input.payload.asset,

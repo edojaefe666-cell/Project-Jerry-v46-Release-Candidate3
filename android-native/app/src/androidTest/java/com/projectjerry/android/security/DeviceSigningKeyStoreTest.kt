@@ -59,6 +59,9 @@ class DeviceSigningKeyStoreTest {
         val alias = "jerry-test-stop-proof-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
         try {
+            // The HTTP-request signing method deliberately requires an enrolled
+            // device key; provision it explicitly as the production enrollment flow does.
+            store.createOrGetPublicKey()
             val challenge = org.json.JSONObject()
                 .put("challengeId", "challenge_1234567890123456")
                 .put("nonce", "n".repeat(48))
