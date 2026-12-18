@@ -107,7 +107,7 @@ async function verify(): Promise<void> {
   );
   assert.equal(auditTriggerOwner.rowCount, 1);
   assert.equal(auditTriggerOwner.rows[0].owner, auditOwnerRole,
-    'Forward migration 0027 must transfer the audit trigger function to its dedicated audit-only owner role');
+    'Forward migration 0029 must transfer the audit trigger function to its dedicated audit-only owner role');
 
   const auditOwnerPrivileges = await inspection.query(`
     SELECT
@@ -281,9 +281,9 @@ try {
   try {
     const ledger = await inspection.query(
       'SELECT migration_name FROM public.app_sql_migrations WHERE migration_name IN ($1, $2)',
-      ['0025_execution_control_runtime_privileges.sql', '0026_execution_control_audit_function_owner.sql'],
+      ['0025_execution_control_runtime_privileges.sql', '0028_execution_control_audit_function_owner.sql'],
     );
-    assert.equal(ledger.rowCount, 0, 'Rejected migration 0025 and dependent migration 0026 must not be recorded');
+    assert.equal(ledger.rowCount, 0, 'Rejected migration 0025 and dependent migration 0028 must not be recorded');
 
     const auditFunction = await inspection.query(
       `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner
@@ -307,11 +307,11 @@ try {
   }
 
   // Satisfy migration 0025 but deliberately omit the separate audit-owner
-  // membership. Migration 0026 applies; migration 0027 must fail atomically.
+  // membership. Migration 0028 applies; migration 0029 must fail atomically.
   await admin.query(`GRANT jerry_execution_control_owner TO ${quoteIdent(migrationRole)}`);
   ownerMembershipGranted = true;
   const missingAuditOwner = runMigrations();
-  assert.notEqual(missingAuditOwner.status, 0, 'Migration 0027 must reject a principal without audit-owner membership');
+  assert.notEqual(missingAuditOwner.status, 0, 'Migration 0029 must reject a principal without audit-owner membership');
   assert.match(`${missingAuditOwner.stdout}\\n${missingAuditOwner.stderr}`,
     /Migration principal must be able to SET ROLE jerry_execution_control_audit_owner/i);
 
@@ -319,17 +319,17 @@ try {
   try {
     const ledger = await partialInspection.query(
       'SELECT migration_name FROM public.app_sql_migrations WHERE migration_name IN ($1, $2, $3)',
-      ['0025_execution_control_runtime_privileges.sql', '0026_execution_control_audit_function_owner.sql', '0027_execution_control_audit_owner_isolation.sql'],
+      ['0025_execution_control_runtime_privileges.sql', '0028_execution_control_audit_function_owner.sql', '0029_execution_control_audit_owner_isolation.sql'],
     );
     assert.deepEqual(ledger.rows.map((row) => row.migration_name).sort(),
-      ['0025_execution_control_runtime_privileges.sql', '0026_execution_control_audit_function_owner.sql'].sort());
+      ['0025_execution_control_runtime_privileges.sql', '0028_execution_control_audit_function_owner.sql'].sort());
     const owner = await partialInspection.query(
       `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner FROM pg_catalog.pg_proc p
         JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
     );
     assert.equal(owner.rows[0].owner, 'jerry_execution_control_owner',
-      'Rejected migration 0027 must roll back the audit function ownership transfer');
+      'Rejected migration 0029 must roll back the audit function ownership transfer');
   } finally { await partialInspection.end(); }
 
   await admin.query(`GRANT ${quoteIdent(auditOwnerRole)} TO ${quoteIdent(migrationRole)}`);
@@ -339,23 +339,23 @@ try {
   // The shared admin pool remains connected to PGDATABASE, not this database.
   const adversarialAdmin = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
   try {
-    // PUBLIC INSERT is inherited by the audit-owner role. Migration 0027 must
+    // PUBLIC INSERT is inherited by the audit-owner role. Migration 0029 must
     // reject it before recording the migration or changing function ownership.
     await adversarialAdmin.query('GRANT INSERT ON TABLE public.jerry_execution_control_audit TO PUBLIC');
     const inheritedPublicGrant = runMigrations();
     assert.notEqual(inheritedPublicGrant.status, 0,
-      'Migration 0027 must reject an inherited PUBLIC INSERT grant on the audit table');
+      'Migration 0029 must reject an inherited PUBLIC INSERT grant on the audit table');
     assert.match(`${inheritedPublicGrant.stdout}\\n${inheritedPublicGrant.stderr}`,
-      /Audit-owner role has unexpected effective privileges before migration 0027/i);
+      /Audit-owner role has unexpected effective privileges before migration 0029/i);
 
     const inheritedGrantInspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
     try {
       const ledger = await inheritedGrantInspection.query(
         'SELECT migration_name FROM public.app_sql_migrations WHERE migration_name = $1',
-        ['0027_execution_control_audit_owner_isolation.sql'],
+        ['0029_execution_control_audit_owner_isolation.sql'],
       );
       assert.equal(ledger.rowCount, 0,
-        'Rejected inherited PUBLIC privilege must leave migration 0027 unrecorded');
+        'Rejected inherited PUBLIC privilege must leave migration 0029 unrecorded');
       const owner = await inheritedGrantInspection.query(
         `SELECT pg_catalog.pg_get_userbyid(p.proowner) AS owner
            FROM pg_catalog.pg_proc p
@@ -363,7 +363,7 @@ try {
           WHERE n.nspname = 'public' AND p.proname = 'audit_jerry_execution_control_transition'`,
       );
       assert.equal(owner.rows[0].owner, 'jerry_execution_control_owner',
-        'Rejected migration 0027 must preserve the pre-migration audit function owner');
+        'Rejected migration 0029 must preserve the pre-migration audit function owner');
     } finally { await inheritedGrantInspection.end(); }
   } finally {
     try { await adversarialAdmin.query('REVOKE INSERT ON TABLE public.jerry_execution_control_audit FROM PUBLIC'); }
@@ -374,7 +374,7 @@ try {
     throw new Error(`Non-superuser migration retry failed.\\n${migration.stdout}\\n${migration.stderr}`);
   }
   await verify();
-  process.stdout.write('PASS: missing execution-owner and audit-owner memberships were rejected; migration 0027 applied after its prerequisite was granted. Role separation verified.\\n');
+  process.stdout.write('PASS: missing execution-owner and audit-owner memberships were rejected; migration 0029 applied after its prerequisite was granted. Role separation verified.\\n');
 } catch (error) {
   primaryError = error;
   throw error;
