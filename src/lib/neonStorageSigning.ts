@@ -13,6 +13,8 @@ export type PresignedStorageRequest = {
   objectKey: string;
   expiresInSeconds?: number;
   contentType?: string;
+  /** Force browser downloads instead of rendering untrusted user-uploaded content inline. */
+  downloadAsAttachment?: boolean;
   now?: Date;
 };
 
@@ -67,6 +69,9 @@ export function createNeonStoragePresignedUrl(
   if (request.method !== 'PUT' && request.contentType) {
     throw new Error('Content type is only permitted for storage uploads.');
   }
+  if (request.downloadAsAttachment && request.method !== 'GET') {
+    throw new Error('Attachment disposition is only permitted for storage downloads.');
+  }
   if (request.contentType && /[\r\n]/.test(request.contentType)) {
     throw new Error('Storage content type is invalid.');
   }
@@ -99,6 +104,7 @@ export function createNeonStoragePresignedUrl(
   const canonicalUri = `${basePath}/${encodeRfc3986(request.bucket)}/${encodePath(request.objectKey)}`;
 
   const query: Array<[string, string]> = [
+    ...(request.downloadAsAttachment ? [['response-content-disposition', 'attachment'] as [string, string]] : []),
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
     ['X-Amz-Credential', `${accessKeyId}/${scope}`],
     ['X-Amz-Date', amzDate],
