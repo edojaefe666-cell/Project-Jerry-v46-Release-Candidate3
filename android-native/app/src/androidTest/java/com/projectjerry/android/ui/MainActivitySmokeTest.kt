@@ -52,7 +52,7 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 15 seconds",
+                "Jerry's bundled React UI did not render within 120 seconds",
                 completed.await(130, TimeUnit.SECONDS),
             )
             assertTrue(
