@@ -1129,9 +1129,14 @@ class MainActivity : AppCompatActivity() {
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                    val line = "${message.message()} (${message.sourceId()}:${message.lineNumber()})"
-                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e("JerryWebView", line)
-                    else Log.d("JerryWebView", line)
+                    // Never write console payloads or source URLs to logcat; they may contain owner data.
+                    val level = message.messageLevel().name
+                    val line = message.lineNumber()
+                    if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                        Log.e("JerryWebView", "Console error at line $line")
+                    } else {
+                        Log.d("JerryWebView", "Console $level at line $line")
+                    }
                     return true
                 }
 
@@ -1171,7 +1176,7 @@ class MainActivity : AppCompatActivity() {
                     request: android.webkit.WebResourceRequest,
                     error: android.webkit.WebResourceError
                 ) {
-                    Log.e("JerryWebView", "Load error ${error.errorCode} for ${request.url}: ${error.description}")
+                    Log.e("JerryWebView", "Resource load failed (code=${error.errorCode}, host=${request.url.host ?: "unknown"})")
                 }
 
                 override fun onReceivedHttpError(
@@ -1179,11 +1184,11 @@ class MainActivity : AppCompatActivity() {
                     request: android.webkit.WebResourceRequest,
                     errorResponse: android.webkit.WebResourceResponse
                 ) {
-                    Log.e("JerryWebView", "HTTP ${errorResponse.statusCode} for ${request.url}")
+                    Log.e("JerryWebView", "HTTP ${errorResponse.statusCode} (host=${request.url.host ?: "unknown"})")
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    Log.d("JerryWebView", "Page finished: $url; title=${view.title}")
+                    Log.d("JerryWebView", if (url == "https://localhost/public/index.html") "Jerry local page finished" else "Web page finished")
 
                     if (url == "https://localhost/public/index.html") {
                         dispatchPendingIncomingCall()
@@ -1202,7 +1207,7 @@ class MainActivity : AppCompatActivity() {
                 ): android.webkit.WebResourceResponse? {
                     val response = assetLoader.shouldInterceptRequest(request.url)
                     if (request.url.host == "localhost") {
-                        Log.d("JerryWebView", "Asset ${request.url.encodedPath}: ${if (response == null) "not found" else "served"}")
+                        Log.d("JerryWebView", "Local asset request: ${if (response == null) "not found" else "served"}")
                         return response
                     }
                     // Only the exact public readiness GET is permitted while
