@@ -3,9 +3,12 @@ package com.projectjerry.android.ui
 import android.content.Intent
 
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import android.os.SystemClock
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -47,6 +50,18 @@ class MainActivitySmokeTest {
                 // between Android shell revisions and may also contain independent STOP controls.
                 val webView = findWebView(content)
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
+
+                // Preserve the production WebViewClient and asset interception while
+                // recording Chromium console errors for actionable Android 10 failures.
+                webView?.webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                        Log.e(
+                            "JerryWebView",
+                            "console ${message.messageLevel()}: ${message.message()} at ${message.sourceId()}:${message.lineNumber()}"
+                        )
+                        return true
+                    }
+                }
 
                 // Cold Android 10 emulators can spend over 30 seconds starting WebView and parsing the bundled React app.
                 // Keep the render assertion strict, but allow a realistic cold-start window.
