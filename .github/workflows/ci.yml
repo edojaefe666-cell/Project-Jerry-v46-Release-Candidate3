@@ -62,6 +62,16 @@ jobs:
         run: bun run lint
       - name: SQL migration runner and target guard tests
         run: bun run test:sql-migration-runner
+      - name: Non-superuser SQL migration bootstrap verification
+        env:
+          NODE_ENV: test
+          JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST: "1"
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: jerry_test
+          PGPASSWORD: jerry_test
+          PGDATABASE: postgres
+        run: bun run db:test:migrations:non-superuser
       - name: WP-01 approval decision verification
         if: ${{ !cancelled() && steps.prepare_db.outcome == 'success' }}
         run: bun run test:wp01:approval

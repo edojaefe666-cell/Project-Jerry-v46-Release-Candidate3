@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { assertSafePostgresConnectionUrl, resolveRuntimeDatabaseUrl } from './runtimeDatabaseUrl.ts';
 
 const ALLOWED_TEST_DATABASE = /^jerry_(?:test|ci|disposable|bootstrap|tenant_test)(?:_|$)/i;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
@@ -50,20 +51,46 @@ export function validateTestMigrationTarget(env: MigrationEnvironment = process.
   }
 }
 
+
+/** Production migration URLs must preserve the application's TLS and endpoint policy. */
+export function validateProductionMigrationUrl(
+  value: string,
+  variableName = 'MIGRATION_DATABASE_URL',
+): string {
+  const safeUrl = assertSafePostgresConnectionUrl(value, variableName);
+  const hostname = new URL(safeUrl).hostname.toLowerCase();
+  if (hostname.includes('-pooler')) {
+    throw new Error(`${variableName} must use a direct database endpoint, not a pooled endpoint.`);
+  }
+  return safeUrl;
+}
+
+export function resolveMigrationDatabaseUrl(
+  env: MigrationEnvironment = process.env,
+): string | undefined {
+  const directUrl = env.MIGRATION_DATABASE_URL?.trim();
+  if (env.NODE_ENV === 'production' && !directUrl) {
+    throw new Error('MIGRATION_DATABASE_URL must be set for production migrations.');
+  }
+  if (!directUrl) return undefined;
+
+  // Test mode permits exactly the loopback/disposable target exception checked
+  // above, including sslmode=disable for the local PostgreSQL service only.
+  if (env.NODE_ENV === 'test') {
+    validateTestMigrationTarget(env);
+    return directUrl;
+  }
+  return validateProductionMigrationUrl(directUrl, 'MIGRATION_DATABASE_URL');
+}
+
 /**
  * Creates an isolated pool for the SQL migration runner.
  * This module deliberately has no runtime database-pool singleton or import-time connection.
  */
-export const createMigrationPool = () => {
-  validateTestMigrationTarget();
-
-  const migrationDatabaseUrl = process.env.MIGRATION_DATABASE_URL?.trim();
-
-  if (process.env.NODE_ENV === 'production' && !migrationDatabaseUrl) {
-    throw new Error('MIGRATION_DATABASE_URL must be set for production migrations.');
-  }
-
-  const isolatedTestDatabase = process.env.NODE_ENV === 'test';
+export const createMigrationPool = (env: MigrationEnvironment = process.env) => {
+  validateTestMigrationTarget(env);
+  const migrationDatabaseUrl = resolveMigrationDatabaseUrl(env);
+  const isolatedTestDatabase = env.NODE_ENV === 'test';
 
   if (migrationDatabaseUrl) {
     return new Pool({
@@ -74,10 +101,15 @@ export const createMigrationPool = () => {
     });
   }
 
-  const databaseUrl = process.env.DATABASE_URL?.trim();
+  const databaseUrl = isolatedTestDatabase
+    ? env.DATABASE_URL?.trim()
+    : resolveRuntimeDatabaseUrl(env);
   if (databaseUrl) {
+    const migrationFallbackUrl = isolatedTestDatabase
+      ? databaseUrl
+      : validateProductionMigrationUrl(databaseUrl, 'DATABASE_URL');
     return new Pool({
-      connectionString: databaseUrl,
+      connectionString: migrationFallbackUrl,
       ssl: isolatedTestDatabase ? false : { rejectUnauthorized: true },
       max: 3,
       connectionTimeoutMillis: 15000,
@@ -85,10 +117,10 @@ export const createMigrationPool = () => {
   }
 
   return new Pool({
-    host: process.env.SQL_HOST,
-    user: process.env.SQL_USER,
-    password: process.env.SQL_PASSWORD,
-    database: process.env.SQL_DB_NAME,
+    host: env.SQL_HOST,
+    user: env.SQL_USER,
+    password: env.SQL_PASSWORD,
+    database: env.SQL_DB_NAME,
     max: 3,
     connectionTimeoutMillis: 15000,
   });
