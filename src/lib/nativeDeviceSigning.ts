@@ -222,7 +222,7 @@ export async function signNativeApprovalDecisionRequest(
 export async function signNativeFirstDeviceBootstrapChallenge(
   challenge: DeviceApprovalChallenge,
 ): Promise<DeviceApprovalProof> {
-  const reply = await requestNative<NativeBridgeReply>('signFirstDeviceBootstrapChallenge', { challenge });
+  const reply = await requestNative<NativeBridgeReply>('signFirstDeviceBootstrapChallenge', { challenge }, 120_000);
   if (!reply.proof || typeof reply.proof !== 'object' ||
       (reply.proof as DeviceApprovalProof).challengeId !== challenge.challengeId ||
       typeof (reply.proof as DeviceApprovalProof).signature !== 'string') {
@@ -234,7 +234,7 @@ export async function signNativeFirstDeviceBootstrapChallenge(
 export async function signNativeDeviceMemoryRequestChallenge(
   challenge: NativeDeviceHttpChallenge,
 ): Promise<NativeDeviceHttpProof> {
-  const reply = await requestNative<NativeBridgeReply>('signDeviceMemoryRequestChallenge', { challenge });
+  const reply = await requestNative<NativeBridgeReply>('signDeviceMemoryRequestChallenge', { challenge }, 120_000);
   if (!reply.proof || typeof reply.proof !== 'object' ||
       typeof (reply.proof as NativeDeviceHttpProof).challengeId !== 'string' ||
       typeof (reply.proof as NativeDeviceHttpProof).signature !== 'string') {
@@ -255,7 +255,7 @@ export async function getNativeDeviceMemoryExchangePublicKey(): Promise<DeviceSi
 }
 
 export async function deleteNativeDeviceMemoryExchangeKey(): Promise<void> {
-  await requestNative<NativeBridgeReply>('deleteDeviceMemoryExchangeKey');
+  await requestNative<NativeBridgeReply>('deleteDeviceMemoryExchangeKey', {}, 120_000);
 }
 
 export async function unwrapNativeDeviceMemoryKeyEnvelope(
@@ -332,7 +332,7 @@ export async function createNativeInitialDeviceMemoryKey(
     ownerUid,
     deviceId,
     keyVersion,
-  });
+  }, 120_000);
   if (reply.created !== true && reply.created !== false) {
     throw new Error('Android did not confirm the initial memory-key setup.');
   }
@@ -358,7 +358,7 @@ export async function wrapNativeMemoryKeyForApprovedDevice(
     recipientDeviceId,
     keyVersion,
     recipientPublicKey,
-  });
+  }, 120_000);
   if (!reply.envelope || reply.envelope.version !== 1 ||
       reply.envelope.context.ownerUid !== ownerUid ||
       reply.envelope.context.deviceId !== recipientDeviceId ||
