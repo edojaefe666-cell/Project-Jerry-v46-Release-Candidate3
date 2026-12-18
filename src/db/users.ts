@@ -128,6 +128,22 @@ export async function recordLedgerTransactionsForUser(
           confirmationDepth: sql`excluded.confirmation_depth`,
           verifiedBlockHeight: sql`excluded.verified_block_height`,
           verifiedBlockHash: sql`excluded.verified_block_hash`,
+          goalId: sql`CASE WHEN excluded.status = 'confirmed'
+            AND excluded.is_verified_on_chain = true
+            AND excluded.tx_type = 'business_revenue'
+            AND excluded.asset = 'BTC'
+            AND excluded.network = 'Bitcoin Mainnet'
+            AND excluded.usd_value IS NOT NULL AND excluded.usd_value > 0
+            AND excluded.usd_value = ledger_transactions.usd_value
+            THEN ledger_transactions.goal_id ELSE NULL END`,
+          ventureId: sql`CASE WHEN excluded.status = 'confirmed'
+            AND excluded.is_verified_on_chain = true
+            AND excluded.tx_type = 'business_revenue'
+            AND excluded.asset = 'BTC'
+            AND excluded.network = 'Bitcoin Mainnet'
+            AND excluded.usd_value IS NOT NULL AND excluded.usd_value > 0
+            AND excluded.usd_value = ledger_transactions.usd_value
+            THEN ledger_transactions.venture_id ELSE NULL END`,
         },
       });
       for (const txRow of txs) {
@@ -214,6 +230,22 @@ export async function updateWorkspaceForUserAtomic(
             confirmationDepth: txRow.confirmationDepth ?? null,
             verifiedBlockHeight: txRow.verifiedBlockHeight ?? null,
             verifiedBlockHash: txRow.verifiedBlockHash ?? null,
+            goalId: sql`CASE WHEN excluded.status = 'confirmed'
+              AND excluded.is_verified_on_chain = true
+              AND excluded.tx_type = 'business_revenue'
+              AND excluded.asset = 'BTC'
+              AND excluded.network = 'Bitcoin Mainnet'
+              AND excluded.usd_value IS NOT NULL AND excluded.usd_value > 0
+              AND excluded.usd_value = ledger_transactions.usd_value
+              THEN ledger_transactions.goal_id ELSE NULL END`,
+            ventureId: sql`CASE WHEN excluded.status = 'confirmed'
+              AND excluded.is_verified_on_chain = true
+              AND excluded.tx_type = 'business_revenue'
+              AND excluded.asset = 'BTC'
+              AND excluded.network = 'Bitcoin Mainnet'
+              AND excluded.usd_value IS NOT NULL AND excluded.usd_value > 0
+              AND excluded.usd_value = ledger_transactions.usd_value
+              THEN ledger_transactions.venture_id ELSE NULL END`,
           },
         });
       }

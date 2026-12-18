@@ -118,6 +118,36 @@ test('PostgreSQL task repository persists tenant-bound tasks and atomically audi
       pool.query('UPDATE jerry_task_transition_audit SET reason=$1 WHERE tenant_id=$2 AND task_id=$3', ['tamper', tenantId, task.id]),
       /append-only/i,
     );
+
+    const prerequisite = makeTask(tenantId, `prerequisite-${randomUUID()}`);
+    const foreignTask = makeTask(otherTenantId, `foreign-${randomUUID()}`);
+    await repository.create(prerequisite);
+    await repository.create(foreignTask);
+
+    await assert.rejects(
+      repository.setDependencies(task.id, tenantId, [foreignTask.id], persisted!.version, tenantId),
+      (error: unknown) => error instanceof Error && 'code' in error && error.code === 'DEPENDENCY_NOT_FOUND',
+      'A task in another tenant must not be linkable as a prerequisite.',
+    );
+    const linked = await repository.setDependencies(
+      task.id, tenantId, [prerequisite.id], persisted!.version, tenantId,
+    );
+    assert.deepEqual(linked.dependencyTaskIds, [prerequisite.id]);
+    assert.equal(linked.version, persisted!.version + 1);
+    assert.deepEqual((await repository.get(task.id, tenantId))?.dependencyTaskIds, [prerequisite.id]);
+
+    await assert.rejects(
+      repository.setDependencies(prerequisite.id, tenantId, [task.id], prerequisite.version, tenantId),
+      (error: unknown) => error instanceof Error && 'code' in error && error.code === 'DEPENDENCY_CYCLE',
+      'A reverse edge must be rejected because it would create a cycle.',
+    );
+    await assert.rejects(
+      repository.setDependencies(task.id, tenantId, [], persisted!.version, tenantId),
+      (error: unknown) => error instanceof Error && 'code' in error && error.code === 'CONCURRENT_MODIFICATION',
+      'An outdated task version must not overwrite newer prerequisite links.',
+    );
+    assert.deepEqual((await repository.get(task.id, tenantId))?.dependencyTaskIds, [prerequisite.id],
+      'Rejected cycle and stale updates must leave the persisted graph unchanged.');
   } finally {
     await updateSharedExecutionControl({
       stopped: previousControl.stopped,

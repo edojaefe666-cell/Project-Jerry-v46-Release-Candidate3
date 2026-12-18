@@ -5,7 +5,7 @@ import { createPool } from './index.ts';
 import { getTaskTenantForOwner } from './taskTenant.ts';
 import { PostgresTaskRepository } from './taskRepository.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl } from './executionControl.ts';
-import { beginTaskExecution, claimNextTaskExecution, recoverExpiredTaskExecutions } from './taskExecutionWorker.ts';
+import { beginTaskExecution, claimNextTaskExecution, cleanupStaleAdmittedTaskExecutions, recoverExpiredTaskExecutions, renewTaskExecutionLease } from './taskExecutionWorker.ts';
 import {
   ProviderConfirmedNotAcceptedError,
   runClaimedTaskExecution,
@@ -105,7 +105,324 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     return { claim, executionId, ownerUid };
   }
 
+  async function admitQueued(label: string) {
+    const ownerUid = `provider-worker-${label}-${randomUUID()}`;
+    const tenantId = await getTaskTenantForOwner(ownerUid, `${ownerUid}@example.invalid`);
+    const owner = await pool.query(
+      'SELECT owner_user_id FROM jerry_owner_tenants WHERE tenant_id=$1',
+      [tenantId],
+    );
+    assert.equal(owner.rowCount, 1);
+    const task = makeTask(tenantId as UUID);
+    const payload = { testOnly: true, scenario: label, nonce: randomUUID() };
+    const scope = buildTaskExecutionApprovalScope({
+      task, ownerUid, action: 'high_impact_change', payload,
+    });
+    const pending = await createSharedApproval({
+      action: 'high_impact_change',
+      summary: `Fake-provider integration scenario: ${label}`,
+      ownerUid,
+      scope,
+    });
+    task.authorizationId = pending.id as UUID;
+    await new PostgresTaskRepository(pool).create(task);
+    const approved = await decideSharedApproval(pending.id, 'approved', ownerUid);
+    assert.ok(approved);
+    const reservationId = randomUUID();
+    await pool.query(
+      `UPDATE jerry_security_approvals
+       SET reservation_id=$1,reserved_at=now()
+       WHERE id=$2 AND owner_uid=$3 AND status='approved'`,
+      [reservationId,approved.id,ownerUid],
+    );
+    const control = await readSharedExecutionControl(pool);
+    assert.equal(control.stopped, false, 'The shared emergency stop must be released for test admission.');
+    const executionId = randomUUID();
+    await pool.query(
+      `INSERT INTO jerry_task_executions
+       (execution_id,tenant_id,task_id,owner_user_id,owner_uid,idempotency_key,action,
+        payload_sha256,payload_json,task_definition_sha256,approval_id,
+        approval_reservation_id,approval_scope_sha256,status,max_attempts,stop_epoch)
+       VALUES($1,$2,$3,$4,$5,$6,'high_impact_change',$7,$8::jsonb,$9,$10,$11,$12,'admitted',3,$13)`,
+      [executionId,tenantId,task.id,owner.rows[0].owner_user_id,ownerUid,
+       `provider-exec-${randomUUID()}`,String(scope.payloadSha256),JSON.stringify(payload),
+       String(scope.taskDefinitionSha256),approved.id,reservationId,approved.scopeHash,control.epoch],
+    );
+    return { executionId, ownerUid };
+  }
+
+
   try {
+    // Work admitted before a stop is never claimable while stopped, and its old
+    // epoch does not become valid again after the owner resumes execution.
+    const queuedAtStop = await admitQueued('queued-during-stop');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:queuedAtStop.ownerUid,
+      reason:'Integration test stop while work remains queued',
+    });
+    assert.equal(await claimNextTaskExecution(pool,{workerId:'worker-must-not-claim-during-stop'}),null,
+      'A queued task must not be claimed while the shared emergency stop is active.');
+    const stoppedQueueRow = await pool.query(
+      'SELECT status,stop_epoch,failure_code,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [queuedAtStop.executionId],
+    );
+    assert.equal(stoppedQueueRow.rows[0].status,'cancelled',
+      'Polling during stop must retire queued work admitted under the prior epoch.');
+    assert.equal(stoppedQueueRow.rows[0].failure_code,'stale_stop_epoch_before_claim');
+    assert.ok(stoppedQueueRow.rows[0].finished_at);
+    const releasedWhileStopped=await pool.query(
+      'SELECT reservation_id,reserved_at,consumed_at FROM jerry_security_approvals WHERE id=(SELECT approval_id FROM jerry_task_executions WHERE execution_id=$1)',
+      [queuedAtStop.executionId],
+    );
+    assert.equal(releasedWhileStopped.rows[0].reservation_id,null,
+      'Cleanup must release the exact unused approval reservation.');
+    assert.equal(releasedWhileStopped.rows[0].reserved_at,null);
+    assert.equal(releasedWhileStopped.rows[0].consumed_at,null,
+      'Releasing an unused reservation must not consume the approval.');
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:queuedAtStop.ownerUid,
+      reason:'Integration test resume after queued-stop claim rejection',
+    });
+    assert.equal(await claimNextTaskExecution(pool,{workerId:'worker-must-not-reclaim-old-epoch'}),null,
+      'An admitted execution from the prior stop epoch must not become claimable after resume.');
+    const resumedQueueRow = await pool.query(
+      'SELECT status,stop_epoch FROM jerry_task_executions WHERE execution_id=$1',
+      [queuedAtStop.executionId],
+    );
+    assert.equal(resumedQueueRow.rows[0].status,'cancelled',
+      'Resume must not revive a queued execution invalidated by the stop epoch change.');
+    assert.ok(Number(resumedQueueRow.rows[0].stop_epoch) < (await readSharedExecutionControl(pool)).epoch,
+      'The terminal row must retain its original stop epoch for auditability.');
+
+    // Simulate a process crash after execution terminalization but before the
+    // approval reservation CAS. The next cleanup poll must release the exact
+    // still-attached reservation and append one audit event; duplicate polls
+    // must be idempotent.
+    const interruptedCleanup = await admitQueued('interrupted-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:interruptedCleanup.ownerUid,
+      reason:'Integration test stale cleanup interruption',
+    });
+    const interruptedBefore = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [interruptedCleanup.executionId],
+    );
+    await pool.query(
+      `UPDATE jerry_task_executions
+       SET status='cancelled',failure_code='stale_stop_epoch_before_claim',
+           finished_at=clock_timestamp(),updated_at=clock_timestamp()
+       WHERE execution_id=$1 AND status='admitted'`,
+      [interruptedCleanup.executionId],
+    );
+    const recoveredCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(recoveredCleanup.reservationsReleased,1,
+      'A later poll must recover a reservation left attached by an interrupted cleanup.');
+    const duplicateCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(duplicateCleanup.examined,0,
+      'Cleanup must not keep rescanning terminal rows whose exact reservation is already released.');
+    assert.equal(duplicateCleanup.reservationsReleased,0,
+      'Repeated cleanup must not release or audit the same reservation twice.');
+    const releasedAudit = await pool.query(
+      `SELECT event,details FROM jerry_security_approval_audit
+       WHERE owner_uid=$1 AND event='approval.reservation_released'
+         AND details->>'id'=$2 AND details->>'reservationId'=$3`,
+      [interruptedCleanup.ownerUid,interruptedBefore.rows[0].approval_id,
+       interruptedBefore.rows[0].approval_reservation_id],
+    );
+    assert.equal(releasedAudit.rowCount,1,
+      'Exactly one append-only audit event must describe the exact released reservation.');
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:interruptedCleanup.ownerUid,
+      reason:'Integration test resume after interrupted cleanup recovery',
+    });
+
+    // A mismatched reservation identifier must never be released, even when
+    // the execution row is stale and terminal.
+    const mismatchedCleanup = await admitQueued('mismatched-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:mismatchedCleanup.ownerUid,
+      reason:'Integration test mismatched reservation protection',
+    });
+    const mismatchIds = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [mismatchedCleanup.executionId],
+    );
+    await pool.query(
+      `UPDATE jerry_task_executions SET status='cancelled',
+       failure_code='stale_stop_epoch_before_claim',finished_at=clock_timestamp()
+       WHERE execution_id=$1`,
+      [mismatchedCleanup.executionId],
+    );
+    await pool.query(
+      'UPDATE jerry_security_approvals SET reservation_id=$1 WHERE id=$2 AND owner_uid=$3',
+      [randomUUID(),mismatchIds.rows[0].approval_id,mismatchedCleanup.ownerUid],
+    );
+    const mismatchCleanup = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(mismatchCleanup.reservationsReleased,0,
+      'Cleanup must not release a reservation whose identifier no longer matches.');
+    const mismatchApproval = await pool.query(
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [mismatchIds.rows[0].approval_id,mismatchedCleanup.ownerUid],
+    );
+    assert.notEqual(mismatchApproval.rows[0].reservation_id,null);
+    assert.equal(mismatchApproval.rows[0].consumed_at,null);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:mismatchedCleanup.ownerUid,
+      reason:'Integration test resume after mismatch protection',
+    });
+
+    // A consumed approval must not prevent stale execution terminalization,
+    // and cleanup must never clear or rewrite that consumed reservation.
+    const consumedCleanup = await admitQueued('consumed-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:consumedCleanup.ownerUid,
+      reason:'Integration test consumed approval remains untouched',
+    });
+    const consumedIds = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [consumedCleanup.executionId],
+    );
+    await pool.query(
+      'UPDATE jerry_security_approvals SET consumed_at=now() WHERE id=$1 AND owner_uid=$2',
+      [consumedIds.rows[0].approval_id,consumedCleanup.ownerUid],
+    );
+    const consumedResult = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(consumedResult.cancelled,1,
+      'A stale execution must be terminalized even when its approval has since been consumed.');
+    assert.equal(consumedResult.reservationsReleased,0,
+      'A consumed approval reservation must never be released.');
+    const consumedApproval = await pool.query(
+      'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1 AND owner_uid=$2',
+      [consumedIds.rows[0].approval_id,consumedCleanup.ownerUid],
+    );
+    assert.equal(consumedApproval.rows[0].reservation_id,consumedIds.rows[0].approval_reservation_id);
+    assert.ok(consumedApproval.rows[0].consumed_at);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:consumedCleanup.ownerUid,
+      reason:'Integration test resume after consumed approval protection',
+    });
+
+    // A reservation now owned by a different identity is foreign to the
+    // execution. Retire the stale execution but do not mutate that approval.
+    const foreignCleanup = await admitQueued('foreign-owner-stale-cleanup');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:foreignCleanup.ownerUid,
+      reason:'Integration test foreign approval owner protection',
+    });
+    const foreignIds = await pool.query(
+      'SELECT approval_id,approval_reservation_id FROM jerry_task_executions WHERE execution_id=$1',
+      [foreignCleanup.executionId],
+    );
+    const foreignOwnerUid = `foreign-owner-${randomUUID()}`;
+    await pool.query(
+      'UPDATE jerry_security_approvals SET owner_uid=$1 WHERE id=$2 AND owner_uid=$3',
+      [foreignOwnerUid,foreignIds.rows[0].approval_id,foreignCleanup.ownerUid],
+    );
+    const foreignResult = await cleanupStaleAdmittedTaskExecutions(pool);
+    assert.equal(foreignResult.cancelled,1);
+    assert.equal(foreignResult.reservationsReleased,0);
+    const foreignApproval = await pool.query(
+      'SELECT owner_uid,reservation_id,consumed_at FROM jerry_security_approvals WHERE id=$1',
+      [foreignIds.rows[0].approval_id],
+    );
+    assert.equal(foreignApproval.rows[0].owner_uid,foreignOwnerUid);
+    assert.equal(foreignApproval.rows[0].reservation_id,foreignIds.rows[0].approval_reservation_id);
+    assert.equal(foreignApproval.rows[0].consumed_at,null);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:foreignCleanup.ownerUid,
+      reason:'Integration test resume after foreign approval protection',
+    });
+
+    // Two cleanup workers race over separate stale rows. SKIP LOCKED should
+    // partition ownership; the aggregate must cancel and release each once.
+    const concurrentA = await admitQueued('concurrent-stale-cleanup-a');
+    const concurrentB = await admitQueued('concurrent-stale-cleanup-b');
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:concurrentA.ownerUid,
+      reason:'Integration test concurrent cleanup workers',
+    });
+    const concurrentResults = await Promise.all([
+      cleanupStaleAdmittedTaskExecutions(pool,{limit:1}),
+      cleanupStaleAdmittedTaskExecutions(pool,{limit:1}),
+    ]);
+    assert.equal(concurrentResults.reduce((sum,result)=>sum+result.cancelled,0),2,
+      'Concurrent cleanup workers must each retire one distinct stale execution.');
+    assert.equal(concurrentResults.reduce((sum,result)=>sum+result.reservationsReleased,0),2,
+      'Concurrent cleanup workers must release the exact two reservations once each.');
+    for (const entry of [concurrentA,concurrentB]) {
+      const row = await pool.query(
+        'SELECT status,failure_code FROM jerry_task_executions WHERE execution_id=$1',
+        [entry.executionId],
+      );
+      assert.equal(row.rows[0].status,'cancelled');
+      assert.equal(row.rows[0].failure_code,'stale_stop_epoch_before_claim');
+      const approval = await pool.query(
+        'SELECT reservation_id,consumed_at FROM jerry_security_approvals WHERE id=(SELECT approval_id FROM jerry_task_executions WHERE execution_id=$1)',
+        [entry.executionId],
+      );
+      assert.equal(approval.rows[0].reservation_id,null);
+      assert.equal(approval.rows[0].consumed_at,null);
+      const audit = await pool.query(
+        `SELECT count(*)::int AS count FROM jerry_security_approval_audit
+         WHERE owner_uid=$1 AND event='approval.reservation_released'
+           AND details->>'id'=$2
+           AND details->>'reservationId'=(SELECT approval_reservation_id FROM jerry_task_executions WHERE execution_id=$3)`,
+        [entry.ownerUid,(await pool.query(
+          'SELECT approval_id FROM jerry_task_executions WHERE execution_id=$1',[entry.executionId],
+        )).rows[0].approval_id,entry.executionId],
+      );
+      assert.equal(audit.rows[0].count,1,
+        'Each concurrent cleanup must append exactly one audit event for its own reservation.');
+    }
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:concurrentA.ownerUid,
+      reason:'Integration test resume after concurrent stale cleanup',
+    });
+
+    // A claim obtained before stop/resume cannot renew, begin, or dispatch under
+    // the new epoch, even if its original lease has not expired.
+    const staleClaim = await admitAndClaim('stale-claim-after-stop-resume');
+    const staleWorkerId='fake-provider-worker-stale-claim-after-stop-resume';
+    await updateSharedExecutionControl({
+      stopped:true,actorUid:staleClaim.ownerUid,
+      reason:'Integration test invalidate a previously issued worker claim',
+    });
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:staleClaim.ownerUid,
+      reason:'Integration test resume with a newer execution epoch',
+    });
+    const staleRenewal = await renewTaskExecutionLease(pool,{
+      executionId:staleClaim.executionId,
+      workerId:staleWorkerId,
+      leaseToken:staleClaim.claim.leaseToken,
+      fencingToken:staleClaim.claim.fencingToken,
+      stopEpoch:staleClaim.claim.stopEpoch,
+    });
+    assert.equal(staleRenewal,null,'A stale claim must not renew after stop/resume changes the epoch.');
+    assert.equal(await beginTaskExecution(pool,staleClaim.claim,{
+      workerId:staleWorkerId,
+      leaseToken:staleClaim.claim.leaseToken,
+      fencingToken:staleClaim.claim.fencingToken,
+    }),false,'A stale claim must not consume approval or enter execution after resume.');
+    let staleProviderCalls=0;
+    const staleOutcome=await runClaimedTaskExecution({
+      pool,claim:staleClaim.claim,workerId:staleWorkerId,
+      providerName:'deterministic-test-provider',
+      provider:{execute:async()=> {
+        staleProviderCalls += 1;
+        return {externalReference:'must-never-dispatch'};
+      }},
+    });
+    assert.equal(staleProviderCalls,0,'A prior-epoch claim must never reach the provider.');
+    assert.equal(staleOutcome.status,'cancelled');
+    const staleClaimRow=await pool.query(
+      'SELECT status,lease_token_sha256,finished_at FROM jerry_task_executions WHERE execution_id=$1',
+      [staleClaim.executionId],
+    );
+    assert.equal(staleClaimRow.rows[0].status,'cancelled');
+    assert.equal(staleClaimRow.rows[0].lease_token_sha256,null);
+    assert.ok(staleClaimRow.rows[0].finished_at);
+
     const success = await admitAndClaim('success');
     let successCalls = 0;
     const successOutcome = await runClaimedTaskExecution({
@@ -261,6 +578,54 @@ test('provider worker persists confirmed, rejected and uncertain fake-provider o
     await updateSharedExecutionControl({
       stopped:false,actorUid:duringStop.ownerUid,
       reason:'Integration test owner resumed after provider reconciliation case',
+    });
+
+    // A stop cannot undo a provider action already accepted remotely. Preserve
+    // a definitive receipt as factual history while still blocking all new work.
+    const receiptAfterStop=await admitAndClaim('confirmed-receipt-after-stop');
+    let receiptAfterStopCalls=0;
+    const receiptAfterStopOutcome=await runClaimedTaskExecution({
+      pool,claim:receiptAfterStop.claim,
+      workerId:'fake-provider-worker-confirmed-receipt-after-stop',
+      providerName:'deterministic-test-provider',
+      provider:{
+        execute:async()=>{
+          receiptAfterStopCalls += 1;
+          await updateSharedExecutionControl({
+            stopped:true,actorUid:receiptAfterStop.ownerUid,
+            reason:'Integration test stop after provider acceptance but before receipt persistence',
+          });
+          return {
+            externalReference:`fake-receipt-after-stop-${receiptAfterStop.executionId}`,
+            result:{accepted:true,completedBeforeStop:true},
+          };
+        },
+      },
+    });
+    assert.equal(receiptAfterStopCalls,1,'The already-started provider call must not be replayed.');
+    assert.deepEqual(receiptAfterStopOutcome,{
+      status:'succeeded',
+      externalReference:`fake-receipt-after-stop-${receiptAfterStop.executionId}`,
+    });
+    const receiptAfterStopRow=await pool.query(
+      'SELECT status,external_reference,result_json FROM jerry_task_executions WHERE execution_id=$1',
+      [receiptAfterStop.executionId],
+    );
+    assert.equal(receiptAfterStopRow.rows[0].status,'succeeded',
+      'A definitive provider receipt must be recorded even if owner stop arrives while the response is returning.');
+    assert.equal(receiptAfterStopRow.rows[0].external_reference,
+      `fake-receipt-after-stop-${receiptAfterStop.executionId}`);
+    assert.equal(receiptAfterStopRow.rows[0].result_json.completedBeforeStop,true);
+    const receiptAfterStopEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_events WHERE execution_id=$1 ORDER BY created_at,event_id',
+      [receiptAfterStop.executionId],
+    );
+    assert.deepEqual(receiptAfterStopEvents.rows.map(row=>row.event_type),[
+      'execution_started','provider_dispatch_started','execution_succeeded',
+    ]);
+    await updateSharedExecutionControl({
+      stopped:false,actorUid:receiptAfterStop.ownerUid,
+      reason:'Integration test owner resumed after definitive provider receipt was recorded',
     });
 
     const expiredClaim=await admitAndClaim('recovery-expired-claim');

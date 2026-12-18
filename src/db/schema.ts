@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   doublePrecision,
   integer,
   index,
@@ -53,11 +54,33 @@ export const ledgerTransactions = pgTable('ledger_transactions', {
   confirmationDepth: integer('confirmation_depth'),
   verifiedBlockHeight: integer('verified_block_height'),
   verifiedBlockHash: text('verified_block_hash'),
+  goalId: text('goal_id'),
+  ventureId: text('venture_id'),
   createdAt: timestamp('created_at').defaultNow(),
 }, (table) => ({
   userTxRefUnique: uniqueIndex('ledger_transactions_user_tx_ref_unique').on(table.userId, table.txRef),
 }));
 
+
+export const ledgerTransactionAttributionAudit = pgTable('ledger_transaction_attribution_audit', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'restrict' }).notNull(),
+  txRef: text('tx_ref').notNull(),
+  previousGoalId: text('previous_goal_id'),
+  previousVentureId: text('previous_venture_id'),
+  goalId: text('goal_id'),
+  ventureId: text('venture_id'),
+  journalEntryId: text('journal_entry_id').notNull(),
+  action: text('action').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerTransactionHistoryIndex: index('ledger_transaction_attribution_audit_owner_tx_idx')
+    .on(table.userId, table.txRef, table.createdAt, table.id),
+  validAction: check('ledger_transaction_attribution_audit_action_check',
+    sql`${table.action} IN ('attributed','reassigned')`),
+  hasTarget: check('ledger_transaction_attribution_audit_target_check',
+    sql`${table.goalId} IS NOT NULL OR ${table.ventureId} IS NOT NULL`),
+}));
 
 export const idempotencyKeys = pgTable('idempotency_keys', {
   id: serial('id').primaryKey(),
@@ -266,6 +289,160 @@ export const memoryRotationSnapshotRecords = pgTable('memory_rotation_snapshot_r
   snapshotOrdinalUnique: uniqueIndex('memory_rotation_snapshot_records_ordinal_unique').on(table.snapshotId, table.ordinal),
   snapshotRecordUnique: uniqueIndex('memory_rotation_snapshot_records_record_unique').on(table.snapshotId, table.recordId),
   ownerSnapshotIndex: index('memory_rotation_snapshot_records_owner_snapshot_idx').on(table.userId, table.snapshotId, table.ordinal),
+}));
+
+
+export const seoAuditRecords = pgTable('seo_audit_records', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  pageUrl: text('page_url').notNull(),
+  score: integer('score').notNull(),
+  grade: text('grade').notNull(),
+  evidenceCoverage: integer('evidence_coverage').notNull(),
+  auditJson: jsonb('audit_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_audit_records_owner_created_idx').on(table.userId, table.createdAt, table.id),
+  ownerUrlCreatedIndex: index('seo_audit_records_owner_url_created_idx').on(table.userId, table.pageUrl, table.createdAt),
+}));
+
+
+export const seoContentDraftRecords = pgTable('seo_content_draft_records', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  topicId: text('topic_id').notNull(),
+  primaryKeyword: text('primary_keyword').notNull(),
+  title: text('title').notNull(),
+  draftJson: jsonb('draft_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_content_draft_records_owner_created_idx').on(table.userId, table.createdAt, table.id),
+  ownerKeywordIndex: index('seo_content_draft_records_owner_keyword_idx').on(table.userId, table.primaryKeyword, table.createdAt),
+}));
+
+
+export const seoContentDraftRevisions = pgTable('seo_content_draft_revisions', {
+  id: text('id').primaryKey(),
+  draftId: text('draft_id').references(() => seoContentDraftRecords.id, { onDelete: 'cascade' }).notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  revisionNumber: integer('revision_number').notNull(),
+  draftJson: jsonb('draft_json').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  draftRevisionUnique: uniqueIndex('seo_content_draft_revisions_draft_revision_uidx').on(table.draftId, table.revisionNumber),
+  ownerDraftIndex: index('seo_content_draft_revisions_owner_draft_idx').on(table.userId, table.draftId, table.revisionNumber),
+}));
+
+
+export const seoContentEditorialEvents = pgTable('seo_content_editorial_events', {
+  id: text('id').primaryKey(),
+  draftId: text('draft_id').references(() => seoContentDraftRecords.id, { onDelete: 'cascade' }).notNull(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  actorUid: text('actor_uid').notNull(),
+  eventType: text('event_type').notNull(),
+  revisionNumber: integer('revision_number'),
+  details: jsonb('details').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerDraftEventIndex: index('seo_content_editorial_events_owner_draft_idx').on(table.userId, table.draftId, table.createdAt),
+}));
+
+export const seoPublishingOAuthStates = pgTable('seo_publishing_oauth_states', {
+  stateHash: text('state_hash').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').notNull(),
+  platform: text('platform').notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  connectionRecordedAt: timestamp('connection_recorded_at', { withTimezone: true }),
+}, (table) => ({
+  ownerExpiryIndex: index('seo_publishing_oauth_states_owner_expiry_idx').on(table.userId, table.expiresAt),
+}));
+
+export const seoPublishingConnections = pgTable('seo_publishing_connections', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  platform: text('platform').notNull(),
+  siteIdentifier: text('site_identifier').notNull(),
+  grantedScopes: jsonb('granted_scopes').$type<string[]>().notNull().default([]),
+  status: text('status').notNull(),
+  tokenVaultRef: text('token_vault_ref'),
+  tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
+  lastVerifiedAt: timestamp('last_verified_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (table) => ({
+  grantedScopesArray: check('seo_publishing_connections_granted_scopes_array_check', sql`jsonb_typeof(${table.grantedScopes}) = 'array'`),
+  ownerPlatformSiteUnique: uniqueIndex('seo_publishing_connections_owner_platform_site_uidx').on(table.userId, table.platform, table.siteIdentifier),
+  ownerStatusIndex: index('seo_publishing_connections_owner_status_idx').on(table.userId, table.status, table.updatedAt),
+}));
+
+export const seoPublishingTokenVaultRecords = pgTable('seo_publishing_token_vault_records', {
+  reference: text('reference').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
+  platform: text('platform').notNull(),
+  connectionId: text('connection_id').notNull(),
+  envelope: jsonb('envelope').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerConnectionUnique: uniqueIndex('seo_publishing_token_vault_owner_connection_uidx').on(table.userId, table.platform, table.connectionId),
+  ownerLookupIndex: index('seo_publishing_token_vault_owner_lookup_idx').on(table.userId, table.reference),
+}));
+
+
+export const seoPublishingVaultRotations = pgTable('seo_publishing_vault_rotations', {
+  rotationId: text('rotation_id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
+  fromKeyVersion: integer('from_key_version').notNull(),
+  toKeyVersion: integer('to_key_version').notNull(),
+  status: text('status').notNull().default('running'),
+  cursorReference: text('cursor_reference'),
+  expectedRecordCount: integer('expected_record_count').notNull().default(0),
+  processedCount: integer('processed_count').notNull().default(0),
+  verifiedCount: integer('verified_count').notNull().default(0),
+  lastErrorCode: text('last_error_code'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => ({
+  ownerStatusIndex: index('seo_publishing_vault_rotations_owner_status_idx').on(table.userId, table.status, table.updatedAt),
+  oneRunningRotationPerOwner: uniqueIndex('seo_publishing_vault_rotations_one_running_owner_uidx')
+    .on(table.userId).where(sql`${table.status} = 'running'`),
+  expectedCountCheck: check('seo_publishing_vault_rotations_expected_count_check', sql`${table.expectedRecordCount} >= 0`),
+  versionCheck: check('seo_publishing_vault_rotations_version_check', sql`${table.fromKeyVersion} > 0 AND ${table.toKeyVersion} > 0 AND ${table.fromKeyVersion} <> ${table.toKeyVersion}`),
+  statusCheck: check('seo_publishing_vault_rotations_status_check', sql`${table.status} IN ('running','completed','failed')`),
+}));
+
+export const seoPublishingVaultRotationEvents = pgTable('seo_publishing_vault_rotation_events', {
+  id: text('id').primaryKey(),
+  rotationId: text('rotation_id').references(() => seoPublishingVaultRotations.rotationId).notNull(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  ownerUid: text('owner_uid').references(() => users.uid).notNull(),
+  eventType: text('event_type').notNull(),
+  details: jsonb('details').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_publishing_vault_rotation_events_owner_created_idx').on(table.userId, table.createdAt),
+  rotationCreatedIndex: index('seo_publishing_vault_rotation_events_rotation_created_idx').on(table.rotationId, table.createdAt),
+  eventTypeCheck: check('seo_publishing_vault_rotation_events_type_check', sql`${table.eventType} IN ('rotation_started','batch_completed','rotation_completed','retry_eligibility_checked','retry_authorized','rotation_resumed','reconciliation_blocked')`),
+}));
+
+export const seoPublishingConnectionEvents = pgTable('seo_publishing_connection_events', {
+  id: text('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  connectionId: text('connection_id').references(() => seoPublishingConnections.id, { onDelete: 'set null' }),
+  platform: text('platform').notNull(),
+  eventType: text('event_type').notNull(),
+  details: jsonb('details').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerCreatedIndex: index('seo_publishing_connection_events_owner_created_idx').on(table.userId, table.createdAt),
 }));
 
 export const memoryEntries = pgTable('memory_entries', {
