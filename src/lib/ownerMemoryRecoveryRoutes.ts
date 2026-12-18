@@ -22,6 +22,9 @@ type Dependencies = {
 /** Business handlers for recovery routes. Authentication, execution guard and shared rate limit remain route middleware. */
 export function createOwnerMemoryRecoveryRouteHandlers(deps: Dependencies) {
   const store = async (req: AuthRequest, res: Response): Promise<void> => {
+    // Recovery responses must never be cached, including auth, validation and failure responses.
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const ownerUid = req.user!.uid;
     const ownerEmail = req.user!.email ?? 'owner@jerry.local';
     if (!deps.hasRecentAuthentication(req.user?.auth_time)) {
@@ -42,8 +45,6 @@ export function createOwnerMemoryRecoveryRouteHandlers(deps: Dependencies) {
     try {
       const stored = await deps.withExecutionLease(() =>
         deps.createEnvelope(ownerUid, ownerEmail, envelope as RecoveryEnvelope));
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
       res.status(201).json({ envelope: stored });
     } catch (error) {
       if (deps.isConflict(error)) {
@@ -55,6 +56,9 @@ export function createOwnerMemoryRecoveryRouteHandlers(deps: Dependencies) {
   };
 
   const retrieve = async (req: AuthRequest, res: Response): Promise<void> => {
+    // Also prevent caching of absent, rejected and unavailable recovery responses.
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
     const ownerUid = req.user!.uid;
     const ownerEmail = req.user!.email ?? 'owner@jerry.local';
     if (!deps.hasRecentAuthentication(req.user?.auth_time)) {
@@ -69,8 +73,6 @@ export function createOwnerMemoryRecoveryRouteHandlers(deps: Dependencies) {
     try {
       const envelope = await deps.withExecutionLease(() =>
         deps.getEnvelope(ownerUid, ownerEmail, keyVersion));
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
       if (!envelope) {
         res.status(404).json({ error: 'No owner recovery envelope exists for this memory-key version.' });
         return;
