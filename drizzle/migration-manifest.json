@@ -173,6 +173,21 @@
       "filename": "0029_execution_control_audit_owner_isolation.sql",
       "sha256": "5a9e06264585793d23069a9e3e4c0a4a32c6203d31234e29f63a0937177320db",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0030_encrypted_memory_records.sql",
+      "sha256": "d962fa5ec2c3466d08259b3d4bbec57df6a2cfbbd8f6bce8985168cf1644b216",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0031_device_http_request_challenges.sql",
+      "sha256": "af4ecbf02d20ad7b4f2cc3b083d8e971a21b5dc941d1f9b033eab42508cbd7d6",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0032_device_memory_key_envelopes.sql",
+      "sha256": "630a690be10d382b4c5850b3476b025404189a633164ba16319b434467a87220",
+      "provenance": "manifest_managed"
     }
   ]
 }
