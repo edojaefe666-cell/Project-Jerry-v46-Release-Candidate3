@@ -7,6 +7,8 @@ export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
     plugins: [react(), tailwindcss()],
+    // Android 10 ships Chromium/WebView 74; transpile modern JS and CSS for that runtime.
+    build: { target: 'chrome74', cssTarget: 'chrome74' },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
