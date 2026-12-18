@@ -29,6 +29,7 @@ function dependencies(overrides: Partial<PrivateStorageUploadDependencies<{ id: 
       return { id: value.objectId };
     },
     deleteStoredObject: async (objectKey) => { calls.push(`cleanup:${objectKey}`); },
+    recordCleanupFailure: async (value) => { calls.push(`audit:${value.failureCategory}:${value.objectId}`); },
     ...overrides,
   };
   return { deps, calls };
@@ -86,13 +87,27 @@ testRunner('compensating object deletion remains inside the lease when metadata 
   ]);
 });
 
-testRunner('preserves the metadata error if compensating object deletion also fails', async () => {
+testRunner('records an owner-scoped recovery signal inside the lease when compensation fails', async () => {
+  const { deps, calls } = dependencies({
+    recordOwnerMetadata: async () => { calls.push('metadata:failed'); throw new Error('metadata failed'); },
+    deleteStoredObject: async () => { calls.push('cleanup:failed'); throw new Error('storage cleanup failed'); },
+    recordCleanupFailure: async (value) => {
+      calls.push(`audit:${value.ownerUid}:${value.objectId}:${value.objectKey}:${value.failureCategory}`);
+    },
+  });
+  await assert.rejects(uploadPrivateStorageObject(input, deps), /metadata failed/);
+  assert.deepEqual(calls, [
+    'lease:acquired', `upload:${input.objectKey}`, 'metadata:failed', 'cleanup:failed',
+    `audit:${input.ownerUid}:${input.objectId}:${input.objectKey}:metadata_persistence_and_object_cleanup_failed`,
+    'lease:released',
+  ]);
+});
+
+testRunner('preserves the original metadata error when both compensation and audit recording fail', async () => {
   const { deps, calls } = dependencies({
     recordOwnerMetadata: async () => { throw new Error('metadata failed'); },
-    deleteStoredObject: async () => {
-      calls.push('cleanup:failed');
-      throw new Error('storage cleanup failed');
-    },
+    deleteStoredObject: async () => { throw new Error('storage cleanup failed'); },
+    recordCleanupFailure: async () => { calls.push('audit:failed'); throw new Error('audit store unavailable'); },
   });
   await assert.rejects(uploadPrivateStorageObject(input, deps), /metadata failed/);
   assert.equal(calls.at(-1), 'lease:released');
