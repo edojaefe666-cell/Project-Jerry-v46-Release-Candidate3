@@ -4,6 +4,7 @@ import { apiJson } from '../lib/apiClient';
 import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment, approvePendingJerryDevice } from '../lib/deviceEnrollmentApi';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 import { useAuth } from '../lib/AuthContext';
+import { auth } from '../lib/firebase';
 import { CURRENT_MEMORY_KEY_VERSION, getOwnerMemoryRecoveryEnvelope, isAndroidMemoryKeyInstalled, storeOwnerMemoryRecoveryEnvelope } from '../lib/encryptedMemoryApi';
 import { createNativeOwnerMemoryRecoveryEnvelope, restoreNativeOwnerMemoryRecoveryEnvelope, type OwnerMemoryRecoveryEnvelope } from '../lib/nativeDeviceSigning';
 
@@ -134,7 +135,7 @@ export function DeviceManagement() {
     const ownerUid = user?.uid;
     if (!ownerUid || !currentRecord || currentRecord.status !== 'active' || !nativeAvailable) return;
     const generation = lifecycleRef.current;
-    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid;
+    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid && auth.currentUser?.uid === ownerUid;
     setBusy(true); setError(null); setMessage(null);
     try {
       await reauthenticateWithGoogle();
@@ -169,7 +170,7 @@ export function DeviceManagement() {
     const ownerUid = user?.uid;
     if (!ownerUid || !recoverySecret || !recoveryEnvelope || !recoveryBackupAcknowledged) return;
     const generation = lifecycleRef.current;
-    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid;
+    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid && auth.currentUser?.uid === ownerUid;
     setBusy(true); setError(null); setMessage(null);
     try {
       await reauthenticateWithGoogle();
@@ -193,7 +194,7 @@ export function DeviceManagement() {
     const suppliedRecoveryKey = recoveryInput.trim();
     if (!ownerUid || !nativeAvailable || !/^[A-Za-z0-9_-]{43}$/.test(suppliedRecoveryKey)) return;
     const generation = lifecycleRef.current;
-    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid;
+    const stillCurrent = () => lifecycleRef.current === generation && ownerUidRef.current === ownerUid && auth.currentUser?.uid === ownerUid;
     setBusy(true); setError(null); setMessage(null);
     try {
       await reauthenticateWithGoogle();
