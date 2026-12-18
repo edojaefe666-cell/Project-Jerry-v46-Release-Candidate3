@@ -36,8 +36,9 @@ class MainActivitySmokeTest {
                         webView?.evaluateJavascript(
                             "JSON.stringify({url:location.href,title:document.title,readyState:document.readyState,bodyText:(document.body ? document.body.innerText : ''),rootHtml:(document.getElementById('root') ? document.getElementById('root').innerHTML : null),scriptSources:Array.from(document.scripts).map(s=>s.src)})"
                         ) { value ->
+                            rendered.setLength(0)
+                            rendered.append(value ?: "<no JavaScript evaluation result>")
                             if (value != null && value.contains("JERRY")) {
-                                rendered.append(value)
                                 completed.countDown()
                             } else if (SystemClock.uptimeMillis() < deadline) {
                                 handler.postDelayed(this, 200)
