@@ -14,20 +14,29 @@ export function resolveMigrationDatabaseUrl(
 
   if (!directUrl) return undefined;
 
-  let hostname: string;
+  let parsedUrl: URL;
   try {
-    hostname = new URL(directUrl).hostname.toLowerCase();
+    parsedUrl = new URL(directUrl);
   } catch {
     throw new Error('MIGRATION_DATABASE_URL must be a valid URL.');
   }
 
-  const protocol = new URL(directUrl).protocol;
+  const hostname = parsedUrl.hostname.toLowerCase();
+  const protocol = parsedUrl.protocol;
   if (protocol !== 'postgres:' && protocol !== 'postgresql:') {
     throw new Error('MIGRATION_DATABASE_URL must use the PostgreSQL protocol.');
   }
 
   if (hostname.includes('-pooler')) {
     throw new Error('MIGRATION_DATABASE_URL must use a direct database endpoint, not a pooled endpoint.');
+  }
+
+  // node-postgres connection-string SSL options can override the Pool's ssl
+  // object. Reject modes that permit plaintext or TLS downgrade.
+  const sslModes = parsedUrl.searchParams.getAll('sslmode').map((mode) => mode.toLowerCase());
+  const allowedSslModes = new Set(['require', 'verify-ca', 'verify-full']);
+  if (sslModes.some((mode) => !allowedSslModes.has(mode))) {
+    throw new Error('MIGRATION_DATABASE_URL sslmode must require TLS with certificate verification.');
   }
 
   return directUrl;
