@@ -1,4 +1,4 @@
-import { apiFetch, apiJson } from './apiClient.ts';
+import { ApiError, apiFetch, apiJson } from './apiClient.ts';
 import { digestDeviceHttpBody, type DeviceHttpRequestChallenge } from './deviceHttpRequestProof.ts';
 import { getOrCreateJerryDeviceId } from './deviceIdentity.ts';
 import {
@@ -11,6 +11,7 @@ import {
 import type { DevicePublicKey } from './memoryKeyEnvelope.ts';
 import type { EncryptedMemoryRecord } from './encryptedMemoryRecord.ts';
 import type { DeviceKeyEnvelope } from './memoryKeyEnvelope.ts';
+import type { OwnerMemoryRecoveryEnvelope } from './nativeDeviceSigning.ts';
 
 /** Checks key presence without exporting key material from Android Keystore. */
 export async function isAndroidMemoryKeyInstalled(
@@ -189,4 +190,80 @@ export async function shareAndroidMemoryKeyWithApprovedDevice(
     '/api/memory/key-envelopes',
     { recipientDeviceId, envelope },
   );
+}
+
+
+export interface StoredOwnerMemoryRecoveryEnvelope extends OwnerMemoryRecoveryEnvelope {
+  id: string;
+  createdAt: string;
+}
+
+function validateOwnerRecoveryEnvelope(
+  envelope: OwnerMemoryRecoveryEnvelope,
+  ownerUid: string,
+  keyVersion: number,
+): void {
+  if (!envelope || typeof envelope !== 'object' ||
+      Object.keys(envelope).sort().join(',') !== 'algorithm,ciphertext,context,iv,salt,version' ||
+      envelope.version !== 1 || envelope.algorithm !== 'HKDF-SHA256-AES-256-GCM' ||
+      !envelope.context || Object.keys(envelope.context).sort().join(',') !== 'keyVersion,ownerUid' ||
+      envelope.context.ownerUid !== ownerUid || envelope.context.keyVersion !== keyVersion ||
+      !/^[A-Za-z0-9_-]{43}$/.test(envelope.salt) ||
+      !/^[A-Za-z0-9_-]{16}$/.test(envelope.iv) ||
+      !/^[A-Za-z0-9_-]{64}$/.test(envelope.ciphertext)) {
+    throw new Error('Owner memory recovery envelope is invalid.');
+  }
+}
+
+/** Stores ciphertext only; the recovery secret is deliberately not an argument. */
+export async function storeOwnerMemoryRecoveryEnvelope(
+  envelope: OwnerMemoryRecoveryEnvelope,
+  ownerUid: string,
+  keyVersion: number,
+): Promise<StoredOwnerMemoryRecoveryEnvelope> {
+  validateOwnerRecoveryEnvelope(envelope, ownerUid, keyVersion);
+  const result = await apiJson<{ envelope: StoredOwnerMemoryRecoveryEnvelope }>(
+    '/api/memory/recovery-envelope',
+    { method: 'POST', body: JSON.stringify({ envelope }), cache: 'no-store' },
+  );
+  const stored = result.envelope;
+  if (!stored || typeof stored.id !== 'string' || !stored.id ||
+      typeof stored.createdAt !== 'string' || !Number.isFinite(Date.parse(stored.createdAt))) {
+    throw new Error('Jerry did not return a valid stored recovery envelope.');
+  }
+  validateOwnerRecoveryEnvelope({
+    version: stored.version, algorithm: stored.algorithm, context: stored.context,
+    salt: stored.salt, iv: stored.iv, ciphertext: stored.ciphertext,
+  }, ownerUid, keyVersion);
+  return stored;
+}
+
+/** Returns null only for a genuine HTTP 404; outages and auth failures propagate. */
+export async function getOwnerMemoryRecoveryEnvelope(
+  ownerUid: string,
+  keyVersion: number,
+): Promise<StoredOwnerMemoryRecoveryEnvelope | null> {
+  if (typeof ownerUid !== 'string' || !ownerUid.trim() || ownerUid.length > 160 ||
+      !Number.isSafeInteger(keyVersion) || keyVersion < 1 || keyVersion > 999_999_999) {
+    throw new Error('Owner memory recovery context is invalid.');
+  }
+  try {
+    const result = await apiJson<{ envelope: StoredOwnerMemoryRecoveryEnvelope }>(
+      `/api/memory/recovery-envelope/${keyVersion}`,
+      { method: 'GET', cache: 'no-store' },
+    );
+    const stored = result.envelope;
+    if (!stored || typeof stored.id !== 'string' || !stored.id ||
+        typeof stored.createdAt !== 'string' || !Number.isFinite(Date.parse(stored.createdAt))) {
+      throw new Error('Jerry returned an invalid stored recovery envelope.');
+    }
+    validateOwnerRecoveryEnvelope({
+      version: stored.version, algorithm: stored.algorithm, context: stored.context,
+      salt: stored.salt, iv: stored.iv, ciphertext: stored.ciphertext,
+    }, ownerUid, keyVersion);
+    return stored;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
 }
