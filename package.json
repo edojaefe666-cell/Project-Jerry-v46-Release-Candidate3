@@ -29,7 +29,7 @@
     "verify:migration-manifest": "node --import tsx scripts/verify-sql-migration-manifest.ts",
     "test:migration-ledger": "node --import tsx --test --test-concurrency=1 scripts/inspect-sql-migration-ledger.test.ts",
     "verify:migration-ledger": "node --import tsx scripts/inspect-sql-migration-ledger.ts",
-    "test:sql-migration-runner": "node --import tsx --test --test-concurrency=1 scripts/apply-sql-migrations.test.ts src/db/migrationPool.test.ts scripts/bootstrap-target-guard.test.ts"
+    "test:sql-migration-runner": "node --import tsx --test --test-concurrency=1 scripts/apply-sql-migrations.test.ts src/db/migrationPool.test.ts scripts/bootstrap-target-guard.test.ts src/db/runtimeDatabaseUrl.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
