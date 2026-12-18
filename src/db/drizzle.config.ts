@@ -1,6 +1,6 @@
 import { defineConfig } from 'drizzle-kit';
 import * as dotenv from 'dotenv';
-import { resolveMigrationDatabaseUrl } from './migrationConnection.ts';
+import { resolveMigrationDatabaseUrl } from './migrationPool.ts';
 import { resolveRuntimeDatabaseUrl } from './runtimeDatabaseUrl.ts';
 
 dotenv.config();
