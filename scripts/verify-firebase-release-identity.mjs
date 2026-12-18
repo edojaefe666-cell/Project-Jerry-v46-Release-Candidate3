@@ -23,7 +23,7 @@ export function validateFirebaseReleaseIdentity(env, config, readFile = readFile
   }
 
   const email = env.JERRY_FIREBASE_TEST_EMAIL?.trim();
-  if (!email || !/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) {
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     fail('a valid disposable Firebase test email is required');
   }
 
@@ -54,5 +54,5 @@ export function validateFirebaseReleaseIdentity(env, config, readFile = readFile
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
 if (invokedPath === import.meta.url) {
   validateFirebaseReleaseIdentity(process.env, firebaseConfig);
-  process.stdout.write('Firebase release identity preflight passed.\\n');
+  process.stdout.write('Firebase release identity preflight passed.\n');
 }
