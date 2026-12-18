@@ -41,4 +41,8 @@ jobs:
             echo "Unexpected install, destructive, or ADB-start command found."
             exit 1
           fi
-          echo "Read-only command guard passed."
+          if [ -e scripts/cleanup-reviewed-actions-artifacts.mjs ]; then
+            echo "Out-of-scope Actions artifact deletion utility must not be included in this read-only preflight PR."
+            exit 1
+          fi
+          echo "Read-only command and scope guards passed."
