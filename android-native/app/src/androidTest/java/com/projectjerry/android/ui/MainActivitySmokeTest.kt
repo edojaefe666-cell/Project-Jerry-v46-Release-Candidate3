@@ -30,7 +30,9 @@ class MainActivitySmokeTest {
                 val webView = content.getChildAt(0) as? WebView
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
-                // API 29 cold-start WebView/Chromium can take substantially longer than a modern emulator.\n                // Keep a bounded two-minute render window and report the final DOM if it still fails.\n                val deadline = SystemClock.uptimeMillis() + 120_000
+                // API 29 cold-start WebView/Chromium can take substantially longer than a modern emulator.
+                // Keep a bounded two-minute render window and report the final DOM if it still fails.
+                val deadline = SystemClock.uptimeMillis() + 120_000
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
