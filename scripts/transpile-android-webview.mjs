@@ -16,7 +16,8 @@ for (const filePath of javascriptFiles) {
   const source = await readFile(filePath, "utf8");
   const result = await transform(source, {
     loader: "js",
-    target: "chrome74",
+    // ES2017 forces optional chaining/nullish coalescing downleveling for Android 10 WebView 74.
+    target: "es2017",
     format: "esm",
     minify: true,
     legalComments: "none",
