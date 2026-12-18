@@ -43,6 +43,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.projectjerry.android.security.DeviceSigningKeyStore
+import com.projectjerry.android.policy.isAllowedPublicReadinessProbe
 import com.projectjerry.android.security.EmergencyStopController
 import com.projectjerry.android.security.EmergencyStopStatus
 import com.projectjerry.android.security.EncryptedEmergencyStopStore
@@ -805,6 +806,14 @@ class MainActivity : AppCompatActivity() {
                         }
                         return response
                     }
+                    // Public readiness is the only remote WebView request allowed during STOP.
+                    if (emergencyStopController.isBlocked() &&
+                        isAllowedPublicReadinessProbe(
+                            request.method,
+                            uri.toString(),
+                            com.projectjerry.android.BuildConfig.BACKEND_ORIGIN
+                        )
+                    ) return null
                     if (emergencyStopController.isBlocked()) {
                         return WebResourceResponse(
                             "text/plain",
