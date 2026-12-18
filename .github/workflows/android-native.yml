@@ -1,6 +1,7 @@
 name: Jerry Android Native Verification
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "android-native/**"
@@ -32,7 +33,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -134,7 +135,7 @@ jobs:
           retention-days: 14
 
       - name: Smoke test Jerry on an Android 10 emulator
-        timeout-minutes: 20
+        timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -143,15 +144,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 2 -wipe-data
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
-          script: |
-            adb wait-for-device
-            test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
-            gradle --no-daemon -p android-native :app:connectedDebugAndroidTest
-            adb install -r android-native/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n com.projectjerry.android/.ui.MainActivity
-            sleep 5
-            adb shell pidof com.projectjerry.android
+          script: bash scripts/android-emulator-smoke.sh
 
