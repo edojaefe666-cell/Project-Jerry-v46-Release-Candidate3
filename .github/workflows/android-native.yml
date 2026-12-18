@@ -6,7 +6,6 @@ on:
       - "android-native/**"
       - "src/**"
       - "scripts/**"
-      - "scripts/**"
       - "vite.config.ts"
       - "package.json"
       - "bun.lock"
