@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+echo "Jerry Android 10 WebView smoke suite: Chromium 74 target; 120-second cold-start UI assertion."
 # Bound every ADB invocation so a wedged API 29 emulator cannot hang CI
 # beyond the smoke-test step timeout while leaving no useful diagnostics.
 adb_safe() {
