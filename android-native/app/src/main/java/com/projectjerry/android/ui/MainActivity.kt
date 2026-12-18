@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.Gravity
+import android.widget.Button
+import android.widget.FrameLayout
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.ConsoleMessage
@@ -43,6 +46,9 @@ import com.twilio.voice.Voice
 import com.projectjerry.android.call.JerryTwilioMessagingService
 import com.projectjerry.android.call.PendingJerryCallInvites
 import com.projectjerry.android.security.DeviceSigningKeyStore
+import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.EmergencyStopActiveException
+import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,14 +59,21 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
+    private lateinit var emergencyStopButton: Button
+    private lateinit var cloudRecoveryButton: Button
     private val credentialManager by lazy { CredentialManager.create(this) }
     private val authRequestInProgress = AtomicBoolean(false)
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
+    private val emergencyStopController by lazy {
+        EmergencyStopController(AndroidKeystoreEmergencyStopStateStore(applicationContext))
+    }
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
     private var pendingNotificationPermissionReply: JavaScriptReplyProxy? = null
     private var pendingNotificationPermissionRequestId: String? = null
     private var activeVoiceCall: Call? = null
+    private var pendingCloudStopRequestId: String? = null
+    private var pendingCloudRecoveryRequestId: String? = null
     private var incomingCallReceiverRegistered = false
     private val incomingCallReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -143,6 +156,161 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun engageDeviceEmergencyStop(): Boolean {
+        var persisted = true
+        try {
+            emergencyStopController.engage()
+        } catch (error: Exception) {
+            // The controller has already latched STOPPED in process memory.
+            // Continue cleanup even if durable storage is unavailable.
+            persisted = false
+            Log.e("JerryEmergencyStop", "Stop is active in memory but persistence failed.", error)
+        }
+        // Disconnect the accepted call and reject every still-pending invite.
+        // These are cleanup operations and remain permitted while STOPPED.
+        val callToDisconnect = activeVoiceCall
+        activeVoiceCall = null
+        try { callToDisconnect?.disconnect() } catch (_: Exception) { }
+        PendingJerryCallInvites.drainAll().forEach { invite ->
+            try { invite.reject(applicationContext) } catch (_: Exception) { }
+        }
+        NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+        getSharedPreferences(
+            JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
+            MODE_PRIVATE
+        ).edit().putBoolean(JerryTwilioMessagingService.VOICE_REGISTRATION_STALE, true).commit()
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = if (persisted) "STOPPED · CLOUD UNCONFIRMED" else "STOPPED · STORAGE ERROR"
+            emergencyStopButton.isEnabled = false
+        }
+        if (::cloudRecoveryButton.isInitialized) cloudRecoveryButton.visibility = android.view.View.VISIBLE
+        requestCloudEmergencyStop()
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop',{detail:{stopped:true,scope:'android-device-local',persisted:$persisted}}))",
+                null
+            )
+        }
+        return persisted
+    }
+
+
+    /**
+     * Ask the trusted bundled UI to call the cloud endpoint through its existing
+     * Firebase-authenticated apiClient. No bearer token is copied into native
+     * storage or interpolated into JavaScript.
+     */
+    private fun requestCloudEmergencyStop() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed) return
+        val requestId = java.util.UUID.randomUUID().toString().replace("-", "")
+        pendingCloudStopRequestId = requestId
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = "SYNCING CLOUD STOP…"
+            emergencyStopButton.isEnabled = false
+        }
+        val quotedId = JSONObject.quote(requestId)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-request',{detail:{requestId:$quotedId}}))",
+                null
+            )
+        }
+        // A missing WebView listener or unavailable UI must never leave the
+        // native stop control permanently disabled or imply cloud confirmation.
+        webView.postDelayed({
+            if (pendingCloudStopRequestId == requestId) {
+                pendingCloudStopRequestId = null
+                if (::emergencyStopButton.isInitialized) {
+                    emergencyStopButton.text = "RETRY CLOUD STOP"
+                    emergencyStopButton.isEnabled = true
+                }
+            }
+        }, 15_000)
+    }
+
+    /** Cloud-only recovery; the durable Android STOP latch is never changed here. */
+    private fun requestCloudEmergencyStopRecovery() {
+        if (!::webView.isInitialized || isFinishing || isDestroyed ||
+            !emergencyStopController.isStopped() || pendingCloudRecoveryRequestId != null) return
+        val requestId = java.util.UUID.randomUUID().toString().replace("-", "")
+        pendingCloudRecoveryRequestId = requestId
+        if (::cloudRecoveryButton.isInitialized) {
+            cloudRecoveryButton.text = "OWNER REAUTHENTICATION…"
+            cloudRecoveryButton.isEnabled = false
+        }
+        val quotedId = JSONObject.quote(requestId)
+        webView.post {
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-native-emergency-stop-recovery-request',{detail:{requestId:$quotedId}}))",
+                null
+            )
+        }
+        webView.postDelayed({
+            if (pendingCloudRecoveryRequestId == requestId) {
+                pendingCloudRecoveryRequestId = null
+                if (::cloudRecoveryButton.isInitialized) {
+                    cloudRecoveryButton.text = "RETRY CLOUD RECOVERY"
+                    cloudRecoveryButton.isEnabled = true
+                }
+            }
+        }, 60_000)
+    }
+
+    private fun handleCloudEmergencyStopRecoveryResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
+        val ok = message.optBoolean("ok", false) &&
+            !message.optBoolean("executionBlocked", true) && message.optLong("epoch", 0L) > 0L
+        if (pendingCloudRecoveryRequestId != requestId || !emergencyStopController.isStopped()) {
+            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                .put("error", "Stale recovery response ignored; Android STOP remains engaged.").toString())
+            return
+        }
+        // Cloud-only recovery must not consume the one-time local assertion.
+        // The Android-local STOP latch remains active; a future native recovery
+        // flow must verify and consume its assertion only at the actual unlock gate.
+        val assertionVerified = false
+        pendingCloudRecoveryRequestId = null
+        if (::cloudRecoveryButton.isInitialized) {
+            cloudRecoveryButton.text = if (ok) "CLOUD RESUMED · DEVICE STOP ACTIVE" else "RETRY CLOUD RECOVERY"
+            cloudRecoveryButton.isEnabled = !ok
+        }
+        if (::webView.isInitialized) {
+            val detail = JSONObject().put("cloudResumed", ok).put("deviceStopped", true)
+                .put("localRecoveryAssertionVerified", assertionVerified)
+                .put("scope", "cloud-only").put("epoch", message.optLong("epoch", 0L))
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop-cloud-recovery-result',{detail:$detail}))",
+                null
+            )
+        }
+        replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId)
+            .put("cloudResumed", ok).put("deviceStopped", true)
+            .put("localRecoveryAssertionVerified", assertionVerified).toString())
+    }
+
+    private fun handleCloudEmergencyStopResult(message: JSONObject, replyProxy: JavaScriptReplyProxy, requestId: String) {
+        val ok = message.optBoolean("ok", false) && message.optBoolean("executionBlocked", false)
+        if (pendingCloudStopRequestId != requestId) {
+            replyProxy.postMessage(JSONObject().put("ok", false).put("requestId", requestId)
+                .put("error", "Stale cloud emergency-stop response ignored.").toString())
+            return
+        }
+        pendingCloudStopRequestId = null
+        if (::emergencyStopButton.isInitialized) {
+            emergencyStopButton.text = if (ok) "STOPPED · CLOUD CONFIRMED" else "RETRY CLOUD STOP"
+            emergencyStopButton.isEnabled = !ok
+        }
+        if (::webView.isInitialized) {
+            val detail = JSONObject().put("stopped", true).put("scope", "android-device-and-cloud")
+                .put("cloudConfirmed", ok)
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('jerry-emergency-stop-cloud-result',{detail:$detail}))",
+                null
+            )
+        }
+        replyProxy.postMessage(JSONObject().put("ok", true).put("requestId", requestId)
+            .put("cloudConfirmed", ok).toString())
+    }
+
     /**
      * Device-key commands are accepted only through the trusted main-frame
      * WebMessageListener registered for https://localhost.
@@ -157,7 +325,39 @@ class MainActivity : AppCompatActivity() {
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
             when (message.optString("type")) {
+                "emergencyStopCloudResult" -> {
+                    require(requestId.matches(Regex("[a-fA-F0-9]{32}"))) { "Cloud stop request ID is invalid." }
+                    handleCloudEmergencyStopResult(message, replyProxy, requestId)
+                    true
+                }
+                "emergencyStopCloudRecoveryResult" -> {
+                    require(requestId.matches(Regex("[a-fA-F0-9]{32}"))) { "Cloud recovery request ID is invalid." }
+                    handleCloudEmergencyStopRecoveryResult(message, replyProxy, requestId)
+                    true
+                }
+                "getEmergencyStopStatus" -> {
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId)
+                            .put("stopped", emergencyStopController.isStopped())
+                            .put("scope", "android-device-local")
+                            .put("dispatchGuardIntegrated", true)
+                            .toString()
+                    )
+                    true
+                }
+                "engageEmergencyStop" -> {
+                    val persisted = engageDeviceEmergencyStop()
+                    replyProxy.postMessage(
+                        JSONObject().put("ok", true).put("requestId", requestId)
+                            .put("stopped", emergencyStopController.isStopped())
+                            .put("persisted", persisted)
+                            .put("scope", "android-device-local")
+                            .toString()
+                    )
+                    true
+                }
                 "registerIncomingVoice" -> {
+                    emergencyStopController.requireDispatchAllowed()
                     val accessToken = message.optString("accessToken")
                     require(accessToken.length in 100..16_384) { "A short-lived incoming-only voice token is required." }
                     val tokenParts = accessToken.split('.')
@@ -184,26 +384,38 @@ class MainActivity : AppCompatActivity() {
                     FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                         if (task.isSuccessful && !task.result.isNullOrBlank()) {
                             try {
-                                Voice.register(
-                                    accessToken,
-                                    Voice.RegistrationChannel.FCM,
-                                    task.result,
-                                    object : RegistrationListener {
-                                        override fun onRegistered(registeredAccessToken: String, fcmToken: String) {
-                                            getSharedPreferences(
-                                                com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
-                                                MODE_PRIVATE
-                                            ).edit().putBoolean(
-                                                com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
-                                                false
-                                            ).apply()
-                                            try {
-                                                replyProxy.postMessage(
-                                                    JSONObject().put("ok", true).put("requestId", requestId)
-                                                        .put("registered", true).toString()
-                                                )
-                                            } catch (_: Exception) { }
-                                        }
+                                emergencyStopController.withDispatchAllowed {
+                                    Voice.register(
+                                        accessToken,
+                                        Voice.RegistrationChannel.FCM,
+                                        task.result,
+                                        object : RegistrationListener {
+                                            override fun onRegistered(registeredAccessToken: String, fcmToken: String) {
+                                                try {
+                                                    emergencyStopController.withDispatchAllowed {
+                                                        getSharedPreferences(
+                                                            com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_PREFS,
+                                                            MODE_PRIVATE
+                                                        ).edit().putBoolean(
+                                                            com.projectjerry.android.call.JerryTwilioMessagingService.VOICE_REGISTRATION_STALE,
+                                                            false
+                                                        ).commit()
+                                                    }
+                                                    try {
+                                                        replyProxy.postMessage(
+                                                            JSONObject().put("ok", true).put("requestId", requestId)
+                                                                .put("registered", true).toString()
+                                                        )
+                                                    } catch (_: Exception) { }
+                                                } catch (_: EmergencyStopActiveException) {
+                                                    try {
+                                                        replyProxy.postMessage(
+                                                            JSONObject().put("ok", false).put("requestId", requestId)
+                                                                .put("error", "Jerry emergency stop is active; device registration remains disabled.").toString()
+                                                        )
+                                                    } catch (_: Exception) { }
+                                                }
+                                            }
 
                                         override fun onError(
                                             registrationException: RegistrationException,
@@ -218,7 +430,8 @@ class MainActivity : AppCompatActivity() {
                                             } catch (_: Exception) { }
                                         }
                                     }
-                                )
+                                    )
+                                }
                             } catch (_: Exception) {
                                 replyProxy.postMessage(
                                     JSONObject().put("ok", false).put("requestId", requestId)
@@ -235,6 +448,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 "acceptIncomingVoice" -> {
+                    emergencyStopController.requireDispatchAllowed()
                     val callSid = message.optString("callSid")
                     require(callSid.matches(Regex("CA[0-9a-fA-F]{32}"))) { "Incoming call ID is invalid." }
                     require(PendingJerryCallInvites.find(callSid) != null) { "This incoming call is no longer available." }
@@ -695,12 +909,13 @@ class MainActivity : AppCompatActivity() {
                         targetPath.matches(Regex("/api/memory/key-envelopes/[1-9][0-9]{0,8}"))
                     val isWrite = method == "POST" || method == "PUT"
                     val deviceRevocation = method == "POST" && targetPath.matches(Regex("/api/devices/[A-Za-z0-9_-]{16,128}/revoke"))
+                    val emergencyStopRecovery = method == "POST" && targetPath == "/api/security/emergency-stop"
                     val allowedWrite = (method == "POST" &&
-                        (targetPath == "/api/memory/encrypted" || targetPath == "/api/memory/key-envelopes" || deviceRevocation)) ||
+                        (targetPath == "/api/memory/encrypted" || targetPath == "/api/memory/key-envelopes" || deviceRevocation || emergencyStopRecovery)) ||
                         (method == "PUT" &&
                             targetPath.matches(Regex("/api/memory/encrypted/[A-Za-z0-9_-]{16,128}")))
                     require(collectionRead || recordRead || keyEnvelopeRead || allowedWrite) {
-                        "Only approved encrypted-memory and device-security requests can be signed."
+                        "Only approved encrypted-memory, device-security, and emergency-stop recovery requests can be signed."
                     }
                     val signAndReply = {
                         try {
@@ -718,9 +933,19 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (isWrite) {
                         AlertDialog.Builder(this)
-                            .setTitle(if (deviceRevocation) "Confirm Jerry device revocation?" else "Authorize Jerry memory change?")
+                            .setTitle(
+                                when {
+                                    emergencyStopRecovery -> "Confirm Jerry execution recovery?"
+                                    deviceRevocation -> "Confirm Jerry device revocation?"
+                                    else -> "Authorize Jerry memory change?"
+                                }
+                            )
                             .setMessage(
-                                if (deviceRevocation) {
+                                if (emergencyStopRecovery) {
+                                    "You are authorizing a signed, one-time request to resume Jerry cloud execution. " +
+                                        "This does not itself unlock the Android device's local emergency stop. " +
+                                        "Continue only if you deliberately initiated recovery."
+                                } else if (deviceRevocation) {
                                     "Jerry is requesting to revoke trusted device registration " +
                                         targetPath.removePrefix("/api/devices/").removeSuffix("/revoke") +
                                         ". Its future signed requests and key-envelope access will be blocked. Encrypted memory records will be preserved. This cannot remotely erase data or keys already on that device. Only continue if you initiated this action."
@@ -796,27 +1021,30 @@ class MainActivity : AppCompatActivity() {
             return
         }
         try {
-            val call = invite.accept(this, object : Call.Listener {
-                override fun onRinging(call: Call) { dispatchCallState(callSid, "connecting") }
-                override fun onConnected(call: Call) { dispatchCallState(callSid, "connected") }
-                override fun onConnectFailure(call: Call, callException: CallException) {
-                    activeVoiceCall = null
-                    PendingJerryCallInvites.remove(callSid)
-                    dispatchCallState(callSid, "failed")
-                }
-                override fun onDisconnected(call: Call, callException: CallException?) {
-                    if (activeVoiceCall === call) activeVoiceCall = null
-                    PendingJerryCallInvites.remove(callSid)
-                    dispatchCallState(callSid, "disconnected")
-                }
-                override fun onReconnecting(call: Call, callException: CallException) {
-                    dispatchCallState(callSid, "reconnecting")
-                }
-                override fun onReconnected(call: Call) { dispatchCallState(callSid, "connected") }
-            })
-            activeVoiceCall = call
-            PendingJerryCallInvites.remove(callSid)
-            NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+            emergencyStopController.withDispatchAllowed {
+                val call = invite.accept(this, object : Call.Listener {
+                    override fun onRinging(call: Call) { dispatchCallState(callSid, "connecting") }
+                    override fun onConnected(call: Call) { dispatchCallState(callSid, "connected") }
+                    override fun onConnectFailure(call: Call, callException: CallException) {
+                        activeVoiceCall = null
+                        PendingJerryCallInvites.remove(callSid)
+                        dispatchCallState(callSid, "failed")
+                    }
+                    override fun onDisconnected(call: Call, callException: CallException?) {
+                        if (activeVoiceCall === call) activeVoiceCall = null
+                        PendingJerryCallInvites.remove(callSid)
+                        dispatchCallState(callSid, "disconnected")
+                    }
+                    override fun onReconnecting(call: Call, callException: CallException) {
+                        dispatchCallState(callSid, "reconnecting")
+                    }
+                    override fun onReconnected(call: Call) { dispatchCallState(callSid, "connected") }
+                })
+                // Publish the handle before releasing the stop lock so stop can disconnect it.
+                activeVoiceCall = call
+                PendingJerryCallInvites.remove(callSid)
+                NotificationManagerCompat.from(this).cancel(JerryTwilioMessagingService.INCOMING_CALL_NOTIFICATION_ID)
+            }
             dispatchCallState(callSid, "connecting")
             replyToNative(replyProxy, requestId, true, accepted = true)
         } catch (_: SecurityException) {
@@ -955,7 +1183,16 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     Log.d("JerryWebView", "Page finished: $url; title=${view.title}")
 
-                    if (url == "https://localhost/public/index.html") dispatchPendingIncomingCall()
+                    if (url == "https://localhost/public/index.html") {
+                        dispatchPendingIncomingCall()
+                        if (emergencyStopController.isStopped()) {
+                            // Re-run the authenticated native-to-web cloud-stop handshake
+                            // after the app mounts, including stops engaged before sign-in.
+                            view.postDelayed({
+                                if (!isFinishing && !isDestroyed) requestCloudEmergencyStop()
+                            }, 500)
+                        }
+                    }
                 }
                 override fun shouldInterceptRequest(
                     view: WebView,
@@ -1022,7 +1259,48 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        setContentView(webView)
+        val root = FrameLayout(this)
+        root.addView(webView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        emergencyStopButton = Button(this).apply {
+            text = if (emergencyStopController.isStopped()) "SYNC CLOUD STOP" else "STOP JERRY"
+            isEnabled = true
+            contentDescription = if (emergencyStopController.isStopped())
+                "Retry synchronization of the already active Jerry emergency stop"
+            else "Engage Jerry's device emergency stop"
+            setOnClickListener {
+                if (emergencyStopController.isStopped()) requestCloudEmergencyStop()
+                else engageDeviceEmergencyStop()
+            }
+        }
+        val stopButtonParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = (12 * resources.displayMetrics.density).toInt()
+            marginEnd = (12 * resources.displayMetrics.density).toInt()
+        }
+        root.addView(emergencyStopButton, stopButtonParams)
+        cloudRecoveryButton = Button(this).apply {
+            text = "RECOVER CLOUD ONLY"
+            isEnabled = true
+            visibility = if (emergencyStopController.isStopped()) android.view.View.VISIBLE else android.view.View.GONE
+            contentDescription = "Reauthenticate and request signed cloud recovery; Android device emergency stop remains active"
+            setOnClickListener { requestCloudEmergencyStopRecovery() }
+        }
+        val recoveryButtonParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = (64 * resources.displayMetrics.density).toInt()
+            marginEnd = (12 * resources.displayMetrics.density).toInt()
+        }
+        root.addView(cloudRecoveryButton, recoveryButtonParams)
+        setContentView(root)
         webView.loadUrl("https://localhost/public/index.html")
     }
 

@@ -47,6 +47,7 @@ export function isAllowedEncryptedMemoryTarget(method: string, path: string): bo
   if (typeof path !== 'string' || path.includes('?') || path.includes('#') ||
       path.includes('\\') || path.includes('%') || path.includes('//') ||
       path.split('/').some((part) => part === '.' || part === '..')) return false;
+  if (path === '/api/security/emergency-stop') return method === 'POST';
   if (path === '/api/memory/encrypted') return method === 'GET' || method === 'POST';
   if (/^\/api\/memory\/encrypted\/page\/(?:start|[A-Za-z0-9_-]{8,768})$/.test(path)) return method === 'GET';
   if (path === '/api/memory/rotation-snapshots') return method === 'POST';

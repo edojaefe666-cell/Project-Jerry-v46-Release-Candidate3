@@ -110,13 +110,14 @@ class DeviceSigningKeyStore(
         require(ownerUid.isNotBlank() && ownerUid.length <= 160) { "Challenge owner is invalid." }
         require(deviceId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) { "Challenge device is invalid." }
         require(bodySha256.matches(Regex("[A-Za-z0-9_-]{43}"))) { "Request body digest is invalid." }
+        val allowedEmergencyStopRecovery = path == "/api/security/emergency-stop" && method == "POST"
         val allowedCollection = path == "/api/memory/encrypted" && (method == "GET" || method == "POST")
         val allowedRecord = path.matches(Regex("/api/memory/encrypted/[A-Za-z0-9_-]{16,128}")) &&
             (method == "GET" || method == "PUT")
         val allowedKeyEnvelopeCollection = path == "/api/memory/key-envelopes" && method == "POST"
         val allowedKeyEnvelopeRead = path.matches(Regex("/api/memory/key-envelopes/[1-9][0-9]{0,8}")) &&
             method == "GET"
-        require(allowedCollection || allowedRecord || allowedKeyEnvelopeCollection || allowedKeyEnvelopeRead) {
+        require(allowedEmergencyStopRecovery || allowedCollection || allowedRecord || allowedKeyEnvelopeCollection || allowedKeyEnvelopeRead) {
             "Memory request target is not allowed."
         }
         require(!path.contains("?") && !path.contains("#") && !path.contains("%") && !path.contains("//")) {

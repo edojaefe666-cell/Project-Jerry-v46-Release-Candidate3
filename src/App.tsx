@@ -62,7 +62,8 @@ import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
 import { BrainConsole } from './components/BrainConsole';
 import { GoalsPlanner } from './components/GoalsPlanner';
-import { TasksRecovery } from './components/TasksRecovery';
+import { GoalRevenuePortfolioPanel } from './components/GoalRevenuePortfolioPanel';
+import { PersistentTaskCommandCenter } from './components/PersistentTaskCommandCenter';
 import { BusinessLab } from './components/BusinessLab';
 import { WalletDashboard } from './components/WalletDashboard';
 import { WealthLedgerDashboard } from './components/WealthLedgerDashboard';
@@ -70,12 +71,13 @@ import { VoiceVisionStudio } from './components/VoiceVisionStudio';
 import { JerryPhonePanel } from './components/JerryPhonePanel';
 import { SelfGrowthStudio } from './components/SelfGrowthStudio';
 import { MemoryAndSystem } from './components/MemoryAndSystem';
+import { SeoGrowthConsole } from './components/SeoGrowthConsole';
 
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Hub', icon: LayoutDashboard },
   { id: 'brain', label: 'Jerry Brain', icon: Brain },
   { id: 'goals', label: 'Goals & 8-Level Plans', icon: Target },
-  { id: 'tasks', label: 'Tasks & Recovery', icon: ListChecks },
+  { id: 'tasks', label: 'Task Command Center', icon: ListChecks },
   { id: 'business', label: 'Jerry Business', icon: Briefcase },
   { id: 'wallet', label: 'Jerry Wallet', icon: Wallet },
   { id: 'wealth', label: 'Wealth & Revenue', icon: TrendingUp },
@@ -84,6 +86,7 @@ const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDas
   { id: 'self_growth', label: 'Self-Growth & Code', icon: Code2 },
   { id: 'memory', label: 'Memory & System', icon: Database },
   { id: 'approvals', label: 'Approval Center', icon: ShieldCheck },
+  { id: 'seo_growth', label: 'SEO Growth Engine', icon: TrendingUp },
 ];
 
 export default function App() {
@@ -96,6 +99,28 @@ export default function App() {
   const [backendProbeAttempt, setBackendProbeAttempt] = useState(0);
   const [workspaceLoadError, setWorkspaceLoadError] = useState(false);
   const autoSummaryTriggeredRef = useRef(false);
+  const [cloudEmergencyStopStatus, setCloudEmergencyStopStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleCloudStopResult = (event: Event) => {
+      const detail = (event as CustomEvent<{ cloudConfirmed?: boolean }>).detail;
+      setCloudEmergencyStopStatus(detail?.cloudConfirmed === true
+        ? 'Cloud emergency stop confirmed. Android device stop remains engaged.'
+        : 'Device stop remains active. Cloud synchronization is not confirmed; use RETRY CLOUD STOP.');
+    };
+    const handleCloudRecoveryResult = (event: Event) => {
+      const detail = (event as CustomEvent<{ cloudResumed?: boolean; deviceStopped?: boolean }>).detail;
+      setCloudEmergencyStopStatus(detail?.cloudResumed === true && detail?.deviceStopped === true
+        ? 'Cloud execution resumed after owner reauthentication and device signature. Android local STOP remains engaged and continues blocking this phone.'
+        : 'Cloud recovery was not confirmed. Android local STOP remains engaged.');
+    };
+    window.addEventListener('jerry-emergency-stop-cloud-result', handleCloudStopResult);
+    window.addEventListener('jerry-emergency-stop-cloud-recovery-result', handleCloudRecoveryResult);
+    return () => {
+      window.removeEventListener('jerry-emergency-stop-cloud-result', handleCloudStopResult);
+      window.removeEventListener('jerry-emergency-stop-cloud-recovery-result', handleCloudRecoveryResult);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -1237,6 +1262,7 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
+          {cloudEmergencyStopStatus && <div role="status" className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{cloudEmergencyStopStatus}</div>}
           {authError && (
             <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
               {authError}
@@ -1272,30 +1298,19 @@ export default function App() {
               )}
 
               {activeTab === 'goals' && (
-                <GoalsPlanner
-                  goals={state.goals}
-                  onAddGoal={handleAddGoal}
-                  onToggleStep={handleToggleGoalStep}
-                  onAuthorizeGoal={handleAuthorizeGoal}
-                />
+                <>
+                  <GoalRevenuePortfolioPanel goals={state.goals} ventures={state.ventures} transactions={state.transactions} />
+                  <GoalsPlanner
+                    goals={state.goals}
+                    onAddGoal={handleAddGoal}
+                    onToggleStep={handleToggleGoalStep}
+                    onAuthorizeGoal={handleAuthorizeGoal}
+                  />
+                </>
               )}
 
-              {activeTab === 'tasks' && (
-                <TasksRecovery
-                  tasks={state.tasks}
-                  goals={state.goals}
-                  autonomyThresholdUsd={state.owner.autonomyThresholdUsd}
-                  dailyProfitThresholdUsd={state.owner.dailyProfitThresholdUsd}
-                  monthlyNetProfitUsd={calculateUnifiedPortfolio(state.walletAssets, state.incomeStreams, state.profitReserveUsd).monthlyNetProfitUsd}
-                  profitReserveUsd={state.profitReserveUsd ?? 0}
-                  lastDailyProfitRunDate={state.lastDailyProfitRunDate}
-                  onCreateTask={handleCreateTask}
-                  onRecoverInterrupted={handleRecoverInterrupted}
-                  onUpdateTaskStatus={handleUpdateTaskStatus}
-                  onExecuteTaskForIncome={handleExecuteTaskForIncome}
-                  onRunDailyProfitAutopilot={handleRunDailyProfitAutopilot}
-                />
-              )}
+              {activeTab === 'tasks' && <PersistentTaskCommandCenter idToken={idToken} />}
+
 
               {activeTab === 'business' && (
                 <BusinessLab
@@ -1484,6 +1499,8 @@ export default function App() {
               )}
 
               {activeTab === 'approvals' && <SecurityApprovals />}
+
+              {activeTab === 'seo_growth' && <SeoGrowthConsole />}
 
               {activeTab === 'memory' && (
                 <MemoryAndSystem

@@ -7,6 +7,8 @@ import {
   GoogleAuthProvider, signOut, type User,
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
+import { apiJson } from './apiClient';
+import { resumeJerryCloudExecution } from './encryptedMemoryApi';
 
 declare global {
   interface Window {
@@ -35,8 +37,70 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const pendingReauthentication = useRef<{ resolve: () => void; reject: (error: Error) => void } | null>(null);
+  const reauthenticateRef = useRef<() => Promise<void>>(async () => { throw new Error('Owner reauthentication is not ready.'); });
 
   useEffect(() => {
+    const handleNativeEmergencyStopRequest = (event: Event) => {
+      const detail = (event as CustomEvent<{ requestId?: string }>).detail;
+      const requestId = detail?.requestId;
+      if (!requestId || !/^[a-f0-9]{32}$/i.test(requestId)) return;
+      void apiJson<{ executionBlocked?: boolean }>('/api/security/emergency-stop', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'stop',
+          reason: 'Android native STOP JERRY control engaged',
+        }),
+      }).then((result) => {
+        window.JerryNativeAuth?.postMessage(JSON.stringify({
+          type: 'emergencyStopCloudResult',
+          requestId,
+          ok: result.executionBlocked === true,
+          executionBlocked: result.executionBlocked === true,
+        }));
+      }).catch((cause: unknown) => {
+        window.JerryNativeAuth?.postMessage(JSON.stringify({
+          type: 'emergencyStopCloudResult',
+          requestId,
+          ok: false,
+          error: cause instanceof Error ? cause.message.slice(0, 180) : 'Cloud emergency stop could not be confirmed.',
+        }));
+      });
+    };
+    const handleNativeEmergencyStopRecoveryRequest = (event: Event) => {
+      const detail = (event as CustomEvent<{ requestId?: string }>).detail;
+      const requestId = detail?.requestId;
+      if (!requestId || !/^[a-f0-9]{32}$/i.test(requestId)) return;
+      void (async () => {
+        try {
+          if (!auth.currentUser) throw new Error('Sign in to Jerry before requesting cloud recovery.');
+          await reauthenticateRef.current();
+          const result = await resumeJerryCloudExecution(
+            'Owner explicitly confirmed recovery of Jerry cloud execution from the Android recovery control',
+          );
+          const assertionContext = result.localRecovery;
+          window.JerryNativeAuth?.postMessage(JSON.stringify({
+            type: 'emergencyStopCloudRecoveryResult',
+            requestId,
+            ok: true,
+            executionBlocked: result.executionBlocked,
+            epoch: result.sharedControl.epoch,
+            localRecoveryAssertion: assertionContext?.assertion ?? null,
+            assertionChallengeId: assertionContext?.challengeId ?? null,
+            assertionNonce: assertionContext?.nonce ?? null,
+            assertionOwnerUid: assertionContext?.ownerUid ?? null,
+            assertionDeviceId: assertionContext?.deviceId ?? null,
+            signedInOwnerUid: auth.currentUser?.uid ?? null,
+          }));
+        } catch (cause: unknown) {
+          window.JerryNativeAuth?.postMessage(JSON.stringify({
+            type: 'emergencyStopCloudRecoveryResult',
+            requestId,
+            ok: false,
+            error: cause instanceof Error ? cause.message.slice(0, 180) : 'Cloud emergency-stop recovery could not be confirmed.',
+          }));
+        }
+      })();
+    };
     const handleNativeAuthResult = (event: Event) => {
       const detail = (event as CustomEvent<{ idToken?: string; mode?: string }>).detail;
       const idToken = detail?.idToken;
@@ -84,9 +148,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pending?.reject(new Error(message));
       } else setAuthError(message);
     };
+    window.addEventListener('jerry-native-emergency-stop-request', handleNativeEmergencyStopRequest);
+    window.addEventListener('jerry-native-emergency-stop-recovery-request', handleNativeEmergencyStopRecoveryRequest);
     window.addEventListener('jerry-native-auth-result', handleNativeAuthResult);
     window.addEventListener('jerry-native-auth-error', handleNativeAuthError);
     return () => {
+      window.removeEventListener('jerry-native-emergency-stop-request', handleNativeEmergencyStopRequest);
+      window.removeEventListener('jerry-native-emergency-stop-recovery-request', handleNativeEmergencyStopRecoveryRequest);
       window.removeEventListener('jerry-native-auth-result', handleNativeAuthResult);
       window.removeEventListener('jerry-native-auth-error', handleNativeAuthError);
       const pending = pendingReauthentication.current;
@@ -144,6 +212,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthError(error.message); throw error;
     }
   }, []);
+
+  reauthenticateRef.current = reauthenticateWithGoogle;
 
   const signOutUser = useCallback(async () => {
     setAuthError(null);

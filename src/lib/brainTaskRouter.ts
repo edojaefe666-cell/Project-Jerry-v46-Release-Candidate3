@@ -11,6 +11,9 @@ export function inferBrainTask(message: string): ModelTask {
   const coding = /\b(debug|fix (?:the )?(?:bug|error|crash)|implement|refactor|write (?:code|a function|a class|a script|a component)|typescript|javascript|kotlin|sql migration|unit test|compile|build (?:an? )?(?:app|android app|software|feature|api))\b/;
   if (coding.test(text)) return 'coding';
 
+  const digitalGrowthPlanning = /\b(seo|search engine optimization|social media|digital marketing|organic traffic|growth engine|content marketing|website ranking|google ranking|keyword strategy|content calendar)\b/;
+  if (digitalGrowthPlanning.test(text)) return 'planning';
+
   const projectDelivery = /\b(project status|project progress|task tracking|track tasks|backlog|sprint planning|blocked tasks|delivery status|workstream|project roadmap|project milestone)\b/;
   if (projectDelivery.test(text)) return 'planning';
 

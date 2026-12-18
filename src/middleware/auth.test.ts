@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequireAuth, type AuthRequest, type OwnerAuthPolicy } from './authCore.ts';
+import { createRequireAuth, createRequireConfiguredOwner, type AuthRequest, type OwnerAuthPolicy } from './authCore.ts';
 import type { Response, NextFunction } from 'express';
 
 function setup(header?: string, verify?: (token: string, checkRevoked: boolean) => Promise<any>, policy: OwnerAuthPolicy = {}) {
@@ -50,4 +50,41 @@ test('rejects invalid or revoked tokens', async () => {
   const x = setup('Bearer token', async () => { throw new Error('revoked'); });
   await x.middleware(x.req, x.res, x.next);
   assert.equal(x.res.code, 401); assert.equal(x.nextCalls, 0);
+});
+
+
+test('configured-owner gate fails closed when owner UID is missing', () => {
+  const req = { user: { uid: 'owner' } } as AuthRequest;
+  const res = { code: 200, body: undefined as unknown,
+    status(this: any, code: number) { this.code = code; return this; },
+    json(this: any, body: unknown) { this.body = body; return this; },
+  } as Response & { code: number; body: unknown };
+  let nextCalls = 0;
+  createRequireConfiguredOwner({})(req, res, (() => { nextCalls++; }) as NextFunction);
+  assert.equal(res.code, 503);
+  assert.equal(nextCalls, 0);
+});
+
+test('configured-owner gate rejects non-owner even outside production', () => {
+  const req = { user: { uid: 'other' } } as AuthRequest;
+  const res = { code: 200, body: undefined as unknown,
+    status(this: any, code: number) { this.code = code; return this; },
+    json(this: any, body: unknown) { this.body = body; return this; },
+  } as Response & { code: number; body: unknown };
+  let nextCalls = 0;
+  createRequireConfiguredOwner({ ownerUid: 'owner' })(req, res, (() => { nextCalls++; }) as NextFunction);
+  assert.equal(res.code, 403);
+  assert.equal(nextCalls, 0);
+});
+
+test('configured-owner gate admits only the verified configured owner', () => {
+  const req = { user: { uid: 'owner' } } as AuthRequest;
+  const res = { code: 200, body: undefined as unknown,
+    status(this: any, code: number) { this.code = code; return this; },
+    json(this: any, body: unknown) { this.body = body; return this; },
+  } as Response & { code: number; body: unknown };
+  let nextCalls = 0;
+  createRequireConfiguredOwner({ ownerUid: 'owner' })(req, res, (() => { nextCalls++; }) as NextFunction);
+  assert.equal(res.code, 200);
+  assert.equal(nextCalls, 1);
 });

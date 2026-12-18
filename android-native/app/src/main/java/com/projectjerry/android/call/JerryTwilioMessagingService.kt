@@ -10,6 +10,9 @@ import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.projectjerry.android.ui.MainActivity
+import com.projectjerry.android.security.EmergencyStopController
+import com.projectjerry.android.security.EmergencyStopActiveException
+import com.projectjerry.android.security.AndroidKeystoreEmergencyStopStateStore
 import com.twilio.voice.CallException
 import com.twilio.voice.CallInvite
 import com.twilio.voice.CancelledCallInvite
@@ -21,6 +24,10 @@ import com.twilio.voice.Voice
  * notifies the owner to open Jerry; it deliberately does not answer or reject.
  */
 class JerryTwilioMessagingService : FirebaseMessagingService() {
+    private val emergencyStopController by lazy {
+        EmergencyStopController(AndroidKeystoreEmergencyStopStateStore(applicationContext))
+    }
+
     override fun onNewToken(token: String) {
         // A changed FCM token invalidates the prior Twilio device binding.
         // Re-registration requires a fresh owner-authenticated backend token.
@@ -33,12 +40,20 @@ class JerryTwilioMessagingService : FirebaseMessagingService() {
         try {
             Voice.handleMessage(applicationContext, message.data, object : MessageListener {
                 override fun onCallInvite(callInvite: CallInvite) {
-                    PendingJerryCallInvites.put(callInvite)
-                    sendBroadcast(
-                        Intent(ACTION_INCOMING_CALL).setPackage(packageName)
-                            .putExtra(EXTRA_CALL_SID, callInvite.callSid)
-                    )
-                    showIncomingCallNotice()
+                    // Atomically gate queueing and notification against a concurrent stop.
+                    try {
+                        emergencyStopController.withDispatchAllowed {
+                            PendingJerryCallInvites.put(callInvite)
+                            sendBroadcast(
+                                Intent(ACTION_INCOMING_CALL).setPackage(packageName)
+                                    .putExtra(EXTRA_CALL_SID, callInvite.callSid)
+                            )
+                            showIncomingCallNotice()
+                        }
+                    } catch (_: EmergencyStopActiveException) {
+                        // Rejecting an invite is cleanup/risk reduction, never new work.
+                        try { callInvite.reject(applicationContext) } catch (_: Exception) { }
+                    }
                 }
 
                 override fun onCancelledCallInvite(
@@ -131,8 +146,11 @@ object PendingJerryCallInvites {
         invites.remove(callSid)
     }
 
+    /** Atomically detach every pending invite so stop can reject them outside this lock. */
     @Synchronized
-    fun clearAll() {
+    fun drainAll(): List<CallInvite> {
+        val pending = invites.values.toList()
         invites.clear()
+        return pending
     }
 }

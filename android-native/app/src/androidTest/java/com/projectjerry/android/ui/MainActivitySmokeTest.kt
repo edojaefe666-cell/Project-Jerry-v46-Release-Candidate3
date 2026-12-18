@@ -1,5 +1,7 @@
 package com.projectjerry.android.ui
 
+import android.content.Intent
+
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -7,6 +9,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertNotNull
@@ -18,7 +21,10 @@ import org.junit.runner.RunWith
 class MainActivitySmokeTest {
     @Test
     fun bundledJerryUiRendersOnAndroidApi29() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val launchIntent = Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val scenario = ActivityScenario.launch<MainActivity>(launchIntent)
         val rendered = StringBuilder()
         val diagnostics = StringBuilder()
         val completed = CountDownLatch(1)
@@ -28,8 +34,11 @@ class MainActivitySmokeTest {
         try {
             scenario.onActivity { activity ->
                 val content = activity.findViewById<ViewGroup>(android.R.id.content)
-                val webView = content.getChildAt(0) as? WebView
-                assertNotNull("Jerry must host its bundled UI in a WebView", webView)
+                // AppCompat's activity content contains MainActivity's root FrameLayout;
+                // the WebView is the first child inside that root, alongside native STOP controls.
+                val appRoot = content.getChildAt(0) as? ViewGroup
+                val webView = appRoot?.getChildAt(0) as? WebView
+                assertNotNull("Jerry must host its bundled UI in a WebView inside the native root container", webView)
 
                 // Cold Android 10 emulators can spend over 30 seconds starting WebView and parsing the bundled React app.
                 // Keep the render assertion strict, but allow a realistic cold-start window.
