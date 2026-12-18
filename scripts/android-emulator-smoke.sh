@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Bound every ADB invocation so a wedged API 29 emulator cannot hang CI
-# beyond the smoke-test step timeout while leaving no useful diagnostics.
+# Bound every ADB invocation so a wedged API 29 emulator cannot hang CI.
 adb_safe() {
   timeout --foreground 45s adb "$@"
 }
@@ -10,17 +9,13 @@ adb_safe() {
 timeout --foreground 180s adb wait-for-device
 for attempt in $(seq 1 60); do
   boot_completed="$(adb_safe shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-  if [[ "$boot_completed" == "1" ]]; then
-    break
-  fi
+  [[ "$boot_completed" == "1" ]] && break
   sleep 2
 done
 
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
 test "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
 
-# Probe the actual Package Manager operation rather than service check,
-# which is unreliable on some API 29 Google APIs emulator images.
 package_manager_ready=false
 for attempt in $(seq 1 90); do
   package_list="$(adb_safe shell cmd package list packages 2>/dev/null | tr -d '\r' || true)"
@@ -43,9 +38,6 @@ if [[ "$package_manager_ready" != "true" ]]; then
   exit 1
 fi
 
-# Gradle runs while the emulator is alive and can coincide with delayed
-# system-service startup on constrained API 29 images. Re-check Package
-# Manager immediately before installs, not only once before the build.
 wait_for_package_manager() {
   local attempt package_list
   for attempt in $(seq 1 60); do
@@ -70,32 +62,36 @@ gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
-  local apk="$1" attempt
-  for attempt in $(seq 1 5); do
-    # Bound adb install itself: API 29 Package Installer can wedge even
-    # after Package Manager briefly reports ready. Never let one install
-    # consume the entire workflow's 20-minute smoke-test budget.
-    if timeout --foreground 90s adb install -r "$apk"; then
+  local apk="$1" attempt install_log
+  test -s "$apk"
+  echo "Installing $(basename "$apk") ($(stat -c '%s' "$apk") bytes; SHA-256 $(sha256sum "$apk" | cut -d ' ' -f 1))."
+  for attempt in $(seq 1 3); do
+    install_log="$(mktemp)"
+    # API 29 repeatedly timed out on adb's default streaming install even
+    # though Package Manager probes succeeded. Use push-then-install mode to
+    # separate file transfer from Package Installer and retain actionable output.
+    if timeout --foreground 180s adb install --no-streaming -r "$apk" 2>&1 | tee "$install_log"; then
+      rm -f "$install_log"
       return 0
     fi
-    echo "APK install attempt $attempt failed or timed out; collecting state and waiting for Package Manager."
+    echo "Non-streaming APK install attempt $attempt failed or timed out."
+    cat "$install_log"
+    rm -f "$install_log"
     adb_safe devices -l || true
     adb_safe shell getprop sys.boot_completed || true
+    adb_safe shell df -h /data || true
+    adb_safe shell pm list packages -3 || true
+    adb logcat -d -t 900 | grep -i -E 'PackageManager|PackageInstaller|installd|system_server|FATAL EXCEPTION|am_crash' | tail -n 160 || true
     wait_for_package_manager
-    sleep 2
+    sleep 3
   done
-  echo "APK installation failed after five attempts: $apk"
+  echo "APK installation failed after three non-streaming attempts: $apk"
   return 1
 }
 
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-# The Android shell can return exit code 0 even when instrumentation reports
-# JUnit failures. Inspect the runner output explicitly so a red test cannot
-# be hidden behind a successful adb process exit code.
-# Instrumentation includes Android Keystore/ECDH/AES-GCM integration tests.
-# Allow more than the generic 45-second ADB probe timeout, and stream output
-# so a slow or wedged test reports its last visible progress in CI.
+
 instrumentation_log="$(mktemp)"
 if ! timeout --signal=TERM --kill-after=15s 180s adb shell am instrument -w \
   com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then

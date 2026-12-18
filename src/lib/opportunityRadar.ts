@@ -3,7 +3,7 @@ import { searchLiveResearch, type LiveResearchResult } from './liveResearch';
 import { generateWithModelFallback, type ModelGenerationResult } from './providerAdapters';
 import { parseOpportunityScan } from './opportunityScan';
 import { reserveConfiguredProviderOperation } from '../db/providerOperationStore.ts';
-import { withSharedExecutionLease } from '../db/executionControl.ts';
+import { readSharedExecutionControl, withSharedExecutionLease, type SharedExecutionControl, type SharedExecutionLease } from '../db/executionControl.ts';
 import { assertHostedProviderSpendEnabled } from './providerSpendPolicy.ts';
 import type { OpportunityAlert } from './types';
 
@@ -33,6 +33,9 @@ export interface OpportunityRadarOptions {
     signal?: AbortSignal;
   }) => Promise<ModelGenerationResult>;
   signal?: AbortSignal;
+  reserveOperation?: (ownerUid: string) => Promise<void>;
+  withExecutionLease?: <T>(work: (lease: SharedExecutionLease) => Promise<T>) => Promise<T>;
+  readExecutionControl?: () => Promise<SharedExecutionControl>;
 }
 
 export interface OpportunityRadarResult {
@@ -62,18 +65,59 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
 
   const search = options.search ?? searchLiveResearch;
   const generate = options.generate ?? generateWithModelFallback;
-  if (options.ownerUid) await reserveConfiguredProviderOperation(options.ownerUid);
-  else if (process.env.NODE_ENV === 'production') throw new OpportunityRadarError('Authenticated owner identity is required for research provider budgeting.',503,'OWNER_BUDGET_IDENTITY_REQUIRED');
+  if (!options.ownerUid && process.env.NODE_ENV === 'production') {
+    throw new OpportunityRadarError(
+      'Authenticated owner identity is required for research provider budgeting.',
+      503,
+      'OWNER_BUDGET_IDENTITY_REQUIRED',
+    );
+  }
+  const reserveOperation = options.reserveOperation ?? reserveConfiguredProviderOperation;
+  const withExecutionLease = options.withExecutionLease ?? withSharedExecutionLease;
+  const readExecutionControl = options.readExecutionControl ?? readSharedExecutionControl;
   const researchRequest = () => search({
     query: `Current market demand, customer problems, competitors, pricing and legitimate business opportunities related to: ${interests.join('; ')}. Prioritize evidence relevant to Nigeria and the available capital of USD ${availableCapitalUsd}.`,
     apiKey,
     maxResults: 5,
     signal: options.signal,
   });
+
+  let admittedEpoch: number | undefined;
   const research = options.ownerUid
-    ? await withSharedExecutionLease(researchRequest)
+    ? await withExecutionLease(async (lease) => {
+        // Reserve the provider operation inside the durable STOP admission boundary.
+        await reserveOperation(options.ownerUid!);
+        admittedEpoch = lease.epoch;
+
+        // Start the request while admitted, then release the database lock before
+        // waiting on the remote provider. The shared STOP can therefore commit
+        // promptly while research is in flight.
+        const pendingResearch = researchRequest();
+        await lease.release();
+        return pendingResearch;
+      })
     : await researchRequest();
+
   throwIfAborted();
+  if (options.ownerUid) {
+    let currentControl: SharedExecutionControl;
+    try {
+      currentControl = await readExecutionControl();
+    } catch {
+      throw new OpportunityRadarError(
+        'Jerry could not verify the durable execution-control state after research. The result was not accepted.',
+        503,
+        'EXECUTION_CONTROL_UNAVAILABLE',
+      );
+    }
+    if (currentControl.stopped || currentControl.epoch !== admittedEpoch) {
+      throw new OpportunityRadarError(
+        'Jerry execution was stopped or its control epoch changed during research. The result was not accepted.',
+        503,
+        'EXECUTION_STOPPED_DURING_RESEARCH',
+      );
+    }
+  }
   if (research.sources.length === 0) {
     throw new OpportunityRadarError(
       'The research provider returned no usable source material. No opportunities were generated.',
