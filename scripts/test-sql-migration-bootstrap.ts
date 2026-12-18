@@ -196,7 +196,7 @@ async function applyPartialHistory(database: string): Promise<void> {
   });
 }
 
-async function verifyNonSuperuserAuditOwnerMigration(database: string): Promise<void> {
+async function verifyNonSuperuserAuditOwnerMigration(database: string, adminRoleOid: string | number): Promise<void> {
   const migrationRole = `jerry_audit_migrator_${suffix}`;
   const nestedRuntimeRole = `jerry_runtime_nested_${suffix}`;
   const directRuntimeRole = `jerry_runtime_direct_${suffix}`;
@@ -245,12 +245,12 @@ async function verifyNonSuperuserAuditOwnerMigration(database: string): Promise<
 
     const originalAuditOwnerMembership = await admin.query(
       "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner') AND member = $1",
-      [adminRole.rows[0].oid],
+      [adminRoleOid],
     );
     restoreTestRoleAuditOwnerMembership = originalAuditOwnerMembership.rowCount === 1;
     const originalRuntimeMembership = await admin.query(
       "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') AND member = $1",
-      [adminRole.rows[0].oid],
+      [adminRoleOid],
     );
     restoreTestRoleRuntimeMembership = originalRuntimeMembership.rowCount === 1;
 
@@ -630,7 +630,7 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
   // Fresh install: the runner must bootstrap the entire schema.
   runMigrations(databases[0]);
   await verifyDatabase(databases[0], false);
-  await verifyNonSuperuserAuditOwnerMigration(databases[0]);
+  await verifyNonSuperuserAuditOwnerMigration(databases[0], adminRole.rows[0].oid);
   runMigrations(databases[0]);
   await verifyDatabase(databases[0], false);
 
