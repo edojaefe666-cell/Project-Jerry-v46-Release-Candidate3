@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { validateBootstrapAdminTarget } from './bootstrap-target-guard.ts';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -11,19 +10,29 @@ function requiredEnv(name: string): string {
   return value;
 }
 
-const pgHost = requiredEnv('PGHOST');
+const pgHost = requiredEnv('PGHOST').trim().toLowerCase().replace(/^\[|\]$/g, '');
 const pgUser = requiredEnv('PGUSER');
 const pgPassword = requiredEnv('PGPASSWORD');
-requiredEnv('PGDATABASE');
-// This script creates/drops databases and roles: validate its separate admin target first.
-validateBootstrapAdminTarget();
+const pgDatabase = requiredEnv('PGDATABASE');
+if (process.env.NODE_ENV !== 'test') {
+  throw new Error('SQL migration bootstrap verification is permitted only when NODE_ENV=test.');
+}
+if (process.env.JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST !== '1') {
+  throw new Error('Set JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST=1 explicitly for a disposable PostgreSQL test cluster.');
+}
+if (!new Set(['localhost', '127.0.0.1', '::1']).has(pgHost)) {
+  throw new Error('SQL migration bootstrap verification requires a loopback PGHOST; refusing remote database mutation.');
+}
 const port = Number(process.env.PGPORT || 5432);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error('PGPORT must be an integer between 1 and 65535.');
+}
 const admin = new Pool({
   host: pgHost,
   port,
   user: pgUser,
   password: pgPassword,
-  database: process.env.PGDATABASE!,
+  database: pgDatabase,
   ssl: false,
   max: 2,
 });
