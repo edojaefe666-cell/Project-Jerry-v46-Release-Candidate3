@@ -1,6 +1,7 @@
 name: Jerry Android Native Verification
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "android-native/**"
