@@ -48,12 +48,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     uid: string;
     resolve: () => void;
     reject: (error: Error) => void;
+    timeout: ReturnType<typeof setTimeout>;
   } | null>(null);
 
   const rejectPendingReauthentication = useCallback((message: string) => {
     const pending = pendingReauthentication.current;
     pendingReauthentication.current = null;
-    pending?.reject(new Error(message));
+    if (pending) {
+      clearTimeout(pending.timeout);
+      pending.reject(new Error(message));
+    }
   }, []);
 
   useEffect(() => {
@@ -80,10 +84,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIdToken(refreshedToken);
             setAuthError(null);
             if (pendingReauthentication.current === pending) pendingReauthentication.current = null;
+            clearTimeout(pending.timeout);
             pending.resolve();
           })
           .catch((cause: unknown) => {
             if (pendingReauthentication.current === pending) pendingReauthentication.current = null;
+            clearTimeout(pending.timeout);
             pending.reject(cause instanceof Error ? cause : new Error('Google reauthentication failed.'));
           });
         return;
@@ -172,7 +178,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('A Google reauthentication request is already in progress.');
       }
       await new Promise<void>((resolve, reject) => {
-        const pending = { uid: initiatingUid, resolve, reject };
+        const pending = {
+          uid: initiatingUid,
+          resolve: () => { clearTimeout(pending.timeout); resolve(); },
+          reject: (error: Error) => { clearTimeout(pending.timeout); reject(error); },
+          timeout: setTimeout(() => {
+            if (pendingReauthentication.current === pending) pendingReauthentication.current = null;
+            pending.reject(new Error('Google reauthentication timed out.'));
+          }, 60_000),
+        };
         pendingReauthentication.current = pending;
         try {
           window.JerryNativeAuth?.postMessage('reauthenticateWithGoogle');
