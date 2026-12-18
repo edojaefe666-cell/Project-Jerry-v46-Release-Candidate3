@@ -18,6 +18,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   assert.ok(databaseConfigured, 'Tenant integration was requested, but SQL_HOST, SQL_USER, or a safe SQL_DB_NAME containing test/tenant is missing.');
   const { createPool } = await import('./index.ts');
   const { saveMemoryEntryForUser, searchMemoryForUser } = await import('./memoryStore.ts');
+  const { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser } = await import('./memoryRecoveryEnvelopeStore.ts');
   const {
     getWorkspaceForUser,
     saveWorkspaceForUser,
@@ -118,6 +119,37 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     assert.equal(knowledgeAFromB.some((entry) => entry.id === memoryA.id), false,
       'Area-filtered memory search must remain tenant-scoped.');
 
+    const recoveryEnvelopeA = {
+      version: 1 as const,
+      algorithm: 'HKDF-SHA256-AES-256-GCM' as const,
+      context: { ownerUid: userA.uid, keyVersion: 1 },
+      salt: 'A'.repeat(43), iv: 'B'.repeat(16), ciphertext: 'C'.repeat(64),
+    };
+    const recoveryEnvelopeB = {
+      ...recoveryEnvelopeA,
+      context: { ownerUid: userB.uid, keyVersion: 1 },
+      ciphertext: 'D'.repeat(64),
+    };
+    await Promise.all([
+      createOwnerMemoryRecoveryEnvelopeForUser(userA.uid, userA.email, recoveryEnvelopeA),
+      createOwnerMemoryRecoveryEnvelopeForUser(userB.uid, userB.email, recoveryEnvelopeB),
+    ]);
+    const [recoveryReadA, recoveryReadB] = await Promise.all([
+      getOwnerMemoryRecoveryEnvelopeForUser(userA.uid, userA.email, 1),
+      getOwnerMemoryRecoveryEnvelopeForUser(userB.uid, userB.email, 1),
+    ]);
+    assert.equal(recoveryReadA?.context.ownerUid, userA.uid);
+    assert.equal(recoveryReadA?.ciphertext, recoveryEnvelopeA.ciphertext);
+    assert.equal(recoveryReadB?.context.ownerUid, userB.uid);
+    assert.equal(recoveryReadB?.ciphertext, recoveryEnvelopeB.ciphertext);
+    assert.notEqual(recoveryReadA?.ciphertext, recoveryReadB?.ciphertext,
+      'Recovery-envelope retrieval must remain isolated by owner, even for the same key version.');
+    await assert.rejects(
+      createOwnerMemoryRecoveryEnvelopeForUser(userA.uid, userA.email, recoveryEnvelopeB),
+      /owner or key-version context is invalid/i,
+      'A tenant must not persist a recovery envelope bound to another owner.',
+    );
+
     await saveWorkspaceForUser(userA.uid, userA.email, makeState('Tenant A', [approval]));
     await saveWorkspaceForUser(userB.uid, userB.email, makeState('Tenant B', [approvalB]));
 
@@ -213,6 +245,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
       await client.query('DELETE FROM task_executions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM ledger_transactions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
+      await client.query('DELETE FROM memory_recovery_envelopes WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM daily_summary_reports WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM workspaces WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[userA.uid, userB.uid]]);
