@@ -46,6 +46,7 @@ jobs:
       PGUSER: jerry_test
       PGPASSWORD: jerry_test_only
       PGDATABASE: jerry_test
+      JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
