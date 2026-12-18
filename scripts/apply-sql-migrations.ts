@@ -9,15 +9,16 @@ const migrationDirectory = path.resolve(here, '../drizzle');
 const pool = createMigrationPool();
 
 try {
-  await pool.query(`CREATE TABLE IF NOT EXISTS app_sql_migrations (
-    migration_name text PRIMARY KEY,
-    applied_at timestamptz NOT NULL DEFAULT now()
-  )`);
   const files = (await fs.readdir(migrationDirectory))
     .filter((name) => /^\d{4}_.+\.sql$/.test(name))
     .sort();
   const sequenceError = validateMigrationFilenameSequence(files);
   if (sequenceError) throw new Error(sequenceError);
+
+  await pool.query(`CREATE TABLE IF NOT EXISTS app_sql_migrations (
+    migration_name text PRIMARY KEY,
+    applied_at timestamptz NOT NULL DEFAULT now()
+  )`);
 
   for (const name of files) {
     const client = await pool.connect();
