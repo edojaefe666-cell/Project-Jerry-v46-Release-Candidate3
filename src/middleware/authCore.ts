@@ -5,6 +5,9 @@ export interface AuthRequest extends Request { user?: DecodedIdToken; }
 type VerifyIdToken = (token: string, checkRevoked: boolean) => Promise<DecodedIdToken>;
 export interface OwnerAuthPolicy { ownerUid?: string; requireOwner?: boolean; }
 
+/** Jerry is a single-owner system in every environment; missing owner identity must always fail closed. */
+export const createOwnerOnlyAuthPolicy = (ownerUid?: string): OwnerAuthPolicy => ({ ownerUid, requireOwner: true });
+
 /** Testable Firebase bearer-token authentication and single-owner authorization boundary. */
 export const createRequireAuth = (verifyIdToken: VerifyIdToken, policy: OwnerAuthPolicy = {}) =>
   async (req: AuthRequest, res: Response, next: NextFunction) => {
