@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMigrationPool } from '../src/db/index.ts';
-import { isSqlMigrationFilename } from '../src/db/migrationConnection.ts';
+import { createMigrationPool, isSqlMigrationFilename } from '../src/db/migrationPool.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
