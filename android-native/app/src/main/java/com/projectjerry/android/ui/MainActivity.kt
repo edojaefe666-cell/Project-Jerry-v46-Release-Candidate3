@@ -183,6 +183,29 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    Log.i("JerryWebView", "page started: " + Uri.parse(url).encodedPath)
+                }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    Log.i("JerryWebView", "page finished: " + Uri.parse(url).encodedPath)
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    Log.e("JerryWebView", "renderer process gone; didCrash=" + detail.didCrash())
+                    return false
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    response: android.webkit.WebResourceResponse
+                ) {
+                    if (request.isForMainFrame) {
+                        Log.e("JerryWebView", "main-frame HTTP error " + response.statusCode + " url=" + request.url.encodedPath)
+                    }
+                }
+
                 override fun onReceivedError(
                     view: WebView,
                     request: android.webkit.WebResourceRequest,
@@ -196,7 +219,13 @@ class MainActivity : AppCompatActivity() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
-                ) = assetLoader.shouldInterceptRequest(request.url)
+                ): android.webkit.WebResourceResponse? {
+                    val response = assetLoader.shouldInterceptRequest(request.url)
+                    if (request.url.host == "localhost") {
+                        Log.i("JerryWebView", "asset request " + request.url.encodedPath + " intercepted=" + (response != null))
+                    }
+                    return response
+                }
 
                 override fun shouldOverrideUrlLoading(
                     view: WebView,
