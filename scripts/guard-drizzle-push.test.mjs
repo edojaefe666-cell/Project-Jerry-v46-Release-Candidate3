@@ -50,6 +50,30 @@ test('extracts and validates the database name from a loopback PostgreSQL URL', 
   }), { databaseName: 'jerry_ci_42' });
 });
 
+test('rejects PostgreSQL URL query parameters that could override the validated target', () => {
+  assert.throws(() => validateDrizzlePushEnvironment({
+    NODE_ENV: 'test',
+    JERRY_ALLOW_DRIZZLE_PUSH: '1',
+    MIGRATION_DATABASE_URL: 'postgresql://user:password@localhost/jerry_ci_42?host=remote.example.invalid',
+  }), /query parameters are not permitted/);
+});
+
+test('rejects target override parameters even alongside the bootstrap SSL exception', () => {
+  assert.throws(() => validateDrizzlePushEnvironment({
+    NODE_ENV: 'test',
+    JERRY_ALLOW_DRIZZLE_PUSH: '1',
+    MIGRATION_DATABASE_URL: 'postgresql://user:password@localhost/jerry_ci_42?sslmode=disable&host=remote.example.invalid',
+  }), /query parameters are not permitted/);
+});
+
+test('rejects duplicate sslmode values', () => {
+  assert.throws(() => validateDrizzlePushEnvironment({
+    NODE_ENV: 'test',
+    JERRY_ALLOW_DRIZZLE_PUSH: '1',
+    MIGRATION_DATABASE_URL: 'postgresql://user:password@localhost/jerry_ci_42?sslmode=disable&sslmode=disable',
+  }), /query parameters are not permitted/);
+});
+
 test('rejects a remote PostgreSQL URL even when its database name is allowlisted', () => {
   assert.throws(() => validateDrizzlePushEnvironment({
     NODE_ENV: 'test',

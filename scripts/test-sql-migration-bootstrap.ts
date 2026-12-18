@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
+import { validateBootstrapAdminTarget } from './bootstrap-target-guard.ts';
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -13,14 +14,15 @@ function requiredEnv(name: string): string {
 const pgHost = requiredEnv('PGHOST');
 const pgUser = requiredEnv('PGUSER');
 const pgPassword = requiredEnv('PGPASSWORD');
-requiredEnv('PGDATABASE');
+const pgDatabase = requiredEnv('PGDATABASE');
+validateBootstrapAdminTarget();
 const port = Number(process.env.PGPORT || 5432);
 const admin = new Pool({
   host: pgHost,
   port,
   user: pgUser,
   password: pgPassword,
-  database: 'postgres',
+  database: pgDatabase,
   ssl: false,
   max: 2,
 });
@@ -28,8 +30,9 @@ const suffix = `${process.pid}_${Date.now()}`;
 const testRoleOwner = process.env.PGUSER!.replaceAll('"', '""');
 let createdRuntimeRole = false;
 let createdControlOwnerRole = false;
-let addedRuntimeMembership = false;
+let createdAuditOwnerRole = false;
 let addedOwnerMembership = false;
+let addedAuditOwnerMembership = false;
 const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
 );
@@ -44,18 +47,20 @@ if (!existingControlOwnerRole.rowCount) {
   await admin.query('CREATE ROLE jerry_execution_control_owner NOLOGIN');
   createdControlOwnerRole = true;
 }
+const existingAuditOwnerRole = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner'",
+);
+if (!existingAuditOwnerRole.rowCount) {
+  await admin.query('CREATE ROLE jerry_security_audit_owner NOLOGIN');
+  createdAuditOwnerRole = true;
+}
 const adminRole = await admin.query(
   'SELECT oid FROM pg_catalog.pg_roles WHERE rolname = $1',
   [pgUser],
 );
-const runtimeMembership = await admin.query(
-  "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') AND member = $1",
-  [adminRole.rows[0].oid],
-);
-if (!runtimeMembership.rowCount) {
-  await admin.query(`GRANT jerry_runtime TO "${testRoleOwner}"`);
-  addedRuntimeMembership = true;
-}
+// The bootstrap admin is a superuser and can SET ROLE jerry_runtime for
+// assertions without being a member. Keep it outside the runtime membership
+// graph so the migration's superuser-isolation guard is exercised correctly.
 const ownerMembership = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_execution_control_owner') AND member = $1",
   [adminRole.rows[0].oid],
@@ -65,6 +70,14 @@ if (!ownerMembership.rowCount) {
   addedOwnerMembership = true;
 }
 
+const auditOwnerMembership = await admin.query(
+  "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner') AND member = $1",
+  [adminRole.rows[0].oid],
+);
+if (!auditOwnerMembership.rowCount) {
+  await admin.query(`GRANT jerry_security_audit_owner TO "${testRoleOwner}"`);
+  addedAuditOwnerMembership = true;
+}
 const databases = [
   `jerry_bootstrap_empty_${suffix}`,
   `jerry_bootstrap_existing_${suffix}`,
@@ -181,6 +194,151 @@ async function applyPartialHistory(database: string): Promise<void> {
       }
     }
   });
+}
+
+async function verifyNonSuperuserAuditOwnerMigration(database: string): Promise<void> {
+  const migrationRole = `jerry_audit_migrator_${suffix}`;
+  const nestedRuntimeRole = `jerry_runtime_nested_${suffix}`;
+  const directRuntimeRole = `jerry_runtime_direct_${suffix}`;
+  let restoreTestRoleAuditOwnerMembership = false;
+  let restoreTestRoleRuntimeMembership = false;
+
+  await admin.query(`CREATE ROLE "${migrationRole}" NOLOGIN`);
+  try {
+    await admin.query(`GRANT jerry_security_audit_owner TO "${migrationRole}"`);
+    await admin.query(`CREATE ROLE "${nestedRuntimeRole}" NOLOGIN NOINHERIT`);
+    await admin.query(`GRANT "${nestedRuntimeRole}" TO jerry_runtime`);
+    await admin.query(`CREATE ROLE "${directRuntimeRole}" NOLOGIN`);
+    await admin.query(`GRANT jerry_runtime TO "${directRuntimeRole}"`);
+
+    await withDatabase(database, async (pool) => {
+      await pool.query(`GRANT UPDATE ON TABLE public.jerry_security_audit TO "${directRuntimeRole}"`);
+      for (const table of [
+        'jerry_security_audit',
+        'jerry_security_approval_audit',
+        'jerry_security_legacy_audit_archive',
+      ]) {
+        await pool.query(`GRANT UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public."${table}" TO "${nestedRuntimeRole}"`);
+      }
+      for (const sequence of [
+        'jerry_security_audit_seq_seq',
+        'jerry_security_approval_audit_seq_seq',
+        'jerry_security_legacy_audit_archive_id_seq',
+      ]) {
+        await pool.query(`GRANT ALL ON SEQUENCE public."${sequence}" TO "${nestedRuntimeRole}"`);
+        await pool.query(`GRANT ALL ON SEQUENCE public."${sequence}" TO "${directRuntimeRole}"`);
+      }
+      const before = await pool.query(`
+        SELECT pg_catalog.pg_has_role('jerry_runtime', $1::name, 'SET') AS runtime_can_set_nested_role,
+               pg_catalog.pg_has_role($2::name, 'jerry_runtime', 'MEMBER') AS direct_member_is_runtime,
+               has_table_privilege($1::name, 'public.jerry_security_audit', 'UPDATE') AS nested_update,
+               has_sequence_privilege($1::name, 'public.jerry_security_audit_seq_seq', 'UPDATE') AS nested_sequence_update,
+             has_sequence_privilege($2::name, 'public.jerry_security_audit_seq_seq', 'UPDATE') AS direct_member_sequence_update,
+             has_table_privilege($2::name, 'public.jerry_security_audit', 'UPDATE') AS direct_member_update
+      `, [nestedRuntimeRole, directRuntimeRole]);
+      assert.deepEqual(before.rows[0], {
+        runtime_can_set_nested_role: true, direct_member_is_runtime: true,
+        nested_update: true, nested_sequence_update: true, direct_member_sequence_update: true,
+        direct_member_update: true,
+      }, 'Nested SET ROLE and direct runtime-member grants must both be present before migration.');
+    });
+
+    const originalAuditOwnerMembership = await admin.query(
+      "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner') AND member = $1",
+      [adminRole.rows[0].oid],
+    );
+    restoreTestRoleAuditOwnerMembership = originalAuditOwnerMembership.rowCount === 1;
+    const originalRuntimeMembership = await admin.query(
+      "SELECT 1 FROM pg_catalog.pg_auth_members WHERE roleid = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime') AND member = $1",
+      [adminRole.rows[0].oid],
+    );
+    restoreTestRoleRuntimeMembership = originalRuntimeMembership.rowCount === 1;
+
+    try {
+      // The bootstrap harness connects as a superuser that is normally granted
+      // jerry_runtime for unrelated fixtures. Remove that test-only membership
+      // while validating the production migration's runtime role graph.
+      if (restoreTestRoleRuntimeMembership) {
+        await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`);
+      }
+      await admin.query(`REVOKE jerry_security_audit_owner FROM "${testRoleOwner}"`);
+      await withDatabase(database, async (pool) => {
+        const migrationSql = await readFile('drizzle/0027_dedicated_security_audit_owner.sql', 'utf8');
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          for (const table of [
+            'jerry_security_audit',
+            'jerry_security_approval_audit',
+            'jerry_security_legacy_audit_archive',
+          ]) {
+            await client.query(`ALTER TABLE public."${table}" OWNER TO "${migrationRole}"`);
+          }
+          await client.query(`SET LOCAL ROLE "${migrationRole}"`);
+          const identity = await client.query('SELECT current_user AS role_name, rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user');
+          assert.equal(identity.rows[0]?.role_name, migrationRole);
+          assert.equal(identity.rows[0]?.rolsuper, false, 'Migration must execute as a non-superuser principal');
+          await client.query(migrationSql);
+          const ownership = await client.query(`
+            SELECT
+              (SELECT count(*) = 3 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relname IN ('jerry_security_audit', 'jerry_security_approval_audit', 'jerry_security_legacy_audit_archive')
+                  AND pg_catalog.pg_get_userbyid(c.relowner) = 'jerry_security_audit_owner') AS tables_owned,
+              (SELECT count(*) = 3 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relname IN ('jerry_security_audit_seq_seq', 'jerry_security_approval_audit_seq_seq', 'jerry_security_legacy_audit_archive_id_seq')
+                  AND pg_catalog.pg_get_userbyid(c.relowner) = 'jerry_security_audit_owner') AS sequences_owned
+          `);
+          assert.deepEqual(ownership.rows[0], { tables_owned: true, sequences_owned: true });
+          const effectivePrivileges = await client.query(`
+            SELECT
+              pg_catalog.pg_has_role('jerry_runtime', $1::name, 'SET') AS runtime_can_still_set_nested_role,
+              has_table_privilege($1::name, 'public.jerry_security_audit', 'UPDATE') AS nested_update,
+              has_table_privilege($1::name, 'public.jerry_security_audit', 'DELETE') AS nested_delete,
+              has_table_privilege($1::name, 'public.jerry_security_audit', 'TRUNCATE') AS nested_truncate,
+              has_table_privilege($1::name, 'public.jerry_security_audit', 'TRIGGER') AS nested_trigger,
+              has_table_privilege($1::name, 'public.jerry_security_audit', 'REFERENCES') AS nested_references,
+              has_sequence_privilege($1::name, 'public.jerry_security_audit_seq_seq', 'UPDATE') AS nested_sequence_update,
+              has_sequence_privilege($2::name, 'public.jerry_security_audit_seq_seq', 'UPDATE') AS direct_member_sequence_update,
+              has_table_privilege($2::name, 'public.jerry_security_audit', 'UPDATE') AS direct_member_update,
+              has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'SELECT') AS can_select,
+              has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'INSERT') AS can_insert
+          `, [nestedRuntimeRole, directRuntimeRole]);
+          assert.deepEqual(effectivePrivileges.rows[0], {
+            runtime_can_still_set_nested_role: true,
+            nested_update: false, nested_delete: false, nested_truncate: false, nested_trigger: false,
+            nested_references: false, nested_sequence_update: false, direct_member_sequence_update: false,
+            direct_member_update: false, can_select: true, can_insert: true,
+          }, 'Nested SET ROLE grants and direct login grants must be removed while runtime append/read access remains.');
+          await client.query('ROLLBACK');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+      });
+    } finally {
+      if (restoreTestRoleAuditOwnerMembership) {
+        await admin.query(`GRANT jerry_security_audit_owner TO "${testRoleOwner}"`).catch(() => undefined);
+      }
+      if (restoreTestRoleRuntimeMembership) {
+        await admin.query(`GRANT jerry_runtime TO "${testRoleOwner}"`).catch(() => undefined);
+      }
+    }
+  } finally {
+    // Fixture grants are made outside the migration transaction. Remove their
+    // database ACLs before dropping the temporary roles, even after partial setup.
+    await withDatabase(database, async (pool) => {
+      await pool.query(`DROP OWNED BY "${nestedRuntimeRole}"`).catch(() => undefined);
+      await pool.query(`DROP OWNED BY "${directRuntimeRole}"`).catch(() => undefined);
+    }).catch(() => undefined);
+    await admin.query(`REVOKE "${nestedRuntimeRole}" FROM jerry_runtime`).catch(() => undefined);
+    await admin.query(`REVOKE jerry_runtime FROM "${directRuntimeRole}"`).catch(() => undefined);
+    await admin.query(`REVOKE jerry_security_audit_owner FROM "${migrationRole}"`).catch(() => undefined);
+    await admin.query(`DROP ROLE IF EXISTS "${nestedRuntimeRole}"`).catch(() => undefined);
+    await admin.query(`DROP ROLE IF EXISTS "${directRuntimeRole}"`).catch(() => undefined);
+    await admin.query(`DROP ROLE IF EXISTS "${migrationRole}"`).catch(() => undefined);
+  }
 }
 
 async function verifyDatabase(database: string, expectLegacyRecord: boolean): Promise<void> {
@@ -334,6 +492,46 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
             AND pg_catalog.pg_get_userbyid(p.proowner) = 'jerry_execution_control_owner') AS functions_have_restricted_owner,
         has_schema_privilege('jerry_runtime', 'public', 'CREATE') AS can_create_public_objects
     `);
+    const sharedAuditPrivileges = await pool.query(`
+      SELECT
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'SELECT') AS security_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'INSERT') AS security_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'UPDATE') AS security_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'DELETE') AS security_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_audit', 'TRUNCATE') AS security_truncate,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'SELECT') AS approval_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'INSERT') AS approval_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'UPDATE') AS approval_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'DELETE') AS approval_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_approval_audit', 'TRUNCATE') AS approval_truncate,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'SELECT') AS archive_read,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'INSERT') AS archive_insert,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'UPDATE') AS archive_update,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'DELETE') AS archive_delete,
+        has_table_privilege('jerry_runtime', 'public.jerry_security_legacy_audit_archive', 'TRUNCATE') AS archive_truncate
+    `);
+    const auditOwnership = await pool.query(`
+      SELECT
+        (SELECT count(*) = 3 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname IN ('jerry_security_audit', 'jerry_security_approval_audit', 'jerry_security_legacy_audit_archive')
+            AND pg_catalog.pg_get_userbyid(c.relowner) = 'jerry_security_audit_owner') AS tables_have_dedicated_owner,
+        (SELECT count(*) = 3 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname IN ('jerry_security_audit_seq_seq', 'jerry_security_approval_audit_seq_seq', 'jerry_security_legacy_audit_archive_id_seq')
+            AND pg_catalog.pg_get_userbyid(c.relowner) = 'jerry_security_audit_owner') AS sequences_have_dedicated_owner,
+        (SELECT NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls
+           FROM pg_catalog.pg_roles WHERE rolname = 'jerry_security_audit_owner') AS owner_is_restricted,
+        pg_catalog.pg_has_role('jerry_runtime', 'jerry_security_audit_owner', 'MEMBER') AS runtime_inherits_owner
+    `);
+    assert.deepEqual(auditOwnership.rows[0], {
+      tables_have_dedicated_owner: true, sequences_have_dedicated_owner: true,
+      owner_is_restricted: true, runtime_inherits_owner: false,
+    }, 'Shared audit objects must belong to a restricted NOLOGIN owner, never the runtime role.');
+    assert.deepEqual(sharedAuditPrivileges.rows[0], {
+      security_read: true, security_insert: true, security_update: false, security_delete: false, security_truncate: false,
+      approval_read: true, approval_insert: true, approval_update: false, approval_delete: false, approval_truncate: false,
+      archive_read: true, archive_insert: true, archive_update: false, archive_delete: false, archive_truncate: false,
+    }, 'Runtime may read and append shared security audit records, but may not rewrite or truncate history.');
+
     assert.deepEqual(runtimePrivileges.rows[0], {
       can_read_control: true,
       can_insert_control: false,
@@ -357,6 +555,15 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
     try {
       await runtimeClient.query('BEGIN');
       await runtimeClient.query('SET LOCAL ROLE jerry_runtime');
+      await runtimeClient.query('SAVEPOINT audit_owner_alter_denied');
+      await assert.rejects(runtimeClient.query('ALTER TABLE public.jerry_security_audit DISABLE TRIGGER ALL'), /permission denied|must be owner/i);
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT audit_owner_alter_denied');
+      await runtimeClient.query('SAVEPOINT audit_owner_transfer_denied');
+      await assert.rejects(runtimeClient.query('ALTER TABLE public.jerry_security_audit OWNER TO jerry_runtime'), /permission denied|must be owner/i);
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT audit_owner_transfer_denied');
+      await runtimeClient.query('SAVEPOINT shared_audit_append_allowed');
+      await runtimeClient.query("INSERT INTO public.jerry_security_audit (owner_uid, actor_uid, event, details, created_at, previous_hash, entry_hash) VALUES ('bootstrap-owner-test', 'bootstrap-runtime-test', 'append_test', '{}'::jsonb, now(), 'genesis', 'bootstrap-owner-test-entry')");
+      await runtimeClient.query('ROLLBACK TO SAVEPOINT shared_audit_append_allowed');
       await runtimeClient.query('SAVEPOINT direct_control_write_denied');
       await assert.rejects(
         runtimeClient.query("UPDATE jerry_execution_control SET stopped = true WHERE id = 1"),
@@ -415,11 +622,15 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
 try {
   for (const database of databases) {
     await admin.query(`CREATE DATABASE "${database}"`);
+    await withDatabase(database, async (pool) => {
+      await pool.query('GRANT USAGE, CREATE ON SCHEMA public TO jerry_security_audit_owner');
+    });
   }
 
   // Fresh install: the runner must bootstrap the entire schema.
   runMigrations(databases[0]);
   await verifyDatabase(databases[0], false);
+  await verifyNonSuperuserAuditOwnerMigration(databases[0]);
   runMigrations(databases[0]);
   await verifyDatabase(databases[0], false);
 
@@ -447,10 +658,13 @@ try {
   for (const database of databases) {
     await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
   }
+  await admin.query(`DROP ROLE IF EXISTS "jerry_runtime_nested_${suffix}"`).catch(() => undefined);
+  await admin.query(`DROP ROLE IF EXISTS "jerry_runtime_direct_${suffix}"`).catch(() => undefined);
 
-  if (addedRuntimeMembership) await admin.query(`REVOKE jerry_runtime FROM "${testRoleOwner}"`).catch(() => undefined);
   if (addedOwnerMembership) await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`).catch(() => undefined);
   if (createdRuntimeRole) await admin.query('DROP ROLE IF EXISTS jerry_runtime');
+  if (addedAuditOwnerMembership) await admin.query(`REVOKE jerry_security_audit_owner FROM "${testRoleOwner}"`).catch(() => undefined);
   if (createdControlOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner');
+  if (createdAuditOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_security_audit_owner');
   await admin.end();
 }

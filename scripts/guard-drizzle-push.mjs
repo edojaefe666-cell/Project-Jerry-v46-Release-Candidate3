@@ -23,6 +23,15 @@ function databaseTargetFromEnvironment(env) {
     if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
       throw new Error('Database URL must use PostgreSQL; refusing forced schema push.');
     }
+    const queryKeys = [...parsed.searchParams.keys()];
+    const sslModes = parsed.searchParams.getAll('sslmode');
+    const hasOnlySafeSslMode = queryKeys.length === 1
+      && queryKeys[0].toLowerCase() === 'sslmode'
+      && sslModes.length === 1
+      && sslModes[0].toLowerCase() === 'disable';
+    if (queryKeys.length > 0 && !hasOnlySafeSslMode) {
+      throw new Error('Database URL query parameters are not permitted except sslmode=disable; refusing forced schema push.');
+    }
     assertLoopbackHost(parsed.hostname);
     const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
     if (!databaseName) throw new Error('Database URL does not identify a database.');
@@ -51,9 +60,9 @@ const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
 if (invokedPath && fileURLToPath(import.meta.url) === invokedPath) {
   try {
     const { databaseName } = validateDrizzlePushEnvironment();
-    process.stdout.write(`Disposable database schema-push gate passed for ${databaseName}.\\n`);
+    process.stdout.write('Disposable database schema-push gate passed for ' + databaseName + '.\n');
   } catch (error) {
-    process.stderr.write(`DRIZZLE PUSH BLOCKED: ${error instanceof Error ? error.message : 'Unknown validation error'}\\n`);
+    process.stderr.write('DRIZZLE PUSH BLOCKED: ' + (error instanceof Error ? error.message : 'Unknown validation error') + '\n');
     process.exitCode = 1;
   }
 }
