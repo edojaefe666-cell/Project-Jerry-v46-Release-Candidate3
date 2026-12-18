@@ -281,6 +281,34 @@ export async function getRecentDailySummariesForUser(uid: string) {
 }
 
 
+/**
+ * Read-only replay preflight for routes that must avoid repeating external
+ * verification/quota work for an already committed idempotent command.
+ * The authoritative replay check still runs inside the mutation transaction.
+ */
+export async function getIdempotentWorkspaceCommandReplay<T extends object>(
+  uid: string,
+  key: string,
+  command: string,
+): Promise<{ replayed: true; response: T } | null> {
+  const ownerUid = typeof uid === 'string' ? uid.trim() : '';
+  if (!ownerUid || ownerUid.length > 256) throw new Error('A valid authenticated owner UID is required.');
+  if (!key || key.length > 200) throw new Error('A valid idempotency key is required.');
+  const existing = await db.select({
+    responseJson: idempotencyKeys.responseJson,
+    command: idempotencyKeys.command,
+  })
+    .from(idempotencyKeys)
+    .innerJoin(users, eq(idempotencyKeys.userId, users.id))
+    .where(and(eq(users.uid, ownerUid), eq(idempotencyKeys.key, key)))
+    .limit(1);
+  if (!existing[0]) return null;
+  if (existing[0].command !== command) {
+    throw new Error('Idempotency key is already bound to another command.');
+  }
+  return { replayed: true, response: existing[0].responseJson as T };
+}
+
 type WorkspaceCommandExecutor = Pick<typeof db, 'select' | 'insert' | 'execute'>;
 
 async function runIdempotentWorkspaceCommandCore<T extends object>(
