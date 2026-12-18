@@ -48,6 +48,7 @@ import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, isOwnerMemoryRecoveryEnvelopeConflict, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
+import { parseOwnerMemoryRecoveryEnvelopeBody, parseOwnerMemoryRecoveryKeyVersion } from './src/lib/ownerMemoryRecoveryHttp.ts';
 import {
   createDeviceApprovalChallengeForUser,
   getDeviceApprovalChallengeForUser,
@@ -485,13 +486,12 @@ async function startServer() {
       res.status(401).json({ error: 'Recent owner reauthentication is required for memory recovery setup.' });
       return;
     }
-    const body = req.body as Record<string, unknown> | undefined;
-    if (!body || typeof body !== 'object' || Array.isArray(body) ||
-        Object.keys(body).length !== 1 || !Object.prototype.hasOwnProperty.call(body, 'envelope')) {
-      res.status(400).json({ error: 'Only the encrypted recovery envelope may be submitted; recovery secrets are never accepted.' });
+    const parsedBody = parseOwnerMemoryRecoveryEnvelopeBody(req.body);
+    if (!parsedBody.ok) {
+      res.status(400).json({ error: parsedBody.error });
       return;
     }
-    const envelope = body.envelope;
+    const envelope = parsedBody.envelope;
     const validationError = validateOwnerMemoryRecoveryEnvelope(envelope, ownerUid);
     if (validationError) {
       res.status(400).json({ error: validationError });
@@ -519,8 +519,8 @@ async function startServer() {
       res.status(401).json({ error: 'Recent owner reauthentication is required to retrieve memory recovery data.' });
       return;
     }
-    const keyVersion = Number(req.params.keyVersion);
-    if (!Number.isSafeInteger(keyVersion) || keyVersion < 1) {
+    const keyVersion = parseOwnerMemoryRecoveryKeyVersion(req.params.keyVersion);
+    if (keyVersion === null) {
       res.status(400).json({ error: 'A valid memory-key version is required.' });
       return;
     }
