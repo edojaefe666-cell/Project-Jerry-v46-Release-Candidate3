@@ -10,7 +10,7 @@ const envelope = {
   context: { ownerUid: 'owner-123', keyVersion: 1 },
   salt: 'A'.repeat(43), iv: 'B'.repeat(16), ciphertext: 'C'.repeat(64),
 };
-function harness(overrides: Record<string, unknown> = {}) {
+function harness(overrides: Partial<Parameters<typeof createOwnerMemoryRecoveryRouteHandlers>[0]> = {}) {
   const calls: Record<string, unknown> = { lease: 0, created: 0, retrieved: 0 };
   const deps = {
     hasRecentAuthentication: (authTime: number | undefined) => authTime === 1,
