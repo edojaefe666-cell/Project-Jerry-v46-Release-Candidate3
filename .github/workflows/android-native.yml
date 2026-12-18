@@ -147,6 +147,7 @@ jobs:
           node scripts/verify-android-connected-release.mjs
 
       - name: Build release APK after connected-release policy validation
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
         working-directory: android-native
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
@@ -155,6 +156,9 @@ jobs:
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleRelease
+          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
+          test -n "$release_apk"
+          sha256sum "$release_apk" > "$release_apk.sha256"
 
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
@@ -167,5 +171,7 @@ jobs:
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-native/app/build/outputs/apk/release/*.apk
+            android-native/app/build/outputs/apk/release/*.sha256
           if-no-files-found: warn
           retention-days: 14
