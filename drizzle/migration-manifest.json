@@ -165,17 +165,17 @@
       "provenance": "manifest_managed"
     },
     {
-      "filename": "0030_encrypted_memory_records.sql",
+      "filename": "0041_encrypted_memory_records.sql",
       "sha256": "2b7e6f19a4e363c3da3582412f90e0434f264373a9345c360a221ca18b781064",
       "provenance": "manifest_managed"
     },
     {
-      "filename": "0031_device_http_request_challenges.sql",
+      "filename": "0042_device_http_request_challenges.sql",
       "sha256": "e5dce034d6e212ddc53368c7751c0e7fb5db8aafbacf5f2d931518680afdeaab",
       "provenance": "manifest_managed"
     },
     {
-      "filename": "0032_device_memory_key_envelopes.sql",
+      "filename": "0043_device_memory_key_envelopes.sql",
       "sha256": "26c630670c388a27d4412f739c1e5c633ec2c50075bf54bd7b103863a9ec2df5",
       "provenance": "manifest_managed"
     }
