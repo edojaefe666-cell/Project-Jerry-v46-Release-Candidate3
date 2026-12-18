@@ -1,26 +1,14 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
-import { resolveMigrationDatabaseUrl } from './migrationConnection.ts';
 import { resolveRuntimeDatabaseUrl } from './runtimeDatabaseUrl.ts';
+export { createMigrationPool } from './migrationPool.ts';
 
 declare global {
   var _postgresPool: Pool | undefined;
 }
 
-export const createMigrationPool = () => {
-  const migrationDatabaseUrl = resolveMigrationDatabaseUrl();
 
-  if (!migrationDatabaseUrl) return createPool();
-
-  return new Pool({
-    connectionString: migrationDatabaseUrl,
-    // Keep TLS certificate verification enabled for the direct Neon connection.
-    ssl: { rejectUnauthorized: true },
-    max: 3,
-    connectionTimeoutMillis: 15000,
-  });
-};
 
 export const createPool = () => {
   if (!global._postgresPool) {
