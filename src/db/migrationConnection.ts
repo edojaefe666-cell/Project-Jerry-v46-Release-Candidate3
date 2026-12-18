@@ -44,5 +44,5 @@ export function resolveMigrationDatabaseUrl(
 }
 
 export function isSqlMigrationFilename(name: string): boolean {
-  return /^\\d{4}_.+\\.sql$/.test(name);
+  return /^\d{4}_.+\.sql$/.test(name);
 }
