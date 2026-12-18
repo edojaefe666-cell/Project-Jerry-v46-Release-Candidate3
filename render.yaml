@@ -6,7 +6,9 @@ services:
     region: frankfurt
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: bun scripts/apply-sql-migrations.ts && bun server.ts
+    # Normal service startup must never mutate the production schema.
+    # Production migrations are dispatched separately through the owner-gated workflow.
+    dockerCommand: bun server.ts
     healthCheckPath: /readyz
     autoDeployTrigger: off
     envVars:
