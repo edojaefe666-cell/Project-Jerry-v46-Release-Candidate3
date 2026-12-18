@@ -103,6 +103,17 @@ wait_for_package_manager() {
 
 wait_for_package_manager
 
+# Force a fresh instrumentation compile and verify the encrypted-memory tests
+# are actually present in the APK; a successful Gradle task alone is not enough.
+gradle --no-daemon --rerun-tasks -p android-native :app:assembleDebugAndroidTest
+test_apk="android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+test -s "$test_apk"
+if ! unzip -p "$test_apk" 'classes*.dex' | grep -aF 'DeviceMemoryExchangeKeyStoreTest' >/dev/null; then
+  echo "The AndroidTest APK is missing DeviceMemoryExchangeKeyStoreTest."
+  unzip -l "$test_apk" || true
+  exit 1
+fi
+
 install_with_retry() {
   local apk="$1" attempt
   for attempt in $(seq 1 5); do
@@ -131,6 +142,7 @@ adb_safe shell pm list instrumentation
 # giving each scenario its own
 # bounded timeout and independently attributable diagnostics.
 instrumentation_tests=(
+  "com.projectjerry.android.security.DeviceMemoryExchangeKeyStoreTest"
   "com.projectjerry.android.security.DeviceSigningKeyStoreTest"
   "com.projectjerry.android.security.EncryptedEmergencyStopStoreTest"
   "com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29"
