@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EngineeringControlPlane } from './engineeringControlPlane.ts';
 
-function setup(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jerry-engineering-'));const store=new EngineeringControlPlane(path.join(dir,'db.sqlite'),path.join(dir,'workspaces'));const project=store.createProject({name:'Test Product',kind:'new',description:'A test product workspace.'});return {dir,store,project};}
+function setup(approvalVerifier?:(workItemId:string,approvalId:string)=>boolean){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jerry-engineering-'));const store=new EngineeringControlPlane(path.join(dir,'db.sqlite'),path.join(dir,'workspaces'),approvalVerifier);const project=store.createProject({name:'Test Product',kind:'new',description:'A test product workspace.'});return {dir,store,project};}
 
 test('creates isolated project workspaces for new and existing applications',()=>{const {dir,store,project}=setup();assert.equal(project.kind,'new');assert.ok(fs.existsSync(path.join(project.rootPath,'README.md')));const existing=store.createProject({name:'Legacy App',kind:'existing',description:'Maintain an existing application safely.'});assert.equal(existing.kind,'existing');assert.notEqual(project.rootPath,existing.rootPath);fs.rmSync(dir,{recursive:true,force:true});});
 test('writes and reads only workspace-relative text files',()=>{const {dir,store,project}=setup();store.writeFile(project.id,'src/index.js','console.log("hello")');assert.equal(store.readFile(project.id,'src/index.js').content,'console.log("hello")');assert.throws(()=>store.writeFile(project.id,'../outside.txt','bad'),/Invalid workspace-relative path/);assert.throws(()=>store.writeFile(project.id,'.env','SECRET=1'),/Secret/);fs.rmSync(dir,{recursive:true,force:true});});
@@ -14,7 +14,34 @@ test('prevents symlink traversal',()=>{const {dir,store,project}=setup();const o
 test('registers specialist roles as coordinated roles, not falsely connected agents',()=>{const {dir,store}=setup();const agents=store.agents();assert.ok(agents.some(a=>a.role==='backend'));assert.ok(agents.every(a=>a.connected===false&&a.executionMode==='coordinated_role'));fs.rmSync(dir,{recursive:true,force:true});});
 test('creates work items and enforces evidence-gated completion',()=>{const {dir,store,project}=setup();const item=store.createWorkItem(project.id,{title:'Build API',description:'Implement a safe API endpoint.',agentRole:'backend'});assert.equal(item.status,'queued');assert.throws(()=>store.setWorkStatus(item.id,'completed','done'),/Invalid work-item transition/);store.setWorkStatus(item.id,'running');store.setWorkStatus(item.id,'verifying');const done=store.setWorkStatus(item.id,'completed','Automated tests passed and response contract verified.');assert.equal(done?.status,'completed');fs.rmSync(dir,{recursive:true,force:true});});
 test('forces approval for deployment and other high-impact work even when caller omits the flag',()=>{const {dir,store,project}=setup();const item=store.createWorkItem(project.id,{title:'Deploy production',description:'Publish the public release to production.',agentRole:'devops'});assert.equal(Boolean(item.approvalRequired),true);assert.equal(item.status,'awaiting_approval');fs.rmSync(dir,{recursive:true,force:true});});
-test('enforces approval and state transitions',()=>{const {dir,store,project}=setup();const item=store.createWorkItem(project.id,{title:'Deploy product',description:'Deploy the public production application.',agentRole:'devops',approvalRequired:true});assert.equal(item.status,'awaiting_approval');assert.throws(()=>store.setWorkStatus(item.id,'running'),/Invalid work-item transition/);assert.throws(()=>store.setWorkStatus(item.id,'queued'),/owner approval decision endpoint/);store.setWorkStatus(item.id,'queued',undefined,true);store.setWorkStatus(item.id,'running');store.setWorkStatus(item.id,'interrupted');store.setWorkStatus(item.id,'queued');fs.rmSync(dir,{recursive:true,force:true});});
+test('approval-gated work cannot be queued by a caller-supplied boolean',()=>{
+ const {dir,store,project}=setup();
+ const item=store.createWorkItem(project.id,{title:'Deploy product',description:'Deploy the public production application.',agentRole:'devops',approvalRequired:true});
+ assert.equal(item.status,'awaiting_approval');
+ assert.throws(()=>store.setWorkStatus(item.id,'running'),/Invalid work-item transition/);
+ assert.throws(()=>store.setWorkStatus(item.id,'queued'),/independently verified/);
+ store.attachApproval(item.id,'approval-1');
+ assert.throws(()=>store.approveWorkItem(item.id,'approval-1'),/could not be verified/);
+ assert.equal(store.getWorkItem(item.id)?.status,'awaiting_approval');
+ fs.rmSync(dir,{recursive:true,force:true});
+});
+test('only the injected owner-approval verifier can release gated engineering work',()=>{
+ const {dir,store,project}=setup();
+ const item=store.createWorkItem(project.id,{title:'Deploy product',description:'Deploy the public production application.',agentRole:'devops',approvalRequired:true});
+ store.attachApproval(item.id,'approval-1');
+ // The verifier binds the approval to the actual persisted work-item ID.
+ let expectedWorkItemId='';
+ const approvedStore=setup((workItemId,approvalId)=>workItemId===expectedWorkItemId&&approvalId==='approval-1');
+ const approvedItem=approvedStore.store.createWorkItem(approvedStore.project.id,{title:'Deploy product',description:'Deploy the public production application.',agentRole:'devops',approvalRequired:true});
+ expectedWorkItemId=approvedItem.id;
+ approvedStore.store.attachApproval(approvedItem.id,'approval-1');
+ const queued=approvedStore.store.approveWorkItem(approvedItem.id,'approval-1');
+ assert.equal(queued?.status,'queued');
+ approvedStore.store.setWorkStatus(approvedItem.id,'running');
+ assert.equal(approvedStore.store.getWorkItem(approvedItem.id)?.status,'running');
+ fs.rmSync(dir,{recursive:true,force:true});
+ fs.rmSync(approvedStore.dir,{recursive:true,force:true});
+});
 test('creates checkpoints and audit records',()=>{const {dir,store,project}=setup();store.writeFile(project.id,'README.md','# project');const cp=store.createCheckpoint(project.id,'Initial source checkpoint');assert.equal(cp.label,'Initial source checkpoint');assert.ok(store.listCheckpoints(project.id).length===1);const meta=JSON.parse(store.listCheckpoints(project.id)[0].metadata);assert.ok(meta.fileCount>=1);assert.ok(store.listAudit(project.id).some(a=>a.event==='file.written'));fs.rmSync(dir,{recursive:true,force:true});});
 test('runs only the safe node version tool and rejects arbitrary shell commands',async()=>{const {dir,store,project}=setup();const version=await store.runTool(project.id,'node-version');assert.equal(version.exitCode,0);assert.match(version.stdout,/v\d+/);await assert.rejects(()=>store.runTool(project.id,'bash -c rm -rf /'),/allowlist/);fs.rmSync(dir,{recursive:true,force:true});});
 test('executes a real Node syntax check within the workspace',async()=>{const {dir,store,project}=setup();store.writeFile(project.id,'src/good.js','const answer = 42;');store.writeFile(project.id,'src/bad.js','const = ;');const good=await store.runTool(project.id,'node-check','src/good.js');const bad=await store.runTool(project.id,'node-check','src/bad.js');assert.equal(good.exitCode,0);assert.equal(bad.exitCode,1);fs.rmSync(dir,{recursive:true,force:true});});
