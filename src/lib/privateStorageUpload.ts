@@ -14,6 +14,7 @@ export interface PrivateStorageUploadDependencies<TMetadata> {
   uploadStoredObject: (input: Pick<PrivateStorageUploadInput<TMetadata>, 'objectKey' | 'contentType' | 'body'>) => Promise<boolean>;
   recordOwnerMetadata: (input: PrivateStorageUploadInput<TMetadata>) => Promise<TMetadata>;
   deleteStoredObject: (objectKey: string) => Promise<void>;
+  recordCleanupFailure: (input: { ownerUid: string; objectId: string; objectKey: string; failureCategory: 'metadata_persistence_and_object_cleanup_failed' }) => Promise<void>;
 }
 
 /**
@@ -39,7 +40,17 @@ export async function uploadPrivateStorageObject<TMetadata>(
       try {
         await dependencies.deleteStoredObject(input.objectKey);
       } catch {
-        // Keep the original metadata error; never expose signed storage URLs.
+        // Preserve the metadata error and record a sanitized recovery signal.
+        try {
+          await dependencies.recordCleanupFailure({
+            ownerUid: input.ownerUid,
+            objectId: input.objectId,
+            objectKey: input.objectKey,
+            failureCategory: 'metadata_persistence_and_object_cleanup_failed',
+          });
+        } catch {
+          // Keep the original metadata error if the audit store is also unavailable.
+        }
       }
       throw error;
     }
