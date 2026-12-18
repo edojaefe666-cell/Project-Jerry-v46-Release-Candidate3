@@ -32,7 +32,7 @@ try {
       await client.query(sql);
       await client.query('INSERT INTO app_sql_migrations (migration_name) VALUES ($1)', [name]);
       await client.query('COMMIT');
-      console.log(`Applied SQL migration: \${name}`);
+      console.log(`Applied SQL migration: ${name}`);
     } catch (error) {
       try { await client.query('ROLLBACK'); } catch { /* retain migration error */ }
       throw error;
