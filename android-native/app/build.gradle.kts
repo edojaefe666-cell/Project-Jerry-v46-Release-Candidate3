@@ -49,8 +49,8 @@ android {
         applicationId = "com.projectjerry.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.12.3-native-shell"
+        versionCode = 3
+        versionName = "2.12.4-native-shell"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
