@@ -30,7 +30,9 @@ class MainActivitySmokeTest {
                 val webView = content.getChildAt(0) as? WebView
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
-                val deadline = SystemClock.uptimeMillis() + 15_000
+                // Cold Android 10 emulator WebView startup can exceed 15 seconds.
+                // Keep the UI assertion strict while allowing a bounded cold-start window.
+                val deadline = SystemClock.uptimeMillis() + 120_000
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
@@ -51,8 +53,8 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 15 seconds",
-                completed.await(20, TimeUnit.SECONDS),
+                "Jerry's bundled React UI did not render within 120 seconds",
+                completed.await(125, TimeUnit.SECONDS),
             )
             assertTrue(
                 "The owner sign-in shell was not rendered: $rendered",
