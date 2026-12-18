@@ -26,7 +26,7 @@ test('rejects migration URLs that explicitly permit plaintext or TLS downgrade',
         NODE_ENV: 'production',
         MIGRATION_DATABASE_URL: `postgresql://user:pass@ep-example.region.aws.neon.tech/db?sslmode=${sslmode}`,
       }),
-      /sslmode must require TLS/,
+      /connection-string overrides/,
     );
   }
 });
