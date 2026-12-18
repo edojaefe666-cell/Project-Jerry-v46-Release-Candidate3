@@ -65,3 +65,5 @@ jobs:
           SQL_ADMIN_USER: jerry_test
           SQL_ADMIN_PASSWORD: jerry_test_only
         run: bun run db:test:push
+      - name: Verify restricted runtime and audit privilege boundaries
+        run: node --import tsx scripts/test-migration-runtime-privileges.ts
