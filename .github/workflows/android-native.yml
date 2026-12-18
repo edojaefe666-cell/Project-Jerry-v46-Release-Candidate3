@@ -159,7 +159,7 @@ jobs:
             # Android can report sys.boot_completed before PackageManager is ready.
             # Wait for the package service explicitly to avoid a flaky early adb install.
             package_manager_ready=false
-            for attempt in $(seq 1 60); do if adb shell cmd package list packages >/dev/null 2>&1; then package_manager_ready=true; break; fi; sleep 2; done
+            for attempt in $(seq 1 60); do if adb shell pm list packages android >/dev/null 2>&1; then package_manager_ready=true; break; fi; sleep 2; done
             if [ "$package_manager_ready" != "true" ]; then
               adb shell service check package || true
               adb shell getprop | grep -E 'init\.svc\.(package|system_server)|sys\.boot_completed' || true
