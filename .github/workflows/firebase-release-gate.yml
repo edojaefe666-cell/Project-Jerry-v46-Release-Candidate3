@@ -2,6 +2,12 @@ name: Jerry Firebase Release Gate
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_live_firebase_mutation:
+        description: "Confirm this run may create, authenticate, revoke, and delete a disposable Firebase user in the configured project."
+        required: true
+        type: boolean
+        default: false
 
 jobs:
   firebase:
@@ -9,6 +15,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Require explicit live-mutation confirmation
+        if: inputs.confirm_live_firebase_mutation != true
+        run: |
+          echo "Live Firebase test not authorized. Re-run manually and check confirm_live_firebase_mutation after reviewing the target project and disposable test identity." >&2
+          exit 1
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
