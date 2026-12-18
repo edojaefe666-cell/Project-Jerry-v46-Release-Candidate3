@@ -13,6 +13,7 @@ import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
+import { uploadPrivateStorageObject } from './src/lib/privateStorageUpload.ts';
 import { getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
@@ -395,7 +396,6 @@ async function startServer() {
     requireExecutionEnabled,
     express.raw({ type: 'application/octet-stream', limit: '8mb' }),
     async (req: AuthRequest, res) => {
-      let uploadedObjectKey: string | null = null;
       try {
         if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
           res.status(400).json({ error: 'A non-empty file body is required.' });
@@ -406,42 +406,42 @@ async function startServer() {
           res.status(415).json({ error: 'This file type is not supported.' });
           return;
         }
+        const ownerUid = req.user!.uid;
+        const ownerEmail = req.user!.email ?? 'owner@jerry.local';
         const objectId = randomUUID();
-        const objectKey = `${storageOwnerPrefix(req.user!.uid)}${objectId}`;
+        const objectKey = `${storageOwnerPrefix(ownerUid)}${objectId}`;
         const fileName = sanitizeStorageFileName(req.header('x-jerry-file-name'));
-        const signed = createNeonStoragePresignedUrl({
-          method: 'PUT',
-          bucket: storageBucket,
-          objectKey,
-          contentType,
-          expiresInSeconds: 120,
-        });
-        const uploaded = await fetch(signed.url, {
-          method: 'PUT',
-          headers: signed.headers,
-          body: new Uint8Array(req.body),
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!uploaded.ok) {
+        const result = await uploadPrivateStorageObject(
+          { ownerUid, ownerEmail, objectId, objectKey, contentType, fileName, body: new Uint8Array(req.body), byteSize: req.body.length },
+          {
+            withExecutionLease: (work) => withSharedExecutionLease(() => work()),
+            uploadStoredObject: async ({ objectKey: key, contentType: type, body }) => {
+              const signed = createNeonStoragePresignedUrl({
+                method: 'PUT', bucket: storageBucket, objectKey: key, contentType: type, expiresInSeconds: 120,
+              });
+              const uploaded = await fetch(signed.url, {
+                method: 'PUT', headers: signed.headers, body, signal: AbortSignal.timeout(20_000),
+              });
+              return uploaded.ok;
+            },
+            recordOwnerMetadata: (value) => recordStorageObjectForUser(
+              value.ownerUid,
+              value.ownerEmail,
+              { id: value.objectId, objectKey: value.objectKey, contentType: value.contentType, fileName: value.fileName, byteSize: value.byteSize },
+            ),
+            deleteStoredObject: async (key) => {
+              const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: key, expiresInSeconds: 120 });
+              const removed = await fetch(cleanup.url, { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
+              if (!removed.ok) throw new Error('Private storage cleanup was not confirmed.');
+            },
+          },
+        );
+        if (!result.stored) {
           res.status(502).json({ error: 'Private file storage rejected the upload.' });
           return;
         }
-        uploadedObjectKey = objectKey;
-        const metadata = await recordStorageObjectForUser(
-          req.user!.uid,
-          req.user!.email ?? 'owner@jerry.local',
-          { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
-        );
-        res.status(201).json({ ...metadata, stored: true });
+        res.status(201).json({ ...result.metadata, stored: true });
       } catch {
-        if (uploadedObjectKey) {
-          try {
-            const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: uploadedObjectKey, expiresInSeconds: 120 });
-            await fetch(cleanup.url, { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
-          } catch {
-            // Do not expose signed URLs or storage credentials in client errors.
-          }
-        }
         res.status(503).json({ error: 'Private file storage is unavailable; the upload was not confirmed.' });
       }
     },
