@@ -119,7 +119,17 @@ class MainActivity : AppCompatActivity() {
             val message = JSONObject(messageData)
             requestId = message.optString("requestId")
             require(requestId.matches(Regex("[A-Za-z0-9_-]{8,128}"))) { "Native request ID is invalid." }
-            when (message.optString("type")) {
+            val messageType = message.optString("type")
+            if ((messageType == "createOwnerMemoryRecoveryEnvelope" ||
+                    messageType == "restoreOwnerMemoryRecoveryEnvelope") &&
+                pendingRecoveryDialogCancels.containsKey(requestId)) {
+                replyProxy.postMessage(
+                    JSONObject().put("ok", false).put("requestId", requestId)
+                        .put("error", "A recovery confirmation with this request ID is already pending.").toString()
+                )
+                return true
+            }
+            when (messageType) {
                 "getDeviceSigningPublicKey" -> {
                     val key = deviceSigningKeyStore.createOrGetPublicKey()
                     replyProxy.postMessage(
