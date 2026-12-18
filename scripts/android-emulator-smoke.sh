@@ -77,7 +77,16 @@ wait_for_package_manager() {
   return 1
 }
 
-gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
+# Force a fresh instrumentation compile and verify the expected security test class
+# is present in the APK before installation. This catches stale/empty test APKs early.
+gradle --no-daemon --rerun-tasks -p android-native :app:assembleDebugAndroidTest
+test_apk="android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+test -s "$test_apk"
+if ! unzip -p "$test_apk" 'classes*.dex' | grep -aFq 'DeviceMemoryExchangeKeyStoreTest'; then
+  echo "The AndroidTest APK is missing DeviceMemoryExchangeKeyStoreTest."
+  unzip -l "$test_apk" || true
+  exit 1
+fi
 wait_for_package_manager
 
 install_with_retry() {
