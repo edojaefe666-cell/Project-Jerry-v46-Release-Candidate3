@@ -44,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
+    private val pendingRecoveryDialogCancels = mutableMapOf<String, () -> Unit>()
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
     private val audioPermissionLauncher = registerForActivityResult(
@@ -276,7 +277,14 @@ class MainActivity : AppCompatActivity() {
                     }
                     val replied = AtomicBoolean(false)
                     val replyOnce: (JSONObject) -> Unit = { response ->
-                        if (replied.compareAndSet(false, true)) replyProxy.postMessage(response.toString())
+                        if (replied.compareAndSet(false, true)) {
+                            pendingRecoveryDialogCancels.remove(requestId)
+                            runCatching { replyProxy.postMessage(response.toString()) }
+                        }
+                    }
+                    pendingRecoveryDialogCancels[requestId] = {
+                        replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "Owner memory recovery setup was cancelled because the app closed."))
                     }
                     AlertDialog.Builder(this)
                         .setTitle("Create an offline Jerry recovery key?")
@@ -340,6 +348,10 @@ class MainActivity : AppCompatActivity() {
                     val replied = AtomicBoolean(false)
                     val replyOnce: (JSONObject) -> Unit = { response ->
                         if (replied.compareAndSet(false, true)) replyProxy.postMessage(response.toString())
+                    }
+                    pendingRecoveryDialogCancels[requestId] = {
+                        replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "Owner memory recovery was cancelled because the app closed."))
                     }
                     AlertDialog.Builder(this)
                         .setTitle("Restore Jerry's encrypted memory key?")
