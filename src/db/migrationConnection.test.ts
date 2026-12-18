@@ -19,6 +19,13 @@ test('rejects pooled Neon migration endpoints', () => {
   );
 });
 
+test('rejects non-PostgreSQL migration URLs', () => {
+  assert.throws(
+    () => resolveMigrationDatabaseUrl({ NODE_ENV: 'production', MIGRATION_DATABASE_URL: 'https://example.com/db' }),
+    /PostgreSQL protocol/,
+  );
+});
+
 test('accepts a valid direct migration endpoint', () => {
   const url = 'postgresql://user:pass@ep-example.region.aws.neon.tech/db?sslmode=require';
   assert.equal(
