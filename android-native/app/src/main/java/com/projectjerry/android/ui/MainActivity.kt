@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -144,6 +146,11 @@ class MainActivity : AppCompatActivity() {
             settings.setSupportMultipleWindows(false)
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    Log.e("JerryWebView", "console: " + message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")")
+                    return true
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     val origin = request.origin
                     val trustedLocalOrigin = origin.scheme == "https" &&
@@ -175,6 +182,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onReceivedError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    error: android.webkit.WebResourceError
+                ) {
+                    if (request.isForMainFrame) {
+                        Log.e("JerryWebView", "main-frame load error " + error.errorCode + ": " + error.description + " url=" + request.url)
+                    }
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
