@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
-import { getNativeDeviceSigningPublicKey, signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
+import { signNativeDeviceApprovalChallenge, signNativeDeviceSessionCheck, signNativeDeviceRequestBodyCheck, signNativeDeviceRevocation } from '../lib/nativeDeviceSigning';
+import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment } from '../lib/deviceEnrollmentApi';
 import { useAuth } from '../lib/AuthContext';
-import { getOrCreateJerryDeviceId, getOrCreatePersistentExchangeKeyPair } from '../lib/deviceIdentity';
+import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 
 interface DeviceRecord {
   id: string;
@@ -15,6 +16,7 @@ interface DeviceRecord {
   approvedAt: string | null;
   revokedAt: string | null;
   lastSeenAt: string | null;
+  exchangePublicKey?: { kty: 'EC'; crv: 'P-256'; x: string; y: string } | null;
 }
 
 interface DeviceChallenge {
@@ -73,24 +75,30 @@ export function DeviceManagement() {
     setError(null);
     setMessage(null);
     try {
-      const [exchange, signingPublicKey] = await Promise.all([
-        getOrCreatePersistentExchangeKeyPair(currentDeviceId),
-        getNativeDeviceSigningPublicKey(),
-      ]);
-      const result = await apiJson<{ registration: DeviceRecord }>('/api/devices/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          deviceId: currentDeviceId,
-          deviceName: deviceName.trim() || 'Jerry Android phone',
-          platform: 'android',
-          exchangePublicKey: exchange.publicKey,
-          signingPublicKey,
-        }),
-      });
-      setMessage(`This device was registered as pending (registration ${result.registration.id}). Approve it from another already-active Jerry device.`);
+      const registration = await requestAndroidDeviceEnrollment(deviceName.trim() || 'Jerry Android phone');
+      setMessage(`This device was registered as pending (registration ${registration.id}). If no trusted device exists, complete first-device setup below; otherwise approve it from another active device.`);
       await loadDevices();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Device registration failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bootstrapFirstDevice = async () => {
+    if (!currentRecord || currentRecord.status !== 'pending' || !user?.uid || !nativeAvailable) {
+      setError('First-device setup requires this phone to be pending, a signed-in owner, and the Android Keystore bridge.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await bootstrapFirstJerryOwnerDevice(currentRecord.id);
+      setMessage('This phone is now the first owner-approved Jerry device. Its device signature was verified by the server.');
+      await loadDevices();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'First-device bootstrap failed. Recent owner reauthentication may be required.');
     } finally {
       setBusy(false);
     }
@@ -214,12 +222,13 @@ export function DeviceManagement() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="rounded-lg bg-emerald-500/10 p-2 text-emerald-300"><Smartphone className="h-5 w-5" /></div>
-            <div><h2 className="text-sm font-semibold text-white">Trusted Jerry devices</h2><p className="mt-1 text-xs text-slate-400">Enroll this phone and approve additional devices using an existing active device.</p></div>
+            <div><h2 className="text-sm font-semibold text-white">Trusted Jerry devices</h2><p className="mt-1 text-xs text-slate-400">Enroll this phone, bootstrap the first trusted device with recent owner reauthentication, and approve additional devices from an active device.</p></div>
           </div>
           <button type="button" onClick={() => void loadDevices()} disabled={loading || busy} className="flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" /> Refresh</button>
         </div>
         {!nativeAvailable && <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">The Android Keystore bridge is not available here. View existing registrations, but enroll and approve only from the Jerry Android app.</p>}
         {currentRecord && <p className="mt-4 rounded-lg border border-slate-700 p-3 text-xs text-slate-300">This phone: <strong>{currentRecord.status}</strong> · Device ID <span className="font-mono">{currentRecord.deviceId}</span></p>}
+        {currentRecord?.status === 'pending' && !devices.some((device) => device.status === 'active') && <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"><p className="text-xs text-amber-100">No trusted owner device exists yet. First-device setup requires recent owner reauthentication and a native confirmation on this phone.</p><button type="button" onClick={() => void bootstrapFirstDevice()} disabled={busy || !nativeAvailable || !user} className="mt-3 rounded-lg bg-amber-300 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Working…' : 'Trust this phone as first device'}</button></div>}
         {currentRecord?.status === 'active' && <div className="mt-3 space-y-2">
           <button type="button" onClick={() => void verifyThisDeviceSession()} disabled={busy || !nativeAvailable || !user} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-xs font-semibold text-emerald-200 disabled:opacity-40">{busy ? 'Verifying…' : 'Verify this device session'}</button>
           {sessionCheck && <p role="status" className="text-xs text-emerald-300">{sessionCheck}</p>}
@@ -230,7 +239,7 @@ export function DeviceManagement() {
           <input value={deviceName} onChange={(event) => setDeviceName(event.target.value)} maxLength={80} aria-label="Device name" placeholder="Device name" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100" />
           <button type="button" onClick={() => void registerThisDevice()} disabled={busy || !nativeAvailable} className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Working…' : 'Enroll this phone'}</button>
         </div>}
-        <p className="mt-3 text-[11px] text-slate-500">Enrollment stores only public keys on Jerry's server. The ECDH private key remains in local IndexedDB as a non-extractable CryptoKey; the signing private key remains in Android Keystore.</p>
+        <p className="mt-3 text-[11px] text-slate-500">Enrollment sends only public keys to Jerry's server. The exchange private key is encrypted at rest using Android Keystore protection; the device-signing private key remains in Android Keystore.</p>
       </div>
 
       {error && <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}
@@ -251,7 +260,7 @@ export function DeviceManagement() {
           </article>
         ))}
       </div>
-      {pendingDevices.length > 0 && !devices.some((device) => device.status === 'active' && device.deviceId === currentDeviceId) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">An already-active device is required to approve pending devices. This phone cannot approve itself.</p>}
+      {pendingDevices.length > 0 && devices.some((device) => device.status === 'active') && !devices.some((device) => device.status === 'active' && device.deviceId === currentDeviceId) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">An already-active device is required to approve pending devices. Use one of the existing owner-approved devices.</p>}
       <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation requires a native confirmation on another active enrolled Android device. Jerry prevents revoking the final active recovery device.</div>
     </section>
   );
