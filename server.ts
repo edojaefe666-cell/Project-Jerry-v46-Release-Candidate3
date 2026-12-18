@@ -491,6 +491,7 @@ async function startServer() {
         bucket: storageBucket,
         objectKey: metadata.objectKey,
         expiresInSeconds: 120,
+        downloadAsAttachment: true,
       });
       res.json({ url: signed.url, expiresAt: signed.expiresAt });
     } catch {
