@@ -2,6 +2,11 @@ name: Jerry Android Native Verification
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_connected_release:
+        description: Type BUILD JERRY CONNECTED RELEASE to authorize the owner-only signed release build
+        required: false
+        type: string
   pull_request:
     paths:
       - "android-native/**"
@@ -60,7 +65,7 @@ jobs:
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
       - name: Verify connected release configuration and prepare signing keystore
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.confirm_connected_release == 'BUILD JERRY CONNECTED RELEASE' && vars.JERRY_CONNECTED_RELEASE == 'true' }}
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
           JERRY_FIREBASE_PROJECT_ID: ${{ vars.JERRY_FIREBASE_PROJECT_ID }}
@@ -217,7 +222,7 @@ jobs:
       # The connected release is built only on an explicit owner-dispatched run
       # after configuration validation and the Android 10 smoke test.
       - name: Build connected release APK after Android 10 smoke test
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.confirm_connected_release == 'BUILD JERRY CONNECTED RELEASE' && vars.JERRY_CONNECTED_RELEASE == 'true' }}
         working-directory: android-native
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
@@ -236,7 +241,7 @@ jobs:
       # A connected release is published only after emulator smoke succeeds and
       # the APK's sole signer exactly matches the owner-approved certificate.
       - name: Verify connected release APK signer against owner-approved certificate
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.confirm_connected_release == 'BUILD JERRY CONNECTED RELEASE' && vars.JERRY_CONNECTED_RELEASE == 'true' }}
         env:
           JERRY_ANDROID_EXPECTED_CERT_SHA256: ${{ vars.JERRY_ANDROID_EXPECTED_CERT_SHA256 }}
         run: |
@@ -248,7 +253,7 @@ jobs:
           JERRY_APKSIGNER_OUTPUT="$signer_output" JERRY_APKSIGNER_EXIT_CODE=0 node scripts/verify-android-apk-signer.mjs
 
       - name: Package verified Jerry 2.12.4 connected release ZIP
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.confirm_connected_release == 'BUILD JERRY CONNECTED RELEASE' && vars.JERRY_CONNECTED_RELEASE == 'true' }}
         run: |
           set -eu
           package_dir="$RUNNER_TEMP/jerry-verified-release"
@@ -259,7 +264,7 @@ jobs:
           sha256sum "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip" > "$GITHUB_WORKSPACE/Jerry-2.12.4-connected-release.zip.sha256"
 
       - name: Publish verified Jerry 2.12.4 release ZIP
-        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.confirm_connected_release == 'BUILD JERRY CONNECTED RELEASE' && vars.JERRY_CONNECTED_RELEASE == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: jerry-android-verified-release-2.12.4-${{ github.sha }}
