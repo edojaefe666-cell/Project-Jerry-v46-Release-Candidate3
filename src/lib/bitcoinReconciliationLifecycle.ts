@@ -46,7 +46,9 @@ export function decideBitcoinReconciliation(
 
   const expectedSats = tx.verifiedAmountSats;
   const receivingAddress = tx.verifiedReceivingAddress;
-  if (!Number.isSafeInteger(expectedSats) || (expectedSats ?? 0) <= 0 || !receivingAddress) {
+  // Number.isSafeInteger is not a TypeScript type guard; explicitly narrow the
+  // optional historical amount before passing it to the fingerprint function.
+  if (typeof expectedSats !== 'number' || !Number.isSafeInteger(expectedSats) || expectedSats <= 0 || !receivingAddress) {
     return { action: 'preserve_existing_state', reason: 'Historical exact-satoshi or receiving-address proof is unavailable.' };
   }
   const canonicalFingerprint = fingerprintForWalletTransaction(tx);
