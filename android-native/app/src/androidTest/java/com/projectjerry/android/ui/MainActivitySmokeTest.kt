@@ -36,8 +36,11 @@ class MainActivitySmokeTest {
                         webView?.evaluateJavascript(
                             "JSON.stringify({url:location.href,title:document.title,readyState:document.readyState,bodyText:(document.body ? document.body.innerText : ''),rootHtml:(document.getElementById('root') ? document.getElementById('root').innerHTML : null),scriptSources:Array.from(document.scripts).map(s=>s.src)})"
                         ) { value ->
-                            if (value != null && value.contains("JERRY")) {
+                            if (value != null) {
+                                rendered.setLength(0)
                                 rendered.append(value)
+                            }
+                            if (value != null && value.contains("JERRY")) {
                                 completed.countDown()
                             } else if (SystemClock.uptimeMillis() < deadline) {
                                 handler.postDelayed(this, 200)
