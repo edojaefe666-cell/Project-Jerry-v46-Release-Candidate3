@@ -34,7 +34,7 @@ class MainActivitySmokeTest {
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "JSON.stringify({url:location.href,title:document.title,readyState:document.readyState,bodyText:document.body?.innerText || '',rootHtml:document.getElementById('root')?.innerHTML || null,scriptSources:Array.from(document.scripts).map(s=>s.src)})"
+                            "JSON.stringify({url:location.href,title:document.title,readyState:document.readyState,bodyText:(document.body ? document.body.innerText : ''),rootHtml:(document.getElementById('root') ? document.getElementById('root').innerHTML : null),scriptSources:Array.from(document.scripts).map(s=>s.src)})"
                         ) { value ->
                             if (value != null && value.contains("JERRY")) {
                                 rendered.append(value)
