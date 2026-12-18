@@ -2,10 +2,13 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
 import { resolveRuntimeDatabaseUrl } from './runtimeDatabaseUrl.ts';
+export { createMigrationPool } from './migrationPool.ts';
 
 declare global {
   var _postgresPool: Pool | undefined;
 }
+
+
 
 export const createPool = () => {
   if (!global._postgresPool) {

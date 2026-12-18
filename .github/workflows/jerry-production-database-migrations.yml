@@ -1,0 +1,52 @@
+name: Jerry Production Database Migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_migrations:
+        description: Type APPLY PRODUCTION MIGRATIONS to authorize this one-shot run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jerry-production-database-migrations
+  cancel-in-progress: false
+
+jobs:
+  apply-production-migrations:
+    # Only the repository owner may dispatch this workflow, and the exact
+    # confirmation string is required. The protected environment adds the
+    # repository owner's configured approval gate before secrets are exposed.
+    if: ${{ github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.confirm_production_migrations == 'APPLY PRODUCTION MIGRATIONS' }}
+    runs-on: ubuntu-latest
+    environment: production-migrations
+    timeout-minutes: 20
+    env:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+    steps:
+      - name: Check out reviewed source
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Require the dedicated direct migration endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${MIGRATION_DATABASE_URL:-}" || {
+            echo "MIGRATION_DATABASE_URL is required; runtime DATABASE_URL is not accepted."
+            exit 1
+          }
+
+      - name: Apply SQL migrations
+        run: bun scripts/apply-sql-migrations.ts
