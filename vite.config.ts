@@ -6,10 +6,8 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
-    // Android 10 WebView uses an older Chromium engine; transpile optional chaining and nullish coalescing.
-    build: {
-      target: 'es2018',
-    },
+    // Android 10 ships Chromium/WebView 74; transpile modern syntax and CSS for that runtime.
+    build: { target: 'chrome74', cssTarget: 'chrome74' },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
