@@ -185,11 +185,11 @@ class MainActivity : AppCompatActivity() {
             }
             webViewClient = object : WebViewClientCompat() {
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                    Log.i("JerryWebView", "page started: " + Uri.parse(url).encodedPath)
+                    Log.i("JerryWebView", "page started")
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    Log.i("JerryWebView", "page finished: " + Uri.parse(url).encodedPath)
+                    Log.i("JerryWebView", "page finished")
                 }
 
                 override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
                     response: android.webkit.WebResourceResponse
                 ) {
                     if (request.isForMainFrame) {
-                        Log.e("JerryWebView", "main-frame HTTP error " + response.statusCode + " url=" + request.url.encodedPath)
+                        Log.e("JerryWebView", "main-frame HTTP error status=" + response.statusCode)
                     }
                 }
 
@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity() {
                     error: WebResourceErrorCompat
                 ) {
                     if (request.isForMainFrame) {
-                        Log.e("JerryWebView", "main-frame load error code=" + error.errorCode + " url=" + request.url.encodedPath)
+                        Log.e("JerryWebView", "main-frame load error code=" + error.errorCode)
                     }
                 }
 
@@ -223,7 +223,7 @@ class MainActivity : AppCompatActivity() {
                 ): android.webkit.WebResourceResponse? {
                     val response = assetLoader.shouldInterceptRequest(request.url)
                     if (request.url.host == "localhost") {
-                        Log.i("JerryWebView", "asset request " + request.url.encodedPath + " intercepted=" + (response != null))
+                        Log.i("JerryWebView", "local asset request intercepted=" + (response != null))
                     }
                     return response
                 }
