@@ -9,7 +9,7 @@ Stage 1 is now merged into `reconcile/jerry-owner-only-auth`:
 - PR #206 merge commit: `cf0bbca95d491ed3168d1bf3354f7d7751a0db60`.
 - Stage 2 PR #205 now targets `reconcile/jerry-owner-only-auth` at `cf0bbca95d491ed3168d1bf3354f7d7751a0db60`.
 
-PR #205 now contains 45 changed files (device enrollment and approval, native Android signing and memory-exchange keys, ciphertext-only memory APIs/storage, key envelopes, device/vault UI, tests, docs, and migrations). The canonical branch is directly based on the final Stage 1 commit. This is an implementation checkpoint, not proof of completion: recovery, full revocation UX, rotation orchestration, and exact-head verification remain outstanding.
+PR #205 now contains 48 changed files. In addition to device enrollment/approval, Android signing and memory exchange, ciphertext-only memory, key envelopes and device/vault foundations, it now includes owner-recovery envelope persistence, strict ciphertext-only validation, recent-authenticated create/retrieve endpoints, create-once uniqueness and conflict-versus-outage handling. Migration `0044_owner_memory_recovery_envelopes.sql` follows `0041`–`0043`. Recovery setup/restore UI and native recovery bridge are not yet integrated; full recovery remains incomplete. The canonical branch is directly based on final Stage 1. Exact-head CI is queued, not passed.
 
 Source audit found PR #190's integration branch is not safe to merge wholesale: compared with the current Stage 1 base it is divergent (125 commits ahead, 57 behind; merge base `7d3eefca9c2f7d8ef93aeae2e1a965d54491a915`). Its diff includes both Stage 2 capabilities and unrelated/older Stage 1 files. Only individually reviewed Stage 2 files and narrowly applied server/schema changes may be transplanted. Preserve the exact Stage 1 tree as the canonical base.
 
@@ -17,10 +17,10 @@ Migration ordering to preserve:
 - Stage 1: `0018_private_storage_metadata.sql`, `0019_storage_object_file_names.sql`.
 - Device registry and device approval challenge sources: `0020_device_registrations.sql`, `0021_device_approval_challenges.sql`.
 - Encrypted memory integration: `0041_encrypted_memory_records.sql`, `0042_device_http_request_challenges.sql`, `0043_device_memory_key_envelopes.sql`.
-- Recovery-envelope and key-rotation migrations from older PRs #20/#25 use historical prefixes `0025`–`0027`; these collide with other migration lineage and must be renumbered only after full migration inventory/manifest reconciliation. Do not transplant their historical filenames unchanged.
+- Recovery-envelope persistence is now staged as `0044_owner_memory_recovery_envelopes.sql`, after the Stage 2 encrypted-memory migrations `0041`–`0043`. Historical source prefix `0025` was deliberately not copied. The remaining key-rotation migration lineage `0026`–`0027` still requires full migration inventory/manifest reconciliation; do not transplant those historical filenames unchanged.
 - OAuth migration #199 / prefix `0040` belongs to the integrations lineage and is not to be imported into Stage 2 merely to satisfy a migration sequence.
 
-No source PRs have been closed, no source branches have been merged into the Stage 1 base, and no production migration has been applied. The Stage 2 branch contains the selected 45-file implementation change set; do not describe it as documentation-only.
+No source PRs have been closed, no source branches have been merged into the Stage 1 base, and no production migration has been applied. The Stage 2 branch contains the selected 48-file implementation change set, including backend recovery-envelope persistence only; do not describe recovery UI/restore as complete.
 
 ## Canonical dependency anchor
 
