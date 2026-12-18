@@ -521,7 +521,10 @@ async function startServer() {
             method: 'DELETE',
             signal: AbortSignal.timeout(15_000),
           });
-          if (!removed.ok) {
+          // A missing object is already in the desired state. Treating
+          // storage 404 as success lets a retry remove stale metadata after a
+          // previous object deletion succeeded but its DB delete failed.
+          if (!removed.ok && removed.status !== 404) {
             throw new Error('Private storage did not confirm file deletion.');
           }
         },
