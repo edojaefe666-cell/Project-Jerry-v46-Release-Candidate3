@@ -178,14 +178,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('A Google reauthentication request is already in progress.');
       }
       await new Promise<void>((resolve, reject) => {
-        const pending = {
+        let pending: {
+          uid: string;
+          resolve: () => void;
+          reject: (error: Error) => void;
+          timeout: ReturnType<typeof setTimeout>;
+        };
+        const timeout = setTimeout(() => {
+          if (pendingReauthentication.current === pending) pendingReauthentication.current = null;
+          pending.reject(new Error('Google reauthentication timed out.'));
+        }, 60_000);
+        pending = {
           uid: initiatingUid,
-          resolve: () => { clearTimeout(pending.timeout); resolve(); },
-          reject: (error: Error) => { clearTimeout(pending.timeout); reject(error); },
-          timeout: setTimeout(() => {
-            if (pendingReauthentication.current === pending) pendingReauthentication.current = null;
-            pending.reject(new Error('Google reauthentication timed out.'));
-          }, 60_000),
+          resolve: () => { clearTimeout(timeout); resolve(); },
+          reject: (error: Error) => { clearTimeout(timeout); reject(error); },
+          timeout,
         };
         pendingReauthentication.current = pending;
         try {
