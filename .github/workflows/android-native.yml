@@ -130,7 +130,6 @@ jobs:
           name: jerry-android-candidates-${{ github.sha }}
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
-            android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: warn
           retention-days: 14
@@ -150,3 +149,12 @@ jobs:
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh
 
+      - name: Publish Android instrumentation APK for diagnosis
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-android-instrumentation-${{ github.sha }}
+          path: android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: warn
+          retention-days: 14
