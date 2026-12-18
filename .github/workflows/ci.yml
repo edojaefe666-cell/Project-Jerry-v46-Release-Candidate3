@@ -55,6 +55,7 @@ jobs:
       - name: Non-superuser SQL migration 0025 verification
         env:
           NODE_ENV: test
+          JERRY_ALLOW_MIGRATION_BOOTSTRAP_TEST: "1"
           PGHOST: 127.0.0.1
           PGPORT: "5432"
           PGUSER: jerry_test
