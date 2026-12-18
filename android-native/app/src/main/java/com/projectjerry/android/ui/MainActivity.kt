@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Log
 import android.net.Uri
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
@@ -21,6 +23,7 @@ import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import androidx.webkit.WebResourceErrorCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebMessageCompat
@@ -144,6 +147,11 @@ class MainActivity : AppCompatActivity() {
             settings.setSupportMultipleWindows(false)
             settings.safeBrowsingEnabled = true
             webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                    Log.e("JerryWebView", "console: " + message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")")
+                    return true
+                }
+
                 override fun onPermissionRequest(request: PermissionRequest) {
                     val origin = request.origin
                     val trustedLocalOrigin = origin.scheme == "https" &&
@@ -175,6 +183,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webViewClient = object : WebViewClientCompat() {
+                override fun onReceivedError(
+                    view: WebView,
+                    request: android.webkit.WebResourceRequest,
+                    error: WebResourceErrorCompat
+                ) {
+                    if (request.isForMainFrame) {
+                        Log.e("JerryWebView", "main-frame load error " + error.errorCode + ": " + error.description + " url=" + request.url)
+                    }
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: android.webkit.WebResourceRequest
