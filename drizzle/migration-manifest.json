@@ -163,6 +163,16 @@
       "filename": "0027_dedicated_security_audit_owner.sql",
       "sha256": "da15a0b213ec8edb8c2acfab1dbc9432fff5d9df96af0e1785068d6a285ba62a",
       "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0028_execution_control_audit_function_owner.sql",
+      "sha256": "ab06fb0604bf170cf85e7072183a7798ce784364a87e4155588135f314d58b39",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0029_execution_control_audit_owner_isolation.sql",
+      "sha256": "5a9e06264585793d23069a9e3e4c0a4a32c6203d31234e29f63a0937177320db",
+      "provenance": "manifest_managed"
     }
   ]
 }
