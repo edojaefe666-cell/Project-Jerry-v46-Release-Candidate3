@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "android-native/**"
+      - "public/**"
       - "src/**"
       - "scripts/**"
       - "firebase-applet-config.json"
@@ -23,6 +24,7 @@ on:
       - "feature/brain-workforce-selection"
     paths:
       - "android-native/**"
+      - "public/**"
       - "src/**"
       - "vite.config.ts"
       - "package.json"
