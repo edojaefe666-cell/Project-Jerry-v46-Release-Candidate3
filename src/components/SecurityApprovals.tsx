@@ -4,6 +4,8 @@ import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 
 import { apiJson } from '../lib/apiClient';
 import { auth } from '../lib/firebase';
 import { DeviceManagement } from './DeviceManagement';
+import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
+import { signNativeApprovalDecisionRequest } from '../lib/nativeDeviceSigning';
 
 interface ApprovalRequest { id: string; action: string; summary: string; amountUsd?: number; scope?: Record<string, unknown>; scopeHash?: string; status: 'pending' | 'approved' | 'rejected'; createdAt: string; decidedAt?: string; decidedBy?: string; }
 interface Contact { id: string; name: string; email: string; purpose: string; status: 'active' | 'revoked'; createdAt: string; updatedAt: string; }
@@ -55,8 +57,21 @@ export function SecurityApprovals() {
     finally { setCreating(false); }
   };
   const decide = async (id: string, decision: 'approved' | 'rejected') => {
-    try { await apiJson(`/api/security/approvals/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision }) }); await loadApprovals(); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Approval decision failed.'); }
+    try {
+      if (typeof window !== 'undefined' && window.JerryNativeAuth) {
+        const ownerUid = auth.currentUser?.uid;
+        if (!ownerUid) throw new Error('Sign in as the Jerry owner before deciding an approval.');
+        const deviceId = getOrCreateJerryDeviceId();
+        const signed = await signNativeApprovalDecisionRequest(ownerUid, deviceId, id, decision);
+        await apiJson(
+          `/api/security/approvals/${id}/decision`,
+          { method: 'POST', headers: { 'X-Jerry-Device-Proof': signed.proofHeader }, body: signed.body },
+        );
+      } else {
+        await apiJson(`/api/security/approvals/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision }) });
+      }
+      await loadApprovals();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Approval decision failed.'); }
   };
 
   const loadContacts = useCallback(async () => { try { setContacts((await apiJson<{ contacts: Contact[] }>('/api/security/contacts')).contacts); } catch (e) { setError(e instanceof Error ? e.message : 'Could not load approved contacts.'); } }, []);

@@ -514,3 +514,84 @@ test('shared-control database read failure rolls back admission and never starts
   assert.ok(calls.includes('ROLLBACK'));
   assert.equal(calls.at(-1), 'RELEASE');
 });
+
+
+test('dispatch lease releases the shared row lock before the provider response settles', async () => {
+  const calls: string[] = [];
+  let resolveResponse!: (value: string) => void;
+  const response = new Promise<string>((resolve) => { resolveResponse = resolve; });
+  const client = {
+    query: async (query: string) => {
+      calls.push(query);
+      if (query.includes('SELECT stopped')) {
+        return { rows: [{ stopped: false, epoch: '21', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
+      }
+      return { rows: [] };
+    },
+    release: () => { calls.push('RELEASE'); },
+  };
+  const { dispatchWithSharedExecutionLease } = await import('./executionControl.ts');
+  let dispatchStarted = false;
+  const dispatched = await dispatchWithSharedExecutionLease(() => {
+    dispatchStarted = true;
+    calls.push('DISPATCH');
+    return response;
+  }, async () => client as unknown as PoolClient);
+  assert.equal(dispatched.epoch, 21);
+  assert.equal(dispatchStarted, true);
+  assert.deepEqual(calls.slice(-3), ['DISPATCH', 'COMMIT', 'RELEASE']);
+  let settled = false;
+  void dispatched.completion.then(() => { settled = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'provider response must still be pending after the database lock is released');
+  resolveResponse('provider result');
+  assert.equal(await dispatched.completion, 'provider result');
+});
+
+
+test('dispatch lease releases the shared row lock when request initiation throws', async () => {
+  const calls: string[] = [];
+  const client = {
+    query: async (query: string) => {
+      calls.push(query);
+      if (query.includes('SELECT stopped')) {
+        return { rows: [{ stopped: false, epoch: '20', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
+      }
+      return { rows: [] };
+    },
+    release: () => { calls.push('RELEASE'); },
+  };
+  const { dispatchWithSharedExecutionLease } = await import('./executionControl.ts');
+  await assert.rejects(
+    dispatchWithSharedExecutionLease(() => { throw new Error('dispatch failed'); }, async () => client as unknown as PoolClient),
+    /dispatch failed/,
+  );
+  assert.equal(calls.filter((query) => query === 'COMMIT').length, 1);
+  assert.equal(calls.filter((query) => query === 'RELEASE').length, 1);
+});
+
+
+
+test('shared execution lease keeps result persistence and response handoff before STOP can commit', async () => {
+  const events: string[] = [];
+  const client = {
+    query: async (query: string) => {
+      events.push(query);
+      if (query.includes('SELECT stopped')) {
+        return { rows: [{ stopped: false, epoch: '21', reason: 'ready', updated_by: 'owner', updated_at: new Date().toISOString() }] };
+      }
+      return { rows: [] };
+    },
+    release: () => { events.push('RELEASE'); },
+  };
+  const { withSharedExecutionLease } = await import('./executionControl.ts');
+  await withSharedExecutionLease(async (lease) => {
+    assert.equal(lease.epoch, 21);
+    events.push('PERSIST_RESULT');
+    events.push('HAND_OFF_RESPONSE');
+  }, async () => client as unknown as PoolClient);
+  assert.ok(events.indexOf('PERSIST_RESULT') < events.indexOf('COMMIT'));
+  assert.ok(events.indexOf('HAND_OFF_RESPONSE') < events.indexOf('COMMIT'));
+  assert.ok(events.indexOf('COMMIT') < events.indexOf('RELEASE'));
+});
+

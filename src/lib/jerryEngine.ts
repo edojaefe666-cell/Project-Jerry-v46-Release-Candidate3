@@ -194,10 +194,10 @@ export interface AuthoritativeRevenueSummary {
 }
 
 /**
- * Canonical USD revenue projection from the durable transaction state.
- * Only confirmed business-revenue BTC settlements with an authoritative USD
- * valuation contribute. Reorged, rejected, pending, unvalued, and duplicate
- * records are excluded. On-chain tx hashes are the replay identity when present.
+ * Client-side planning helper for historical workspace displays only.
+ * It is not the authoritative realized-revenue source: it does not independently
+ * validate owner approval or posted/reversed journal generations. Financial
+ * actuals must come from the authenticated /api/wallet/realized-revenue endpoint.
  */
 export function calculateAuthoritativeRevenueUsd(
   transactions: WalletTransaction[],
@@ -227,7 +227,7 @@ export function calculateAuthoritativeRevenueUsd(
       || (period === 'month' && txDay.slice(0, 7) === refMonth)
       || (period === 'week' && !Number.isNaN(refMidnightMs) && !Number.isNaN(txMidnightMs) && (refMidnightMs - txMidnightMs) >= 0 && (refMidnightMs - txMidnightMs) < 7 * 86400000);
 
-    if (!inPeriod || tx.status !== 'confirmed' || tx.type !== 'business_revenue' || tx.asset !== 'BTC' || !Number.isFinite(tx.usdValue)) {
+    if (!inPeriod || tx.status !== 'confirmed' || tx.type !== 'business_revenue' || tx.asset !== 'BTC' || tx.isVerifiedOnChain !== true || !Number.isFinite(tx.usdValue)) {
       excludedCount += 1;
       continue;
     }
@@ -249,12 +249,15 @@ export function calculateAuthoritativeRevenueUsd(
 }
 
 export interface PortfolioSummary {
+  /** Current wallet asset valuation plus the separate saved reserve ledger bucket. */
   totalBalanceUsd: number;
   builtInBalanceUsd: number;
   externalBalanceUsd: number;
   savedProfitReserveUsd: number;
   investedPrincipalUsd: number;
+  /** Projection from configured IncomeStream estimates; not realized ledger revenue. */
   monthlyGrossRevenueUsd: number;
+  /** Projected monthly net from configured stream estimates; not verified profit. */
   monthlyNetProfitUsd: number;
 }
 
@@ -568,8 +571,8 @@ export function executeRevenueTask(
     deliverableOutput,
     lastCheckpoint:
       safeRevenue > 0
-        ? `Executed cleanly and recorded $${safeRevenue.toLocaleString()} business revenue in Jerry Wallet.`
-        : `Executed cleanly: ${deliverableOutput}`,
+        ? `Execution produced a projected opportunity of ${safeRevenue.toLocaleString()}; no verified settlement or wallet credit was created.`
+        : `Execution completed without a revenue settlement: ${deliverableOutput}`,
     updatedAt: now,
   };
 
@@ -1149,7 +1152,7 @@ export function evaluateDailyGrowthProgression(
     seen.add(identity);
     const day = tx.timestamp.slice(0, 10);
     ledgerDays.add(day);
-    if (tx.status === 'confirmed' && tx.type === 'business_revenue' && tx.asset === 'BTC' && Number.isFinite(tx.usdValue) && Number(tx.usdValue) > 0) {
+    if (tx.status === 'confirmed' && tx.type === 'business_revenue' && tx.asset === 'BTC' && tx.isVerifiedOnChain === true && Number.isFinite(tx.usdValue) && Number(tx.usdValue) > 0) {
       txTotalsByDay.set(day, Math.round(((txTotalsByDay.get(day) ?? 0) + Number(tx.usdValue)) * 100) / 100);
     }
   }

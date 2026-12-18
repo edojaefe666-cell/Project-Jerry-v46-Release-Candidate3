@@ -10,8 +10,13 @@ import { auditSelfProgrammedCode } from './src/lib/jerryEngine';
 import { runIsolatedSelfUpgradeTests } from './src/lib/isolatedSelfUpgradeRunner.ts';
 import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
+import { createBtcUsdValuation } from './src/lib/btcUsdValuation.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
+import { validateSettlementFinalityForApproval } from './src/lib/settlementFinalityPolicy.ts';
+import { createSettlementApprovalSnapshot, matchesSettlementApprovalSnapshot, type SettlementApprovalSnapshot } from './src/lib/settlementApprovalSnapshot.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { requireDeviceRequestProof } from './src/middleware/deviceRequestAuth.ts';
+import { createApprovalDecisionHandler, createApprovalDecisionMiddlewares } from './src/middleware/approvalDecisionRoute.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { deleteStorageObjectForUser, getStorageObjectByIdForUser, getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
@@ -24,17 +29,19 @@ import {
   exportSharedSecuritySnapshot, restoreSharedSecuritySnapshot,
 } from './src/db/approvalStore.ts';
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
+import { applyEmergencyStopRequest } from './src/db/emergencyStopRequestStore.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db } from './src/db/index.ts';
-import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
+import { dispatchWithSharedExecutionLease, readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
-import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
+import { getNextWalletJournalCycle } from './src/lib/walletTransactionGenerationPolicy.ts';
+import { acknowledgeWalletJournalReview, drainWalletJournalOutbox, getWalletJournalOutboxHealth, listWalletJournalReviewItems } from './src/db/walletJournalOutbox.ts';
 import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStore.ts';
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
-import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser } from './src/db/deviceRegistrationStore.ts';
+import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser, revokeOtherDeviceRegistrationForUser } from './src/db/deviceRegistrationStore.ts';
 import {
   createDeviceApprovalChallengeForUser,
   getDeviceApprovalChallengeForUser,
@@ -48,9 +55,13 @@ import { parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
+import { mergeClientWorkspaceState } from './src/lib/workspaceMergePolicy.ts';
+import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
+import { runRegisteredTaskAdapter } from './src/lib/taskAdapterRegistry.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
-import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
+import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis, getVerifiedRealizedRevenueForUser } from './src/db/financialReconciliation.ts';
+import { createRealizedRevenueHandler } from './src/lib/realizedRevenueHandler.ts';
 import { sql } from 'drizzle-orm';
 import {
   getWorkspaceForUser,
@@ -58,7 +69,12 @@ import {
   saveWorkspaceForUser,
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
+    recoverAllStaleTaskExecutions,
     recoverStaleTaskExecutions,
+  startTaskExecution,
+  completeTaskExecution,
+  getVerifiedTaskExecutionResult,
+  interruptTaskExecution,
 } from './src/db/users.ts';
 import type {
   BusinessOpportunity,
@@ -174,7 +190,7 @@ async function generateDirectGeminiWithBudget<T extends {
     throw new Error('Explicit Google model pricing and JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD are required before direct Gemini execution.');
   }
 
-  return withSharedExecutionLease(async () => {
+  const reservations = await withSharedExecutionLease(async () => {
     if (signal.aborted) throw new Error('Jerry direct Gemini request cancelled by emergency stop.');
     const tokenReservation = await reserveDirectGeminiTokens(ownerUid, prompt);
     await reserveConfiguredProviderOperation(ownerUid);
@@ -184,23 +200,31 @@ async function generateDirectGeminiWithBudget<T extends {
       const reserveMicroUsd = estimateProviderCostMicroUsd(inputUpperBound, 2048, modelPricing);
       costReservation = await reserveProviderCost({ ownerUid, reserveMicroUsd, dailyLimitMicroUsd });
     }
-
-    // The durable shared stop lease covers every budget reservation and the
-    // direct SDK request, preventing a cross-instance stop from racing admission.
-    const response = await generate();
-    await settleDirectGeminiTokens(tokenReservation, response);
-    const inputTokens = Number(response.usageMetadata?.promptTokenCount);
-    const outputTokens = Number(response.usageMetadata?.candidatesTokenCount);
-    if (costReservation && modelPricing &&
-        Number.isSafeInteger(inputTokens) && inputTokens >= 0 &&
-        Number.isSafeInteger(outputTokens) && outputTokens >= 0) {
-      const actualMicroUsd = estimateProviderCostMicroUsd(inputTokens, outputTokens, modelPricing);
-      try { await settleProviderCost(costReservation, actualMicroUsd); } catch {
-        // Keep the full conservative reservation if reconciliation is unavailable.
-      }
-    }
-    return response;
+    return { tokenReservation, costReservation };
   });
+
+  if (signal.aborted) throw new Error('Jerry direct Gemini request cancelled before provider dispatch.');
+  // Hold the row lock only until the SDK request has been initiated. The
+  // provider response is awaited without blocking the owner's STOP transition.
+  const dispatched = await dispatchWithSharedExecutionLease(generate);
+  const response = await dispatched.completion;
+  const currentControl = await readSharedExecutionControl();
+  if (signal.aborted || currentControl.stopped || currentControl.epoch !== dispatched.epoch) {
+    throw new Error('Jerry rejected a stale direct Gemini response after an emergency-stop transition.');
+  }
+
+  await settleDirectGeminiTokens(reservations.tokenReservation, response);
+  const inputTokens = Number(response.usageMetadata?.promptTokenCount);
+  const outputTokens = Number(response.usageMetadata?.candidatesTokenCount);
+  if (reservations.costReservation && modelPricing &&
+      Number.isSafeInteger(inputTokens) && inputTokens >= 0 &&
+      Number.isSafeInteger(outputTokens) && outputTokens >= 0) {
+    const actualMicroUsd = estimateProviderCostMicroUsd(inputTokens, outputTokens, modelPricing);
+    try { await settleProviderCost(reservations.costReservation, actualMicroUsd); } catch {
+      // Keep the full conservative reservation if reconciliation is unavailable.
+    }
+  }
+  return response;
 }
 
 async function startServer() {
@@ -234,7 +258,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0021_device_approval_challenges.sql'
+        WHERE migration_name = '0022_device_request_nonces.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
@@ -261,7 +285,14 @@ async function startServer() {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({
+    limit: '12mb',
+    verify: (req, _res, buffer) => {
+      // Preserve the exact bytes before JSON parsing so device signatures bind
+      // the transmitted representation, not a re-serialized object.
+      (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    },
+  }));
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
@@ -382,6 +413,25 @@ async function startServer() {
   }, 250);
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
+
+  // Bounded, redundant-safe task recovery sweep. Every candidate is recovered
+  // under its owner's PostgreSQL advisory transaction lock; replicas may poll
+  // independently without creating a global single-worker dependency.
+  let taskRecoverySweepInFlight = false;
+  const runTaskRecoverySweep = async (): Promise<void> => {
+    if (taskRecoverySweepInFlight) return;
+    taskRecoverySweepInFlight = true;
+    try {
+      await withSharedExecutionLease(() => recoverAllStaleTaskExecutions(10 * 60 * 1000, 20));
+    } catch (error) {
+      console.error('Durable task recovery sweep deferred; owner records remain unchanged:', error);
+    } finally {
+      taskRecoverySweepInFlight = false;
+    }
+  };
+  const taskRecoveryPoller = setInterval(() => { void runTaskRecoverySweep(); }, 60_000);
+  taskRecoveryPoller.unref();
+  void runTaskRecoverySweep();
   // Private Neon object storage: owner-scoped keys, short-lived URLs and bounded uploads.
   // Permanent S3 credentials remain server-side; Android/web clients never receive them.
   const storageBucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
@@ -423,24 +473,35 @@ async function startServer() {
           contentType,
           expiresInSeconds: 120,
         });
-        const uploaded = await fetch(signed.url, {
+        const dispatched = await dispatchWithSharedExecutionLease(() => fetch(signed.url, {
           method: 'PUT',
           headers: signed.headers,
           body: new Uint8Array(req.body),
           signal: AbortSignal.timeout(20_000),
-        });
+        }));
+        const uploaded = await dispatched.completion;
         if (!uploaded.ok) {
           res.status(502).json({ error: 'Private file storage rejected the upload.' });
           return;
         }
+        // Record the object key before the epoch check so the existing catch
+        // path can compensate with a DELETE if STOP wins after upload dispatch.
         uploadedObjectKey = objectKey;
-        const metadata = await recordStorageObjectForUser(
-          req.user!.uid,
-          req.user!.email ?? 'owner@jerry.local',
-          { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
-        );
-        res.status(201).json({ ...metadata, stored: true });
-      } catch {
+        if (!(await dispatched.isCurrent())) {
+          throw new Error('Jerry emergency stop changed during private upload; uploaded object will be removed.');
+        }
+        await withSharedExecutionLease(async () => {
+          const metadata = await recordStorageObjectForUser(
+            req.user!.uid,
+            req.user!.email ?? 'owner@jerry.local',
+            { id: objectId, objectKey, contentType, fileName, byteSize: req.body.length },
+          );
+          // Once metadata is durable, the object must not be compensated away.
+          uploadedObjectKey = null;
+          // Linearize metadata persistence and the success response against STOP.
+          res.status(201).json({ ...metadata, stored: true });
+        });
+      } catch (error) {
         if (uploadedObjectKey) {
           try {
             const cleanup = createNeonStoragePresignedUrl({ method: 'DELETE', bucket: storageBucket, objectKey: uploadedObjectKey, expiresInSeconds: 120 });
@@ -449,15 +510,95 @@ async function startServer() {
             // Do not expose signed URLs or storage credentials in client errors.
           }
         }
-        res.status(503).json({ error: 'Private file storage is unavailable; the upload was not confirmed.' });
+        const stopped = error instanceof Error && /emergency stop changed during private upload/i.test(error.message);
+        if (!res.headersSent && !res.destroyed) {
+          res.status(stopped ? 423 : 503).json({
+            error: stopped
+              ? 'Jerry emergency stop changed during private upload; the object was not registered and cleanup was attempted.'
+              : 'Private file storage is unavailable; the upload was not confirmed.',
+          });
+        }
       }
     },
   );
 
   const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 8, 60_000);
+  const deviceRequestRateLimit = createSharedOwnerRateLimiter('device-request', 120, 60_000);
+  // Opt-in rollout preserves existing non-Android clients until the owner enables
+  // device-bound approval enforcement after compatibility testing.
+  const requireDeviceProofForApprovalDecisions =
+    process.env.JERRY_REQUIRE_DEVICE_PROOF_FOR_APPROVAL_DECISIONS === '1';
+  const approvalDecisionMiddlewares = createApprovalDecisionMiddlewares({
+    deviceProofRequired: requireDeviceProofForApprovalDecisions,
+    requireAuth,
+    requireExecutionEnabled,
+    deviceApprovalRateLimit,
+    requireDeviceRequestProof,
+  });
 
   // Device enrollment is owner-scoped. New devices always remain pending until
   // an already-active device proves possession of its separate ECDSA signing key.
+  // Narrow pilot for device-bound authorization. Firebase identity remains
+  // mandatory; the additional proof checks an active enrolled device and
+  // atomically consumes a shared PostgreSQL nonce before this handler runs.
+  app.get('/api/security/device-session-check', requireAuth, deviceRequestRateLimit, requireDeviceRequestProof, (req: AuthRequest, res) => {
+    res.status(200).json({
+      authorized: true,
+      ownerUid: req.user!.uid,
+      deviceBound: true,
+      checkedAt: new Date().toISOString(),
+    });
+  });
+
+  // Read-only pilot proving that the server hashes the exact JSON bytes
+  // captured before express.json parses the request.
+  app.post('/api/security/device-request-body-check', requireAuth, deviceRequestRateLimit, requireDeviceRequestProof, (req: AuthRequest, res) => {
+    const body = req.body as { probe?: unknown } | undefined;
+    if (!body || typeof body !== 'object' || body.probe !== 'device-proof-body-v1') {
+      res.status(400).json({ error: 'The signed body-check probe is invalid.' });
+      return;
+    }
+    const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
+    res.status(200).json({
+      authorized: true,
+      deviceBound: true,
+      bodyBytes: rawBody?.byteLength ?? 0,
+      bodySha256: rawBody ? createHash('sha256').update(rawBody).digest('hex') : null,
+    });
+  });
+
+  app.delete('/api/devices/:registrationId/revoke', requireAuth, deviceApprovalRateLimit, requireDeviceRequestProof, async (req: AuthRequest, res) => {
+    try {
+      const requestingDeviceId = (req as AuthRequest & { deviceRequestDeviceId?: string }).deviceRequestDeviceId;
+      if (!requestingDeviceId) {
+        res.status(403).json({ error: 'An active enrolled device is required to revoke another device.' });
+        return;
+      }
+      const revoked = await revokeOtherDeviceRegistrationForUser(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.local',
+        req.params.registrationId,
+        requestingDeviceId,
+      );
+      if (!revoked) {
+        res.status(404).json({ error: 'The target device was not found or is not eligible for revocation.' });
+        return;
+      }
+      res.json({ revoked: true, registrationId: revoked.id, deviceId: revoked.deviceId, status: revoked.status });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (/requesting device is no longer active/i.test(message)) {
+        res.status(403).json({ error: 'The requesting device is no longer active.' });
+        return;
+      }
+      if (/last active recovery device/i.test(message)) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      res.status(503).json({ error: 'Device revocation could not be confirmed.' });
+    }
+  });
+
   app.get('/api/devices', requireAuth, async (req: AuthRequest, res) => {
     try {
       const devices = await listDeviceRegistrationsForUser(
@@ -630,15 +771,16 @@ async function startServer() {
     const execution = await registerSharedExecution();
     try {
       if (execution.signal.aborted) {
-        return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before it started.' };
+        return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before the runner started.' };
       }
-      const result = await withSharedExecutionLease(async () => {
-        if (execution.signal.aborted) {
-          return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification before the runner started.' };
-        }
-        return runIsolatedSelfUpgradeTests(input, { signal: execution.signal });
-      });
-      if (execution.signal.aborted) {
+      // Fence only the remote runner request dispatch. Do not hold the global
+      // stop-row lock while waiting for the isolated sandbox response.
+      const dispatched = await dispatchWithSharedExecutionLease(() =>
+        runIsolatedSelfUpgradeTests(input, { signal: execution.signal }),
+      );
+      const result = await dispatched.completion;
+      const current = await readSharedExecutionControl();
+      if (execution.signal.aborted || current.stopped || current.epoch !== dispatched.epoch) {
         return { status: 'unavailable' as const, report: 'Emergency stop interrupted isolated verification; no verified test result was accepted.' };
       }
       return result;
@@ -726,17 +868,12 @@ async function startServer() {
     }
   });
 
-  app.post('/api/security/approvals/:id/decision', requireAuth, async (req: AuthRequest, res) => {
-    const decision = (req.body as { decision?: string }).decision;
-    if (decision !== 'approved' && decision !== 'rejected') {
-      res.status(400).json({ error: 'Decision must be approved or rejected.' }); return;
-    }
-    const approval = await decideSharedApproval(req.params.id, decision, req.user!.uid);
-    if (!approval) {
-      res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
-    }
-    res.json({ approval });
-  });
+  app.post('/api/security/approvals/:id/decision', ...approvalDecisionMiddlewares,
+    createApprovalDecisionHandler({
+      deviceProofRequired: requireDeviceProofForApprovalDecisions,
+      decide: decideSharedApproval,
+      runWithExecutionLease: <T>(work: () => Promise<T>) => withSharedExecutionLease(() => work()),
+    }));
 
   app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
     try {
@@ -755,10 +892,15 @@ async function startServer() {
   });
 
   app.post('/api/security/emergency-stop', requireAuth, async (req: AuthRequest, res) => {
-    const body = req.body as { action?: string; reason?: string; confirmation?: string };
+    const body = req.body as { action?: string; reason?: string; confirmation?: string; requestId?: string; expectedEpoch?: number };
     const reason = String(body.reason ?? '').trim();
+    const requestId = String(body.requestId ?? '').trim();
     if (body.action !== 'stop' && body.action !== 'resume') {
       res.status(400).json({ error: 'Action must be stop or resume.' });
+      return;
+    }
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId)) {
+      res.status(400).json({ error: 'A valid stable requestId is required.' });
       return;
     }
     if (reason.length < 5 || reason.length > 1000) {
@@ -766,6 +908,10 @@ async function startServer() {
       return;
     }
     if (body.action === 'resume') {
+      if (!Number.isSafeInteger(body.expectedEpoch) || (body.expectedEpoch ?? 0) < 1) {
+        res.status(400).json({ error: 'A valid confirmed shared STOP epoch is required to resume.' });
+        return;
+      }
       if (process.env.JERRY_EMERGENCY_STOP === '1') {
         res.status(423).json({ error: 'The out-of-band JERRY_EMERGENCY_STOP switch is active and cannot be cleared through the application.' });
         return;
@@ -776,31 +922,42 @@ async function startServer() {
       }
     }
     try {
-      let sharedControl;
-      let control;
-      if (body.action === 'stop') {
-        // Commit the shared stop first so every instance observes the stop
-        // before this instance performs local cancellation and audit updates.
-        sharedControl = await updateSharedExecutionControl({ stopped: true, actorUid: req.user!.uid, reason });
-        control = securityStore.setEmergencyStop(true, req.user!.uid, reason, sharedControl.epoch);
-      } else {
-        // Resume local state first; the shared latch is cleared last. If the
-        // shared write fails, other instances remain stopped (fail-safe).
-        control = securityStore.setEmergencyStop(false, req.user!.uid, reason);
-        sharedControl = await updateSharedExecutionControl({ stopped: false, actorUid: req.user!.uid, reason });
-      }
+      const result = await applyEmergencyStopRequest({
+        requestId,
+        action: body.action,
+        actorUid: req.user!.uid,
+        reason,
+        expectedEpoch: body.action === 'resume' ? body.expectedEpoch : undefined,
+        beforeResumeCommit: body.action === 'resume'
+          ? () => securityStore.setEmergencyStop(false, req.user!.uid, reason)
+          : undefined,
+      });
+      // Never reapply an old receipt: a replay must not clear a newer STOP.
+      const sharedControl = result.replayed ? await readSharedExecutionControl() : result.control;
+      const control = synchronizeLocalEmergencyControl(sharedControl, securityStore);
       executionRegistry.setStopped(
-        body.action === 'stop' || isEmergencyStopActive() || sharedControl.stopped,
-        body.action === 'stop' ? 'Owner emergency stop engaged' : 'Owner explicitly resumed shared execution',
+        isEmergencyStopActive() || sharedControl.stopped,
+        result.replayed ? 'Emergency-stop request replayed; current shared state synchronized' :
+          body.action === 'stop' ? 'Owner emergency stop engaged' : 'Owner explicitly resumed shared execution',
       );
       res.json({
         ...control,
         sharedControl,
         hardStop: process.env.JERRY_EMERGENCY_STOP === '1',
         executionBlocked: isEmergencyStopActive() || sharedControl.stopped,
+        requestId,
+        replayed: result.replayed,
       });
-    } catch {
-      executionRegistry.setStopped(true, 'Emergency-stop update failed; fail closed');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Emergency-stop update failed.';
+      if (message.includes('already used with a different payload') || message.includes('RESUME rejected')) {
+        res.status(409).json({ error: message });
+        return;
+      }
+      try {
+        securityStore.setEmergencyStop(true, req.user!.uid, 'Emergency-stop update failed; fail-closed recovery');
+      } catch { /* registry latch below remains engaged */ }
+      executionRegistry.setStopped(true, 'Emergency-stop update failed; execution remains blocked');
       res.status(503).json({ error: 'Emergency-stop state could not be safely updated. Execution remains blocked on this instance.' });
     }
   });
@@ -907,19 +1064,7 @@ async function startServer() {
     }
   });
 
-  const mergeClientWorkspaceState = (authoritative: JerryState, incoming: JerryState): JerryState => ({
-    ...incoming,
-    // Financial/security state is server-owned. Ordinary UI metadata may still
-    // use the generic workspace persistence path, but it cannot overwrite these
-    // authoritative fields.
-    walletAssets: authoritative.walletAssets,
-    externalWallets: authoritative.externalWallets,
-    transactions: authoritative.transactions,
-    profitReserveUsd: authoritative.profitReserveUsd,
-    approvals: authoritative.approvals,
-    selfUpgrades: authoritative.selfUpgrades,
-    lastWalletSyncAt: authoritative.lastWalletSyncAt,
-  });
+
 
   // Owner-only, read-only provider accounting ledger. This remains available
   // during emergency stop because it cannot initiate external execution.
@@ -1204,7 +1349,7 @@ async function startServer() {
           `workspace-reset:${approvalId}`,
           'workspace-reset:v1',
           async (latest) => {
-            const resetState = mergeClientWorkspaceState(latest, INITIAL_JERRY_STATE);
+            const resetState = mergeClientWorkspaceState(latest, INITIAL_JERRY_STATE, { preserveTasks: false });
             return { state: resetState, response: resetState };
           },
         );
@@ -1355,11 +1500,97 @@ async function startServer() {
       }
       const key = String(req.header('Idempotency-Key') ?? '').trim();
       if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
+
+      // Bind the off-lock Bitcoin finality refresh to the exact settlement
+      // record later committed under the shared STOP lease. Otherwise a
+      // concurrent reconciliation could replace the transaction between
+      // network verification and owner approval.
+      let settlementSnapshot: SettlementApprovalSnapshot | null = null;
+      if (decision === 'approved') {
+        const preflight = await withSharedExecutionLease(async () => {
+          const current = await getWorkspaceForUser(uid, email);
+          const target = current?.approvals?.find((item) => item.id === approvalId);
+          if (!target || target.kind !== 'settlement' || target.decision !== 'pending') {
+            return { needsRefresh: false as const };
+          }
+          const transaction = (current?.transactions ?? []).find((item) =>
+            item.id === target.subjectId && item.approvalId === approvalId
+          );
+          if (!transaction) {
+            return { needsRefresh: true as const, error: 'Pending settlement is missing its linked transaction; approval was blocked.' };
+          }
+          await reserveExternalServiceOperations(uid, 2);
+          return { needsRefresh: true as const, transaction };
+        });
+        if (preflight.needsRefresh) {
+          if ('error' in preflight) {
+            res.status(409).json({ error: preflight.error, reconcileRequired: true });
+            return;
+          }
+          if (!/^[0-9a-f]{64}$/i.test(preflight.transaction.txHash ?? '')) {
+            res.status(409).json({ error: 'Settlement has no valid Bitcoin transaction hash; approval was blocked.', reconcileRequired: true });
+            return;
+          }
+          let statusResponse: Response;
+          let tipResponse: Response;
+          let dispatchCurrent = false;
+          try {
+            const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
+              fetch(`https://blockstream.info/api/tx/${preflight.transaction.txHash!.toLowerCase()}/status`, { signal: AbortSignal.timeout(5000) }),
+              fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
+            ]));
+            [statusResponse, tipResponse] = await dispatched.completion;
+            dispatchCurrent = await dispatched.isCurrent();
+          } catch (error) {
+            const message = error instanceof Error ? error.message : '';
+            if (/emergency stop is engaged/i.test(message)) {
+              res.status(423).json({ error: 'Jerry emergency stop is engaged. Settlement approval was not accepted.' });
+              return;
+            }
+            res.status(503).json({ error: 'Bitcoin finality could not be refreshed; settlement approval was not accepted.' });
+            return;
+          }
+          if (!dispatchCurrent) {
+            res.status(423).json({ error: 'Jerry emergency stop changed during settlement finality refresh; approval was not accepted.' });
+            return;
+          }
+          if (!statusResponse.ok || !tipResponse.ok) {
+            res.status(503).json({ error: 'Bitcoin finality service is unavailable; settlement approval was not accepted.' });
+            return;
+          }
+          let chainStatus: { confirmed?: boolean; block_height?: number; block_hash?: string };
+          let tipHeight: number;
+          try {
+            chainStatus = await statusResponse.json() as { confirmed?: boolean; block_height?: number; block_hash?: string };
+            tipHeight = Number((await tipResponse.text()).trim());
+          } catch {
+            res.status(503).json({ error: 'Bitcoin finality response was invalid; settlement approval was not accepted.' });
+            return;
+          }
+          const finality = validateSettlementFinalityForApproval(preflight.transaction, approvalId, chainStatus, tipHeight);
+          if (!finality.valid) {
+            res.status(409).json({ error: finality.reason, reconcileRequired: true });
+            return;
+          }
+          settlementSnapshot = createSettlementApprovalSnapshot(preflight.transaction);
+        }
+      }
+
       const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, `approval-decision:${approvalId}:${decision}`, async (current) => {
         const approvals = current.approvals ?? [];
         const target = approvals.find((item) => item.id === approvalId);
         if (!target) throw new Error('Approval request not found.');
         if (target.decision !== 'pending') throw new Error(`Approval already resolved as ${target.decision}.`);
+        if (decision === 'approved' && target.kind === 'settlement') {
+          const snapshot = settlementSnapshot;
+          const latest = (current.transactions ?? []).find((item) =>
+            item.id === target.subjectId && item.approvalId === approvalId
+          );
+          if (!snapshot || snapshot.id !== target.subjectId ||
+              !matchesSettlementApprovalSnapshot(latest, snapshot, approvalId)) {
+            throw new Error('Settlement changed after Bitcoin finality refresh; approval was blocked. Reconcile and retry.');
+          }
+        }
         const decidedAt = new Date().toISOString();
         const updatedApprovals = approvals.map((item) => item.id === approvalId ? { ...item, decision: decision as 'approved' | 'rejected', decidedAt } : item);
         const transactions = (current.transactions ?? []).map((tx) =>
@@ -1386,7 +1617,9 @@ async function startServer() {
       res.json({ ...result.response, replayed: result.replayed });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to resolve approval.';
-      res.status(/not found|already resolved/i.test(message) ? 409 : 500).json({ error: message });
+      if (/not found|already resolved/i.test(message)) { res.status(409).json({ error: message }); return; }
+      if (/emergency stop is engaged/i.test(message)) { res.status(423).json({ error: 'Jerry emergency stop is engaged. Approval was not changed.' }); return; }
+      res.status(500).json({ error: message });
     }
   });
 
@@ -1422,23 +1655,32 @@ async function startServer() {
         res.status(400).json({ error: 'A valid Bitcoin transaction hash is required for every settlement.' });
         return;
       }
-      await withSharedExecutionLease(async () => {
-      const workspace = await getWorkspaceForUser(uid, email);
-      if (!workspace) { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
-      const receivingAddresses = (workspace.walletAssets ?? [])
-        .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
-        .map((asset) => asset.address!.trim())
-        .filter((address) => /^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address));
+      const preflight = await withSharedExecutionLease(async () => {
+        const workspace = await getWorkspaceForUser(uid, email);
+        if (!workspace) return { error: 'missing' as const, receivingAddresses: [] as string[] };
+        const receivingAddresses = (workspace.walletAssets ?? [])
+          .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
+          .map((asset) => asset.address!.trim())
+          .filter((address) => /^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address));
+        if (receivingAddresses.length > 0) await reserveExternalServiceOperations(uid, 4);
+        return { error: null, receivingAddresses };
+      });
+      if (preflight.error) { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
+      const receivingAddresses = preflight.receivingAddresses;
       if (receivingAddresses.length === 0) {
         res.status(409).json({ error: 'Configure a Bitcoin Mainnet receiving address in this workspace before recording settlement.' });
         return;
       }
-      await reserveExternalServiceOperations(uid, 3);
-      const [detailsResp, statusResp, tipResp] = await Promise.all([
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}`, { signal: AbortSignal.timeout(5000) }),
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [detailsResp, statusResp, tipResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during Bitcoin verification; settlement was not recorded.' });
+        return;
+      }
       if (!detailsResp.ok || !statusResp.ok || !tipResp.ok) {
         res.status(503).json({ error: 'Bitcoin verification service is unavailable; settlement remains unrecorded.' });
         return;
@@ -1451,12 +1693,34 @@ async function startServer() {
         return;
       }
       const tipHeight = Number(await tipResp.text());
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during Bitcoin verification; settlement was not recorded.' });
+        return;
+      }
       const confirmationDepth = chainStatus.confirmed && chainStatus.block_height ? Math.max(0, tipHeight - chainStatus.block_height + 1) : 0;
       const verification = { verified: Boolean(chainStatus.confirmed && confirmationDepth >= 6 && chainStatus.block_height && chainStatus.block_hash), confirmationDepth, blockHeight: chainStatus.block_height, blockHash: chainStatus.block_hash };
       if (!verification.verified) {
         res.status(409).json({ error: `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.` });
         return;
       }
+
+      // USD is a separately captured reference valuation, not proof of receipt.
+      // If Coinbase is unavailable or returns malformed data, retain the BTC
+      // settlement evidence without inventing a USD amount.
+      let valuation: ReturnType<typeof createBtcUsdValuation> = null;
+      try {
+        const quoteDispatch = await dispatchWithSharedExecutionLease(() =>
+          fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: AbortSignal.timeout(4000) })
+        );
+        const quoteResponse = await quoteDispatch.completion;
+        if (await quoteDispatch.isCurrent() && quoteResponse.ok) {
+          const quote = await quoteResponse.json() as { data?: { base?: string; currency?: string; amount?: string } };
+          valuation = createBtcUsdValuation(input.amount, quote, new Date().toISOString());
+        }
+      } catch {
+        // The settlement remains BTC-verifiable; USD valuation stays unavailable.
+      }
+
       const tx: WalletTransaction = {
         id: txId, timestamp: new Date().toISOString(), type: 'business_revenue',
         asset: 'BTC', network: 'Bitcoin Mainnet', amount: input.amount, fee: 0,
@@ -1464,10 +1728,15 @@ async function startServer() {
         txHash: cleanHash || undefined, isVerifiedOnChain: verification.verified,
         confirmationDepth: verification.confirmationDepth || undefined,
         verifiedBlockHeight: verification.blockHeight, verifiedBlockHash: verification.blockHash,
+        ...(valuation ? {
+          usdValue: valuation.usdValue,
+          usdValuationAt: valuation.usdValuationAt,
+          usdValuationSource: valuation.usdValuationSource,
+        } : {}),
         settlementMode: 'on_chain', approvalId: approval.id,
       };
       const command = `wallet-record-income:${JSON.stringify({ amount: input.amount, counterparty: input.counterparty, note: input.note, txHash: cleanHash ?? null, asset: 'BTC', network: 'Bitcoin Mainnet' })}`;
-      const result = await runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
+      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, command, async (current) => {
         const currentReceivingAddresses = (current.walletAssets ?? [])
           .filter((asset) => asset.symbol === 'BTC' && asset.network === 'Bitcoin Mainnet' && typeof asset.address === 'string')
           .map((asset) => asset.address!.trim());
@@ -1479,9 +1748,8 @@ async function startServer() {
         }
         const state = { ...current, approvals: [approval, ...(current.approvals ?? [])], transactions: [tx, ...(current.transactions ?? [])] };
         return { state, response: { transaction: tx, approval, state } };
-      });
+      }));
       res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to submit settlement evidence.';
       res.status(/already been recorded|Idempotency key is already bound/i.test(message) ? 409 : 500).json({ error: message });
@@ -1558,73 +1826,46 @@ async function startServer() {
     }
   });
 
-  // Real Live Bitcoin Market Price & Public On-Chain RPC Sync
-  async function fetchLiveSpotPrices(ownerUid: string): Promise<{
-    prices: { BTC: number };
-    priceSource: string;
-    fetchedAt: string;
-  }> {
-    const fallback = 88400;
-    try {
-      await reserveExternalServiceOperations(ownerUid, 1);
-      const resp = await fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', {
-        signal: AbortSignal.timeout(4000),
-      });
-      if (resp.ok) {
-        const json = (await resp.json()) as { data?: { amount?: string } };
-        const parsed = Number(json.data?.amount);
-        if (Number.isFinite(parsed) && parsed > 0) {
-          return {
-            prices: { BTC: Math.round(parsed * 100) / 100 },
-            priceSource: 'Coinbase Live Spot API',
-            fetchedAt: new Date().toISOString(),
-          };
-        }
-      }
-    } catch {
-      // Fall through to cached snapshot.
-    }
-    return {
-      prices: { BTC: fallback },
-      priceSource: 'Cached Market Snapshot',
-      fetchedAt: new Date().toISOString(),
-    };
-  }
-
   app.post('/api/wallet/sync-onchain', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
-      await withSharedExecutionLease(async () => {
       const uid = req.user!.uid;
       const email = req.user!.email ?? 'owner@jerry.workspace';
       const body = req.body as { assetId?: string; address?: string; useLiveOnChain?: boolean };
-      const current = await getWorkspaceForUser(uid, email);
-      if (!current) {
-        res.status(404).json({ error: 'Workspace not initialized.' });
-        return;
-      }
       const assetId = body.assetId;
-      const existing = assetId ? current.walletAssets.find((asset) => asset.id === assetId) : undefined;
-      const address = (body.address?.trim() || existing?.address || '').trim();
-      if (!existing || existing.symbol !== 'BTC') {
-        res.status(400).json({ error: 'Only an existing BTC wallet asset can be synchronized.' });
-        return;
-      }
-      if (!/^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address)) {
-        res.status(400).json({ error: 'Invalid Bitcoin public address.' });
-        return;
-      }
-
+      const preflight = await withSharedExecutionLease(async () => {
+        const current = await getWorkspaceForUser(uid, email);
+        if (!current) return { error: 'missing' as const, existing: null, address: '' };
+        const existing = assetId ? current.walletAssets.find((asset) => asset.id === assetId) : undefined;
+        const address = (body.address?.trim() || existing?.address || '').trim();
+        if (!existing || existing.symbol !== 'BTC') return { error: 'asset' as const, existing: null, address };
+        if (!/^(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,90}$/.test(address)) return { error: 'address' as const, existing, address };
+        await reserveExternalServiceOperations(uid, 2);
+        return { error: null, existing, address };
+      });
+      if (preflight.error === 'missing') { res.status(404).json({ error: 'Workspace not initialized.' }); return; }
+      if (preflight.error === 'asset') { res.status(400).json({ error: 'Only an existing BTC wallet asset can be synchronized.' }); return; }
+      if (preflight.error === 'address') { res.status(400).json({ error: 'Invalid Bitcoin public address.' }); return; }
+      const existing = preflight.existing!;
+      const address = preflight.address;
       const fetchedAt = new Date().toISOString();
-      await reserveExternalServiceOperations(uid, 2);
-      const [priceResp, addressResp] = await Promise.all([
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: AbortSignal.timeout(4000) }),
         fetch(`https://blockstream.info/api/address/${encodeURIComponent(address)}`, { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [priceResp, addressResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during on-chain synchronization; no result was persisted.' });
+        return;
+      }
       let price = existing.usdPrice;
+      let priceRefreshed = false;
       if (priceResp.ok) {
-        const json = (await priceResp.json()) as { data?: { amount?: string } };
-        const parsed = Number(json.data?.amount);
-        if (Number.isFinite(parsed) && parsed > 0) price = parsed;
+        const json = await priceResp.json() as { data?: { base?: string; currency?: string; amount?: string } };
+        const quote = createBtcUsdValuation(1, json, fetchedAt);
+        if (quote) {
+          price = quote.btcUsdSpot;
+          priceRefreshed = true;
+        }
       }
       let liveBalance: number | null = null;
       let verified = false;
@@ -1637,7 +1878,20 @@ async function startServer() {
           verified = true;
         }
       }
-      const next = await updateWorkspaceForUserAtomic(uid, email, (state) => ({
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during on-chain synchronization; no result was persisted.' });
+        return;
+      }
+      await withSharedExecutionLease(async () => {
+      const next = await updateWorkspaceForUserAtomic(uid, email, (state) => {
+        const latestAsset = state.walletAssets.find((asset) => asset.id === assetId);
+        if (!latestAsset || latestAsset.symbol !== 'BTC') {
+          throw new Error('Bitcoin wallet asset changed during synchronization; refresh and retry.');
+        }
+        if (!body.address?.trim() && latestAsset.address !== existing.address) {
+          throw new Error('Bitcoin wallet address changed during synchronization; refresh and retry.');
+        }
+        return ({
         ...state,
         lastWalletSyncAt: fetchedAt,
         externalWallets: state.externalWallets.map((wallet) =>
@@ -1660,10 +1914,12 @@ async function startServer() {
           // workspace/client snapshot or an arbitrary address sync.
           balance: asset.balance,
           usdPrice: price,
-          priceSource: priceResp.ok ? 'Coinbase Live Spot API' : (asset.priceSource ?? 'Cached Market Snapshot'),
+          priceSource: priceRefreshed ? 'Coinbase Live Spot API' : (asset.priceSource ?? 'Unverified stored price'),
+          priceUpdatedAt: priceRefreshed ? fetchedAt : asset.priceUpdatedAt,
           lastSyncedAt: fetchedAt,
         }),
-      }));
+      });
+      });
       const authoritativeBtcSatoshis = await getAuthoritativeWalletBtcSatoshis(uid);
       const authoritativeBtc = Number(authoritativeBtcSatoshis) / 100_000_000;
       const authoritativeState = {
@@ -1676,8 +1932,9 @@ async function startServer() {
       };
       res.json({
         state: authoritativeState,
-        prices: { BTC: price },
-        priceSource: priceResp.ok ? 'Coinbase Live Spot API' : 'Cached Market Snapshot',
+        prices: { BTC: priceRefreshed ? price : null },
+        priceSource: priceRefreshed ? 'Coinbase Live Spot API' : (existing.priceSource ?? 'Unverified stored price'),
+        priceUpdatedAt: priceRefreshed ? fetchedAt : (existing.priceUpdatedAt ?? null),
         fetchedAt,
         onChainBalances: assetId ? { [assetId]: { onChainBalance: liveBalance, rpcSource: 'Blockstream Bitcoin API', verified } } : {},
       });
@@ -1706,18 +1963,28 @@ async function startServer() {
     }
 
     try {
-      await withSharedExecutionLease(async () => {
-      await reserveExternalServiceOperations(req.user!.uid, 2);
-      const [txResp, tipResp] = await Promise.all([
+      await withSharedExecutionLease(() => reserveExternalServiceOperations(req.user!.uid, 2));
+      // Dispatch public-chain reads under a short admission lease. The remote
+      // service response is awaited only after the global STOP row lock is released.
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [txResp, tipResp] = await dispatched.completion;
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ verified: false, error: 'Jerry emergency stop changed during external verification; no result was accepted.' });
+        return;
+      }
       if (!txResp.ok || !tipResp.ok) {
         res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
         return;
       }
       const tx = (await txResp.json()) as { confirmed?: boolean; block_height?: number; block_hash?: string };
       const tipHeight = Number(await tipResp.text());
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ verified: false, error: 'Jerry emergency stop changed during external verification; no result was accepted.' });
+        return;
+      }
       const confirmationDepth = tx.confirmed && tx.block_height ? Math.max(0, tipHeight - tx.block_height + 1) : 0;
       const verified = Boolean(tx.confirmed && confirmationDepth >= 6 && tx.block_height && tx.block_hash);
       res.json({
@@ -1728,7 +1995,6 @@ async function startServer() {
         network,
         error: verified ? undefined : `Bitcoin transaction is not final: ${confirmationDepth} confirmation(s); 6 are required.`,
       });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (/emergency stop is engaged/i.test(message)) {
@@ -1738,6 +2004,35 @@ async function startServer() {
       res.json({ verified: false, error: 'Unable to reach Bitcoin verification service right now.' });
     }
   });
+
+
+  app.get('/api/wallet/journal-health', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      // Scope the aggregate strictly to the authenticated Firebase UID. Only
+      // queue metadata is returned; transaction payloads remain private.
+      res.json(await getWalletJournalOutboxHealth(req.user!.uid));
+    } catch (error) {
+      console.error('Wallet journal health query failed:', error);
+      res.status(500).json({ error: 'Wallet journal status is temporarily unavailable.' });
+    }
+  });
+
+
+  app.get('/api/wallet/journal-reviews', requireAuth, async (req: AuthRequest, res) => {
+    try { res.json({ items: await listWalletJournalReviewItems(req.user!.uid, 20) }); }
+    catch (error) { console.error('Wallet journal review query failed:', error); res.status(500).json({ error: 'Wallet journal review list is temporarily unavailable.' }); }
+  });
+  app.post('/api/wallet/journal-reviews/:id/acknowledge', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const id = String(req.params.id ?? '');
+      if (!/^[1-9][0-9]{0,18}$/.test(id)) { res.status(400).json({ error: 'Invalid journal review identifier.' }); return; }
+      const acknowledged = await acknowledgeWalletJournalReview(req.user!.uid, id);
+      if (!acknowledged) { res.status(404).json({ error: 'Review item not found or no longer requires review.' }); return; }
+      res.json({ acknowledged: true });
+    } catch (error) { console.error('Wallet journal acknowledgement failed:', error); res.status(500).json({ error: 'Journal acknowledgement could not be saved.' }); }
+  });
+
+  app.get('/api/wallet/realized-revenue', requireAuth, createRealizedRevenueHandler(getVerifiedRealizedRevenueForUser));
 
   app.get('/api/wallet/financial-truth', requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -1772,7 +2067,6 @@ async function startServer() {
 
   app.post('/api/wallet/commands/reconcile-tx', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
-      await withSharedExecutionLease(async () => {
       const uid = req.user!.uid;
       const email = req.user!.email ?? 'owner@jerry.workspace';
       const txId = String((req.body as { txId?: string }).txId ?? '').trim();
@@ -1780,24 +2074,27 @@ async function startServer() {
         res.status(400).json({ error: 'Transaction id is required.' });
         return;
       }
-
-      const current = await getWorkspaceForUser(uid, email);
-      const existing = current?.transactions.find((item) => item.id === txId);
-      if (!existing) {
-        res.status(404).json({ error: 'Transaction not found.' });
-        return;
-      }
-      if (existing.asset !== 'BTC' || existing.network !== 'Bitcoin Mainnet' || !existing.txHash) {
+      const preflight = await withSharedExecutionLease(async () => {
+        const current = await getWorkspaceForUser(uid, email);
+        const existing = current?.transactions.find((item) => item.id === txId);
+        if (!existing) return { error: 'missing' as const, cleanHash: '' };
+        if (existing.asset !== 'BTC' || existing.network !== 'Bitcoin Mainnet' || !existing.txHash) {
+          return { error: 'unsupported' as const, cleanHash: '' };
+        }
+        await reserveExternalServiceOperations(uid, 2);
+        return { error: null, cleanHash: existing.txHash.trim().toLowerCase() };
+      });
+      if (preflight.error === 'missing') { res.status(404).json({ error: 'Transaction not found.' }); return; }
+      if (preflight.error === 'unsupported') {
         res.status(400).json({ error: 'Only Bitcoin Mainnet transactions with a transaction hash can be reconciled.' });
         return;
       }
-
-      const cleanHash = existing.txHash.trim().toLowerCase();
-      await reserveExternalServiceOperations(uid, 2);
-      const [txResp, tipResp] = await Promise.all([
+      const cleanHash = preflight.cleanHash;
+      const dispatched = await dispatchWithSharedExecutionLease(() => Promise.all([
         fetch(`https://blockstream.info/api/tx/${cleanHash}/status`, { signal: AbortSignal.timeout(5000) }),
         fetch('https://blockstream.info/api/blocks/tip/height', { signal: AbortSignal.timeout(5000) }),
-      ]);
+      ]));
+      const [txResp, tipResp] = await dispatched.completion;
       if (!txResp.ok || !tipResp.ok) {
         res.status(503).json({ error: 'Bitcoin verification service is unavailable; durable transaction state was not changed.' });
         return;
@@ -1805,6 +2102,10 @@ async function startServer() {
 
       const chainTx = (await txResp.json()) as { confirmed?: boolean; block_height?: number; block_hash?: string };
       const tipHeight = Number(await tipResp.text());
+      if (!(await dispatched.isCurrent())) {
+        res.status(423).json({ error: 'Jerry emergency stop changed during blockchain reconciliation; no result was persisted.' });
+        return;
+      }
       const confirmationDepth = chainTx.confirmed && chainTx.block_height
         ? Math.max(0, tipHeight - chainTx.block_height + 1)
         : 0;
@@ -1842,9 +2143,7 @@ async function startServer() {
             verifiedBlockHash: finalityLost ? item.verifiedBlockHash : chainTx.block_hash,
             // A fresh journal cycle is created only when a previously reorged
             // transaction is independently confirmed again.
-            journalCycle: item.status === 'reorged' && final && latestApproved
-              ? (item.journalCycle ?? 0) + 1
-              : (item.journalCycle ?? 0),
+            journalCycle: getNextWalletJournalCycle(item.status, item.journalCycle, final, latestApproved),
             note: finalityLost
               ? `${item.note} Bitcoin chain reconciliation detected loss of finality or a possible reorg; prior finality evidence is retained for audit history.`
               : item.note,
@@ -1866,7 +2165,6 @@ async function startServer() {
         return { ...commandResult, journal };
       });
       res.json({ ...result.response, journal: result.journal, replayed: result.replayed });
-      });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       if (/emergency stop is engaged/i.test(message)) {
@@ -2583,7 +2881,8 @@ async function startServer() {
     }
   });
 
-  // Verify the exact persisted proposal, not code supplied by the browser.
+  // Verify the exact persisted proposal. The isolated runner must never hold
+  // the singleton emergency-stop row lock while it is executing remotely.
   app.post('/api/jerry/self-upgrades/:id/verify', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
@@ -2591,35 +2890,89 @@ async function startServer() {
       const upgradeId = String(req.params.id);
       const key = String(req.header('Idempotency-Key') ?? '').trim();
       if (!key) { res.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
-      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(uid, email, key, `self-upgrade-verify:${upgradeId}`, async (current) => {
-        const proposal = current.selfUpgrades?.find((item) => item.id === upgradeId);
+
+      // Phase 1: snapshot the persisted proposal and its admission epoch under
+      // a short lease. No external runner work happens inside this callback.
+      const preflight = await withSharedExecutionLease(async (lease) => {
+        const state = await getWorkspaceForUser(uid, email);
+        if (!state) throw new Error('Workspace does not exist.');
+        const proposal = state.selfUpgrades?.find((item) => item.id === upgradeId);
         if (!proposal) throw new Error('Self-upgrade proposal not found.');
-        const audit = auditSelfProgrammedCode(proposal.code);
-        let securityAuditPassed = audit.passed;
-        let securityAuditNotes = audit.notes;
-        let testStatus: SelfUpgradeProposal['testStatus'] = 'pending';
-        let testReport = audit.passed
-          ? 'Security policy audit passed. Awaiting isolated runtime verification.'
-          : `Blocked by security policy: ${audit.notes}`;
-        if (audit.passed) {
-          const isolated = await runIsolatedTestsWithStop({
+        return { proposal, epoch: lease.epoch };
+      });
+      const proposal = preflight.proposal;
+      const audit = auditSelfProgrammedCode(proposal.code);
+
+      // Phase 2: perform remote isolated verification without holding the
+      // global STOP-row lock. The runner helper independently epoch-fences
+      // dispatch and result acceptance.
+      const isolated = audit.passed
+        ? await runIsolatedTestsWithStop({
             language: proposal.language,
             source: proposal.code,
             testCode: proposal.testCode,
-          });
-          testStatus = isolated.status === 'passed' ? 'passed' : isolated.status === 'failed' ? 'failed' : 'pending';
-          testReport = isolated.report;
-        } else {
-          testStatus = 'failed';
+          })
+        : null;
+      const testStatus: SelfUpgradeProposal['testStatus'] = !audit.passed
+        ? 'failed'
+        : isolated!.status === 'passed' ? 'passed'
+          : isolated!.status === 'failed' ? 'failed' : 'pending';
+      const testReport = !audit.passed
+        ? `Blocked by security policy: ${audit.notes}`
+        : isolated!.report;
+
+      // Bind the result to every security-relevant field of the exact
+      // proposal snapshot. A concurrent edit/approval/re-verification makes
+      // this result stale and it must not overwrite the newer state.
+      const proposalFingerprint = (item: SelfUpgradeProposal) => createHash('sha256').update(JSON.stringify({
+        id: item.id,
+        prompt: item.prompt,
+        language: item.language,
+        targetModule: item.targetModule,
+        title: item.title,
+        summary: item.summary,
+        code: item.code,
+        testCode: item.testCode,
+        securityAuditPassed: item.securityAuditPassed,
+        securityAuditNotes: item.securityAuditNotes,
+        testStatus: item.testStatus,
+        testReport: item.testReport,
+        approvalStatus: item.approvalStatus,
+        createdAt: item.createdAt,
+      })).digest('hex');
+      const expectedFingerprint = proposalFingerprint(proposal);
+
+      // Phase 3: briefly reacquire STOP admission and persist only if no
+      // stop/resume epoch transition occurred and the proposal is unchanged.
+      const result = await withSharedExecutionLease(async (lease) => {
+        if (lease.epoch !== preflight.epoch) {
+          throw new Error('Execution epoch changed during verification; stale test results were discarded.');
         }
-        const updated = { ...proposal, securityAuditPassed, securityAuditNotes, testStatus, testReport, approvalStatus: 'awaiting_permission' as const };
-        const state = { ...current, selfUpgrades: (current.selfUpgrades ?? []).map((item) => item.id === upgradeId ? updated : item) };
-        return { state, response: { proposal: updated, state } };
-      }));
+        return runIdempotentWorkspaceCommand(uid, email, key, `self-upgrade-verify:${upgradeId}`, (current) => {
+          const latest = current.selfUpgrades?.find((item) => item.id === upgradeId);
+          if (!latest) throw new Error('Self-upgrade proposal not found.');
+          if (proposalFingerprint(latest) !== expectedFingerprint) {
+            throw new Error('Self-upgrade proposal changed during verification; stale test results were discarded.');
+          }
+          const updated: SelfUpgradeProposal = {
+            ...latest,
+            securityAuditPassed: audit.passed,
+            securityAuditNotes: audit.notes,
+            testStatus,
+            testReport,
+            approvalStatus: 'awaiting_permission',
+          };
+          const state = { ...current, selfUpgrades: (current.selfUpgrades ?? []).map((item) => item.id === upgradeId ? updated : item) };
+          return { state, response: { proposal: updated, state } };
+        });
+      });
       res.json({ ...result.response, replayed: result.replayed });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unable to verify self-upgrade.';
-      res.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+      const status = /not found/i.test(message) ? 404
+        : /emergency stop|execution epoch changed/i.test(message) ? 423
+          : /changed during verification/i.test(message) ? 409 : 400;
+      res.status(status).json({ error: message });
     }
   });
 
@@ -2643,12 +2996,7 @@ async function startServer() {
     }
 
     try {
-      // Keep the shared stop row locked for the full remote runner call. A
-      // preflight check alone would allow a stop to commit between admission
-      // and the external sandbox request.
-      const isolated = await withSharedExecutionLease(() =>
-        runIsolatedTestsWithStop({ language, source: code, testCode }),
-      );
+      const isolated = await runIsolatedTestsWithStop({ language, source: code, testCode });
       res.json({
         securityAuditPassed: true,
         securityAuditNotes: audit.notes,
@@ -2665,15 +3013,200 @@ async function startServer() {
     }
   });
 
-  // Task execution is fail-closed until a real, independently verifiable
-  // execution adapter is configured. An LLM-generated summary is not evidence
-  // that an external task ran, so this endpoint must not create an execution
-  // record, consume approval, or mark a task complete.
-  app.post('/api/jerry/execute-task', requireAuth, (_req: AuthRequest, res) => {
-    res.status(501).json({
-      error: 'No verified task execution adapter is configured. No task was started or marked complete.',
-      status: 'not_executed',
-    });
+  // Owner-authenticated task intake. This creates a durable queued/awaiting-
+  // approval record only; it does not start execution or accept client evidence.
+  app.post('/api/jerry/tasks', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const parsed = parseCreateTaskInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    const { idempotencyKey } = parsed.value;
+    const taskId = `task-${createHash('sha256').update(`${uid}:${idempotencyKey}`).digest('hex').slice(0, 32)}`;
+    try {
+      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+        uid,
+        email,
+        idempotencyKey,
+        `task-create:v1:${createHash('sha256').update(JSON.stringify(parsed.value)).digest('hex')}`,
+        async (current) => {
+          if (!current.goals.some((goal) => goal.id === parsed.value.goalId)) {
+            throw new Error('The referenced goal does not exist in this authenticated workspace.');
+          }
+          if (current.tasks.some((task) => task.id === taskId)) {
+            throw new Error('Task identifier already exists; use a new idempotency key.');
+          }
+          const task = buildQueuedTask(parsed.value, taskId);
+          const approval: ApprovalRequest | undefined = task.requiresApproval ? {
+            id: `approval-${randomUUID()}`,
+            kind: 'autonomous_task',
+            subjectId: task.id,
+            title: `Task approval: ${task.title}`,
+            reason: task.approvalReason ?? 'Owner approval is required before execution.',
+            requestedAt: new Date().toISOString(),
+            decision: 'pending',
+          } : undefined;
+          const state: JerryState = {
+            ...current,
+            tasks: [...current.tasks, task],
+            approvals: approval ? [approval, ...(current.approvals ?? [])] : current.approvals,
+          };
+          return { state, response: { task, approval } };
+        },
+      ));
+      res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task creation failed.';
+      const status = /does not exist|already exists|already bound/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task creation failed.' : message });
+    }
+  });
+
+  // Restricted read-only research adapter. Financial, outreach, operations and
+  // engineering task categories remain unsupported by this execution endpoint.
+  app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown } : {};
+    if (typeof body.taskId !== 'string' || body.taskId.length < 1 || body.taskId.length > 160 ||
+        typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length < 8 || body.idempotencyKey.length > 200 ||
+        (body.approvalId !== undefined && (typeof body.approvalId !== 'string' || body.approvalId.length > 160))) {
+      res.status(400).json({ error: 'taskId, idempotencyKey and optional approvalId are invalid.' });
+      return;
+    }
+    if (!process.env.TAVILY_API_KEY || !process.env.JERRY_TASK_EVIDENCE_SECRET ||
+        process.env.JERRY_TASK_EVIDENCE_SECRET.length < 32 ||
+        !(process.env.JERRY_TASK_ADAPTER_IDS ?? '').split(',').map((id) => id.trim()).includes('jerry.research')) {
+      res.status(503).json({ error: 'The restricted research adapter is not fully configured; no task was started.' });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    let admittedExecutionId: string | undefined;
+    try {
+      // A prior server process may have died after durable admission. Reconcile
+      // only executions older than the stale threshold before attempting a
+      // new idempotency key; recent in-flight work remains protected.
+      const recovered = await withSharedExecutionLease(() => recoverStaleTaskExecutions(uid, email));
+      const started = await withSharedExecutionLease(() => startTaskExecution(
+        uid, email, body.taskId as string, body.idempotencyKey as string,
+        typeof body.approvalId === 'string' ? body.approvalId : undefined,
+        ['research'],
+      ));
+      if (!started.replayed) admittedExecutionId = started.executionId;
+      if (started.replayed) {
+        res.status(started.status === 'completed' ? 200 : 409).json({
+          status: started.status, executionId: started.executionId, replayed: true,
+          recoveredStaleExecutions: recovered.recoveredCount,
+          message: 'An existing execution was found; no second adapter dispatch was started.',
+        });
+        return;
+      }
+      const task = started.state.tasks.find((item) => item.id === body.taskId);
+      if (!task) throw new Error('Task not found after durable execution admission.');
+      if (task.category !== 'research') {
+        res.status(409).json({ error: 'Only read-only research tasks are supported by the currently registered adapter.' });
+        return;
+      }
+      const adapterAbortController = new AbortController();
+      const dispatched = await dispatchWithSharedExecutionLease(() => runRegisteredTaskAdapter({
+        ownerUid: uid,
+        executionId: started.executionId,
+        task,
+        startedAt: new Date().toISOString(),
+        signal: adapterAbortController.signal,
+      }, {
+        tavilyApiKey: process.env.TAVILY_API_KEY,
+        evidenceSecret: process.env.JERRY_TASK_EVIDENCE_SECRET,
+        enabledAdapterIds: process.env.JERRY_TASK_ADAPTER_IDS,
+      }));
+      // Monitor the shared STOP epoch while the read-only provider request is
+      // in flight. Tavily's fetch adapter consumes this signal and aborts.
+      const stopMonitor = setInterval(() => {
+        void readSharedExecutionControl().then((control) => {
+          if (control.stopped || control.epoch !== dispatched.epoch) {
+            adapterAbortController.abort(new Error('Emergency stop or execution epoch changed.'));
+          }
+        }).catch(() => {
+          adapterAbortController.abort(new Error('Unable to verify emergency-stop state.'));
+        });
+      }, 400);
+      let result: Awaited<typeof dispatched.completion>;
+      try {
+        result = await dispatched.completion;
+      } finally {
+        clearInterval(stopMonitor);
+      }
+      await withSharedExecutionLease(async (lease) => {
+        // Keep the shared STOP row lock through durable completion and the
+        // response handoff. Otherwise STOP could commit after persistence but
+        // before this route publishes a success response to the client.
+        if (lease.epoch !== dispatched.epoch || adapterAbortController.signal.aborted) {
+          throw new Error('Emergency stop or execution epoch change detected; result was discarded and task requires recovery.');
+        }
+        await completeTaskExecution(uid, email, started.executionId, {
+          deliverableOutput: result.deliverableOutput,
+          artifactPayload: result.artifactPayload,
+          projectedRevenueUsd: 0,
+          evidence: result.evidence,
+        });
+        if (adapterAbortController.signal.aborted || res.destroyed || res.writableEnded) {
+          throw new Error('Emergency stop or client disconnect prevented task result delivery.');
+        }
+        res.json({
+          status: 'completed',
+          executionId: started.executionId,
+          taskId: body.taskId,
+          sourceCount: result.sourceCount,
+          deliverableOutput: result.deliverableOutput,
+          revenue: { projectedUsd: 0, realizedUsd: null },
+        });
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task execution failed.';
+      if (admittedExecutionId) {
+        try {
+          await interruptTaskExecution(uid, email, admittedExecutionId, /Emergency stop|epoch change|cancelled/i.test(message)
+            ? 'Emergency stop or execution epoch changed before completion.'
+            : 'Research adapter failed before verified completion.');
+        } catch (recoveryError) {
+          console.error('Failed to persist interrupted task execution:', recoveryError);
+        }
+      }
+      const status = /approved task authorization|not found|already completed|already active|reconcile|research tasks only|unsupported|not in a completable state/i.test(message) ? 409
+        : /Emergency stop|epoch change|cancelled/i.test(message) ? 423
+        : /not configured|signing secret|provider/i.test(message) ? 503 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task execution failed; its durable record may require recovery.' : message, status: 'not_confirmed' });
+    }
+  });
+
+  // Read-back is owner-authenticated and revalidates the durable receipt and
+  // artifact before describing a result as integrity-verified.
+  app.get('/api/jerry/tasks/:taskId/result', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const uid = req.user!.uid;
+      const email = req.user!.email ?? 'owner@jerry.workspace';
+      const taskId = String(req.params.taskId ?? '');
+      const result = await getVerifiedTaskExecutionResult(uid, email, taskId);
+      if (!result) {
+        res.status(404).json({ error: 'No completed task result was found for this owner and task.' });
+        return;
+      }
+      res.json({
+        taskId,
+        executionId: result.executionId,
+        deliverableOutput: result.deliverableOutput,
+        artifactPayload: result.artifactPayload,
+        projectedRevenueUsd: result.projectedRevenueUsd,
+        verification: {
+          status: 'integrity_verified',
+          scope: 'Stored artifact digest, server-signed receipt and owner/task/execution bindings were revalidated.',
+          limitation: 'This does not prove external real-world actions occurred or that research claims are true.',
+        },
+      });
+    } catch {
+      res.status(503).json({ error: 'Stored task result could not be integrity-verified; it has not been returned as verified.' });
+    }
   });
 
   app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {

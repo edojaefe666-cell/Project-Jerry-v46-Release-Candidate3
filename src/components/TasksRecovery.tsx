@@ -5,13 +5,21 @@ import {
   AlertTriangle,
   ShieldAlert,
   Play,
-  PauseOctagon,
   Plus,
   DollarSign,
   Loader2,
+  FileSearch,
 } from 'lucide-react';
 import { buildDailyProfitPlan } from '../lib/jerryEngine';
 import type { AutonomousTask, Goal, TaskExecutionStatus } from '../lib/types';
+
+interface VerifiedTaskResult {
+  executionId: string;
+  deliverableOutput: string;
+  artifactPayload: string;
+  projectedRevenueUsd: number;
+  verification: { status: string; scope: string; limitation: string };
+}
 
 interface TasksRecoveryProps {
   tasks: AutonomousTask[];
@@ -29,10 +37,11 @@ interface TasksRecoveryProps {
     financialImpactUsd: number;
     expectedRevenueUsd?: number;
     backgroundEligible: boolean;
-  }) => { ok: boolean; error?: string };
-  onRecoverInterrupted: () => number;
-  onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => void;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onRecoverInterrupted: () => Promise<number>;
+  onUpdateTaskStatus: (taskId: string, status: TaskExecutionStatus, checkpoint?: string) => Promise<void>;
   onExecuteTaskForIncome: (taskId: string, expectedRevenueUsd: number, approvalId?: string) => Promise<string>;
+  onFetchVerifiedTaskResult: (taskId: string) => Promise<VerifiedTaskResult>;
   onRunDailyProfitAutopilot: () => Promise<string>;
 }
 
@@ -77,6 +86,7 @@ export function TasksRecovery({
   onRecoverInterrupted,
   onUpdateTaskStatus,
   onExecuteTaskForIncome,
+  onFetchVerifiedTaskResult,
   onRunDailyProfitAutopilot,
 }: TasksRecoveryProps) {
   const [filter, setFilter] = useState<'all' | TaskExecutionStatus>('all');
@@ -91,6 +101,8 @@ export function TasksRecovery({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [executingId, setExecutingId] = useState<string | null>(null);
   const [runningDailyRoutine, setRunningDailyRoutine] = useState(false);
+  const [verifyingTaskId, setVerifyingTaskId] = useState<string | null>(null);
+  const [verifiedResults, setVerifiedResults] = useState<Record<string, VerifiedTaskResult>>({});
 
   const dailyPlan = buildDailyProfitPlan(
     dailyProfitThresholdUsd,
@@ -112,14 +124,14 @@ export function TasksRecovery({
     }
   };
 
-  const interruptedCount = tasks.filter((t) => t.status === 'interrupted').length;
+  const runningCount = tasks.filter((t) => t.status === 'running').length;
   const filteredTasks = filter === 'all' ? tasks : tasks.filter((t) => t.status === filter);
   const totalTaskRevenue = tasks.reduce((sum, t) => sum + (t.realizedRevenueUsd ?? 0), 0);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const result = onCreateTask({
+    const result = await onCreateTask({
       goalId,
       title: title.trim(),
       description: description.trim() || 'Autonomous operational work unit.',
@@ -132,7 +144,7 @@ export function TasksRecovery({
       setFeedback(result.error ?? 'Duplicate task blocked by idempotency guard.');
       return;
     }
-    setFeedback('Task queued with idempotency lock.');
+    setFeedback('Task saved to the authenticated server workspace. Any required approval remains pending.');
     setTitle('');
     setDescription('');
     setFinancialImpact('0');
@@ -140,13 +152,26 @@ export function TasksRecovery({
     setApprovalId('');
   };
 
-  const handleResumeAll = () => {
-    const recovered = onRecoverInterrupted();
-    setFeedback(
-      recovered > 0
-        ? `Resumed ${recovered} interrupted task${recovered === 1 ? '' : 's'} cleanly from saved checkpoints without duplicate actions.`
-        : 'No interrupted tasks needed recovery.'
-    );
+  const handleResumeAll = async () => {
+    try {
+      const recovered = await onRecoverInterrupted();
+      setFeedback(
+        recovered > 0
+          ? `Reconciled ${recovered} stale server execution${recovered === 1 ? '' : 's'}; review their durable task status before retrying.`
+          : 'No stale server executions needed reconciliation.'
+      );
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Server task reconciliation was not confirmed.');
+    }
+  };
+
+  const handleTaskStatusChange = async (taskId: string, status: TaskExecutionStatus, checkpoint: string, successMessage: string) => {
+    try {
+      await onUpdateTaskStatus(taskId, status, checkpoint);
+      setFeedback(successMessage);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'The server did not confirm this task status change.');
+    }
   };
 
   const handleRunTask = async (task: AutonomousTask, customRevenue?: number) => {
@@ -164,8 +189,22 @@ export function TasksRecovery({
     }
   };
 
-  const handleQueuePresetIncomeTask = (preset: (typeof INCOME_PRESETS)[number]) => {
-    const result = onCreateTask({
+  const handleVerifyStoredResult = async (taskId: string) => {
+    setVerifyingTaskId(taskId);
+    try {
+      const result = await onFetchVerifiedTaskResult(taskId);
+      setVerifiedResults((current) => ({ ...current, [taskId]: result }));
+      setFeedback('Stored research artifact and signed receipt passed integrity verification.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Stored evidence verification failed.');
+      setVerifiedResults((current) => { const next = { ...current }; delete next[taskId]; return next; });
+    } finally {
+      setVerifyingTaskId(null);
+    }
+  };
+
+  const handleQueuePresetIncomeTask = async (preset: (typeof INCOME_PRESETS)[number]) => {
+    const result = await onCreateTask({
       goalId: goals[0]?.id ?? 'goal-b2b-invoicing',
       title: preset.title,
       description: preset.description,
@@ -179,7 +218,7 @@ export function TasksRecovery({
       return;
     }
     setFeedback(
-      `Queued income task "${preset.title}" ($${preset.expectedRevenueUsd} expected revenue). Click Execute & Generate Income to run it.`
+      `Saved task "${preset.title}" ($${preset.expectedRevenueUsd} expected revenue). Its expected revenue is only a forecast; any required approval remains pending.`
     );
   };
 
@@ -204,11 +243,11 @@ export function TasksRecovery({
         </div>
         <button
           type="button"
-          onClick={handleResumeAll}
+          onClick={() => void handleResumeAll()}
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <RefreshCw className="w-4 h-4" />
-          Resume Interrupted Tasks ({interruptedCount})
+          Reconcile Stale Executions ({runningCount})
         </button>
       </section>
 
@@ -308,7 +347,7 @@ export function TasksRecovery({
               </div>
               <button
                 type="button"
-                onClick={() => handleQueuePresetIncomeTask(preset)}
+                onClick={() => void handleQueuePresetIncomeTask(preset)}
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-md cursor-pointer"
               >
                 <DollarSign className="w-3.5 h-3.5 text-emerald-700" />
@@ -322,7 +361,7 @@ export function TasksRecovery({
       {/* Queue Custom Task Form */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <h2 className="text-sm font-semibold text-slate-900 mb-4">Dispatch Custom Task</h2>
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <form onSubmit={(event) => void handleSubmit(event)} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
           <div className="md:col-span-4">
             <label htmlFor="task-title-input" className="block text-xs font-medium text-slate-700 mb-1">
               Task Title
@@ -503,11 +542,19 @@ export function TasksRecovery({
                       <span className="font-mono tabular-nums">
                         ${task.financialImpactUsd.toLocaleString()} cost
                       </span>
-                      {(task.expectedRevenueUsd ?? 0) > 0 && (
+                      {(task.realizedRevenueUsd ?? 0) > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums text-emerald-700 font-medium">
-                            +${(task.realizedRevenueUsd ?? task.expectedRevenueUsd ?? 0).toLocaleString()} revenue
+                            +${task.realizedRevenueUsd!.toLocaleString()} verified realized revenue
+                          </span>
+                        </>
+                      )}
+                      {(task.expectedRevenueUsd ?? 0) > 0 && (task.realizedRevenueUsd ?? 0) <= 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums text-amber-700 font-medium">
+                            ${task.expectedRevenueUsd!.toLocaleString()} forecast only
                           </span>
                         </>
                       )}
@@ -521,6 +568,22 @@ export function TasksRecovery({
                       <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1.5">
                         Deliverable: {task.deliverableOutput}
                       </p>
+                    )}
+                    {task.status === 'completed' && (
+                      <div className="space-y-2">
+                        <button type="button" disabled={verifyingTaskId === task.id} onClick={() => void handleVerifyStoredResult(task.id)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-md cursor-pointer">
+                          {verifyingTaskId === task.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSearch className="w-3.5 h-3.5" />}
+                          {verifiedResults[task.id] ? 'Refresh evidence verification' : 'Verify stored research evidence'}
+                        </button>
+                        {verifiedResults[task.id] && (
+                          <div className="max-w-2xl rounded-md border border-emerald-200 bg-emerald-50 p-3 space-y-1.5">
+                            <p className="text-xs font-semibold text-emerald-800">Integrity verified · {verifiedResults[task.id].executionId}</p>
+                            <p className="text-xs text-emerald-900">{verifiedResults[task.id].verification.scope}</p>
+                            <p className="text-[11px] text-slate-600">{verifiedResults[task.id].verification.limitation}</p>
+                            <details className="text-xs"><summary className="cursor-pointer font-medium text-slate-700">View stored research artifact</summary><pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-white p-2 text-[10px] text-slate-700">{verifiedResults[task.id].artifactPayload}</pre></details>
+                          </div>
+                        )}
+                      </div>
                     )}
                     {task.approvalReason && task.status === 'awaiting_approval' && (
                       <p className="text-xs text-amber-800 font-medium">
@@ -540,23 +603,15 @@ export function TasksRecovery({
                       <>
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateTaskStatus(
-                              task.id,
-                              'running',
-                              'Authorized by owner; running under idempotency guard.'
-                            )
-                          }
+                          onClick={() => void handleTaskStatusChange(task.id, 'running', 'Owner approval confirmed by the server authorization endpoint.', 'Owner approval confirmed by the server. Task is queued for execution.')}
                           aria-label={`Approve ${task.title}`}
                           className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          Approve &amp; Run
+                          Approve Task
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            onUpdateTaskStatus(task.id, 'rejected', 'Rejected by owner at authorization gate.')
-                          }
+                          onClick={() => void handleTaskStatusChange(task.id, 'rejected', 'Rejected by owner at authorization gate.', 'Task approval rejected by the server.')}
                           aria-label={`Reject ${task.title}`}
                           className="px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-300 hover:bg-rose-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                         >
@@ -565,56 +620,43 @@ export function TasksRecovery({
                       </>
                     )}
 
-                    {(task.status === 'queued' || task.status === 'running') && (
+                    {(task.status === 'queued' || task.status === 'running') && task.category === 'research' && (
                       <button
                         type="button"
                         disabled={isExecuting}
                         onClick={() => void handleRunTask(task)}
-                        aria-label={`Execute ${task.title}`}
+                        aria-label={`Execute research task ${task.title}`}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        {isExecuting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Play className="w-3.5 h-3.5" />
-                        )}
-                        {(task.expectedRevenueUsd ?? 0) > 0
-                          ? `Execute & Generate $${task.expectedRevenueUsd}`
-                          : 'Execute Task'}
+                        {isExecuting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                        Execute Research
                       </button>
+                    )}
+                    {(task.status === 'queued' || task.status === 'running') && task.category !== 'research' && (
+                      <span className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md whitespace-nowrap">
+                        Adapter not enabled · no execution
+                      </span>
                     )}
 
-                    {task.status === 'interrupted' && (
+                    {task.status === 'interrupted' && task.category === 'research' && (
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateTaskStatus(task.id, 'running', 'Resumed execution from checkpoint.')
-                        }
-                        aria-label={`Resume ${task.title}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                        disabled={isExecuting}
+                        onClick={() => void handleRunTask(task)}
+                        aria-label={`Retry interrupted research task ${task.title}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Play className="w-3.5 h-3.5" />
-                        Resume
+                        {isExecuting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                        Retry Research
                       </button>
+                    )}
+                    {task.status === 'interrupted' && task.category !== 'research' && (
+                      <span className="px-3 py-1.5 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-md whitespace-nowrap">
+                        Reconciliation required · no retry
+                      </span>
                     )}
 
-                    {task.status === 'running' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateTaskStatus(
-                            task.id,
-                            'interrupted',
-                            'Paused cleanly at checkpoint due to simulated background restriction.'
-                          )
-                        }
-                        aria-label={`Interrupt ${task.title}`}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <PauseOctagon className="w-3.5 h-3.5" />
-                        Simulate Interruption
-                      </button>
-                    )}
+
                   </div>
                 </div>
               );

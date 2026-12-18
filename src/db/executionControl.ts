@@ -132,6 +132,34 @@ export async function acquireSharedExecutionLease(
   }
 }
 
+/**
+ * Admit a provider dispatch under the durable stop epoch, but release the
+ * row lock immediately after the HTTP request has been initiated. The
+ * returned completion promise is deliberately not awaited while holding the
+ * database lock; cancellation and epoch fencing protect the in-flight work.
+ */
+export async function dispatchWithSharedExecutionLease<T>(
+  dispatch: () => Promise<T>,
+  connect: () => Promise<PoolClient> = () => pool.connect(),
+): Promise<{ epoch: number; completion: Promise<T>; isCurrent: () => Promise<boolean> }> {
+  const lease = await acquireSharedExecutionLease(connect);
+  try {
+    const completion = dispatch();
+    await lease.release();
+    return {
+      epoch: lease.epoch,
+      completion,
+      isCurrent: async () => {
+        const current = await readSharedExecutionControl();
+        return !current.stopped && current.epoch === lease.epoch;
+      },
+    };
+  } catch (error) {
+    await lease.release();
+    throw error;
+  }
+}
+
 export async function withSharedExecutionLease<T>(
   work: (lease: SharedExecutionLease) => Promise<T>,
   connect: () => Promise<PoolClient> = () => pool.connect(),
@@ -143,3 +171,4 @@ export async function withSharedExecutionLease<T>(
     await lease.release();
   }
 }
+

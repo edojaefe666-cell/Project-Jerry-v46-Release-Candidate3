@@ -187,12 +187,12 @@ test('reserves a shared operation slot before every provider fallback attempt', 
   assert.deepEqual(events, [
     'lease:acquire',
     'reserve:owner-123',
-    'fetch:google',
     'lease:release',
+    'fetch:google',
     'lease:acquire',
     'reserve:owner-123',
-    'fetch:openai',
     'lease:release',
+    'fetch:openai',
   ]);
 });
 
@@ -327,4 +327,105 @@ test('reserves a USD cost ceiling independently for each failed and fallback pro
     if (previousLimit === undefined) delete process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD;
     else process.env.JERRY_DAILY_PROVIDER_COST_LIMIT_MICRO_USD = previousLimit;
   }
+});
+
+
+test('owner-scoped provider dispatch lock is released before a pending HTTP response settles', async () => {
+  const events: string[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  let dispatched!: Promise<Response>;
+  const result = generateWithModelFallback({
+    task: 'chat',
+    prompt: 'prompt',
+    ownerUid: 'owner-dispatch-test',
+    configuration: { openai: { apiKey: 'test-key', model: 'gpt-test' } },
+    reserveTokens: async (input) => ({
+      reservationId: 'dispatch-token-reservation', ownerUid: input.ownerUid,
+      day: '2026-12-06', reservedTokens: input.reserveTokens, dailyLimitTokens: input.dailyLimitTokens,
+    }),
+    settleTokens: async () => {},
+    reserveOperation: async () => {},
+    withExecutionLease: async (work) => {
+      events.push('budget-lock:acquire');
+      try { return await work(); } finally { events.push('budget-lock:release'); }
+    },
+    dispatchWithExecutionLease: async (dispatch) => {
+      events.push('dispatch-lock:acquire');
+      dispatched = dispatch();
+      events.push('dispatch-lock:release');
+      return { epoch: 9, completion: dispatched };
+    },
+    fetchImpl: async () => { events.push('http-started'); return pending; },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, [
+    'budget-lock:acquire', 'budget-lock:release',
+    'dispatch-lock:acquire', 'http-started', 'dispatch-lock:release',
+  ]);
+  finish(jsonResponse({ choices: [{ message: { content: 'done' } }] }));
+  assert.equal((await result).text, 'done');
+});
+
+
+test('does not fall back to another provider when the shared epoch changes during a request', async () => {
+  let requests = 0;
+  await assert.rejects(() => generateWithModelFallback({
+    task: 'chat',
+    prompt: 'must remain bound to its admitted epoch',
+    ownerUid: 'owner-stale-epoch',
+    configuration: {
+      google: { apiKey: 'google-key', model: 'gemini-test' },
+      openai: { apiKey: 'openai-key', model: 'gpt-test' },
+    },
+    reserveTokens: async (input) => ({
+      reservationId: 'stale-epoch-token', ownerUid: input.ownerUid,
+      day: '2026-12-06', reservedTokens: input.reserveTokens, dailyLimitTokens: input.dailyLimitTokens,
+    }),
+    settleTokens: async () => {},
+    reserveOperation: async () => {},
+    withExecutionLease: async (work) => work(),
+    dispatchWithExecutionLease: async (dispatch) => ({
+      epoch: 4,
+      completion: dispatch(),
+      isCurrent: async () => false,
+    }),
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: 'stale' }] } }] });
+    },
+  }), /cancelled by emergency-stop transition/);
+  assert.equal(requests, 1, 'a stale execution must not fall through to another provider');
+});
+
+test('rejects a provider response if the shared epoch changes while parsing its body', async () => {
+  let currentChecks = 0;
+  let requests = 0;
+  await assert.rejects(() => generateWithModelFallback({
+    task: 'chat',
+    prompt: 'stop during response parsing',
+    ownerUid: 'owner-body-epoch-race',
+    configuration: {
+      google: { apiKey: 'google-key', model: 'gemini-test' },
+      openai: { apiKey: 'openai-key', model: 'gpt-test' },
+    },
+    reserveTokens: async (input) => ({
+      reservationId: 'body-epoch-token', ownerUid: input.ownerUid,
+      day: '2026-12-06', reservedTokens: input.reserveTokens, dailyLimitTokens: input.dailyLimitTokens,
+    }),
+    settleTokens: async () => {},
+    reserveOperation: async () => {},
+    withExecutionLease: async (work) => work(),
+    dispatchWithExecutionLease: async (dispatch) => ({
+      epoch: 11,
+      completion: dispatch(),
+      isCurrent: async () => ++currentChecks === 1,
+    }),
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse({ candidates: [{ content: { parts: [{ text: 'stale body' }] } }] });
+    },
+  }), /shared execution epoch changed during body parsing/);
+  assert.equal(currentChecks, 2, 'epoch must be checked both before and after consuming the response body');
+  assert.equal(requests, 1, 'a stale response must not trigger fallback to another provider');
 });

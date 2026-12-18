@@ -149,10 +149,12 @@ export interface BusinessOpportunity {
 }
 
 export interface IncomeStream {
+  /** Planning estimate only; never evidence of collected or settled revenue. */
   id: string;
   name: string;
   channel: string;
   monthlyRevenueUsd: number;
+  /** Planning estimate only; not a posted expense-ledger entry. */
   monthlyExpenseUsd: number;
   automationLevel: 'Automated' | 'Semi-Automated' | 'Manual';
   status: 'active' | 'scaling' | 'pilot';
@@ -170,6 +172,8 @@ export interface WalletAsset {
   address: string;
   lastSyncedAt?: string;
   priceSource?: string;
+  /** Timestamp of the last successful price quote; separate from wallet sync time. */
+  priceUpdatedAt?: string;
   isLiveOnChainBalance?: boolean;
 }
 

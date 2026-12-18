@@ -43,9 +43,7 @@ interface SelfGrowthStudioProps {
   dailyProfitHistory: DailyProfitRecord[];
   dailyProfitThresholdUsd: number;
   onDiscoverDailyWays: (focusHint?: string) => Promise<string>;
-  onExecuteLearnedDiscovery: (discoveryId: string) => Promise<string>;
-  onExecuteDifferentDailyMix: () => Promise<string>;
-  onQueueDiscoveryTask: (discovery: DailyMoneyDiscovery) => { ok: boolean; error?: string };
+  onQueueDiscoveryTask: (discovery: DailyMoneyDiscovery) => Promise<{ ok: boolean; error?: string }>;
   onLearnHumanInsight: (observationHint?: string) => Promise<string>;
   onLearnInternetGrowth: (focusHint?: string) => Promise<string>;
   onAddLearnedMemory: (entry: MemoryEntry) => void;
@@ -63,8 +61,6 @@ export function SelfGrowthStudio({
   dailyProfitHistory,
   dailyProfitThresholdUsd,
   onDiscoverDailyWays,
-  onExecuteLearnedDiscovery,
-  onExecuteDifferentDailyMix,
   onQueueDiscoveryTask,
   onLearnHumanInsight,
   onLearnInternetGrowth,
@@ -75,8 +71,6 @@ export function SelfGrowthStudio({
   // Daily Faster & Easier Money Discovery State
   const [focusHint, setFocusHint] = useState('');
   const [discovering, setDiscovering] = useState(false);
-  const [executingMix, setExecutingMix] = useState(false);
-  const [executingWayId, setExecutingWayId] = useState<string | null>(null);
   const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
@@ -137,38 +131,17 @@ export function SelfGrowthStudio({
     }
   };
 
-  const handleRunDifferentMix = async () => {
-    if (executingMix) return;
-    setExecutingMix(true);
-    setDiscoveryError(null);
+  const handleQueueWayTask = async (item: DailyMoneyDiscovery) => {
     try {
-      const msg = await onExecuteDifferentDailyMix();
-      setDiscoveryNotice(msg);
-    } catch (err) {
-      setDiscoveryError(err instanceof Error ? err.message : 'Execution failed.');
-    } finally {
-      setExecutingMix(false);
+      const result = await onQueueDiscoveryTask(item);
+      setDiscoveryNotice(
+        result.ok
+          ? `Saved "${item.title}" as a server-admitted, read-only research task for review. No operations or earnings were created.`
+          : (result.error ?? 'This opportunity could not be admitted for review.')
+      );
+    } catch (error) {
+      setDiscoveryError(error instanceof Error ? error.message : 'Unable to save opportunity for review.');
     }
-  };
-
-  const handleRunSingleWay = async (discoveryId: string) => {
-    setExecutingWayId(discoveryId);
-    setDiscoveryError(null);
-    try {
-      const msg = await onExecuteLearnedDiscovery(discoveryId);
-      setDiscoveryNotice(msg);
-    } finally {
-      setExecutingWayId(null);
-    }
-  };
-
-  const handleQueueWayTask = (item: DailyMoneyDiscovery) => {
-    const res = onQueueDiscoveryTask(item);
-    setDiscoveryNotice(
-      res.ok
-        ? `Queued "${item.title}" in Tasks & Recovery (unverified revenue scenario only; no income earned).`
-        : (res.error ?? 'This method is already queued in Tasks & Recovery.')
-    );
   };
 
   const handleLearnHumanSubmit = async (e: FormEvent) => {
@@ -314,21 +287,12 @@ export function SelfGrowthStudio({
           </div>
           <button
             type="button"
-            disabled={executingMix || dailyDiscoveries.length === 0}
-            onClick={() => void handleRunDifferentMix()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+            disabled
+            title="No operations adapter is enabled. Opportunities can be researched and queued for review only."
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap shrink-0 cursor-not-allowed"
           >
-            {executingMix ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Executing Learned Mix...
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5" />
-                Execute Different Ways Today
-              </>
-            )}
+            <Play className="w-3.5 h-3.5" />
+            Operations Adapter Not Enabled
           </button>
         </div>
 
@@ -458,25 +422,16 @@ export function SelfGrowthStudio({
                 <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-200">
                   <button
                     type="button"
-                    disabled={isRunning}
-                    onClick={() => void handleRunSingleWay(item.id)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-md whitespace-nowrap cursor-pointer"
+                    disabled
+                    title="Execution is unavailable; use Queue Task to submit this opportunity for server-side research review."
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-500 bg-slate-100 border border-slate-200 rounded-md whitespace-nowrap cursor-not-allowed"
                   >
-                    {isRunning ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        Executing...
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" />
-                        Run Validation Steps
-                      </>
-                    )}
+                    <Play className="w-3.5 h-3.5" />
+                    Execution Not Enabled
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleQueueWayTask(item)}
+                    onClick={() => void handleQueueWayTask(item)}
                     className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-md whitespace-nowrap cursor-pointer"
                   >
                     <ListPlus className="w-3.5 h-3.5" />

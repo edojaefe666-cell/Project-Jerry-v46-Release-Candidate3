@@ -10,9 +10,20 @@ val releaseKeyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() && !it.contains("placeholder", ignoreCase = true) }
 
+val configuredBackendOrigin = (System.getenv("JERRY_BACKEND_ORIGIN") ?: System.getenv("VITE_API_BASE_URL") ?: "").trim().trimEnd('/')
+if (configuredBackendOrigin.isNotEmpty()) {
+    val backendUri = java.net.URI(configuredBackendOrigin)
+    require(
+        backendUri.scheme == "https" && !backendUri.host.isNullOrBlank() &&
+            backendUri.userInfo == null && (backendUri.path.isNullOrEmpty() || backendUri.path == "/") &&
+            backendUri.query == null && backendUri.fragment == null
+    ) { "JERRY_BACKEND_ORIGIN must be a clean HTTPS origin." }
+}
+
 android {
     namespace = "com.projectjerry.android"
     compileSdk = 35
+    buildFeatures { buildConfig = true }
 
     defaultConfig {
         applicationId = "com.projectjerry.android"
@@ -21,6 +32,7 @@ android {
         versionCode = 1
         versionName = "2.12.2-native-shell"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "BACKEND_ORIGIN", "\"$configuredBackendOrigin\"")
     }
 
     compileOptions {
