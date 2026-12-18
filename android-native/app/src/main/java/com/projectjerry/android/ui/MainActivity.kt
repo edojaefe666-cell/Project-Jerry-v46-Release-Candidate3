@@ -89,19 +89,19 @@ class MainActivity : AppCompatActivity() {
                                 dispatchNativeAuthError(isReauthentication)
                             }
                         } else {
-                            dispatchNativeAuthError()
+                            dispatchNativeAuthError(isReauthentication)
                         }
                     }
 
                     override fun onError(e: GetCredentialException) {
                         authRequestInProgress.set(false)
-                        dispatchNativeAuthError()
+                        dispatchNativeAuthError(isReauthentication)
                     }
                 }
             )
         } catch (_: Exception) {
             authRequestInProgress.set(false)
-            dispatchNativeAuthError()
+            dispatchNativeAuthError(isReauthentication)
         }
     }
 
