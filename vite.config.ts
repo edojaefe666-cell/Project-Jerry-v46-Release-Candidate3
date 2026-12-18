@@ -6,6 +6,10 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
+    // Android 10 ships Chromium 74; keep its bundled UI below unsupported ES2020 syntax.
+    ...(process.env.VITE_ANDROID_WEBVIEW_TARGET === 'chrome74'
+      ? { build: { target: 'chrome74' } }
+      : {}),
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
