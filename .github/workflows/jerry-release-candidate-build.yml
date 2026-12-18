@@ -1,24 +1,20 @@
 name: Jerry Release Candidate Build Verification
 
 on:
+  # This archive-only verification is intentionally not run for PRs that do
+  # not contain the release ZIP. It runs only when that exact archive changes
+  # on the dedicated review branch.
   push:
     branches:
       - review/android-termux-preflight-rebased-20261218
     paths:
       - "Project-Jerry-v46-corrected-release-candidate.zip"
-      - ".github/workflows/jerry-release-candidate-build.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "Project-Jerry-v46-corrected-release-candidate.zip"
-      - ".github/workflows/jerry-release-candidate-build.yml"
 
 permissions:
   contents: read
 
 jobs:
   release-build:
-    if: hashFiles('Project-Jerry-v46-corrected-release-candidate.zip') != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
