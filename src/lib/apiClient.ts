@@ -38,6 +38,15 @@ function createIdempotencyKey(): string {
   return `jerry-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const headers = mergeRequestHeaders(input, init.headers);
   const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
@@ -61,7 +70,7 @@ export async function apiJson<T>(input: RequestInfo | URL, init: RequestInit = {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = typeof payload?.error === 'string' ? payload.error : `Request failed (${response.status})`;
-    throw new Error(message);
+    throw new ApiError(response.status, message);
   }
   return payload as T;
 }
