@@ -1,0 +1,45 @@
+name: Database Migration Audit
+
+on:
+  pull_request:
+    paths:
+      - 'drizzle/**'
+      - 'src/db/schema.ts'
+      - 'scripts/audit-database-migrations.mjs'
+      - '.github/workflows/database-migration-audit.yml'
+      - 'docs/DATABASE_MIGRATION_AUDIT.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-audit:
+    name: Read-only migration manifest and schema inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify audit script syntax
+        run: node --check scripts/audit-database-migrations.mjs
+
+      - name: Run read-only migration audit
+        run: node scripts/audit-database-migrations.mjs
+
+      - name: Upload audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: database-migration-coverage-report
+          path: |
+            database-migration-coverage-report.md
+            database-migration-coverage-report.json
+          if-no-files-found: warn
+          retention-days: 14
