@@ -14,7 +14,7 @@ export function matchesPrivateStorageContentType(bytes: Buffer, contentType: str
   try {
     const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     // Permit normal text whitespace, but reject NUL and other binary control bytes.
-    return !/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]/u.test(decoded);
+    return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(decoded);
   } catch {
     return false;
   }
