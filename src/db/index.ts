@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
+import { resolveRuntimeDatabaseUrl } from './runtimeDatabaseUrl.ts';
 
 declare global {
   var _postgresPool: Pool | undefined;
@@ -8,7 +9,7 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const databaseUrl = process.env.DATABASE_URL?.trim();
+    const databaseUrl = resolveRuntimeDatabaseUrl();
     global._postgresPool = new Pool({
       ...(databaseUrl
         ? {
