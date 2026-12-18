@@ -42,26 +42,13 @@ adb_install install -r android-native/app/build/outputs/apk/androidTest/debug/ap
 output="$(mktemp)"
 if ! timeout --foreground 300s adb shell am instrument -w -e class 'com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29' com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output"; then
   cat "$output"
-  adb logcat -d -t 1600 | grep -i -E 'WebView|chromium|FATAL EXCEPTION|AndroidRuntime|ANR' | tail -n 200 || true
+  echo "Android 10 WebView diagnostics (console, Chromium, runtime and ANR):"
+  adb logcat -d -t 2400 | grep -i -E 'JerryWebView|WebView|chromium|FATAL EXCEPTION|AndroidRuntime|ANR' | tail -n 260 || true
   rm -f "$output"
   exit 1
 fi
-if grep -q 'FAILURES!!!' "$output" || ! grep -Eq '^OK \([0-9]+ tests?\)
-rm -f "$output"
 
-adb_safe shell am start -n com.projectjerry.android/.ui.MainActivity
-for attempt in $(seq 1 30); do
-  state="$(adb_safe shell dumpsys activity activities 2>/dev/null || true)"
-  pid="$(adb_safe shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
-  if printf '%s\n' "$state" | grep -Fq 'com.projectjerry.android/.ui.MainActivity' && [[ -n "$pid" ]]; then
-    echo "Jerry MainActivity is running: $pid"
-    exit 0
-  fi
-  sleep 3
-done
-adb logcat -d -t 1600 | grep -i -E 'WebView|chromium|FATAL EXCEPTION|AndroidRuntime|ANR' | tail -n 200 || true
-exit 1
- "$output"; then
+if grep -q 'FAILURES!!!' "$output" || ! grep -Eq '^OK \([0-9]+ tests?\)' "$output"; then
   cat "$output"
   echo "Android 10 WebView diagnostics (console, Chromium, runtime and ANR):"
   adb logcat -d -t 2400 | grep -i -E 'JerryWebView|WebView|chromium|FATAL EXCEPTION|AndroidRuntime|ANR' | tail -n 260 || true
@@ -80,5 +67,6 @@ for attempt in $(seq 1 30); do
   fi
   sleep 3
 done
-adb logcat -d -t 1600 | grep -i -E 'WebView|chromium|FATAL EXCEPTION|AndroidRuntime|ANR' | tail -n 200 || true
+echo "Jerry MainActivity did not remain in the foreground; recent Android diagnostics:"
+adb logcat -d -t 2400 | grep -i -E 'JerryWebView|WebView|chromium|FATAL EXCEPTION|AndroidRuntime|ANR' | tail -n 260 || true
 exit 1
