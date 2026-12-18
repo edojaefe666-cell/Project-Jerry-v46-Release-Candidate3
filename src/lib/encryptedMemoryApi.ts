@@ -22,6 +22,7 @@ export async function isAndroidMemoryKeyInstalled(
     throw new Error('Memory-key owner or version is invalid.');
   }
   return isNativeDeviceMemoryKeyInstalled(ownerUid, getOrCreateJerryDeviceId(), keyVersion);
+}
 
 export interface StoredEncryptedMemoryRecord extends EncryptedMemoryRecord {
   createdAt: string;
