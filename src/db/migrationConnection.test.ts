@@ -19,6 +19,18 @@ test('rejects pooled Neon migration endpoints', () => {
   );
 });
 
+test('rejects migration URLs that explicitly permit plaintext or TLS downgrade', () => {
+  for (const sslmode of ['disable', 'allow', 'prefer']) {
+    assert.throws(
+      () => resolveMigrationDatabaseUrl({
+        NODE_ENV: 'production',
+        MIGRATION_DATABASE_URL: `postgresql://user:pass@ep-example.region.aws.neon.tech/db?sslmode=${sslmode}`,
+      }),
+      /sslmode must require TLS/,
+    );
+  }
+});
+
 test('rejects non-PostgreSQL migration URLs', () => {
   assert.throws(
     () => resolveMigrationDatabaseUrl({ NODE_ENV: 'production', MIGRATION_DATABASE_URL: 'https://example.com/db' }),
