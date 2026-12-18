@@ -264,6 +264,99 @@ class MainActivity : AppCompatActivity() {
                     )
                     true
                 }
+                "createOwnerMemoryRecoveryEnvelope" -> {
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val keyVersion = message.optInt("keyVersion", -1)
+                    AlertDialog.Builder(this)
+                        .setTitle("Create an offline Jerry recovery key?")
+                        .setMessage(
+                            "Jerry will create a random 256-bit recovery key for your encrypted memory. " +
+                                "It will be shown once so you can store it offline. Anyone with this key and your account access " +
+                                "may restore your memory key. If you lose it and every trusted device, encrypted memory cannot be recovered. " +
+                                "Jerry and the cloud server will not receive the recovery key. Do not save it in screenshots or chat."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner memory recovery setup was cancelled.").toString()
+                            )
+                        }
+                        .setPositiveButton("Create recovery key") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                val result = deviceMemoryExchangeKeyStore.createOwnerRecoveryEnvelope(
+                                    ownerUid, deviceId, keyVersion
+                                )
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                        .put("recoveryKey", result.getString("recoveryKey"))
+                                        .put("recoveryEnvelope", result.getJSONObject("envelope")).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Owner recovery envelope creation failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner memory recovery setup was cancelled.").toString()
+                            )
+                        }
+                        .show()
+                    true
+                }
+                "restoreOwnerMemoryRecoveryEnvelope" -> {
+                    val envelope = message.optJSONObject("recoveryEnvelope")
+                        ?: throw IllegalArgumentException("Owner recovery envelope is required.")
+                    val recoveryKey = message.optString("recoveryKey")
+                    val ownerUid = message.optString("ownerUid")
+                    val deviceId = message.optString("deviceId")
+                    val keyVersion = message.optInt("keyVersion", -1)
+                    AlertDialog.Builder(this)
+                        .setTitle("Restore Jerry's encrypted memory key?")
+                        .setMessage(
+                            "This will use the recovery key you entered to restore encrypted memory for this owner account " +
+                                "onto this Android device. The recovery key is processed locally and is not sent to Jerry's server. " +
+                                "Continue only if you initiated this recovery."
+                        )
+                        .setNegativeButton("Cancel") { dialog, _ ->
+                            dialog.dismiss()
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner memory-key recovery was cancelled.").toString()
+                            )
+                        }
+                        .setPositiveButton("Restore memory key") { dialog, _ ->
+                            dialog.dismiss()
+                            try {
+                                val restored = deviceMemoryExchangeKeyStore.restoreMemoryKeyFromOwnerRecoveryEnvelope(
+                                    envelope.toString(), recoveryKey, ownerUid, deviceId, keyVersion
+                                )
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", true).put("requestId", requestId)
+                                        .put("installed", restored).toString()
+                                )
+                            } catch (error: Exception) {
+                                replyProxy.postMessage(
+                                    JSONObject().put("ok", false).put("requestId", requestId)
+                                        .put("error", error.message ?: "Owner memory-key recovery failed.").toString()
+                                )
+                            }
+                        }
+                        .setOnCancelListener {
+                            replyProxy.postMessage(
+                                JSONObject().put("ok", false).put("requestId", requestId)
+                                    .put("error", "Owner memory-key recovery was cancelled.").toString()
+                            )
+                        }
+                        .show()
+                    true
+                }
                 "encryptMemoryRecordPayload" -> {
                     val result = deviceMemoryExchangeKeyStore.encryptMemoryRecordPayload(
                         message.optString("ownerUid"),
@@ -436,12 +529,13 @@ class MainActivity : AppCompatActivity() {
                     val keyEnvelopeRead = method == "GET" &&
                         targetPath.matches(Regex("/api/memory/key-envelopes/[1-9][0-9]{0,8}"))
                     val isWrite = method == "POST" || method == "PUT"
+                    val deviceRevocation = method == "POST" && targetPath.matches(Regex("/api/devices/[A-Za-z0-9_-]{16,128}/revoke"))
                     val allowedWrite = (method == "POST" &&
-                        (targetPath == "/api/memory/encrypted" || targetPath == "/api/memory/key-envelopes")) ||
+                        (targetPath == "/api/memory/encrypted" || targetPath == "/api/memory/key-envelopes" || deviceRevocation)) ||
                         (method == "PUT" &&
                             targetPath.matches(Regex("/api/memory/encrypted/[A-Za-z0-9_-]{16,128}")))
                     require(collectionRead || recordRead || keyEnvelopeRead || allowedWrite) {
-                        "Only encrypted-memory and device key-envelope requests can be signed."
+                        "Only approved encrypted-memory and device-security requests can be signed."
                     }
                     val signAndReply = {
                         try {
@@ -459,11 +553,17 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (isWrite) {
                         AlertDialog.Builder(this)
-                            .setTitle("Authorize Jerry memory change?")
+                            .setTitle(if (deviceRevocation) "Confirm Jerry device revocation?" else "Authorize Jerry memory change?")
                             .setMessage(
-                                "Jerry is requesting to " + method + " encrypted memory.\\n\\n" +
-                                    "Target: " + targetPath + "\\n\\n" +
-                                    "Only approve if you initiated this memory change."
+                                if (deviceRevocation) {
+                                    "Jerry is requesting to revoke trusted device registration " +
+                                        targetPath.removePrefix("/api/devices/").removeSuffix("/revoke") +
+                                        ". Its future signed requests and key-envelope access will be blocked. Encrypted memory records will be preserved. This cannot remotely erase data or keys already on that device. Only continue if you initiated this action."
+                                } else {
+                                    "Jerry is requesting to " + method + " encrypted memory.\\n\\n" +
+                                        "Target: " + targetPath + "\\n\\n" +
+                                        "Only approve if you initiated this memory change."
+                                }
                             )
                             .setNegativeButton("Cancel") { dialog, _ ->
                                 dialog.dismiss()
