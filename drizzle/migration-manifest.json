@@ -153,6 +153,16 @@
       "filename": "0025_execution_control_runtime_privileges.sql",
       "sha256": "258a18573a0810c075ea369e3a46cfe2fb0ed8658d4026c4ef4a32fd056dd566",
       "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0026_execution_control_audit_function_owner.sql",
+      "sha256": "ab06fb0604bf170cf85e7072183a7798ce784364a87e4155588135f314d58b39",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0027_execution_control_audit_owner_isolation.sql",
+      "sha256": "3b9c2013cbf7a02507963745b052becf3e806fbc6908271a0bfa1943d59cd757",
+      "provenance": "manifest_managed"
     }
   ]
 }
