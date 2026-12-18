@@ -1,6 +1,6 @@
 # Stage 2 — Owner Security: canonical consolidation plan
 
-Status: **ACTIVE CONSOLIDATION — STAGE 1 MERGED; STAGE 2 IMPLEMENTATION NOT YET CONSOLIDATED OR MERGE-READY**
+Status: **ACTIVE IMPLEMENTATION — STAGE 1 MERGED; STAGE 2 DRAFT; SECURITY AND EXACT-HEAD VERIFICATION PENDING**
 
 ## Current checkpoint — 2026-12-18
 
@@ -9,7 +9,7 @@ Stage 1 is now merged into `reconcile/jerry-owner-only-auth`:
 - PR #206 merge commit: `cf0bbca95d491ed3168d1bf3354f7d7751a0db60`.
 - Stage 2 PR #205 now targets `reconcile/jerry-owner-only-auth` at `cf0bbca95d491ed3168d1bf3354f7d7751a0db60`.
 
-The current PR #205 head still contains this consolidation document only. No Stage 2 runtime implementation has yet been transplanted into that head. The next work is a clean, file-level integration from the source PRs; do not interpret the Stage 1 merge or this document update as completion of Stage 2.
+PR #205 now contains 45 changed files (device enrollment and approval, native Android signing and memory-exchange keys, ciphertext-only memory APIs/storage, key envelopes, device/vault UI, tests, docs, and migrations). The canonical branch is directly based on the final Stage 1 commit. This is an implementation checkpoint, not proof of completion: recovery, full revocation UX, rotation orchestration, and exact-head verification remain outstanding.
 
 Source audit found PR #190's integration branch is not safe to merge wholesale: compared with the current Stage 1 base it is divergent (125 commits ahead, 57 behind; merge base `7d3eefca9c2f7d8ef93aeae2e1a965d54491a915`). Its diff includes both Stage 2 capabilities and unrelated/older Stage 1 files. Only individually reviewed Stage 2 files and narrowly applied server/schema changes may be transplanted. Preserve the exact Stage 1 tree as the canonical base.
 
@@ -20,7 +20,7 @@ Migration ordering to preserve:
 - Recovery-envelope and key-rotation migrations from older PRs #20/#25 use historical prefixes `0025`–`0027`; these collide with other migration lineage and must be renumbered only after full migration inventory/manifest reconciliation. Do not transplant their historical filenames unchanged.
 - OAuth migration #199 / prefix `0040` belongs to the integrations lineage and is not to be imported into Stage 2 merely to satisfy a migration sequence.
 
-No source PRs have been closed, no source branches have been merged into the Stage 1 base, and no production migration has been applied.
+No source PRs have been closed, no source branches have been merged into the Stage 1 base, and no production migration has been applied. The Stage 2 branch contains the selected 45-file implementation change set; do not describe it as documentation-only.
 
 ## Canonical dependency anchor
 
@@ -30,7 +30,7 @@ This branch is intentionally based on the exact Stage 1 candidate head:
 - PR #205 is retargeted to this final base branch and currently reports that base SHA.
 - The original `217cbfca...` anchor and #204 candidate SHA `c7f5903...` are historical only; do not use them as current dependency anchors.
 
-PR #205's historical head ancestry still diverges from the final Stage 1 base. Before implementation changes are declared ready, rebuild/rebase the canonical Stage 2 head from the final Stage 1 commit, preserving this document and every unique Stage 2 change. Never force-update the branch without an expected-head lease and a verified tree.
+The current canonical Stage 2 branch ancestry is now clean: its merge base is the final Stage 1 commit, with zero commits behind the base. The implementation is file-level integration rather than a wholesale merge of PR #190. Continue to verify every later commit against this dependency anchor; do not force-update without an expected-head lease and verified tree.
 
 ## Scope of the one canonical Stage 2 PR
 
@@ -93,10 +93,10 @@ PR #25 is only a local decrypt/re-encrypt primitive. Do not enable or advertise 
 
 ## Required validation before Stage 2 can leave draft
 
-- [ ] Final Stage 1 has merged; record resulting commit SHA and retarget Stage 2 to it.
+- [x] Final Stage 1 has merged; PR #205 targets `reconcile/jerry-owner-only-auth` at `cf0bbca95d491ed3168d1bf3354f7d7751a0db60`.
 - [ ] Source-to-canonical file/blob/behavior matrix completed for every source PR above.
 - [ ] All conflicts resolved without replacing later integrated code with stale source files.
-- [ ] Migration manifest and fresh PostgreSQL bootstrap are coherent across Stages 1, 2 and 5.
+- [ ] Migration manifest and fresh PostgreSQL bootstrap are coherent across Stages 1, 2 and 5. A concrete migration defect was found and corrected in `0042_device_http_request_challenges.sql`: its path CHECK now permits the signed device-revocation route as well as encrypted-memory and key-envelope routes; add/verify a regression test for this constraint.
 - [ ] Backend unit/integration tests pass, including disposable PostgreSQL tenant isolation.
 - [ ] Owner authentication, owner isolation, device approval, signature/body binding, replay and atomic challenge consumption tests pass.
 - [ ] Revocation, recovery, rate-limit, immutable-envelope, conflict/outage, and STOP fail-closed tests pass.
