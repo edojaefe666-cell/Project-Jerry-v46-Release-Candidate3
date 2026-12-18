@@ -14,7 +14,7 @@ import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { uploadPrivateStorageObject } from './src/lib/privateStorageUpload.ts';
-import { getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser } from './src/db/storageStore.ts';
+import { getStorageObjectForUser, listStorageObjectsForUser, recordStorageObjectForUser, type StoredObjectMetadata } from './src/db/storageStore.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { SecurityStore } from './src/lib/securityStore.ts';
 import {
@@ -411,16 +411,18 @@ async function startServer() {
         const objectId = randomUUID();
         const objectKey = `${storageOwnerPrefix(ownerUid)}${objectId}`;
         const fileName = sanitizeStorageFileName(req.header('x-jerry-file-name'));
-        const result = await uploadPrivateStorageObject(
+        const result = await uploadPrivateStorageObject<StoredObjectMetadata>(
           { ownerUid, ownerEmail, objectId, objectKey, contentType, fileName, body: new Uint8Array(req.body), byteSize: req.body.length },
           {
             withExecutionLease: (work) => withSharedExecutionLease(() => work()),
             uploadStoredObject: async ({ objectKey: key, contentType: type, body }) => {
+              const uploadBuffer = new ArrayBuffer(body.byteLength);
+              new Uint8Array(uploadBuffer).set(body);
               const signed = createNeonStoragePresignedUrl({
                 method: 'PUT', bucket: storageBucket, objectKey: key, contentType: type, expiresInSeconds: 120,
               });
               const uploaded = await fetch(signed.url, {
-                method: 'PUT', headers: signed.headers, body, signal: AbortSignal.timeout(20_000),
+                method: 'PUT', headers: signed.headers, body: uploadBuffer, signal: AbortSignal.timeout(20_000),
               });
               return uploaded.ok;
             },
