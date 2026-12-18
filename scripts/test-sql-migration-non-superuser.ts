@@ -86,8 +86,7 @@ async function verify(): Promise<void> {
   assert.deepEqual(
     memberships.rows.map((row) => [row.parent_role, row.member_role]).sort(),
     [['jerry_execution_control_owner', migrationRole], ['jerry_security_audit_owner', migrationRole], ['jerry_execution_control_audit_owner', migrationRole], ['jerry_runtime', runtimeRole]].sort(),
-    'Only the migration principal may join the two protected audit/owner roles and only the app login may join runtime',
-    'Only the migration principal may join the protected-function owner role and only the app login may join runtime',
+    'Only the migration principal may join the protected owner roles and only the app login may join runtime',
   );
 
   const inspection = new Pool({ host, port, user: adminUser, password: adminPassword, database, ssl: false, max: 1 });
@@ -246,7 +245,7 @@ try {
        FROM pg_catalog.pg_auth_members m
        JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
        JOIN pg_catalog.pg_roles member ON member.oid = m.member
-      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner')`,
+      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_security_audit_owner', 'jerry_execution_control_audit_owner')`,
   );
   assert.equal(preexistingMembers.rowCount, 0,
     'Dedicated CI PostgreSQL must start without pre-existing members of Jerry protected roles');
