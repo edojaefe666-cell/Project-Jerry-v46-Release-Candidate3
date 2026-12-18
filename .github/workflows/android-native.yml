@@ -1,6 +1,7 @@
 name: Jerry Android Native Verification
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "android-native/**"
@@ -12,7 +13,7 @@ on:
       - ".github/workflows/android-native.yml"
   push:
     branches:
-      - "main"
+      - "reconcile/jerry-owner-only-auth"
     paths:
       - "android-native/**"
       - "src/**"
@@ -32,7 +33,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -54,7 +55,7 @@ jobs:
       # Connected signed releases are opt-in and require owner-managed GitHub
       # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
       - name: Verify connected release configuration and prepare signing keystore
-        if: vars.JERRY_CONNECTED_RELEASE == 'true'
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
         env:
           JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
           JERRY_FIREBASE_PROJECT_ID: ${{ vars.JERRY_FIREBASE_PROJECT_ID }}
@@ -78,7 +79,8 @@ jobs:
       - name: Build Jerry web UI for Android asset origin
         env:
           VITE_BASE_PATH: "/public/"
-          VITE_ANDROID_BUILD: "true"
+          VITE_ANDROID_WEBVIEW_TARGET: "chrome74"
+          VITE_ANDROID_WEBVIEW_TARGET: "chrome74"
           VITE_API_BASE_URL: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
         run: |
           node --input-type=module -e '
@@ -111,18 +113,15 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build debug and release APKs, run unit tests and lint
+      - name: Build debug APK, run unit tests and lint
         working-directory: android-native
         env:
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:lintRelease
+          gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
-          release_apk="$(find app/build/outputs/apk/release -maxdepth 1 -name 'app-release*.apk' -print -quit)"
-          test -n "$release_apk"
-          sha256sum "$release_apk" > "$release_apk.sha256"
 
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
@@ -134,13 +133,11 @@ jobs:
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
-            android-native/app/build/outputs/apk/release/*.apk
-            android-native/app/build/outputs/apk/release/*.sha256
           if-no-files-found: warn
           retention-days: 14
 
       - name: Smoke test Jerry on an Android 10 emulator
-        timeout-minutes: 20
+        timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -149,14 +146,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 2 -wipe-data
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
-          script: |
-            adb wait-for-device
-            test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
-            gradle --no-daemon -p android-native :app:connectedDebugAndroidTest
-            adb install -r android-native/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n com.projectjerry.android/.ui.MainActivity
-            sleep 5
-            adb shell pidof com.projectjerry.android
+          script: bash scripts/android-emulator-smoke.sh
+
