@@ -22,6 +22,7 @@ const database = `jerry_disposable_non_superuser_${suffix}`;
 const migrationRole = `jerry_migrator_${suffix}`;
 const runtimeRole = `jerry_app_${suffix}`;
 const auditOwnerRole = 'jerry_execution_control_audit_owner';
+const sharedAuditOwnerRole = 'jerry_security_audit_owner';
 const migrationPassword = randomBytes(24).toString('hex');
 const runtimePassword = randomBytes(24).toString('hex');
 const quoteIdent = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -40,6 +41,8 @@ let createdDatabase = false;
 let runtimeMembershipGranted = false;
 let ownerMembershipGranted = false;
 let auditOwnerMembershipGranted = false;
+let createdSharedAuditOwner = false;
+let sharedAuditOwnerMembershipGranted = false;
 let primaryError: unknown;
 
 function migrationUrl(): string {
@@ -58,7 +61,7 @@ async function verify(): Promise<void> {
     `SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolcanlogin
        FROM pg_catalog.pg_roles
       WHERE rolname = ANY($1::text[])`,
-    [[migrationRole, runtimeRole, 'jerry_runtime', 'jerry_execution_control_owner', auditOwnerRole]],
+    [[migrationRole, runtimeRole, 'jerry_runtime', 'jerry_execution_control_owner', auditOwnerRole, sharedAuditOwnerRole]],
   );
   const roles = new Map(roleState.rows.map((row) => [row.rolname, row]));
   assert.equal(roles.get(migrationRole)?.rolsuper, false, 'Migration principal must not be superuser');
@@ -71,17 +74,18 @@ async function verify(): Promise<void> {
   assert.equal(roles.get('jerry_runtime')?.rolcanlogin, false);
   assert.equal(roles.get('jerry_execution_control_owner')?.rolcanlogin, false);
   assert.equal(roles.get(auditOwnerRole)?.rolcanlogin, false);
+  assert.equal(roles.get(sharedAuditOwnerRole)?.rolcanlogin, false);
 
   const memberships = await admin.query(
     `SELECT parent.rolname AS parent_role, member.rolname AS member_role
        FROM pg_catalog.pg_auth_members m
        JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
        JOIN pg_catalog.pg_roles member ON member.oid = m.member
-      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner')`,
+      WHERE parent.rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner', 'jerry_security_audit_owner')`,
   );
   assert.deepEqual(
     memberships.rows.map((row) => [row.parent_role, row.member_role]).sort(),
-    [['jerry_execution_control_owner', migrationRole], ['jerry_execution_control_audit_owner', migrationRole], ['jerry_runtime', runtimeRole]].sort(),
+    [['jerry_execution_control_owner', migrationRole], ['jerry_execution_control_audit_owner', migrationRole], ['jerry_security_audit_owner', migrationRole], ['jerry_runtime', runtimeRole]].sort(),
     'Only the migration principal may join the protected-function owner role and only the app login may join runtime',
   );
 
@@ -217,7 +221,7 @@ try {
 
   const existing = await admin.query(
     `SELECT rolname FROM pg_catalog.pg_roles
-      WHERE rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner')`,
+      WHERE rolname IN ('jerry_runtime', 'jerry_execution_control_owner', 'jerry_execution_control_audit_owner', 'jerry_security_audit_owner')`,
   );
   if (!existing.rows.some((row) => row.rolname === 'jerry_runtime')) {
     await admin.query('CREATE ROLE jerry_runtime NOLOGIN');
@@ -230,6 +234,10 @@ try {
   if (!existing.rows.some((row) => row.rolname === auditOwnerRole)) {
     await admin.query(`CREATE ROLE ${quoteIdent(auditOwnerRole)} NOLOGIN`);
     createdAuditOwner = true;
+  }
+  if (!existing.rows.some((row) => row.rolname === sharedAuditOwnerRole)) {
+    await admin.query(`CREATE ROLE ${quoteIdent(sharedAuditOwnerRole)} NOLOGIN`);
+    createdSharedAuditOwner = true;
   }
 
   const preexistingMembers = await admin.query(
@@ -250,6 +258,15 @@ try {
   runtimeMembershipGranted = true;
   await admin.query(`CREATE DATABASE ${quoteIdent(database)} OWNER ${quoteIdent(migrationRole)}`);
   createdDatabase = true;
+  const schemaProvisioner = new Pool({
+    host, port, user: migrationRole, password: migrationPassword,
+    database, ssl: false, max: 1,
+  });
+  try {
+    await schemaProvisioner.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${quoteIdent(sharedAuditOwnerRole)}`);
+  } finally {
+    await schemaProvisioner.end();
+  }
 
   const runMigrations = () => spawnSync(
     process.execPath,
@@ -310,6 +327,8 @@ try {
   // membership. Migration 0028 applies; migration 0029 must fail atomically.
   await admin.query(`GRANT jerry_execution_control_owner TO ${quoteIdent(migrationRole)}`);
   ownerMembershipGranted = true;
+  await admin.query(`GRANT ${quoteIdent(sharedAuditOwnerRole)} TO ${quoteIdent(migrationRole)}`);
+  sharedAuditOwnerMembershipGranted = true;
   const missingAuditOwner = runMigrations();
   assert.notEqual(missingAuditOwner.status, 0, 'Migration 0029 must reject a principal without audit-owner membership');
   assert.match(`${missingAuditOwner.stdout}\\n${missingAuditOwner.stderr}`,
@@ -396,6 +415,10 @@ try {
     try { await admin.query(`REVOKE ${quoteIdent(auditOwnerRole)} FROM ${quoteIdent(migrationRole)}`); }
     catch (error) { cleanupErrors.push(error); }
   }
+  if (sharedAuditOwnerMembershipGranted) {
+    try { await admin.query(`REVOKE ${quoteIdent(sharedAuditOwnerRole)} FROM ${quoteIdent(migrationRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
   if (createdApplicationRole) {
     try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(runtimeRole)}`); }
     catch (error) { cleanupErrors.push(error); }
@@ -414,6 +437,10 @@ try {
   }
   if (createdAuditOwner) {
     try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(auditOwnerRole)}`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdSharedAuditOwner) {
+    try { await admin.query(`DROP ROLE IF EXISTS ${quoteIdent(sharedAuditOwnerRole)}`); }
     catch (error) { cleanupErrors.push(error); }
   }
   try { await admin.end(); } catch (error) { cleanupErrors.push(error); }
