@@ -6,6 +6,12 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     base: process.env.VITE_BASE_PATH ?? '/',
+    // Android 10 devices can ship an older System WebView (API 29 emulator
+    // image currently uses Chromium 74). Keep the normal web build modern,
+    // but transpile the bundled Android UI to syntax that WebView 74 parses.
+    build: {
+      target: process.env.VITE_ANDROID_BUILD === 'true' ? 'chrome74' : 'modules',
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
