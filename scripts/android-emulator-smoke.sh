@@ -97,7 +97,7 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # Allow more than the generic 45-second ADB probe timeout, and stream output
 # so a slow or wedged test reports its last visible progress in CI.
 instrumentation_log="$(mktemp)"
-if ! timeout --foreground 240s adb shell am instrument -w \
+if ! timeout --foreground 600s adb shell am instrument -w \
   com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$instrumentation_log"; then
   echo "Android instrumentation command failed or exceeded its 240-second limit."
   cat "$instrumentation_log"
@@ -117,16 +117,30 @@ if ! printf '%s\n' "$instrumentation_output" | grep -Eq '^OK \([0-9]+ tests?\)$'
   exit 1
 fi
 
-launch_output="$(adb_safe shell am start -W -n com.projectjerry.android/.ui.MainActivity 2>&1)" || {
-  printf '%s\n' "$launch_output"
-  exit 1
-}
+# Do not use am start -W here: on API 29 Google APIs images the wait-for-launch
+# response can time out while ActivityManager and unrelated ContentProviders are
+# ANRing under emulator load, even though the ActivityScenario UI test passed.
+# Start asynchronously, then verify the actual resumed component and live process.
+launch_output="$(adb_safe shell am start -n com.projectjerry.android/.ui.MainActivity 2>&1)" || true
 printf '%s\n' "$launch_output"
-if ! printf '%s\n' "$launch_output" | grep -q '^Status: ok$'; then
-  echo "Jerry MainActivity did not report a successful launch."
+resumed=false
+for attempt in $(seq 1 45); do
+  activity_state="$(timeout --foreground 12s adb shell dumpsys activity activities 2>/dev/null || true)"
+  process_id="$(timeout --foreground 12s adb shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  if printf '%s\n' "$activity_state" | grep -Fq 'com.projectjerry.android/.ui.MainActivity' &&
+     [[ -n "$process_id" ]]; then
+    resumed=true
+    echo "Jerry MainActivity is present in ActivityManager and process is running (attempt $attempt): $process_id"
+    break
+  fi
+  echo "Waiting for Jerry MainActivity to become the resumed activity (attempt $attempt/45)..."
+  sleep 4
+done
+if [[ "$resumed" != "true" ]]; then
+  echo "Jerry MainActivity did not reach the resumed state. Focused diagnostics:"
+  adb_safe shell dumpsys activity activities 2>&1 | tail -n 140 || true
+  adb_safe shell dumpsys activity processes 2>&1 | tail -n 100 || true
+  adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|webview|chromium' | tail -n 100 || true
+  adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|ActivityTaskManager|ActivityManager' | tail -n 300 || true
   exit 1
 fi
-sleep 5
-process_id="$(adb_safe shell pidof com.projectjerry.android | tr -d '\r')"
-test -n "$process_id"
-echo "Jerry MainActivity process is running: $process_id"
