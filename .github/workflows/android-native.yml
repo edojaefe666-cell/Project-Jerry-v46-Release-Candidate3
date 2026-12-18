@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - "reconcile/jerry-owner-only-auth"
+      - "reconcile/phase2-40b-lifecycle-persistence"
     paths:
       - "android-native/**"
       - "src/**"
