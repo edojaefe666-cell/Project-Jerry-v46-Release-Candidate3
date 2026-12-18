@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS jerry_integration_oauth_states (
   CHECK (expires_at > created_at),
   CHECK (expires_at <= created_at + interval '15 minutes')
 );
+REVOKE ALL ON TABLE jerry_integration_oauth_states FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON TABLE jerry_integration_oauth_states TO jerry_runtime;
+
 CREATE INDEX IF NOT EXISTS jerry_integration_oauth_states_owner_expiry_idx
   ON jerry_integration_oauth_states(owner_uid, expires_at)
   WHERE consumed_at IS NULL;
