@@ -4,7 +4,11 @@ CREATE TABLE IF NOT EXISTS device_http_request_challenges (
   device_registration_id text NOT NULL REFERENCES device_registrations(id) ON DELETE CASCADE,
   nonce text NOT NULL UNIQUE,
   method text NOT NULL CHECK (method IN ('GET', 'POST', 'PUT')),
-  path text NOT NULL CHECK (path LIKE '/api/memory/encrypted%'),
+  path text NOT NULL CHECK (
+    path LIKE '/api/memory/encrypted%'
+    OR path = '/api/memory/key-envelopes'
+    OR path ~ '^/api/memory/key-envelopes/[1-9][0-9]{0,8}$'
+  ),
   body_sha256 text NOT NULL CHECK (length(body_sha256) = 43 AND body_sha256 ~ '^[A-Za-z0-9_-]+$'),
   expires_at timestamptz NOT NULL,
   consumed_at timestamptz,
