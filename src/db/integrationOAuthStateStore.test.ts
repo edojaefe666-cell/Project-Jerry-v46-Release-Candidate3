@@ -85,3 +85,17 @@ test('rejects cross-owner, cross-integration, wrong redirect and expired state',
     exactRedirectUri: material.redirectUri, now: 1_800_000_901_000 }), null);
   assert.equal(state.consumed, false);
 });
+
+
+test('rejects credential-bearing and fragment redirect URIs at the persistence boundary', async () => {
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64url');
+  process.env.JERRY_INTEGRATION_ENCRYPTION_KEY_VERSION = '1';
+  const material = createOAuthPkceMaterial({ context: { ownerUid: 'owner-a', provider: 'google_search_console', integrationId: 'integration_123' },
+    redirectUri: 'https://jerry.example.com/oauth/google/callback',
+    scopes: [OAUTH_READ_ONLY_SCOPES.google_search_console![0]], now: 1_800_000_000_000 });
+  for (const redirectUri of ['https://user:pass@jerry.example.com/oauth/google/callback', 'https://jerry.example.com/oauth/google/callback#fragment']) {
+    const { database, state } = fakeDatabase();
+    await assert.rejects(() => persistOAuthState({ material: { ...material, redirectUri }, authenticatedOwnerUid: 'owner-a', database: database as never }), /OAuth redirect URI/);
+    assert.equal(state.row, undefined);
+  }
+});

@@ -24,7 +24,7 @@ export function sha256Hex(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function validateRedirectUri(value: string): string {
+export function validateOAuthRedirectUri(value: string): string {
   if (typeof value !== 'string' || value.length > 2048) throw new Error('OAuth redirect URI is invalid.');
   let parsed: URL;
   try { parsed = new URL(value); } catch { throw new Error('OAuth redirect URI must be an absolute HTTPS URL.'); }
@@ -55,7 +55,7 @@ export function createOAuthPkceMaterial(input: {
       new Set(scopes).size !== scopes.length) {
     throw new Error('OAuth scopes must be an explicit, unique read-only allowlist for this provider.');
   }
-  const redirectUri = validateRedirectUri(input.redirectUri);
+  const redirectUri = validateOAuthRedirectUri(input.redirectUri);
   const now = input.now ?? Date.now();
   const ttlMs = input.ttlMs ?? 10 * 60 * 1000;
   if (!Number.isSafeInteger(now) || !Number.isSafeInteger(ttlMs) || ttlMs < 60_000 || ttlMs > 15 * 60_000) {

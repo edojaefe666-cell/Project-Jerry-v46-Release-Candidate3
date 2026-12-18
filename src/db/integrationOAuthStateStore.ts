@@ -4,7 +4,7 @@ import {
   type IntegrationCredentialContext, type EncryptedIntegrationCredential,
 } from '../lib/integrationCredentialCrypto.ts';
 import { createHash } from 'node:crypto';
-import { OAUTH_READ_ONLY_SCOPES, sha256Hex, type OAuthPkceMaterial } from '../lib/integrationOAuthState.ts';
+import { OAUTH_READ_ONLY_SCOPES, sha256Hex, validateOAuthRedirectUri, type OAuthPkceMaterial } from '../lib/integrationOAuthState.ts';
 
 type QueryResult = { rows: any[]; rowCount?: number | null };
 type QueryClient = { query: (sql: string, params?: unknown[]) => Promise<QueryResult>; release: () => void };
@@ -12,6 +12,8 @@ type Queryable = { query: (sql: string, params?: unknown[]) => Promise<QueryResu
 const pool = createPool();
 
 function validateMaterial(material: OAuthPkceMaterial): void {
+  const canonicalRedirectUri = validateOAuthRedirectUri(material.redirectUri);
+  if (canonicalRedirectUri !== material.redirectUri) throw new Error('OAuth redirect URI must be canonical.');
   const allowed = OAUTH_READ_ONLY_SCOPES[material.context.provider];
   const expectedChallenge = typeof material.codeVerifier === 'string'
     ? createHash('sha256').update(material.codeVerifier, 'ascii').digest('base64url') : '';
@@ -23,7 +25,6 @@ function validateMaterial(material: OAuthPkceMaterial): void {
       new Set(material.scopes).size !== material.scopes.length ||
       !/^[a-f0-9]{64}$/.test(material.stateSha256) ||
       !/^[a-f0-9]{64}$/.test(material.nonceSha256) ||
-      !/^https:\/\//.test(material.redirectUri) ||
       !Number.isFinite(Date.parse(material.createdAt)) || !Number.isFinite(Date.parse(material.expiresAt)) ||
       Date.parse(material.expiresAt) <= Date.parse(material.createdAt) ||
       Date.parse(material.expiresAt) - Date.parse(material.createdAt) > 15 * 60_000) {
