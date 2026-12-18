@@ -34,7 +34,7 @@ class MainActivitySmokeTest {
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            "document.body ? document.body.innerText : ''"
+                            "JSON.stringify({url:location.href,title:document.title,readyState:document.readyState,bodyText:document.body?.innerText || '',rootHtml:document.getElementById('root')?.innerHTML || null,scriptSources:Array.from(document.scripts).map(s=>s.src)})"
                         ) { value ->
                             if (value != null && value.contains("JERRY")) {
                                 rendered.append(value)
@@ -55,7 +55,7 @@ class MainActivitySmokeTest {
                 completed.await(20, TimeUnit.SECONDS),
             )
             assertTrue(
-                "The owner sign-in shell was not rendered: $rendered",
+                "The owner sign-in shell was not rendered. WebView diagnostics: $rendered",
                 rendered.contains("JERRY"),
             )
         } finally {
