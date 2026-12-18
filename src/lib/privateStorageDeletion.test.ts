@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import testRunner from 'node:test';
-import { deletePrivateStorageObject } from './privateStorageDeletion.ts';
+import { deletePrivateStorageObject, type PrivateStorageDeletionDependencies } from './privateStorageDeletion.ts';
 
 const ownerUid = 'owner-a';
 const ownerEmail = 'owner-a@example.test';
 const objectId = '123e4567-e89b-42d3-a456-426614174000';
 
-function dependencies(overrides: Record<string, unknown> = {}) {
+function dependencies(overrides: Partial<PrivateStorageDeletionDependencies> = {}) {
   const calls: string[] = [];
   const deps = {
     getMetadataForOwner: async (uid: string, email: string, id: string) => {
