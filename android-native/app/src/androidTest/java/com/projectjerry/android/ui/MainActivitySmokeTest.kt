@@ -1,9 +1,12 @@
 package com.projectjerry.android.ui
 
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import android.os.SystemClock
 import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,6 +32,19 @@ class MainActivitySmokeTest {
                 val content = activity.findViewById<ViewGroup>(android.R.id.content)
                 val webView = content.getChildAt(0) as? WebView
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
+
+                // Preserve the production WebViewClient (including asset interception),
+                // but capture Chromium diagnostics so blank-screen failures identify the
+                // actual missing asset or JavaScript exception in CI logs.
+                webView?.webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                        Log.e(
+                            "JerryWebView",
+                            "console ${message.messageLevel()}: ${message.message()} at ${message.sourceId()}:${message.lineNumber()}"
+                        )
+                        return true
+                    }
+                }
 
                 // Cold Android 10 emulator WebView startup can exceed 15 seconds.
                 // Keep the UI assertion strict while allowing a bounded cold-start window.
