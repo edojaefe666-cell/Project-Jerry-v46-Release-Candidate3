@@ -148,5 +148,5 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
-          script: bash scripts/android-emulator-smoke.sh
+          script: bash scripts/android-api29-smoke.sh
 
