@@ -12,8 +12,6 @@ export default defineConfig(() => {
       target: 'chrome74',
     },
     plugins: [react(), tailwindcss()],
-    // Android 10 WebView runs older Chromium; transpile optional chaining and nullish coalescing.
-    build: { target: 'es2018' },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
