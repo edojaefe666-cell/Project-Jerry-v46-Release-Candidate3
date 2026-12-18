@@ -212,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                     error: WebResourceErrorCompat
                 ) {
                     if (request.isForMainFrame) {
-                        Log.e("JerryWebView", "main-frame load error " + error.errorCode + ": " + error.description + " url=" + request.url)
+                        Log.e("JerryWebView", "main-frame load error " + error.errorCode + ": " + error.description + " url=" + request.url.encodedPath)
                     }
                 }
 
