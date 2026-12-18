@@ -1,0 +1,183 @@
+{
+  "manifestVersion": 1,
+  "algorithm": "SHA-256",
+  "baselineCommit": "ef3bd7f6d983c29bdc8fb372f3a877e878eec0ca",
+  "provenanceNote": "Checksums establish the repository snapshot at baselineCommit; legacy_unverified entries do not prove which bytes were historically executed in any database.",
+  "grandfatheredDuplicatePrefixes": {
+    "0012": [
+      "0012_shared_security_approvals.sql",
+      "0012_wallet_journal_outbox_reviews.sql"
+    ],
+    "0013": [
+      "0013_emergency_stop_request_idempotency.sql",
+      "0013_shared_rate_limits.sql"
+    ]
+  },
+  "migrations": [
+    {
+      "filename": "0000_foundational_schema.sql",
+      "sha256": "8f34f5767089124b580bcb23f33ffd1ce9baa237fe03d877b90251ba168af88e",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0001_add_transaction_usd_valuation.sql",
+      "sha256": "98747be7c1407b3b86db6109a1bb37e2545b16e9a72deccce55fbb1b11af83ef",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0002_wallet_transaction_integrity.sql",
+      "sha256": "dfcf2863dc7b9933838670cb979b1a04d79531450f09c3ff0d7c69b116437bd1",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0003_tenant_commands_and_btc_finality.sql",
+      "sha256": "224a1277bbecba3978b2decbab5b179b9b7bd5e70d81ab370f8b9fd90afae679",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0004_double_entry_journal.sql",
+      "sha256": "d29f6a8f74382532257fb5bd9bed58077fdd4d51d2c36d11a6a5a1076deb227d",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0005_journal_posting_engine.sql",
+      "sha256": "542c14e8fb278abdb414568c07ee20a2c936d6ccd3b0b65dc77a1e02b144cdad",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0006_wallet_journal_outbox.sql",
+      "sha256": "136fa83e11bd88dd0b780d975ad6abecbc2acaa5b2a58ce739cbdf75baacca77",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0007_persistent_memory_entries.sql",
+      "sha256": "43f6c7e7f12bc4e4de27138789e3324dfc74a7be39872411748406848fedad97",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0008_memory_areas.sql",
+      "sha256": "df34a5f3d716b0809a586b6557055cc165e70451c3300753714859079646eef2",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0009_nullable_daily_summary_profit.sql",
+      "sha256": "a0239e05b224928dad9fbcfe0a648dcace0ab7e447790b1688311a36f81fe08c",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0010_shared_execution_control.sql",
+      "sha256": "ea63c1449ba1d3f5a94368ba1b6d6f77ecff1814e1cb0eafa09f79698b4eb2e0",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0011_wallet_outbox_claim_fencing.sql",
+      "sha256": "093d6c0c3a17e80d6f0599ebe1e8456daa35793fc81ec87d4d0e2b6076e0ac05",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0012_shared_security_approvals.sql",
+      "sha256": "51c8367dead379c5aed1a2a6fa4bf0e04f6c9cd2d7fa7ef7b12927804923830d",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0012_wallet_journal_outbox_reviews.sql",
+      "sha256": "b3c331bcdeda8f9ff81f8ddb85ec178f7ec57662f18432abb437e20c024a73f9",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0013_emergency_stop_request_idempotency.sql",
+      "sha256": "eb68d40e81b92be043e74393fa2881120548ef5c9a8ae5bc6b0613e1cb94d488",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0013_shared_rate_limits.sql",
+      "sha256": "70102c991b294763d79f53b442d35e5b631716b9a760a1798df18b30b34c479e",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0014_shared_provider_usage.sql",
+      "sha256": "52801a7ce21dca011ff3499b4e9b42104ca875d923d69376423cd9f36d440a8b",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0015_shared_provider_operations.sql",
+      "sha256": "8fe2b4327101efd575d7e27222ac74db354c7d900a54879656efbdb4c9df8340",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0016_shared_provider_costs.sql",
+      "sha256": "413f21e5948b02776dee7c0b6b41059bcda26d19f8844992955e3670f5cdb36c",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0017_provider_token_reservations.sql",
+      "sha256": "2964f9e6e0f4b93d305dcb84e58a9944101b55b82ac3f1357c8825e2b02b31b6",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0018_private_storage_metadata.sql",
+      "sha256": "2a345e4049145ff4b7631fbced09012041fb75faf1e64daa68011a332e5dac93",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0019_storage_object_file_names.sql",
+      "sha256": "6abeda61c081f948ed0c3772fb7b606e42df8f2d102dd90dc6af2edfbc0e5ac8",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0020_device_registrations.sql",
+      "sha256": "a265e9ea8c00f770990ea272feebf75b8cdde82c2ebe2ec2ea8a75dfbf7e4539",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0021_device_approval_challenges.sql",
+      "sha256": "b2dc549f2866d828fb8a9693237cf1550d1d99eca23969ae8b549f5b50ff7ee2",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0022_device_request_nonces.sql",
+      "sha256": "2264598173de0b89aa0bd5ca5f5013e2beb22023c99f7ab469db9497f5e66838",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0023_database_integrity_hardening.sql",
+      "sha256": "73a1d2341712d27f8b8bdb27f5455e7b766428c9d21f32396f56e0540939fc61",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0024_emergency_stop_audit_integrity.sql",
+      "sha256": "fcb2290d2a1ce2f717fa13ffd174f3b20d37bbc2b3a490691d650d052cc29026",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0025_execution_control_runtime_privileges.sql",
+      "sha256": "258a18573a0810c075ea369e3a46cfe2fb0ed8658d4026c4ef4a32fd056dd566",
+      "provenance": "legacy_unverified"
+    },
+    {
+      "filename": "0028_execution_control_audit_function_owner.sql",
+      "sha256": "ab06fb0604bf170cf85e7072183a7798ce784364a87e4155588135f314d58b39",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0029_execution_control_audit_owner_isolation.sql",
+      "sha256": "5a9e06264585793d23069a9e3e4c0a4a32c6203d31234e29f63a0937177320db",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0030_encrypted_memory_records.sql",
+      "sha256": "2b7e6f19a4e363c3da3582412f90e0434f264373a9345c360a221ca18b781064",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0031_device_http_request_challenges.sql",
+      "sha256": "e5dce034d6e212ddc53368c7751c0e7fb5db8aafbacf5f2d931518680afdeaab",
+      "provenance": "manifest_managed"
+    },
+    {
+      "filename": "0032_device_memory_key_envelopes.sql",
+      "sha256": "26c630670c388a27d4412f739c1e5c633ec2c50075bf54bd7b103863a9ec2df5",
+      "provenance": "manifest_managed"
+    }
+  ]
+}
