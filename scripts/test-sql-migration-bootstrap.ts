@@ -14,7 +14,8 @@ function requiredEnv(name: string): string {
 const pgHost = requiredEnv('PGHOST');
 const pgUser = requiredEnv('PGUSER');
 const pgPassword = requiredEnv('PGPASSWORD');
-const pgDatabase = requiredEnv('PGDATABASE');
+requiredEnv('PGDATABASE');
+// This script creates/drops databases and roles: validate its separate admin target first.
 validateBootstrapAdminTarget();
 const port = Number(process.env.PGPORT || 5432);
 const admin = new Pool({
@@ -22,7 +23,7 @@ const admin = new Pool({
   port,
   user: pgUser,
   password: pgPassword,
-  database: pgDatabase,
+  database: process.env.PGDATABASE!,
   ssl: false,
   max: 2,
 });
@@ -33,6 +34,13 @@ let createdControlOwnerRole = false;
 let createdAuditOwnerRole = false;
 let addedOwnerMembership = false;
 let addedAuditOwnerMembership = false;
+const databases = [
+  `jerry_bootstrap_empty_${suffix}`,
+  `jerry_bootstrap_existing_${suffix}`,
+  `jerry_bootstrap_partial_${suffix}`,
+];
+const createdDatabases: string[] = [];
+try {
 const existingRuntimeRole = await admin.query(
   "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'jerry_runtime'",
 );
@@ -78,11 +86,6 @@ if (!auditOwnerMembership.rowCount) {
   await admin.query(`GRANT jerry_security_audit_owner TO "${testRoleOwner}"`);
   addedAuditOwnerMembership = true;
 }
-const databases = [
-  `jerry_bootstrap_empty_${suffix}`,
-  `jerry_bootstrap_existing_${suffix}`,
-  `jerry_bootstrap_partial_${suffix}`,
-];
 const migrationFiles = (await readdir('drizzle'))
   .filter((name) => /^\d{4}_.+\.sql$/.test(name))
   .sort();
@@ -619,9 +622,9 @@ async function verifyDatabase(database: string, expectLegacyRecord: boolean): Pr
   });
 }
 
-try {
   for (const database of databases) {
     await admin.query(`CREATE DATABASE "${database}"`);
+    createdDatabases.push(database);
     await withDatabase(database, async (pool) => {
       await pool.query('GRANT USAGE, CREATE ON SCHEMA public TO jerry_security_audit_owner');
     });
@@ -655,16 +658,36 @@ try {
     `PASS: fresh, existing-data, and partial-history databases; ${migrationFiles.length} migrations; repeat runs idempotent; ${duplicatePrefixGroups} duplicate-prefix groups audited.\n`,
   );
 } finally {
-  for (const database of databases) {
-    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+  const cleanupErrors: unknown[] = [];
+  for (const database of createdDatabases.reverse()) {
+    try { await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`); }
+    catch (error) { cleanupErrors.push(error); }
   }
-  await admin.query(`DROP ROLE IF EXISTS "jerry_runtime_nested_${suffix}"`).catch(() => undefined);
-  await admin.query(`DROP ROLE IF EXISTS "jerry_runtime_direct_${suffix}"`).catch(() => undefined);
-
-  if (addedOwnerMembership) await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`).catch(() => undefined);
-  if (createdRuntimeRole) await admin.query('DROP ROLE IF EXISTS jerry_runtime');
-  if (addedAuditOwnerMembership) await admin.query(`REVOKE jerry_security_audit_owner FROM "${testRoleOwner}"`).catch(() => undefined);
-  if (createdControlOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner');
-  if (createdAuditOwnerRole) await admin.query('DROP ROLE IF EXISTS jerry_security_audit_owner');
-  await admin.end();
+  try { await admin.query(`DROP ROLE IF EXISTS "jerry_runtime_nested_${suffix}"`); }
+  catch (error) { cleanupErrors.push(error); }
+  try { await admin.query(`DROP ROLE IF EXISTS "jerry_runtime_direct_${suffix}"`); }
+  catch (error) { cleanupErrors.push(error); }
+  if (addedOwnerMembership) {
+    try { await admin.query(`REVOKE jerry_execution_control_owner FROM "${testRoleOwner}"`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (addedAuditOwnerMembership) {
+    try { await admin.query(`REVOKE jerry_security_audit_owner FROM "${testRoleOwner}"`); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdRuntimeRole) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_runtime'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdControlOwnerRole) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_execution_control_owner'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  if (createdAuditOwnerRole) {
+    try { await admin.query('DROP ROLE IF EXISTS jerry_security_audit_owner'); }
+    catch (error) { cleanupErrors.push(error); }
+  }
+  try { await admin.end(); }
+  catch (error) { cleanupErrors.push(error); }
+  if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'One or more SQL migration bootstrap cleanup operations failed.');
 }
