@@ -2,6 +2,7 @@
 set -euo pipefail
 
 adb_safe() { timeout --foreground 45s adb "$@"; }
+adb_install() { timeout --foreground 180s adb "$@"; }
 
 timeout --foreground 180s adb wait-for-device
 for attempt in $(seq 1 60); do
@@ -33,8 +34,10 @@ done
 test "$stable" -ge 3
 
 gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
-adb_safe install -r android-native/app/build/outputs/apk/debug/app-debug.apk
-adb_safe install -r android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+echo "Installing Jerry debug APK (bounded 180-second install timeout)..."
+adb_install install -r android-native/app/build/outputs/apk/debug/app-debug.apk
+echo "Installing Jerry Android instrumentation APK (bounded 180-second install timeout)..."
+adb_install install -r android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
 output="$(mktemp)"
 if ! timeout --foreground 300s adb shell am instrument -w -e class 'com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29' com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output"; then
