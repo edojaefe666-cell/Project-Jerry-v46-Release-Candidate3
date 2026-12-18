@@ -82,7 +82,7 @@ wait_for_package_manager() {
 gradle --no-daemon --rerun-tasks -p android-native :app:assembleDebugAndroidTest
 test_apk="android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 test -s "$test_apk"
-if ! unzip -p "$test_apk" 'classes*.dex' | grep -aFq 'DeviceMemoryExchangeKeyStoreTest'; then
+if ! unzip -p "$test_apk" 'classes*.dex' | grep -aF 'DeviceMemoryExchangeKeyStoreTest' >/dev/null; then
   echo "The AndroidTest APK is missing DeviceMemoryExchangeKeyStoreTest."
   unzip -l "$test_apk" || true
   exit 1
