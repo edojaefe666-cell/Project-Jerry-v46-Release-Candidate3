@@ -38,13 +38,41 @@ With `NODE_ENV=production`, requests fail closed with HTTP 503 if the owner UID 
 This control does not replace action-level approvals, audit logging, tenant isolation, or the independent emergency stop.
 
 
+## PostgreSQL runtime and migration role provisioning
+
+Migrations `0025`, `0027`, `0028`, and `0029` enforce separate runtime and audit ownership. The following is a deployment runbook only; it does not create roles, transfer ownership, or change a database.
+
+### Required identities
+
+- `jerry_runtime`: `NOLOGIN` group role. The application login is a member and inherits only approved runtime grants.
+- `jerry_execution_control_owner`: `NOLOGIN` least-privilege owner of the SECURITY DEFINER execution-control lock, update, and lease functions.
+- `jerry_security_audit_owner`: `NOLOGIN` owner of the shared security-audit tables and their sequences. Only the migration principal may be a member; the role must not inherit privileges from another role. It needs the schema privileges required by migration `0027`.
+- `jerry_execution_control_audit_owner`: `NOLOGIN` owner of the SECURITY DEFINER execution-control audit trigger function. Only the migration principal may be a member and must be able to `SET ROLE` to it for migration `0029`.
+- Application login: a dedicated, non-privileged `LOGIN INHERIT` role that is a member of `jerry_runtime` only. It must not own protected tables, own the database or public schema, have elevated attributes, or have `public` schema CREATE.
+- Migration login: a separate release-only login. It must not be a member of `jerry_runtime`; it must have the required membership/SET ROLE ability for the three owner roles above and must own the protected tables before the ownership-transfer migrations run.
+
+All four group/owner roles must be `NOLOGIN` and must not have SUPERUSER, CREATEDB, CREATEROLE, REPLICATION, or BYPASSRLS. Owner roles must not inherit privileges from other roles. Runtime identities must never inherit any audit-owner role.
+
+### Provisioning sequence (database administrator; after separate owner approval)
+
+1. Confirm the exact database, backup/recovery plan, migration image and ownership inventory. Do not use production until separately authorized.
+2. Provision the four `NOLOGIN` roles with the least privileges required by their migrations.
+3. Provision one dedicated application login as a member of `jerry_runtime` only. Do not grant it additional role memberships or protected-object ownership.
+4. Provision a separate migration login; grant only the required membership in `jerry_execution_control_owner`, `jerry_security_audit_owner`, and `jerry_execution_control_audit_owner`. Ensure it can `SET ROLE` to the latter. Do not grant it membership in `jerry_runtime`.
+5. Verify the migration principal owns `public.jerry_execution_control`, `public.jerry_execution_control_audit`, `public.jerry_emergency_stop_requests`, and the shared audit objects that migration `0027` transfers. If ownership differs, stop and prepare a separately reviewed ownership-transfer plan; do not run as a superuser to bypass checks.
+6. Store the application connection only in `DATABASE_URL` and the migration connection only in `MIGRATION_DATABASE_URL`. Use a direct migration connection, not a pooled application URL. Keep both credentials in the hosting secret manager.
+7. Run `bun run db:migrate` once as a separately authorized release operation using the migration principal and exact release image. Do not run migrations from every web replica or with the application login.
+8. Start/restart the web service using only the application principal in `DATABASE_URL`. Verify `/readyz`, runtime privilege checks, owner isolation, and audit append-only behavior before routing traffic.
+
+The migrations repeat fail-closed checks for role attributes, role membership, effective privileges, object/schema/database ownership, function ownership, and audit-table protections. Passing a read-only preflight is not authorization to run a production migration. No production role provisioning, ownership transfer, or migration is authorized by this documentation.
+
 ## Emergency stop
 
 - The owner-only API exposes `GET /api/security/emergency-stop` and `POST /api/security/emergency-stop`.
 - A new security store starts with the emergency stop engaged. A legacy untouched system-default latch is also migrated to stopped; an explicit owner resume is preserved across restarts. The owner must review recovery conditions and explicitly resume before transfer staging can be enabled.
-- To stop, submit `{ "action": "stop", "reason": "..." }`. This latches the stop in the local security SQLite store and records an audit event.
+- To stop, submit `{ "action": "stop", "reason": "..." }`. The shared PostgreSQL execution-control row is authoritative across instances; the local security SQLite store mirrors it for local cancellation and recovery. Migration `0024` records each shared transition in the append-only PostgreSQL audit table in the same transaction.
 - Outgoing Bitcoin transfer staging is blocked with HTTP 423 while the latch is active.
-- To resume, submit `{ "action": "resume", "reason": "...", "confirmation": "RESUME_JERRY_EXECUTION" }`. Recovery is an explicit owner action and is recorded in the audit chain.
+- To resume, submit `{ "action": "resume", "reason": "...", "confirmation": "RESUME_JERRY_EXECUTION" }`. The local mirror is prepared first and the shared latch is cleared last; a failed shared update leaves execution blocked. The PostgreSQL transition trigger writes the authoritative audit record atomically.
 - The independent deployment/operator hard stop is `JERRY_EMERGENCY_STOP=1`. The application API cannot clear this environment-level switch; an operator must remove it through the deployment control plane.
 - If the security control store cannot be read, the application fails closed and blocks transfer staging.
 - This is an application-side stop for the currently implemented outgoing-transfer staging boundary. No Bitcoin broadcast implementation exists in this branch. Future external execution adapters must enforce the same stop independently at their own execution boundary before they are enabled.
