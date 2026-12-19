@@ -51,7 +51,7 @@ test('transfer submission uses exact amount, currency and a unique merchant refe
     beneficiaryId: '123', amountMinorUnits: '1234', currency: 'NGN',
     reference: 'jerry-payout-12345678', narration: 'Jerry payout test',
   });
-  assert.equal(body?.amount, '12.34');
+  assert.equal(body?.amount, 12.34);
   assert.equal(body?.debit_currency, 'NGN');
   assert.equal(body?.reference, 'jerry-payout-12345678');
   assert.equal(transfer.status, 'NEW');
