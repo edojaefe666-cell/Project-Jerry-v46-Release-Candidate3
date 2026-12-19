@@ -152,8 +152,12 @@ export interface IncomeStream {
   id: string;
   name: string;
   channel: string;
+  /** Actuals count only after the server marks them reconciled to the verified ledger. */
   monthlyRevenueUsd: number;
   monthlyExpenseUsd: number;
+  projectedMonthlyRevenueUsd?: number;
+  projectedMonthlyExpenseUsd?: number;
+  financialEvidenceStatus?: 'unverified' | 'verified_from_ledger';
   automationLevel: 'Automated' | 'Semi-Automated' | 'Manual';
   status: 'active' | 'scaling' | 'pilot';
 }
@@ -302,9 +306,13 @@ export interface BusinessVenture {
   id: string;
   name: string;
   stage: 'Active' | 'Scaling' | 'Pilot' | 'Planning';
+  /** Actuals count only after the server marks them reconciled to the verified ledger. */
   monthlyRevenueUsd: number;
   monthlyExpensesUsd: number;
   activeCustomers: number;
+  projectedMonthlyRevenueUsd?: number;
+  projectedMonthlyExpensesUsd?: number;
+  financialEvidenceStatus?: 'unverified' | 'verified_from_ledger';
   businessPlanSummary: string;
   marketResearchSummary: string;
   acquisitionChannel: string;
@@ -324,6 +332,7 @@ export interface SalesPerformanceEntry {
   pipelineValueUsd: number;
   closedRevenueUsd: number;
   expensesUsd: number;
+  financialEvidenceStatus?: 'unverified' | 'verified_from_ledger';
 }
 
 export interface SelfUpgradeProposal {
