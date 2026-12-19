@@ -10,6 +10,8 @@ export type PreparedPayoutTransfer = {
   attemptId: string;
   providerTransferRef: string;
   beneficiaryId: string;
+  destinationDetailsSha256: string;
+  providerAccountRef: string;
   amountMinorUnits: string;
   currency: Currency;
   ownerUid: string;
@@ -27,10 +29,17 @@ export async function preparePayoutTransfer(input: {
     const userId = Number(owner.rows[0].id);
     const request = await client.query<{
       id: string; status: string; destination_token_ref: string; amount_minor_units: string; currency: Currency;
-      provider_account_ref: string;
+      provider_account_ref: string; destination_details_sha256: string;
     }>(
-      `SELECT id::text,status,destination_token_ref,amount_minor_units::text,currency,provider_account_ref
-         FROM payout_requests WHERE user_id=$1 AND id=$2 FOR UPDATE`,
+      `SELECT p.id::text,p.status,p.destination_token_ref,p.amount_minor_units::text,p.currency,p.provider_account_ref,
+              d.destination_details_sha256
+         FROM payout_requests p
+         JOIN payout_destination_tokens d
+           ON d.user_id=p.user_id AND d.destination_token_ref=p.destination_token_ref
+          AND d.provider=p.provider AND d.provider_account_ref=p.provider_account_ref
+          AND d.currency=p.currency AND d.status='verified'
+        WHERE p.user_id=$1 AND p.id=$2 AND d.destination_details_sha256 IS NOT NULL
+        FOR UPDATE OF p,d`,
       [userId, input.payoutRequestId],
     );
     if (!request.rowCount) throw new Error('Payout request was not found for this owner.');
@@ -64,7 +73,8 @@ export async function preparePayoutTransfer(input: {
     await client.query('COMMIT');
     return {
       payoutRequestId: row.id, attemptId, providerTransferRef,
-      beneficiaryId: row.destination_token_ref, amountMinorUnits: row.amount_minor_units,
+      beneficiaryId: row.destination_token_ref, destinationDetailsSha256: row.destination_details_sha256,
+      providerAccountRef: row.provider_account_ref, amountMinorUnits: row.amount_minor_units,
       currency: row.currency, ownerUid: input.ownerUid,
     };
   } catch (error) {
