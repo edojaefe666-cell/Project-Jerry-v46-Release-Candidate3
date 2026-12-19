@@ -6,6 +6,7 @@ export interface CreateFlutterwaveOrderInput {
   ownerUid: string;
   ownerEmail: string;
   idempotencyKey: string;
+  offerId: string;
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   customerEmail: string;
@@ -34,6 +35,7 @@ export async function createOrGetFlutterwavePaymentOrder(
   const providerAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
   if (!providerAccountRef) throw new Error('Flutterwave merchant account reference must be explicitly configured before checkout orders can be created.');
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) throw new Error('A valid idempotency key is required.');
+  if (!/^[0-9a-f-]{36}$/i.test(input.offerId)) throw new Error('A valid Global Sales offer ID is required.');
   if (!/^[1-9][0-9]*$/.test(input.amountMinorUnits) || !Number.isSafeInteger(Number(input.amountMinorUnits))) throw new Error('Amount must be a positive safe integer in minor units.');
   if (input.currency !== 'USD' && input.currency !== 'NGN') throw new Error('Only USD or NGN is supported.');
   if (!input.customerEmail.includes('@') || input.customerEmail.length > 256) throw new Error('A valid customer email is required.');
@@ -46,8 +48,8 @@ export async function createOrGetFlutterwavePaymentOrder(
       `INSERT INTO payment_orders
         (id, user_id, idempotency_key, deliverable_reference, provider,
          provider_account_ref, amount_minor_units, currency, metadata_json, status)
-       VALUES ($1, $2, $3, 'jerry-customer-payment', 'flutterwave',
-         $4, $5::bigint, $6, $7::jsonb, 'created')
+       VALUES ($1, $2, $3, $4, 'flutterwave',
+         $5, $6::bigint, $7, $8::jsonb, 'created')
        ON CONFLICT (user_id, idempotency_key) DO NOTHING
        RETURNING id, user_id AS "userId", idempotency_key AS "idempotencyKey",
          amount_minor_units::text AS "amountMinorUnits", currency, status,
@@ -56,19 +58,21 @@ export async function createOrGetFlutterwavePaymentOrder(
         id,
         user.id,
         input.idempotencyKey,
+        'gsc-offer:' + input.offerId,
         providerAccountRef,
         input.amountMinorUnits,
         input.currency,
-        JSON.stringify({ customerEmail: input.customerEmail }),
+        JSON.stringify({ customerEmail: input.customerEmail, offerId: input.offerId }),
       ],
     );
 
     let order = inserted.rows[0];
     if (!order) {
-      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string }; provider: string; providerAccountRef: string | null }>(
+      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string; offerId?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string }>(
         `SELECT id, user_id AS "userId", idempotency_key AS "idempotencyKey",
            amount_minor_units::text AS "amountMinorUnits", currency, status,
            provider, provider_account_ref AS "providerAccountRef",
+           deliverable_reference AS "deliverableReference",
            provider_payment_ref AS "providerPaymentRef", checkout_reference AS "checkoutReference",
            metadata_json AS metadata
          FROM payment_orders
@@ -85,7 +89,9 @@ export async function createOrGetFlutterwavePaymentOrder(
       if (
         row.amountMinorUnits !== input.amountMinorUnits ||
         row.currency !== input.currency ||
-        row.metadata?.customerEmail !== input.customerEmail
+        row.metadata?.customerEmail !== input.customerEmail ||
+        row.metadata?.offerId !== input.offerId ||
+        row.deliverableReference !== 'gsc-offer:' + input.offerId
       ) {
         throw new Error('Idempotency key was already used for a different payment intent.');
       }
