@@ -18,12 +18,10 @@ export interface FlutterwaveHostedCheckoutResult {
 export function minorUnitsToFlutterwaveAmount(minorUnits: string): string {
   if (!/^[1-9][0-9]*$/.test(minorUnits)) throw new Error('Amount must be a positive integer in minor units.');
   const minor = BigInt(minorUnits);
-  if (minor % 100n !== 0n) {
-    throw new Error('Flutterwave Standard accepts whole-unit amounts in this integration; fractional major-unit amounts are not enabled.');
-  }
   const major = minor / 100n;
-  if (major > 2147483647n) throw new Error('Amount exceeds Flutterwave Standard integer amount limit.');
-  return major.toString();
+  const fraction = (minor % 100n).toString().padStart(2, '0');
+  if (major > 2147483647n) throw new Error('Amount exceeds Flutterwave Standard amount limit.');
+  return `${major.toString()}.${fraction}`;
 }
 
 /**
