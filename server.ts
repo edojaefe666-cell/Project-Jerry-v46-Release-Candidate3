@@ -478,6 +478,14 @@ async function startServer() {
 
   const encryptedMemoryRateLimit = createSharedOwnerRateLimiter('encrypted-memory', 60, 60_000);
 
+  // Set recovery no-store headers before auth, execution-control and rate-limit
+  // middleware so rejected requests cannot expose cached recovery responses.
+  const ownerMemoryRecoveryNoStore: express.RequestHandler = (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  };
+
   // Owner-held recovery stores ciphertext only. The offline secret is never accepted by Jerry.
   const ownerMemoryRecoveryHandlers = createOwnerMemoryRecoveryRouteHandlers({
     hasRecentAuthentication: hasRecentOwnerAuthentication,
@@ -487,8 +495,8 @@ async function startServer() {
     createEnvelope: createOwnerMemoryRecoveryEnvelopeForUser,
     getEnvelope: getOwnerMemoryRecoveryEnvelopeForUser,
   });
-  app.post('/api/memory/recovery-envelope', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, ownerMemoryRecoveryHandlers.store);
-  app.get('/api/memory/recovery-envelope/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, ownerMemoryRecoveryHandlers.retrieve);
+  app.post('/api/memory/recovery-envelope', ownerMemoryRecoveryNoStore, requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, ownerMemoryRecoveryHandlers.store);
+  app.get('/api/memory/recovery-envelope/:keyVersion', ownerMemoryRecoveryNoStore, requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, ownerMemoryRecoveryHandlers.retrieve);
 
   type RawBodyAuthRequest = AuthRequest & { rawBody?: Buffer };
 
