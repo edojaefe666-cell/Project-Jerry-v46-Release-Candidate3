@@ -34,7 +34,7 @@ function requiredText(value: unknown, field: string, max = 200): string {
 }
 function amountToMinorUnits(value: unknown): string {
   const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
-  if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?$/.test(raw)) {
+  if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)(?:\.[0-9]{1,2})?$/.test(raw)) {
     throw new Error('Flutterwave transfer amount is malformed.');
   }
   const [whole, fraction = ''] = raw.split('.');
@@ -59,7 +59,7 @@ export function hashPayoutDestination(input: {
   return createHash('sha256').update(JSON.stringify({
     accountNumber: input.accountNumber.trim(),
     bankCode: input.bankCode.trim(),
-    beneficiaryName: input.beneficiaryName.trim().replace(/\\s+/g, ' ').toUpperCase(),
+    beneficiaryName: input.beneficiaryName.trim().replace(/\s+/g, ' ').toUpperCase(),
   })).digest('hex');
 }
 
@@ -104,7 +104,7 @@ export class FlutterwavePayoutClient {
     const accountBank = requiredText(input.accountBank, 'bank code', 32);
     const accountNumber = requiredText(input.accountNumber, 'account number', 64);
     const beneficiaryName = requiredText(input.beneficiaryName, 'beneficiary name', 200);
-    if (!/^\\d{2,12}$/.test(accountBank) || !/^[A-Za-z0-9-]{4,64}$/.test(accountNumber)) {
+    if (!/^\d{2,12}$/.test(accountBank) || !/^[A-Za-z0-9-]{4,64}$/.test(accountNumber)) {
       throw new Error('Bank code or account number format is invalid.');
     }
     const payload = await this.request('/beneficiaries', {
@@ -134,7 +134,7 @@ export class FlutterwavePayoutClient {
     const accountNumber = requiredText(data.account_number, 'beneficiary account number', 64);
     const bankCode = requiredText(data.bank_code, 'beneficiary bank code', 32);
     const fullName = requiredText(data.full_name, 'beneficiary name', 200);
-    const normalize = (s: string) => s.trim().replace(/\\s+/g, ' ').toUpperCase();
+    const normalize = (s: string) => s.trim().replace(/\s+/g, ' ').toUpperCase();
     if (!/^[1-9][0-9]*$/.test(id) || (expectedId && id !== expectedId) ||
         accountNumber !== expected.accountNumber || bankCode !== expected.accountBank ||
         normalize(fullName) !== normalize(expected.beneficiaryName)) {
