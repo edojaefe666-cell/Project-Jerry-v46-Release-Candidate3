@@ -20,7 +20,7 @@
     "db:test:foundation": "node --import tsx scripts/test-foundational-schema.ts",
     "test:device-revocation": "node --import tsx --test src/db/device-revocation.integration.test.ts",
     "verify:android-upgrade": "node scripts/verify-android-apk-upgrade.mjs",
-    "test:android-upgrade": "node --test scripts/verify-android-apk-upgrade.test.mjs"
+    "test:android-upgrade": "node --test scripts/verify-android-apk-upgrade.test.mjs scripts/verify-android-apk-upgrade.cli.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
