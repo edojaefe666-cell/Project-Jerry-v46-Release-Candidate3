@@ -8,6 +8,7 @@ import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSett
 import { createPayoutRequest, approvePayoutRequest } from './src/db/payoutRequestStore.ts';
 import { FlutterwavePayoutClient, hashPayoutDestination } from './src/lib/flutterwavePayout.ts';
 import { persistVerifiedPayoutDestination } from './src/db/payoutDestinationStore.ts';
+import { preparePayoutTransfer, recordPayoutTransferOutcome, getPayoutTransferIntent } from './src/db/payoutTransferStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -1024,6 +1025,133 @@ async function startServer() {
       res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Withdrawal approval could not be recorded.' });
     }
   });
+
+  // Explicit owner action submits a previously approved transfer in test mode only.
+  // A durable unique reference is committed before the network call; ambiguous calls are never resent.
+  app.post('/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-test-transfer',
+    requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+      const ownerUid = req.user!.uid;
+      if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may submit a test transfer.' }); return;
+      }
+      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+        res.status(503).json({ error: 'Transfer submission is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
+      let intent: Awaited<ReturnType<typeof preparePayoutTransfer>> | undefined;
+      try {
+        intent = await preparePayoutTransfer({ ownerUid, payoutRequestId: req.params.payoutRequestId });
+        const client = new FlutterwavePayoutClient({ secretKey });
+        const transfer = await client.createTransfer({
+          beneficiaryId: intent.beneficiaryId,
+          amountMinorUnits: intent.amountMinorUnits,
+          currency: intent.currency,
+          reference: intent.providerTransferRef,
+          narration: 'Jerry Stage 2 test payout',
+        });
+        const outcome = transfer.status === 'SUCCESSFUL' ? 'successful'
+          : transfer.status === 'FAILED' ? 'failed'
+          : transfer.status === 'NEW' || transfer.status === 'PENDING' ? 'submitted' : 'review';
+        const saved = await recordPayoutTransferOutcome({
+          ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+          transfer, outcome, message: transfer.completeMessage,
+        });
+        res.status(outcome === 'review' ? 202 : 200).json({
+          payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+          providerTransferId: transfer.id, providerStatus: transfer.status,
+          transferOutcome: saved.status,
+          payoutAccountingStatus: transfer.status === 'SUCCESSFUL' ? 'awaiting_double_entry_cash_debit' : 'not_paid',
+          livePayoutEnabled: false,
+        });
+      } catch (error) {
+        if (intent) {
+          // Resolve by unique reference before classifying a timeout or network error.
+          try {
+            const client = new FlutterwavePayoutClient({ secretKey });
+            const found = await client.fetchTransferByReference({
+              reference: intent.providerTransferRef, currency: intent.currency,
+              amountMinorUnits: intent.amountMinorUnits,
+            });
+            if (found) {
+              const outcome = found.status === 'SUCCESSFUL' ? 'successful'
+                : found.status === 'FAILED' ? 'failed'
+                : found.status === 'NEW' || found.status === 'PENDING' ? 'submitted' : 'review';
+              const saved = await recordPayoutTransferOutcome({
+                ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+                transfer: found, outcome, message: found.completeMessage,
+              });
+              res.status(202).json({
+                payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+                providerTransferId: found.id, providerStatus: found.status, transferOutcome: saved.status,
+                payoutAccountingStatus: found.status === 'SUCCESSFUL' ? 'awaiting_double_entry_cash_debit' : 'not_paid',
+                livePayoutEnabled: false,
+              });
+              return;
+            }
+          } catch { /* lookup itself is ambiguous; preserve the reservation and block retries */ }
+          await recordPayoutTransferOutcome({
+            ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+            outcome: 'ambiguous', message: 'Transfer submission outcome is ambiguous; unique reference lookup required.',
+          });
+          res.status(202).json({
+            payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+            transferOutcome: 'ambiguous', retryAllowed: false,
+            message: 'No duplicate transfer was attempted. Reconcile the stored provider reference before any further action.',
+            livePayoutEnabled: false,
+          });
+          return;
+        }
+        const message = error instanceof Error ? error.message : '';
+        const conflict = /only an explicitly owner-approved|already exists|not found/i.test(message);
+        res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Test transfer could not be safely prepared.' });
+      }
+    });
+
+  app.get('/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-test-transfer',
+    requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+      const ownerUid = req.user!.uid;
+      if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may verify a test transfer.' }); return;
+      }
+      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+        res.status(503).json({ error: 'Transfer verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
+      try {
+        const intent = await getPayoutTransferIntent({ ownerUid, payoutRequestId: req.params.payoutRequestId });
+        if (!intent) { res.status(404).json({ error: 'No transfer intent exists for this payout request.' }); return; }
+        const client = new FlutterwavePayoutClient({ secretKey });
+        const expected = {
+          reference: intent.providerTransferRef, currency: intent.currency,
+          amountMinorUnits: intent.amountMinorUnits,
+        };
+        const transfer = intent.providerTransferId
+          ? await client.fetchTransfer(intent.providerTransferId, expected)
+          : await client.fetchTransferByReference(expected);
+        if (!transfer) {
+          res.status(202).json({ transferOutcome: 'ambiguous', retryAllowed: false, providerTransferRef: intent.providerTransferRef, livePayoutEnabled: false });
+          return;
+        }
+        const outcome = transfer.status === 'SUCCESSFUL' ? 'successful'
+          : transfer.status === 'FAILED' ? 'failed'
+          : transfer.status === 'NEW' || transfer.status === 'PENDING' ? 'submitted' : 'review';
+        const saved = await recordPayoutTransferOutcome({
+          ownerUid, payoutRequestId: req.params.payoutRequestId, attemptId: intent.attemptId,
+          transfer, outcome, message: transfer.completeMessage,
+        });
+        res.status(outcome === 'review' ? 202 : 200).json({
+          providerTransferRef: transfer.reference, providerTransferId: transfer.id,
+          providerStatus: transfer.status, transferOutcome: saved.status,
+          payoutAccountingStatus: transfer.status === 'SUCCESSFUL' ? 'awaiting_double_entry_cash_debit' : 'not_paid',
+          livePayoutEnabled: false,
+        });
+      } catch (error) {
+        console.error('Flutterwave test payout verification requires review:', error);
+        res.status(503).json({ error: 'Transfer status could not be independently verified; the reservation remains protected.' });
+      }
+    });
 
   // Owner-only reconciliation of one transaction allocation inside an independently fetched settlement.
   // The settlement API payload is never accepted from the client; ledger posting follows exact fee/net checks.
