@@ -943,9 +943,9 @@ async function startServer() {
     }
     try {
       const client = new FlutterwavePayoutClient({ secretKey });
-      const submitted = {
+      const submitted: { accountBank: string; accountNumber: string; beneficiaryName: string; currency: 'USD' | 'NGN'; bankName?: string } = {
         accountBank: body.accountBank, accountNumber: body.accountNumber,
-        beneficiaryName: body.beneficiaryName, currency: body.currency,
+        beneficiaryName: body.beneficiaryName, currency: body.currency as 'USD' | 'NGN',
         ...(typeof body.bankName === 'string' ? { bankName: body.bankName } : {}),
       };
       const created = await client.createBeneficiary(submitted);
