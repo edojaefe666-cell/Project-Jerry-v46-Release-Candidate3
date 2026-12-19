@@ -113,10 +113,73 @@ export async function attachFlutterwaveCheckout(
        SET status = 'checkout_pending', provider_payment_ref = $3,
            checkout_reference = $4, updated_at = now()
      WHERE id = $1 AND user_id = $2 AND provider = 'flutterwave'
-       AND status IN ('created', 'checkout_pending')
+       AND status = 'checkout_initializing'
        AND (provider_payment_ref IS NULL OR provider_payment_ref = $3)
        AND (checkout_reference IS NULL OR checkout_reference = $4)`,
     [input.orderId, user.rows[0].id, input.providerPaymentRef, input.checkoutReference],
   );
   if (result.rowCount !== 1) throw new Error('Flutterwave checkout could not be attached to this owner payment order.');
+}
+
+/**
+ * Atomically claim the one permitted provider initialization attempt.
+ * A prior initializing/review state is deliberately not retried automatically:
+ * the provider may have created a session before a timeout or process crash.
+ */
+export async function claimFlutterwaveCheckoutInitialization(input: {
+  ownerUid: string;
+  orderId: string;
+}): Promise<{ kind: 'initialize' | 'existing'; order: StoredFlutterwaveOrder }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query<StoredFlutterwaveOrder>(
+      `SELECT p.id, p.user_id AS "userId", p.idempotency_key AS "idempotencyKey",
+         p.amount_minor_units::text AS "amountMinorUnits", p.currency, p.status,
+         p.provider_payment_ref AS "providerPaymentRef",
+         p.checkout_reference AS "checkoutReference"
+       FROM payment_orders p
+       JOIN users u ON u.id = p.user_id
+       WHERE p.id = $1 AND u.uid = $2 AND p.provider = 'flutterwave'
+       FOR UPDATE OF p`,
+      [input.orderId, input.ownerUid],
+    );
+    const order = result.rows[0];
+    if (!order) throw new Error('Payment order was not found for this owner.');
+    if (order.status === 'checkout_pending' && order.checkoutReference && order.providerPaymentRef) {
+      await client.query('COMMIT');
+      return { kind: 'existing', order };
+    }
+    if (order.status !== 'created') {
+      throw new Error('Checkout initialization is already in progress or requires provider reconciliation; automatic retry is blocked.');
+    }
+    const updated = await client.query(
+      `UPDATE payment_orders SET status = 'checkout_initializing', updated_at = now()
+       WHERE id = $1 AND status = 'created'`,
+      [input.orderId],
+    );
+    if (updated.rowCount !== 1) throw new Error('Checkout initialization could not be claimed.');
+    await client.query('COMMIT');
+    return { kind: 'initialize', order: { ...order, status: 'checkout_initializing' } };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Mark ambiguous provider outcomes for manual/provider-side reconciliation. */
+export async function markFlutterwaveCheckoutNeedsReview(input: {
+  ownerUid: string;
+  orderId: string;
+}): Promise<void> {
+  const result = await pool.query(
+    `UPDATE payment_orders p SET status = 'checkout_review', updated_at = now()
+     FROM users u
+     WHERE p.user_id = u.id AND u.uid = $1 AND p.id = $2
+       AND p.provider = 'flutterwave' AND p.status = 'checkout_initializing'`,
+    [input.ownerUid, input.orderId],
+  );
+  if (result.rowCount !== 1) throw new Error('Checkout recovery state could not be recorded.');
 }
