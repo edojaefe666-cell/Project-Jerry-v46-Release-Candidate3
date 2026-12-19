@@ -14,7 +14,13 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const { pool } = await import('./index.ts');
   const { getOrCreateUser } = await import('./users.ts');
   const { createOrGetFlutterwavePaymentOrder } = await import('./flutterwavePaymentOrderStore.ts');
+  const previousAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF;
   const suffix = randomUUID();
+  process.env.FLUTTERWAVE_ACCOUNT_REF = `test-account-${suffix}`;
+  t.after(() => {
+    if (previousAccountRef === undefined) delete process.env.FLUTTERWAVE_ACCOUNT_REF;
+    else process.env.FLUTTERWAVE_ACCOUNT_REF = previousAccountRef;
+  });
   const uid = `flutterwave-order-${suffix}`;
   const otherUid = `flutterwave-order-other-${suffix}`;
   const email = `checkout-${suffix}@example.invalid`;
@@ -33,6 +39,12 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const replay = await createOrGetFlutterwavePaymentOrder(input);
   assert.equal(first.id, replay.id);
   assert.equal(replay.status, 'created');
+  process.env.FLUTTERWAVE_ACCOUNT_REF = `different-account-${suffix}`;
+  await assert.rejects(
+    createOrGetFlutterwavePaymentOrder(input),
+    /different payment provider or provider account/,
+  );
+  process.env.FLUTTERWAVE_ACCOUNT_REF = `test-account-${suffix}`;
   await assert.rejects(
     createOrGetFlutterwavePaymentOrder({ ...input, amountMinorUnits: '12501' }),
     /different payment intent/,
