@@ -17,7 +17,6 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -235,7 +234,7 @@ class MainActivitySmokeTest {
                 scenario,
                 "(window.__jerryRecoveryReplies || []).length"
             )?.trim('"')?.toIntOrNull()
-            assertEquals(2, replyCount, "One duplicate rejection and one cancellation reply are expected.")
+            assertTrue("One duplicate rejection and one cancellation reply are expected; actual reply count was $replyCount", replyCount == 2)
         } finally {
             scenario.close()
         }
