@@ -100,12 +100,13 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
       status: string; provider_transfer_ref: string; provider_account_ref: string;
       amount_minor_units: string; currency: Currency; provider_transfer_id: string | null;
       journal_entry_id: string | null; request_status: string; request_amount: string;
-      request_currency: Currency; request_provider_ref: string | null;
+      request_currency: Currency; request_provider_ref: string | null; request_provider_account_ref: string;
     }>(
       `SELECT a.status,a.provider_transfer_ref,a.provider_account_ref,
               a.amount_minor_units::text,a.currency,a.provider_transfer_id,a.journal_entry_id::text,
               p.status AS request_status,p.amount_minor_units::text AS request_amount,
-              p.currency AS request_currency,p.provider_payout_ref AS request_provider_ref
+              p.currency AS request_currency,p.provider_payout_ref AS request_provider_ref,
+              p.provider_account_ref AS request_provider_account_ref
          FROM payout_transfer_attempts a
          JOIN payout_requests p ON p.user_id=a.user_id AND p.id=a.payout_request_id
         WHERE a.user_id=$1 AND a.payout_request_id=$2 AND a.id=$3
@@ -123,7 +124,8 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
     }
     if (attempt.request_amount !== attempt.amount_minor_units ||
         attempt.request_currency !== attempt.currency ||
-        attempt.request_provider_ref !== attempt.provider_transfer_ref) {
+        attempt.request_provider_ref !== attempt.provider_transfer_ref ||
+        attempt.request_provider_account_ref !== attempt.provider_account_ref) {
       throw new Error('Payout request and immutable transfer identity disagree; manual review is required.');
     }
 
@@ -203,7 +205,7 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
       });
       journalEntryId = journal.id;
 
-      await client.query(
+      const attemptUpdate = await client.query(
         `UPDATE payout_transfer_attempts
             SET status='successful',provider_transfer_id=$4,provider_evidence_sha256=$5,
                 provider_message=$6,submitted_at=COALESCE(submitted_at,now()),
@@ -212,18 +214,23 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
         [userId, input.payoutRequestId, input.attemptId, transferId, evidenceSha256,
           (input.message ?? transfer.completeMessage).slice(0,500), journal.id],
       );
-      await client.query(
+      if (attemptUpdate.rowCount !== 1) throw new Error('Payout transfer attempt could not be atomically linked to its journal.');
+      const paidState = await client.query(
         `UPDATE payout_requests SET status='paid',
              provider_evidence_sha256=COALESCE($3,provider_evidence_sha256),
              provider_paid_at=COALESCE(provider_paid_at,now()),updated_at=now()
           WHERE user_id=$1 AND id=$2 AND status IN ('submitted','review','paid')`,
         [userId, input.payoutRequestId, evidenceSha256],
       );
-      await client.query(
+      if (paidState.rowCount !== 1) throw new Error('Payout request could not be atomically marked paid.');
+      const consumedReservation = await client.query(
         `UPDATE payout_reservations SET status='consumed',resolved_at=COALESCE(resolved_at,now())
           WHERE user_id=$1 AND payout_request_id=$2 AND status='reserved'`,
         [userId, input.payoutRequestId],
       );
+      if (reservation.rows[0].status === 'reserved' && consumedReservation.rowCount !== 1) {
+        throw new Error('Payout reservation could not be atomically consumed.');
+      }
       if (attempt.request_status !== 'paid' || reservation.rows[0].status !== 'consumed') {
         await client.query(
           `INSERT INTO payout_request_events
@@ -259,12 +266,14 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
             WHERE user_id=$1 AND payout_request_id=$2 AND status='reserved'`,
           [userId, input.payoutRequestId],
         );
-        await client.query(
-          `INSERT INTO payout_request_events (user_id,payout_request_id,event_type,actor_uid,audit_reference,details)
-           VALUES ($1,$2,'failed',$3,$4,$5::jsonb)`,
-          [userId, input.payoutRequestId, input.ownerUid, attempt.provider_transfer_ref,
-            JSON.stringify({ provider: 'flutterwave', evidenceSha256 })],
-        );
+        if (previous !== 'failed') {
+          await client.query(
+            `INSERT INTO payout_request_events (user_id,payout_request_id,event_type,actor_uid,audit_reference,details)
+             VALUES ($1,$2,'failed',$3,$4,$5::jsonb)`,
+            [userId, input.payoutRequestId, input.ownerUid, attempt.provider_transfer_ref,
+              JSON.stringify({ provider: 'flutterwave', evidenceSha256 })],
+          );
+        }
       } else if (input.outcome === 'review') {
         await client.query(
           `UPDATE payout_requests SET status='review',updated_at=now()
