@@ -90,5 +90,5 @@ test('uses the documented newline-delimited HMAC contract and accepts ordinary e
   assert.equal(gscCountryEvidenceSigningPayload(envelope), [
     envelope.issuedAt, 'verified_provider_profile', 'buyer@example.com', 'NG',
     'provider-profile:customer-123', envelope.verifiedAt,
-  ].join('\\n'));
+  ].join('\n'));
 });
