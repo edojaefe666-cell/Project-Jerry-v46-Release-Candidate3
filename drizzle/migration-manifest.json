@@ -218,6 +218,16 @@
       "filename": "0049_flutterwave_checkout_recovery_state.sql",
       "sha256": "5fa094b96ce0afc50c028e417fb9d07b3dff82bc5af9dd0c7ac0d01a532f61b3",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0050_gsc_competitor_observations.sql",
+      "sha256": "1702581735582f20a209ea55a8b001ecdbdc937eca8cc9e230648d425cf3c395",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0051_gsc_seo_crawl_approvals.sql",
+      "sha256": "eef668748d6be8284eddad26f2e0fe9c7af839f7455bbf6ad4c18466a1dc96fa",
+      "provenance": "repository_snapshot"
     }
   ]
 }
