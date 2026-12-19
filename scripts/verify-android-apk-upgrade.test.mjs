@@ -37,5 +37,27 @@ test('rejects malformed installed and candidate fingerprints', () => {
 });
 test('rejects invalid or non-owner-confirmed installed identity', () => {
   assert.ok(validateUpgradeIdentity({ installed: null, candidate }).length > 0);
-  assert.ok(validateUpgradeIdentity({ installed: { ...installed, capturedAt: 'yesterday' }, candidate }).some((x) => x.includes('UTC ISO timestamp')));
+  assert.ok(validateUpgradeIdentity({ installed: { ...installed, capturedAt: 'yesterday' }, candidate }).some((x) => x.includes('canonical UTC ISO timestamp')));
+});
+test('rejects timezone offsets, impossible dates and noncanonical UTC timestamps', () => {
+  for (const capturedAt of [
+    '2026-12-19T19:00:00.000+01:00',
+    '2026-02-30T18:00:00.000Z',
+    '2026-12-19T18:00:00.0000Z',
+    '2026-12-19 18:00:00Z',
+  ]) {
+    assert.ok(
+      validateUpgradeIdentity({ installed: { ...installed, capturedAt }, candidate })
+        .some((x) => x.includes('canonical UTC ISO timestamp')),
+      capturedAt,
+    );
+  }
+});
+test('accepts canonical UTC timestamps with or without millisecond precision', () => {
+  for (const capturedAt of ['2026-12-19T18:00:00Z', '2026-12-19T18:00:00.000Z']) {
+    assert.deepEqual(validateUpgradeIdentity({ installed: { ...installed, capturedAt }, candidate }), []);
+  }
+});
+test('rejects array-shaped candidate identity', () => {
+  assert.ok(validateUpgradeIdentity({ installed, candidate: [] }).some((x) => x.includes('Candidate APK identity')));
 });
