@@ -44,7 +44,7 @@ type FlutterwaveSettlement = {
 
 function amountToMinorUnits(value: unknown, field: string): bigint {
   const raw = typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
-  if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)(?:\\.[0-9]{1,2})?$/.test(raw)) {
+  if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)(?:\.[0-9]{1,2})?$/.test(raw)) {
     throw new Error(`Flutterwave settlement ${field} is not a valid two-decimal amount.`);
   }
   const [whole, fraction = ''] = raw.split('.');
