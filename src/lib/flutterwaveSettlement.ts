@@ -134,3 +134,28 @@ export function validateFlutterwaveSettlementAllocation(input: {
     evidenceSha256: createHash('sha256').update(canonicalJson(settlement)).digest('hex'),
   };
 }
+
+/** Fetch settlement evidence directly from Flutterwave; callers must never supply a client-authored settlement payload. */
+export async function fetchFlutterwaveSettlement(input: {
+  secretKey: string;
+  settlementId: string;
+  fetchImpl?: typeof fetch;
+}): Promise<FlutterwaveSettlement> {
+  if (!input.secretKey.trim() || !/^[1-9][0-9]*$/.test(input.settlementId)) {
+    throw new Error('A Flutterwave secret and valid settlement ID are required.');
+  }
+  const response = await (input.fetchImpl ?? fetch)(
+    `https://api.flutterwave.com/v3/settlements/${input.settlementId}`,
+    {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${input.secretKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!response.ok) throw new Error(`Flutterwave settlement verification failed with HTTP ${response.status}.`);
+  const payload = await response.json() as { status?: unknown; data?: unknown };
+  if (payload.status !== 'success' || !payload.data || typeof payload.data !== 'object') {
+    throw new Error('Flutterwave returned an invalid settlement verification response.');
+  }
+  return payload.data as FlutterwaveSettlement;
+}
