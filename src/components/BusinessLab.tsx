@@ -1406,7 +1406,7 @@ export function BusinessLab({
                   </div>
                   <p className="text-sm font-mono text-slate-800">{offer.currency} {(Number(offer.amountMinorUnits) / 100).toFixed(2)}</p>
                   <div className="flex flex-wrap gap-2">
-                    {(offer.status === 'draft' || offer.status === 'pending_owner_approval' || offer.status === 'paused') && (
+                    {(offer.status === 'draft' || offer.status === 'pending_owner_approval') && (
                       <button type="button" disabled={commerceSaving} onClick={() => void handleOfferDecision(offer, 'approve')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve</button>
                     )}
                     {offer.status === 'approved' && (
