@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { INITIAL_JERRY_STATE } from './seedData';
+import { INITIAL_JERRY_STATE, OPERATING_CYCLE_STAGES } from './seedData';
 import {
   buildIncomeProjection,
   buildVentureRoiSeries,
@@ -11,6 +11,11 @@ import {
 test('fresh Jerry workspace contains no fabricated financial actuals', () => {
   assert.equal(INITIAL_JERRY_STATE.profitReserveUsd, 0);
   assert.deepEqual(INITIAL_JERRY_STATE.dailyProfitHistory, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.dailyDiscoveries, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.humanInsights, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.internetMastery, []);
+  assert.equal(OPERATING_CYCLE_STAGES[0].status, 'active');
+  assert.ok(OPERATING_CYCLE_STAGES.slice(1).every((stage) => stage.status === 'pending'));
   assert.deepEqual(INITIAL_JERRY_STATE.walletAssets, []);
   assert.deepEqual(INITIAL_JERRY_STATE.transactions, []);
   assert.deepEqual(INITIAL_JERRY_STATE.ventures, []);
