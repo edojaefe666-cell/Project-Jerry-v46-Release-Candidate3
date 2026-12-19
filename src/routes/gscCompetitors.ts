@@ -53,13 +53,14 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage commerce offers.' }); return; }
     try {
       const result = await dependencies.pool.query(
-        `SELECT offer_id AS "offerId", brand, offer_type AS "offerType",
+        `SELECT offer_id AS id, brand, offer_type AS "offerType",
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt"
+                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
+                created_at AS "createdAt", updated_at AS "updatedAt"
            FROM jerry_gsc_commerce_offers WHERE owner_uid=$1
-          ORDER BY created_at DESC LIMIT 200`,
+          ORDER BY updated_at DESC, offer_id LIMIT 200`,
         [ownerUid]
       );
       response.json({ offers: result.rows, checkoutEnabled: false });
@@ -96,8 +97,10 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       return;
     }
     const offerId = randomUUID();
+    const client = await dependencies.pool.connect();
     try {
-      await dependencies.pool.query(
+      await client.query('BEGIN');
+      await client.query(
         `INSERT INTO jerry_gsc_commerce_offers
           (owner_uid,offer_id,brand,offer_type,sales_model,title,status,
            amount_minor_units,currency,eligible_countries,terms_version)
@@ -106,9 +109,31 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
          body.title.trim(), body.amountMinorUnits, body.currency,
          body.eligibleCountries, body.termsVersion.trim()]
       );
-      response.status(201).json({ offerId, status: 'draft', checkoutEnabled: false });
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, details)
+         VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
+        [randomUUID(), ownerUid, offerId, JSON.stringify({
+          currency: body.currency,
+          eligibleCountries: body.eligibleCountries,
+          termsVersion: body.termsVersion.trim()
+        })]
+      );
+      await client.query('COMMIT');
+      response.status(201).json({
+        offer: {
+          id: offerId, brand: body.brand, offerType: body.offerType,
+          salesModel: body.salesModel, title: body.title.trim(), status: 'draft',
+          amountMinorUnits: body.amountMinorUnits, currency: body.currency,
+          eligibleCountries: body.eligibleCountries, termsVersion: body.termsVersion.trim()
+        },
+        checkoutEnabled: false
+      });
     } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
       response.status(503).json({ error: 'Global Sales offer could not be stored.' });
+    } finally {
+      client.release();
     }
   });
 
