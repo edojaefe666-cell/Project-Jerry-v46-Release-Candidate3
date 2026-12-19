@@ -268,6 +268,7 @@ export function calculateUnifiedPortfolio(
   let externalBalanceUsd = 0;
 
   for (const asset of assets) {
+    if (asset.isLiveOnChainBalance !== true || !asset.lastSyncedAt) continue;
     const usd = asset.balance * asset.usdPrice;
     totalBalanceUsd += usd;
     if (asset.source === 'Jerry Built-in') {
@@ -280,6 +281,7 @@ export function calculateUnifiedPortfolio(
   let monthlyGrossRevenueUsd = 0;
   let monthlyExpenseUsd = 0;
   for (const stream of streams) {
+    if (stream.financialEvidenceStatus !== 'verified_from_ledger') continue;
     monthlyGrossRevenueUsd += stream.monthlyRevenueUsd;
     monthlyExpenseUsd += stream.monthlyExpenseUsd;
   }
@@ -598,16 +600,23 @@ export function buildVentureRoiSeries(ventures: BusinessVenture[]): VenturePerfo
   return ventures
     .filter((v) => v.stage !== 'Planning')
     .map((v) => {
-      const actualProfitUsd = Math.round((v.monthlyRevenueUsd - v.monthlyExpensesUsd) * 100) / 100;
+      const actualsVerified = v.financialEvidenceStatus === 'verified_from_ledger';
+      const actualRevenueUsd = actualsVerified ? v.monthlyRevenueUsd : 0;
+      const actualExpensesUsd = actualsVerified ? v.monthlyExpensesUsd : 0;
+      const actualProfitUsd = Math.round((actualRevenueUsd - actualExpensesUsd) * 100) / 100;
       const actualRoiPct =
-        v.monthlyExpensesUsd > 0
-          ? Math.round((actualProfitUsd / v.monthlyExpensesUsd) * 100)
+        actualExpensesUsd > 0
+          ? Math.round((actualProfitUsd / actualExpensesUsd) * 100)
           : 0;
+      const projectedExpensesUsd = v.projectedMonthlyExpensesUsd ?? 0;
+      const projectedRevenueUsd = v.projectedMonthlyRevenueUsd ?? 0;
       const projectedRoiPct =
-        v.projectedRoiPct ?? Math.max(150, Math.round(Math.abs(actualRoiPct) * 1.1));
+        v.projectedRoiPct ??
+        (projectedExpensesUsd > 0
+          ? Math.round(((projectedRevenueUsd - projectedExpensesUsd) / projectedExpensesUsd) * 100)
+          : 0);
       const projectedProfitUsd =
-        v.projectedMonthlyProfitUsd ??
-        Math.round((projectedRoiPct / 100) * Math.max(v.monthlyExpensesUsd, 100));
+        v.projectedMonthlyProfitUsd ?? Math.round((projectedRevenueUsd - projectedExpensesUsd) * 100) / 100;
       const shortName =
         v.name.length > 18 ? `${v.name.slice(0, 16).trimEnd()}…` : v.name;
 
@@ -621,8 +630,8 @@ export function buildVentureRoiSeries(ventures: BusinessVenture[]): VenturePerfo
         projectedProfitUsd,
         actualProfitUsd,
         variancePct: actualRoiPct - projectedRoiPct,
-        monthlyRevenueUsd: v.monthlyRevenueUsd,
-        monthlyExpensesUsd: v.monthlyExpensesUsd,
+        monthlyRevenueUsd: actualRevenueUsd,
+        monthlyExpensesUsd: actualExpensesUsd,
       };
     });
 }
@@ -671,7 +680,10 @@ export function buildIncomeProjection(
   salesReports: SalesPerformanceEntry[],
   currentRunRateUsd?: number
 ): IncomeProjectionSummary {
-  if (salesReports.length === 0) {
+  const verifiedSalesReports = salesReports.filter(
+    (row) => row.financialEvidenceStatus === 'verified_from_ledger'
+  );
+  if (verifiedSalesReports.length === 0) {
     const fallbackRev = Math.max(0, Math.round(currentRunRateUsd ?? 0));
     return {
       nextPeriod: 'Next Month',
@@ -693,7 +705,7 @@ export function buildIncomeProjection(
     string,
     { revenue: number; expenses: number; pipeline: number; deals: number }
   >();
-  for (const row of salesReports) {
+  for (const row of verifiedSalesReports) {
     const existing = byPeriod.get(row.period) ?? {
       revenue: 0,
       expenses: 0,
