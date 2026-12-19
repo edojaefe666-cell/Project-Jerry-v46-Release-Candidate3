@@ -478,6 +478,7 @@ async function startServer() {
         ownerUid,
         ownerEmail: req.user!.email ?? 'owner@jerry.local',
         idempotencyKey: body.idempotencyKey.trim(),
+        offerId: offer.id,
         amountMinorUnits: offer.amountMinorUnits,
         currency: offer.currency,
         customerEmail,
