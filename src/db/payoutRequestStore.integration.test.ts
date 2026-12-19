@@ -273,4 +273,68 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   assert.equal(mismatchState.rows[0].reservation_status, 'reserved');
 
 
+  const underfunded = await createPayoutRequest({
+    ownerUid: uid, idempotencyKey: `underfunded-request-${suffix}`, destinationTokenRef,
+    amountMinorUnits: '1000', currency: 'USD',
+  });
+  await approvePayoutRequest({
+    ownerUid: uid, payoutRequestId: underfunded.id, approvalReference: `underfunded-approval-${suffix}`,
+  });
+  const underfundedIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: underfunded.id });
+  // Simulate a separately reconciled cash reduction after reservations were made.
+  // The immutable fixture is balanced and exists only in this disposable test DB.
+  await pool.query('BEGIN');
+  try {
+    const cashAccount = await pool.query(
+      `SELECT id FROM journal_accounts
+        WHERE user_id=$1 AND account_code='asset:cash:flutterwave:settlement:USD' AND asset='USD'`,
+      [owner.id],
+    );
+    const expenseAccount = await pool.query(
+      `INSERT INTO journal_accounts (user_id,account_code,asset)
+       VALUES ($1,'expense:test-cash-adjustment:USD','USD')
+       ON CONFLICT (user_id,account_code,asset) DO UPDATE SET account_code=EXCLUDED.account_code
+       RETURNING id`,
+      [owner.id],
+    );
+    const entry = await pool.query(
+      `INSERT INTO journal_entries (user_id,idempotency_key,description,status)
+       VALUES ($1,$2,'Test-only reconciled cash adjustment','draft') RETURNING id`,
+      [owner.id, `payout-cash-adjustment-${suffix}`],
+    );
+    await pool.query(
+      `INSERT INTO journal_lines (user_id,journal_entry_id,account_id,asset,debit_units,credit_units)
+       VALUES ($1,$2,$3,'USD',1000,0),($1,$2,$4,'USD',0,1000)`,
+      [owner.id, entry.rows[0].id, expenseAccount.rows[0].id, cashAccount.rows[0].id],
+    );
+    await pool.query(`UPDATE journal_entries SET status='posted' WHERE user_id=$1 AND id=$2`, [owner.id, entry.rows[0].id]);
+    await pool.query('COMMIT');
+  } catch (error) {
+    await pool.query('ROLLBACK');
+    throw error;
+  }
+  await assert.rejects(recordOutcome({
+    ownerUid: uid, payoutRequestId: underfunded.id, attemptId: underfundedIntent.attemptId,
+    transfer: {
+      id: '904', reference: underfundedIntent.providerTransferRef, status: 'SUCCESSFUL',
+      currency: 'USD', amountMinorUnits: '1000', accountNumber: '0123456789',
+      bankCode: '044', fullName: 'Test Beneficiary', completeMessage: 'Provider success but cash is reserved elsewhere',
+    },
+    outcome: 'successful',
+  }), /Active payout reservations exceed reconciled ledger cash/);
+  const underfundedState = await pool.query(
+    `SELECT p.status AS payout_status,a.status AS transfer_status,
+            a.journal_entry_id::text AS journal_entry_id,r.status AS reservation_status
+       FROM payout_requests p
+       JOIN payout_transfer_attempts a ON a.user_id=p.user_id AND a.payout_request_id=p.id
+       JOIN payout_reservations r ON r.user_id=p.user_id AND r.payout_request_id=p.id
+      WHERE p.user_id=$1 AND p.id=$2`,
+    [owner.id, underfunded.id],
+  );
+  assert.equal(underfundedState.rows[0].payout_status, 'submitted');
+  assert.equal(underfundedState.rows[0].transfer_status, 'submission_started');
+  assert.equal(underfundedState.rows[0].journal_entry_id, null);
+  assert.equal(underfundedState.rows[0].reservation_status, 'reserved');
+
+
 });
