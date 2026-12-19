@@ -8,7 +8,8 @@ export function inferBrainTask(message: string): ModelTask {
   const text = message.trim().toLowerCase();
   if (!text) return 'chat';
 
-  const coding = /\b(debug|fix (?:the )?(?:bug|error|crash)|implement|refactor|write (?:code|a function|a class|a script|a component)|typescript|javascript|kotlin|sql migration|unit test|compile|build (?:an? )?(?:app|android app|software|feature|api))\b/;
+  // Explicit implementation/debugging intent takes precedence over domain labels.
+  const coding = /\b(debug|fix\b.{0,48}\b(?:bug|error|crash)|implement|refactor|write (?:code|a function|a class|a script|a component)|typescript|javascript|kotlin|sql migration|unit test|compile|build (?:an? )?(?:app|android app|software|feature|api))\b/;
   if (coding.test(text)) return 'coding';
 
   const digitalGrowthPlanning = /\b(seo|search engine optimization|social media|digital marketing|organic traffic|growth engine|content marketing|website ranking|google ranking|keyword strategy|content calendar)\b/;
@@ -23,7 +24,7 @@ export function inferBrainTask(message: string): ModelTask {
   const businessResearch = /\b(business idea|business opportunity|business model|customer segment|customer acquisition|go-to-market|market entry|market demand|startup idea|side hustle|new revenue stream|competitor)\b/;
   if (businessResearch.test(text)) return 'research';
 
-  const sensitiveAnalysis = /\b(security audit|security review|privacy review|vulnerability|threat model|incident analysis|authentication review|authorization review|cash flow analysis|financial analysis|profitability analysis|investment risk analysis|expense analysis|revenue analysis|budget analysis)\b/;
+  const sensitiveAnalysis = /\b(security audit|security review|privacy review|vulnerability|threat model|incident analysis|authentication review|authorization review|authentication and authorization vulnerabilities|cash flow analysis|financial analysis|profitability analysis|investment risk analysis|expense analysis|revenue analysis|budget analysis)\b/;
   if (sensitiveAnalysis.test(text)) return 'research';
 
   const research = /\b(research|investigate|compare|competitor|market size|market demand|find evidence|sources|latest|benchmark|due diligence|analyse|analyze)\b/;
