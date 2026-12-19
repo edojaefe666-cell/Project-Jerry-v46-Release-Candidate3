@@ -1044,6 +1044,18 @@ async function startServer() {
       try {
         intent = await preparePayoutTransfer({ ownerUid, payoutRequestId: req.params.payoutRequestId });
         const client = new FlutterwavePayoutClient({ secretKey });
+        if (intent.providerAccountRef !== process.env.FLUTTERWAVE_ACCOUNT_REF?.trim()) {
+          throw new Error('Payout beneficiary is bound to a different Flutterwave merchant account.');
+        }
+        const beneficiary = await client.getBeneficiary(intent.beneficiaryId);
+        const currentDestinationFingerprint = hashPayoutDestination({
+          accountNumber: beneficiary.account_number,
+          bankCode: beneficiary.bank_code,
+          beneficiaryName: beneficiary.full_name,
+        });
+        if (currentDestinationFingerprint !== intent.destinationDetailsSha256) {
+          throw new Error('Flutterwave beneficiary details changed after initial verification; payout requires manual review.');
+        }
         const submittedTransfer = await client.createTransfer({
           beneficiaryId: intent.beneficiaryId,
           amountMinorUnits: intent.amountMinorUnits,
