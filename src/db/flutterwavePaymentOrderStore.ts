@@ -63,9 +63,10 @@ export async function createOrGetFlutterwavePaymentOrder(
 
     let order = inserted.rows[0];
     if (!order) {
-      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string } }>(
+      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string }; provider: string; providerAccountRef: string | null }>(
         `SELECT id, user_id AS "userId", idempotency_key AS "idempotencyKey",
            amount_minor_units::text AS "amountMinorUnits", currency, status,
+           provider, provider_account_ref AS "providerAccountRef",
            provider_payment_ref AS "providerPaymentRef", checkout_reference AS "checkoutReference",
            metadata_json AS metadata
          FROM payment_orders
@@ -75,6 +76,10 @@ export async function createOrGetFlutterwavePaymentOrder(
       );
       const row = existing.rows[0];
       if (!row) throw new Error('Idempotent payment order could not be recovered.');
+      const expectedAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF ?? null;
+      if (row.provider !== 'flutterwave' || row.providerAccountRef !== expectedAccountRef) {
+        throw new Error('Idempotency key is already bound to a different payment provider or provider account.');
+      }
       if (
         row.amountMinorUnits !== input.amountMinorUnits ||
         row.currency !== input.currency ||
