@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyPaymentEvent,
+  calculateWithdrawableBalance,
   approvePayout,
   recordPayoutSubmission,
   requestPayout,
@@ -143,4 +144,39 @@ test('payout completion cannot be recorded before provider submission', () => {
   assert.throws(() => verifyPayoutPaid(payout, {
     providerEventId: 'evt-payout-1', evidenceReference: 'provider-evidence-1', providerEvidenceVerified: true,
   }), /Only a submitted/);
+});
+
+test('withdrawable cash deducts active reservations from posted ledger cash', () => {
+  assert.deepEqual(calculateWithdrawableBalance({
+    ledgerCash: { currency: 'USD', minorUnits: '12500' },
+    activeReservations: [
+      { currency: 'USD', minorUnits: '2500' },
+      { currency: 'USD', minorUnits: '1000' },
+    ],
+  }), { currency: 'USD', minorUnits: '9000' });
+});
+
+test('withdrawable cash cannot mix USD and NGN reservations', () => {
+  assert.throws(() => calculateWithdrawableBalance({
+    ledgerCash: { currency: 'USD', minorUnits: '12500' },
+    activeReservations: [{ currency: 'NGN', minorUnits: '5000' }],
+  }), /cross-currency netting/);
+});
+
+test('withdrawable cash fails closed when active reservations exceed ledger cash', () => {
+  assert.throws(() => calculateWithdrawableBalance({
+    ledgerCash: { currency: 'NGN', minorUnits: '5000' },
+    activeReservations: [{ currency: 'NGN', minorUnits: '5001' }],
+  }), /manual review/);
+});
+
+test('withdrawable cash supports a zero balance without permitting a zero payout', () => {
+  assert.deepEqual(calculateWithdrawableBalance({
+    ledgerCash: { currency: 'NGN', minorUnits: '0' },
+    activeReservations: [],
+  }), { currency: 'NGN', minorUnits: '0' });
+  assert.throws(() => requestPayout({
+    payout: { id: 'payout-zero', ownerUid: 'owner-1', amount: { currency: 'NGN', minorUnits: '0' }, destinationReference: 'dest-token-1', idempotencyKey: 'payout-zero-idem' },
+    available: { currency: 'NGN', minorUnits: '0' },
+  }), /positive integer/);
 });
