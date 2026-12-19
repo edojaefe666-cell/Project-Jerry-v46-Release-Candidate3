@@ -1,4 +1,7 @@
 import express from 'express';
+import { inferBrainTask } from './src/lib/brainTaskRouter.ts';
+import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
+import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
@@ -3135,7 +3138,13 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     const formattedHistory = history
       .map((item) => `${item.role === 'user' ? 'Owner' : 'Jerry'}: ${item.content}`)
       .join('\n');
+    const workforceSpecialist = selectBrainSpecialist(message.trim(), inferBrainTask(message.trim()));
+    // No persisted, tenant-scoped agent repository is wired into this Stage 2 slice yet.
+    // An empty trusted-agent set deliberately makes this advisory planning only.
+    const workforcePlan = resolveBrainWorkforcePlan(message.trim(), workforceSpecialist);
+    const workforceInstruction = buildBrainWorkforceInstruction(workforcePlan);
     const systemInstruction =
+      workforceInstruction + '\\n\\n' +
       'You are Jerry, the owner’s private, commercially intelligent AI business and productivity partner. ' +
       'Be proactive, practical, analytical, and honest. Distinguish verified facts, assumptions, and estimates. ' +
       'Do not invent research, market facts, balances, revenue, completed work, or external actions. ' +
@@ -3167,6 +3176,13 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         reply: result.text,
         modelUsed: `${result.provider}:${result.model}`,
+        workforce: {
+          specialistId: workforcePlan.specialistId,
+          status: workforcePlan.status,
+          candidates: workforcePlan.candidates,
+          eligibleAgentCount: workforcePlan.eligibleAgentCount,
+          dispatchAllowed: false,
+        },
       }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
