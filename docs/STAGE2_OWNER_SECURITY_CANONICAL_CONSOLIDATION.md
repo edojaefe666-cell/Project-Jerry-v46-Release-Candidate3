@@ -162,3 +162,14 @@ Added `src/db/migrationManifest.test.ts` to compare the manifest inventory with 
 The manifest baseline is intentionally the pre-manifest snapshot commit `d50326f306d44c3a93d1ec895a83106eda074196`; the SQL files did not change in the subsequent manifest/test commits. This is repository integrity evidence only. Production database migration history has not been inspected or altered.
 
 Exact current implementation head after these changes: `d337133c2169c9b934ac0ae9db4746ba0ea4fb61`. Exact-head Jerry CI and PostgreSQL 16/17 checks are running; Android verification is pending. Do not treat these as passes until completed.
+
+
+### Source PR behavior reconciliation — 2026-12-19
+
+Compared source PRs #178, #180 and #203 with canonical head `02f132f011307a3943598be63a3f6d8a280dd3ee` using Git tree blob IDs and inspected the differing implementations.
+
+- #178: canonical retains upload helper/tests and adds a sanitized cleanup-failure recovery signal. The source branch's separate API 29 script is superseded by the canonical `scripts/android-emulator-smoke.sh`, which has bounded ADB calls, Package Manager/storage stabilization, install retries and per-method instrumentation. The Android workflow already uses the canonical script.
+- #180: canonical retains the same magic-byte/UTF-8 MIME consistency checks and tests, and explicitly documents that these are not full parsers or malware scanning.
+- #203: canonical retains deletion helper/route/UI/tests and improves the source implementation by moving owner metadata lookup inside the shared execution lease and supporting retry after object deletion but metadata deletion failure.
+
+These are behavior-preserving or stronger canonical replacements, not candidates for wholesale cherry-pick. The source PRs remain open; no source PR was closed or merged by this reconciliation.
