@@ -18,9 +18,9 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   // This disposable-database integration test exercises the atomic journal
   // transaction without changing the shared emergency-stop control row.
   const recordOutcome = (input: Parameters<typeof recordPayoutTransferOutcome>[0]) =>
-    recordPayoutTransferOutcome(input, async (work) => work({
-      epoch: 1, release: async () => undefined,
-    }));
+    recordPayoutTransferOutcome(input, async <T>(
+      work: (lease: { epoch: number; release: () => Promise<void> }) => Promise<T>,
+    ) => work({ epoch: 1, release: async () => undefined }));
   const { hashPayoutDestination } = await import('../lib/flutterwavePayout.ts');
   const suffix = randomUUID();
   const uid = `payout-test-${suffix}`;
