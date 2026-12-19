@@ -30,6 +30,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
+import com.projectjerry.android.security.OneShotRecoveryReply
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -285,15 +286,12 @@ class MainActivity : AppCompatActivity() {
                     require(deviceMemoryExchangeKeyStore.hasInstalledMemoryKey(ownerUid, deviceId, keyVersion)) {
                         "This device does not have the protected memory key for this owner and version."
                     }
-                    val replied = AtomicBoolean(false)
-                    val replyOnce: (JSONObject) -> Unit = { response ->
-                        if (replied.compareAndSet(false, true)) {
-                            pendingRecoveryDialogCancels.remove(requestId)
-                            runCatching { replyProxy.postMessage(response.toString()) }
-                        }
+                    val replyOnce = OneShotRecoveryReply<JSONObject> { response ->
+                        pendingRecoveryDialogCancels.remove(requestId)
+                        runCatching { replyProxy.postMessage(response.toString()) }
                     }
                     pendingRecoveryDialogCancels[requestId] = {
-                        replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                             .put("error", "Owner memory recovery setup was cancelled because the app closed."))
                     }
                     AlertDialog.Builder(this)
@@ -306,23 +304,23 @@ class MainActivity : AppCompatActivity() {
                         )
                         .setNegativeButton("Cancel") { dialog, _ ->
                             dialog.dismiss()
-                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                            replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                 .put("error", "Owner memory recovery setup was cancelled."))
                         }
                         .setPositiveButton("Create recovery key") { dialog, _ ->
                             dialog.dismiss()
                             try {
                                 val result = deviceMemoryExchangeKeyStore.createOwnerRecoveryEnvelope(ownerUid, deviceId, keyVersion)
-                                replyOnce(JSONObject().put("ok", true).put("requestId", requestId)
+                                replyOnce.send(JSONObject().put("ok", true).put("requestId", requestId)
                                     .put("recoveryKey", result.getString("recoveryKey"))
                                     .put("recoveryEnvelope", result.getJSONObject("envelope")))
                             } catch (_: Exception) {
-                                replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                     .put("error", "Owner recovery envelope creation failed."))
                             }
                         }
                         .setOnCancelListener {
-                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                            replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                 .put("error", "Owner memory recovery setup was cancelled."))
                         }
                         .show()
@@ -355,15 +353,12 @@ class MainActivity : AppCompatActivity() {
                         context.keys().asSequence().toSet() == setOf("ownerUid", "keyVersion")) {
                         "Owner recovery envelope fields are invalid."
                     }
-                    val replied = AtomicBoolean(false)
-                    val replyOnce: (JSONObject) -> Unit = { response ->
-                        if (replied.compareAndSet(false, true)) {
-                            pendingRecoveryDialogCancels.remove(requestId)
-                            runCatching { replyProxy.postMessage(response.toString()) }
-                        }
+                    val replyOnce = OneShotRecoveryReply<JSONObject> { response ->
+                        pendingRecoveryDialogCancels.remove(requestId)
+                        runCatching { replyProxy.postMessage(response.toString()) }
                     }
                     pendingRecoveryDialogCancels[requestId] = {
-                        replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                             .put("error", "Owner memory recovery was cancelled because the app closed."))
                     }
                     AlertDialog.Builder(this)
@@ -375,7 +370,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         .setNegativeButton("Cancel") { dialog, _ ->
                             dialog.dismiss()
-                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                            replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                 .put("error", "Owner memory-key recovery was cancelled."))
                         }
                         .setPositiveButton("Restore memory key") { dialog, _ ->
@@ -384,15 +379,15 @@ class MainActivity : AppCompatActivity() {
                                 val restored = deviceMemoryExchangeKeyStore.restoreMemoryKeyFromOwnerRecoveryEnvelope(
                                     envelope.toString(), recoveryKey, ownerUid, deviceId, keyVersion
                                 )
-                                replyOnce(JSONObject().put("ok", true).put("requestId", requestId)
+                                replyOnce.send(JSONObject().put("ok", true).put("requestId", requestId)
                                     .put("installed", restored))
                             } catch (_: Exception) {
-                                replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                                replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                     .put("error", "Owner memory-key recovery failed."))
                             }
                         }
                         .setOnCancelListener {
-                            replyOnce(JSONObject().put("ok", false).put("requestId", requestId)
+                            replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                 .put("error", "Owner memory-key recovery was cancelled."))
                         }
                         .show()
