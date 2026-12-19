@@ -31,6 +31,8 @@ export async function createOrGetFlutterwavePaymentOrder(
   input: CreateFlutterwaveOrderInput,
 ): Promise<StoredFlutterwaveOrder> {
   if (!input.ownerUid.trim() || !input.ownerEmail.includes('@')) throw new Error('Authenticated owner identity is required.');
+  const providerAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+  if (!providerAccountRef) throw new Error('Flutterwave merchant account reference must be explicitly configured before checkout orders can be created.');
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) throw new Error('A valid idempotency key is required.');
   if (!/^[1-9][0-9]*$/.test(input.amountMinorUnits) || !Number.isSafeInteger(Number(input.amountMinorUnits))) throw new Error('Amount must be a positive safe integer in minor units.');
   if (input.currency !== 'USD' && input.currency !== 'NGN') throw new Error('Only USD or NGN is supported.');
@@ -54,7 +56,7 @@ export async function createOrGetFlutterwavePaymentOrder(
         id,
         user.id,
         input.idempotencyKey,
-        process.env.FLUTTERWAVE_ACCOUNT_REF ?? null,
+        providerAccountRef,
         input.amountMinorUnits,
         input.currency,
         JSON.stringify({ customerEmail: input.customerEmail }),
@@ -76,7 +78,7 @@ export async function createOrGetFlutterwavePaymentOrder(
       );
       const row = existing.rows[0];
       if (!row) throw new Error('Idempotent payment order could not be recovered.');
-      const expectedAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF ?? null;
+      const expectedAccountRef = providerAccountRef;
       if (row.provider !== 'flutterwave' || row.providerAccountRef !== expectedAccountRef) {
         throw new Error('Idempotency key is already bound to a different payment provider or provider account.');
       }
