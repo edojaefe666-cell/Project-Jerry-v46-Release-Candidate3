@@ -80,7 +80,7 @@ function createApp(options: { stopped?: boolean; rateLimited?: boolean } = {}) {
     },
   }));
   const authenticate = createRequireAuth(async (token) => ({
-    uid: token === 'owner-token' ? ownerUid : 'other-owner',
+    uid: token === 'owner-token' ? ownerUid : token === 'other-token' ? 'other-owner' : (() => { throw new Error('invalid token'); })(),
     email: 'owner@example.invalid',
   } as never));
   const stop: RequestHandler = (_req, res, next) => {
@@ -181,7 +181,7 @@ test('authentication, STOP and rate-limit middleware reject before signed operat
 
   const unauthenticated = createApp(); unauthenticated.setChallenge(signed.challenge);
   const authResponse = await liveRequest(unauthenticated.app, originalBody, 'invalid-token', signed.signature);
-  assert.equal(authResponse.status, 403);
+  assert.equal(authResponse.status, 401);
   assert.equal(unauthenticated.calls.length, 0);
   assert.equal(unauthenticated.sideEffects, 0);
 });
