@@ -1044,12 +1044,18 @@ async function startServer() {
       try {
         intent = await preparePayoutTransfer({ ownerUid, payoutRequestId: req.params.payoutRequestId });
         const client = new FlutterwavePayoutClient({ secretKey });
-        const transfer = await client.createTransfer({
+        const submittedTransfer = await client.createTransfer({
           beneficiaryId: intent.beneficiaryId,
           amountMinorUnits: intent.amountMinorUnits,
           currency: intent.currency,
           reference: intent.providerTransferRef,
           narration: 'Jerry Stage 2 test payout',
+        });
+        // Never treat the create response as final evidence. Re-query the provider by
+        // its transfer ID and compare the canonical reference, amount and currency.
+        const transfer = await client.fetchTransfer(submittedTransfer.id, {
+          reference: intent.providerTransferRef, currency: intent.currency,
+          amountMinorUnits: intent.amountMinorUnits,
         });
         const outcome = classifyFlutterwaveTransferStatus(transfer.status);
         const saved = await recordPayoutTransferOutcome({
