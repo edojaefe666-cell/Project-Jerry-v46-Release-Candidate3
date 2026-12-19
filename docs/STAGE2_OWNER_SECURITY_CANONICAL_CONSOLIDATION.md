@@ -147,3 +147,18 @@ Do not mark this PR ready or merge until all blockers are closed and GitHub prot
 A changed-path comparison at canonical head `e68678dc3271527f6e851f7af46f79c9b457a9b9` found 30 overlapping paths between #190 and #205. Four #190 paths were not in #205's changed-file list: the Android workflow, migration manifest, Android emulator smoke script and Vite config. The workflow, smoke script and Vite config already exist in the canonical branch/base; their absence from the PR diff does not mean they are missing.
 
 The 193-line `drizzle/migration-manifest.json` is genuinely absent from the canonical branch. #190's version is not safe to transplant unchanged: its baseline is `ef3bd7f6d983c29bdc8fb372f3a877e878eec0ca`, its migration inventory ends at 0043, and its 0042 checksum is not evidence for the canonical patched 0042 file. A new manifest must be generated from the exact canonical migration files, include 0044, preserve the duplicate-prefix allowlist, and distinguish repository checksum provenance from proof of what any database historically executed. No production database was queried or changed for this finding.
+
+
+### Canonical migration manifest implemented — 2026-12-19
+
+At repository snapshot `d50326f306d44c3a93d1ec895a83106eda074196`, all 36 SQL migration files were enumerated and their exact file bytes hashed with SHA-256. The canonical branch now contains `drizzle/migration-manifest.json` with:
+- all 36 migrations, including `0044_owner_memory_recovery_envelopes.sql`;
+- the exact grandfathered duplicate-prefix groups `0012` and `0013`;
+- repository-snapshot provenance for every digest;
+- an explicit warning that repository checksums do not prove historical database execution.
+
+Added `src/db/migrationManifest.test.ts` to compare the manifest inventory with the actual SQL directory, validate the duplicate-prefix policy, and recompute every SHA-256 digest from file bytes. The test is included in the package release test command.
+
+The manifest baseline is intentionally the pre-manifest snapshot commit `d50326f306d44c3a93d1ec895a83106eda074196`; the SQL files did not change in the subsequent manifest/test commits. This is repository integrity evidence only. Production database migration history has not been inspected or altered.
+
+Exact current implementation head after these changes: `d337133c2169c9b934ac0ae9db4746ba0ea4fb61`. Exact-head Jerry CI and PostgreSQL 16/17 checks are running; Android verification is pending. Do not treat these as passes until completed.
