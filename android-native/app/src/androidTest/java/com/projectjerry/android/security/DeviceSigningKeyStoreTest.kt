@@ -87,7 +87,7 @@ class DeviceSigningKeyStoreTest {
             val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(publicKey)
-            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            verifier.update(canonicalBytes)
             assertTrue(verifier.verify(rawToDer(raw)))
 
             val expired = org.json.JSONObject(challenge.toString())
@@ -139,7 +139,9 @@ class DeviceSigningKeyStoreTest {
                 .ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
                 .withZone(java.time.ZoneOffset.UTC)
                 .format(java.time.Instant.parse(expiry))
-            val canonical = """{"purpose":"jerry-device-http-v1","challengeId":"$challengeId","nonce":"$nonce","ownerUid":"$ownerUid","deviceId":"$deviceId","method":"$method","path":"$path","bodySha256":"$bodySha256","expiresAt":"$normalizedExpiry"}"""
+            val canonicalBytes = store.canonicalMemoryRequestChallenge(challenge.toString())
+            val expectedCanonical = """{"purpose":"jerry-device-http-v1","challengeId":"$challengeId","nonce":"$nonce","ownerUid":"$ownerUid","deviceId":"$deviceId","method":"$method","path":"$path","bodySha256":"$bodySha256","expiresAt":"$normalizedExpiry"}"""
+            assertEquals(expectedCanonical, String(canonicalBytes, Charsets.UTF_8))
             val jwk = store.createOrGetPublicKey()
             val parameters = AlgorithmParameters.getInstance("EC").apply {
                 init(ECGenParameterSpec("secp256r1"))
