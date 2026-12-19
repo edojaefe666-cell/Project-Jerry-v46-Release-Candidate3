@@ -632,12 +632,17 @@ async function startServer() {
              FROM jerry_gsc_customer_country_evidence
             WHERE owner_uid=$1 AND customer_email_sha256=$2
               AND verified_at <= now() AND verified_at >= now() - interval '30 days'
-            ORDER BY verified_at DESC LIMIT 1`,
+            ORDER BY verified_at DESC`,
           [ownerUid, emailHash]
         )
       ]);
-      if (countryResult.rows.length !== 1) {
+      if (countryResult.rows.length < 1) {
         res.status(409).json({ error: 'Checkout is blocked: independently verified customer-country evidence is not available or is stale.' });
+        return;
+      }
+      const verifiedCountries = new Set(countryResult.rows.map(row => row.countryCode));
+      if (verifiedCountries.size !== 1) {
+        res.status(409).json({ error: 'Checkout is blocked: current verified provider and billing country evidence conflicts and requires review.' });
         return;
       }
       const offer = resolveGscCheckoutOffer({
