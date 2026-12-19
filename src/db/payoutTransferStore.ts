@@ -149,6 +149,7 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
     let journalEntryId: string | null = attempt.journal_entry_id;
 
     if (input.outcome === 'successful') {
+      if (!transfer) throw new Error('Successful payout requires independently verified provider transfer evidence.');
       if (!['submitted','review','paid'].includes(attempt.request_status)) {
         throw new Error('Only a submitted payout can be completed from verified provider evidence.');
       }
