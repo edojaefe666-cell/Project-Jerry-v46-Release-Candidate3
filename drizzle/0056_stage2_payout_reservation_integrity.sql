@@ -55,12 +55,14 @@ CREATE TRIGGER payout_reservations_validate
   BEFORE INSERT OR UPDATE ON payout_reservations
   FOR EACH ROW EXECUTE FUNCTION validate_payout_reservation();
 CREATE OR REPLACE FUNCTION validate_payout_destination_currency() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE destination_currency text; destination_status text;
+DECLARE destination_currency text; destination_status text; destination_provider text; destination_account_ref text;
 BEGIN
-  SELECT currency,status INTO destination_currency,destination_status
+  SELECT currency,status,provider,provider_account_ref
+    INTO destination_currency,destination_status,destination_provider,destination_account_ref
     FROM payout_destination_tokens
    WHERE user_id=NEW.user_id AND destination_token_ref=NEW.destination_token_ref;
-  IF NOT FOUND OR destination_status <> 'verified' OR destination_currency <> NEW.currency THEN
+  IF NOT FOUND OR destination_status <> 'verified' OR destination_currency <> NEW.currency
+     OR destination_provider <> NEW.provider OR destination_account_ref <> NEW.provider_account_ref THEN
     RAISE EXCEPTION 'Payout destination must be independently verified for the exact currency';
   END IF;
   RETURN NEW;
