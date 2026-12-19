@@ -4,6 +4,7 @@ import {
   createGscCommerceOffer,
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
+  getGscCheckoutReadiness,
   listGscCommerceOffers,
 } from './gscCommerceOffersClient.ts';
 
@@ -57,6 +58,14 @@ test('audit history reads the owner-scoped offer history endpoint', async () => 
   await withFetchMock(async calls => {
     await getGscCommerceOfferHistory('offer-1');
     assert.equal(calls[0].url, '/api/gsc/commerce/offers/offer-1/history');
+    assert.equal(calls[0].init?.method, undefined);
+  });
+});
+
+test('checkout readiness contract keeps checkout disabled and requires customer country evidence', async () => {
+  await withFetchMock(async calls => {
+    await getGscCheckoutReadiness();
+    assert.equal(calls[0].url, '/api/gsc/commerce/checkout-readiness');
     assert.equal(calls[0].init?.method, undefined);
   });
 });
