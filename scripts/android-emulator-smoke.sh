@@ -123,7 +123,9 @@ run_instrumentation_test() {
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
     adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
     adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore' | tail -n 300 || true
+    echo "Approval-signing diagnostic tag and Android crash buffer:"
+    adb logcat -b crash -d 2>&1 | tail -n 240 || true
+    adb logcat -d -t 5000 2>&1 | grep -i -E 'JerryApprovalChallengeTest|JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore|tombstone' | tail -n 500 || true
     rm -f "$output_file"
     return 1
   fi
@@ -136,7 +138,8 @@ run_instrumentation_test() {
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
     rm -f "$normalized_output_file"
-    adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
+    adb logcat -b crash -d 2>&1 | tail -n 240 || true
+    adb logcat -d -t 5000 2>&1 | grep -i -E 'JerryApprovalChallengeTest|FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|chromium|WebView|keystore|KeyStore|tombstone' | tail -n 400 || true
     rm -f "$output_file"
     return 1
   fi
