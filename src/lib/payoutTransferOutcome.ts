@@ -10,3 +10,8 @@ export function classifyFlutterwaveTransferStatus(status: FlutterwaveTransferSta
     default: return 'review';
   }
 }
+
+/** A failure before the transfer POST is certain not to have submitted money. */
+export function classifyPayoutSubmissionFailure(input: { submissionMayHaveStarted: boolean }): 'review' | 'ambiguous' {
+  return input.submissionMayHaveStarted ? 'ambiguous' : 'review';
+}
