@@ -4,6 +4,7 @@ import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedChec
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
+import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -910,6 +911,38 @@ async function startServer() {
       if (!res.headersSent) res.status(503).json({ error: 'Webhook event could not be safely processed; provider retry is permitted.' });
     }
   });
+
+  // Owner-only reconciliation of one transaction allocation inside an independently fetched settlement.
+  // The settlement API payload is never accepted from the client; ledger posting follows exact fee/net checks.
+  app.post('/api/payments/flutterwave/orders/:orderId/settlements/:settlementId/reconcile',
+    requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+      const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+      if (!configuredOwnerUid || req.user?.uid !== configuredOwnerUid) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may reconcile merchant settlements.' });
+        return;
+      }
+      if (!/^[0-9a-f-]{36}$/i.test(req.params.orderId) || !/^[1-9][0-9]*$/.test(req.params.settlementId)) {
+        res.status(400).json({ error: 'A valid payment order ID and Flutterwave settlement ID are required.' });
+        return;
+      }
+      try {
+        const result = await reconcileFlutterwaveSettlementForOrder({
+          ownerUid: req.user!.uid,
+          orderId: req.params.orderId,
+          settlementId: req.params.settlementId,
+        });
+        res.status(200).json({ status: 'ledger_posted', ...result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        const conflict = /not found|only an independently|processed, independently|different settlement|manual review|currency|does not match|not completed|not successful|exactly one|reconcile/i.test(message);
+        console.error('Flutterwave settlement reconciliation was not posted:', error);
+        res.status(conflict ? 409 : 503).json({
+          error: conflict
+            ? 'Settlement evidence does not match this confirmed payment or requires manual review.'
+            : 'Settlement evidence could not be independently retrieved or posted; retry after checking the canonical order.',
+        });
+      }
+    });
 
   // Private Neon object storage: owner-scoped keys, short-lived URLs and bounded uploads.
   // Permanent S3 credentials remain server-side; Android/web clients never receive them.
