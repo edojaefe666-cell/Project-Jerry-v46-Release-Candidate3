@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+const enabled = process.env.JERRY_FLUTTERWAVE_ORDER_TEST_DATABASE === '1';
+const databaseName = process.env.SQL_DB_NAME ?? '';
+
+test('Flutterwave payment order creation is owner-scoped and idempotent', {
+  skip: !enabled ? 'Set JERRY_FLUTTERWAVE_ORDER_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+}, async (t) => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(databaseName),
+    'A disposable PostgreSQL database is required.');
+  const { pool } = await import('./index.ts');
+  const { getOrCreateUser } = await import('./users.ts');
+  const { createOrGetFlutterwavePaymentOrder } = await import('./flutterwavePaymentOrderStore.ts');
+  const suffix = randomUUID();
+  const uid = `flutterwave-order-${suffix}`;
+  const otherUid = `flutterwave-order-other-${suffix}`;
+  const email = `checkout-${suffix}@example.invalid`;
+  const owner = await getOrCreateUser(uid, email);
+  const other = await getOrCreateUser(otherUid, `other-${email}`);
+  t.after(async () => {
+    await pool.query('DELETE FROM payment_orders WHERE user_id = ANY($1::int[])', [[owner.id, other.id]]);
+    await pool.query('DELETE FROM users WHERE id = ANY($1::int[])', [[owner.id, other.id]]);
+  });
+
+  const input = {
+    ownerUid: uid, ownerEmail: email, idempotencyKey: `intent-${suffix}`,
+    amountMinorUnits: '12500', currency: 'USD' as const, customerEmail: 'buyer@example.com',
+  };
+  const first = await createOrGetFlutterwavePaymentOrder(input);
+  const replay = await createOrGetFlutterwavePaymentOrder(input);
+  assert.equal(first.id, replay.id);
+  assert.equal(replay.status, 'created');
+  await assert.rejects(
+    createOrGetFlutterwavePaymentOrder({ ...input, amountMinorUnits: '12501' }),
+    /different payment intent/,
+  );
+
+  const isolated = await createOrGetFlutterwavePaymentOrder({
+    ...input, ownerUid: otherUid, ownerEmail: `other-${email}`,
+  });
+  assert.notEqual(isolated.id, first.id);
+  assert.equal(isolated.userId, other.id);
+});
