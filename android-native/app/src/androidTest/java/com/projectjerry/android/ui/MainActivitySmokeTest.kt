@@ -10,6 +10,7 @@ import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,6 +18,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,6 +108,38 @@ class MainActivitySmokeTest {
         }
     }
 
+
+    @Test
+    fun nativeBridgeAvailabilityMatchesWebViewFeatureSupport() {
+        val supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val launchIntent = Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val scenario = ActivityScenario.launch<MainActivity>(launchIntent)
+        try {
+            val deadline = SystemClock.uptimeMillis() + 120_000L
+            var uiReady = false
+            while (SystemClock.uptimeMillis() < deadline && !uiReady) {
+                uiReady = evaluateJavascript(
+                    scenario,
+                    "Boolean(document.readyState === 'complete' && document.getElementById('root') && document.getElementById('root').children.length > 0)"
+                ) == "true"
+                if (!uiReady) SystemClock.sleep(250L)
+            }
+            assertTrue("Jerry UI must render before bridge capability is checked", uiReady)
+            val exposed = evaluateJavascript(
+                scenario,
+                "Boolean(window.JerryNativeAuth && typeof window.JerryNativeAuth.postMessage === 'function')"
+            ) == "true"
+            assertEquals(
+                "Native bridge exposure must match WEB_MESSAGE_LISTENER support; unsupported providers must fail closed",
+                supported,
+                exposed
+            )
+        } finally {
+            scenario.close()
+        }
+    }
 
     private fun evaluateJavascript(scenario: ActivityScenario<MainActivity>, script: String): String? {
         val completed = CountDownLatch(1)
