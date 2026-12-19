@@ -212,3 +212,85 @@ The registry workstream is complete only when:
 - the final parity report identifies any intentional demo-only behavior and all remaining limitations.
 
 **Current honest status:** Framework accepted and documented. Feature-by-feature demo-to-live parity is not yet verified.
+
+
+---
+
+## 2026-12-19 continuation — workflow inventory and Stage 2 verification checkpoint
+
+This section is a later evidence update and supersedes the older generic “exact live counterpart still to inspect” summary row above. The detailed first-pass live comparison table remains the current source-level disposition record. Neither this addendum nor a source disposition is a runtime acceptance, independent review, owner approval, merge, or release.
+
+### Original demo navigation and workflow surface
+
+Direct inspection of the recovered export's `src/App.tsx` confirms nine primary workspace destinations:
+
+1. Command Hub — `OverviewHub`
+2. Jerry Brain — `BrainConsole`
+3. Goals & 8-Level Plans — `GoalsPlanner`
+4. Tasks & Recovery — `TasksRecovery`
+5. Jerry Business — `BusinessLab`
+6. Jerry Wallet — `WalletDashboard`
+7. Voice & Vision — `VoiceVisionStudio`
+8. Self-Growth & Code — `SelfGrowthStudio`
+9. Memory & System — `MemoryAndSystem`
+
+The navigation is shared between desktop sidebar and mobile drawer. App-level workflows observed include state bootstrap from `GET /api/state`, optional Firebase-token Cloud SQL workspace synchronization, automatic state persistence, task execution, daily discovery, learning/insight capture, daily summary generation, goal planning, on-chain wallet sync, and workspace reset. These describe demo code paths, not safe production semantics.
+
+The recovered demo Express server exposes these route families (exact route definitions are in `server.ts`):
+
+| Route family | Demo endpoints observed | User outcome |
+|---|---|---|
+| Local state | `GET/PUT /api/state`, `POST /api/state/reset` | Load, save and reset workspace state |
+| Cloud SQL | `GET/PUT /api/cloudsql/workspace`, `POST /api/cloudsql/daily-summary` | User-scoped workspace persistence and daily report storage |
+| Wallet | `GET /api/wallet/live-prices`, `POST /api/wallet/sync-onchain`, `POST /api/wallet/verify-tx` | Price display, chain sync and transaction lookup |
+| AI partner | `POST /api/jerry/chat`, `/plan-goal`, `/assess-opportunity`, `/vision`, `/tts`, `/transcribe` | Conversation, planning, business assessment and multimodal interaction |
+| Business discovery | `POST /api/jerry/scan-opportunities`, `/discover-daily-ways`, `/daily-summary` | Opportunity discovery and reporting |
+| Learning | `POST /api/jerry/teach`, `/learn-human-insight`, `/learn-internet-growth` | Teach Jerry and record learning/growth insights |
+| Self-upgrade | `POST /api/jerry/self-program`, `/verify-upgrade` | Propose code changes and verify an upgrade |
+| Task execution | `POST /api/jerry/execute-task` | Execute a proposed autonomous task |
+
+Demo route security caveat remains material: Firebase auth middleware was visibly applied to the Cloud SQL workspace and daily-summary persistence routes, but not consistently to local state, wallet, AI, task, and self-upgrade routes. Do not port this authorization shape into live Jerry.
+
+### Updated Stage 2 CI evidence — exact pinned branch
+
+At this checkpoint, GitHub reports the Stage 2 canonical branch `stage2/owner-security-canonical-waiting-stage1` at exact commit:
+
+`1506944e113d55c82eb758efa26e010b442e96b5`
+
+Fresh workflow results for that exact commit:
+
+| Workflow | Run ID | Result | Evidence |
+|---|---:|---|---|
+| Jerry PostgreSQL Schema and Migration Verification | `50509172320` | PASS | PostgreSQL 16 and 17 schema/migration jobs both completed successfully |
+| Jerry CI | `50509172300` | PASS | Single `verify` job completed successfully |
+| Jerry Android Native Verification | `50509172383` | FAIL | API 29 job passed; API 35 job failed during the second device-signing instrumentation test |
+
+Android API 35 details from job `155849402164`:
+- Web UI build, Android debug APK build, unit tests, lint, and build-candidate/checksum publication all passed.
+- Emulator boot and APK installs passed.
+- `DeviceSigningKeyStoreTest#createsNonExportableKeyAndSignsChallengeVerifiableByRegisteredPublicKey` passed.
+- `DeviceSigningKeyStoreTest#signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge` did not produce a complete JUnit result; instrumentation reported `shortMsg=Process crashed`.
+- API 29 job `155849402204` completed successfully, including its configured smoke suite.
+
+The available captured log does not include a Java fatal-exception stack trace identifying the crash cause. It is therefore **not yet established** whether this is a test-code defect, Android Keystore/runtime interaction, or emulator instability. Do not label it an emulator-only failure or change security assertions to make CI green without root-cause evidence.
+
+Next Stage 2 actions:
+1. Reproduce the API 35 failing test in isolation and capture full logcat/tombstone/process diagnostics around the failure.
+2. Inspect Android Keystore key lifecycle and test teardown between the two test methods; confirm whether per-test aliases, key deletion, and provider state are stable.
+3. Validate canonical challenge signing and expired-challenge rejection independently; preserve owner binding, expiry limits, signature verification and non-exportability assertions.
+4. Rerun the complete API 29/API 35 workflow after a targeted, reviewed fix. Keep the API 29 pass as regression evidence.
+5. Continue the remaining Stage 2 gates: HTTP middleware integration, device enrollment/revocation lifecycle, Firebase owner checks, source-PR reconciliation, and independent review. Do not merge PR #205 until every required gate is satisfied.
+
+### Registry pull request checkpoint
+
+- Registry PR: [#207](https://github.com/edojaefe666-cell/Project-Jerry-v46-Release-Candidate3/pull/207)
+- Head branch: `work/legacy-live-capability-registry`
+- Head commit before this addendum: `c2decdcfe5ec8097d1983302c5ab022b5cff0c5f`
+- Base branch: `stage2/owner-security-canonical-waiting-stage1`
+- PR remains open and draft; it is not merged.
+- Stage 2 base commit remains `1506944e113d55c82eb758efa26e010b442e96b5`.
+- The PR is documentation-only. No application code, production database, Firebase secrets, hosting/deployment, paid resource, or phone data was changed by this checkpoint.
+
+### State correction
+
+The source-level comparison table above records provisional dispositions for JLL-0001–JLL-0012. The later generic registry-entry row saying all twelve live counterparts remain wholly uninspected is stale and must not be used to override that table. Equally, the provisional source dispositions do not mean the features have passed runtime, acceptance, independent-review, owner-approval, merge, or release gates.
