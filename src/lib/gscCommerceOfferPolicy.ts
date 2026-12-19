@@ -53,7 +53,7 @@ export function resolveGscCheckoutOffer(input: {
     throw new Error('Only explicitly supported USD or NGN offers can be checked out.');
   }
   if (!Array.isArray(offer.eligibleCountries) || offer.eligibleCountries.length === 0 ||
-      offer.eligibleCountries.some((country) => !/^[A-Z]{2}$/.test(country)) ||
+      offer.eligibleCountries.some((country: string) => !/^[A-Z]{2}$/.test(country)) ||
       new Set(offer.eligibleCountries).size !== offer.eligibleCountries.length) {
     throw new Error('Offer must have a valid, explicit country eligibility allowlist.');
   }
