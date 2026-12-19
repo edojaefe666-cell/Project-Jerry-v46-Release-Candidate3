@@ -326,3 +326,7 @@ PR #208 is diagnostic-only, open and draft. It must not be merged as a fix. The 
 - Jerry CI run `50512739166` completed successfully. The dedicated double-entry journal, tenant-isolation, device-revocation atomicity, and release verification steps all passed; production backend container build also completed successfully before overall CI success.
 - The diagnostics branch head advanced after the original workflow was queued. A fresh run for the follow-up commit has not yet appeared in the commit-run listing; verify new workflow dispatch/status before treating the log-capture patch as CI-validated.
 - No production behavior changed; no database migration, deployment, paid resource, or phone data was touched.
+
+
+- Follow-up workflow confirmation: the earlier run `50512739155` was cancelled after the diagnostics branch advanced (both Android jobs concluded `cancelled`); it did not produce a valid result and must not be counted as a failure or pass.
+- Fresh workflows for the log-capture commit are now queued: Android Native Verification `50512970613` (API 29 and API 35 jobs queued) and Jerry CI `50512970628` (verification queued).
