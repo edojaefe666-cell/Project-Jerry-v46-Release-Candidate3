@@ -29,3 +29,7 @@ Do not copy PR #62 wholesale or renumber migrations already applied in any envir
 - Provider/model use must respect configured budgets and provider-spend controls.
 - Financial tasks must use the canonical Stage 2 payment, settlement, payout, and ledger records; the workforce must not create a parallel wallet or payment path.
 - Revenue projections and agent-generated claims are not realized revenue.
+
+## Jerry Brain planning connection
+
+Stage 2 also wires the capability registry into the existing `POST /api/jerry/chat` request path through deterministic intent classification and specialist selection. The response includes a workforce planning summary. Because the Stage 2 branch does not yet contain the tenant-scoped persisted agent repository, the planner intentionally receives no trusted agent records: it reports `no_verified_agent`, returns `dispatchAllowed: false`, and never claims an agent was assigned. This is planning metadata only; durable task creation and execution remain a separate future integration.
