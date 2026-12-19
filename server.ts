@@ -70,7 +70,7 @@ import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { validateOpportunityMonitorConfiguration } from './src/lib/opportunityMonitorPolicy.ts';
-import { configureOpportunityMonitor, getOpportunityMonitorStatus, claimDueOpportunityMonitorRun, completeOpportunityMonitorRun, failOpportunityMonitorRun } from './src/db/opportunityMonitorStore.ts';
+import { configureOpportunityMonitor, getOpportunityMonitorStatus, claimDueOpportunityMonitorRun, completeOpportunityMonitorRun, failOpportunityMonitorRun, listOpportunityMonitorRuns } from './src/db/opportunityMonitorStore.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
@@ -2581,7 +2581,8 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
   app.get('/api/jerry/opportunity-monitor', requireAuth, opportunityRateLimit, async (req: AuthRequest, res) => {
     try {
       const status = await getOpportunityMonitorStatus(req.user!.uid);
-      res.json({ status: status ?? { enabled: false, configured: false } });
+      const runs = await listOpportunityMonitorRuns(req.user!.uid, 10);
+      res.json({ status: status ?? { enabled: false, configured: false }, runs });
     } catch {
       res.status(503).json({ error: 'Opportunity monitor status is temporarily unavailable.' });
     }
