@@ -30,9 +30,10 @@ function fixture(t, { certLines = ['aa'.repeat(32)], versionCode = '2', versionN
 
   const analyzer = `#!/usr/bin/env node
 const args = process.argv.slice(2);
-const command = args[2];
+const command = args[1];
+const expectedApk = ${JSON.stringify(apk)};
 const values = { 'application-id': 'com.projectjerry.android', 'version-code': ${JSON.stringify(versionCode)}, 'version-name': ${JSON.stringify(versionName)} };
-if (args[0] !== 'manifest' || !(command in values)) process.exit(9);
+if (args.length !== 3 || args[0] !== 'manifest' || args[2] !== expectedApk || !(command in values)) process.exit(9);
 process.stdout.write(String(values[command]) + '\\n');
 `;
   const signer = `#!/usr/bin/env node
@@ -49,7 +50,7 @@ function runCli(f, { removeSigner = false } = {}) {
   if (removeSigner) fs.rmSync(path.join(f.bin, 'apksigner'));
   const env = {
     ...process.env,
-    PATH: [f.bin, path.dirname(process.execPath)].join(path.delimiter),
+    PATH: [f.bin, process.env.PATH ?? path.dirname(process.execPath)].join(path.delimiter),
   };
   return spawnSync(process.execPath, [
     verifier, '--candidate', f.apk, '--installed-identity', f.identity,
