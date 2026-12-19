@@ -19,3 +19,14 @@ Airdrop tokens are separate non-cash assets. They require the official campaign,
 
 ## Current implementation boundary
 This PR supplies deterministic autonomy and triage policy with tests. It does not create a live discovery scheduler, connect to sponsor websites, submit applications, sign claims, access a wallet, configure providers, or move money. Those require separately reviewed adapters, owner-controlled accounts, provider eligibility, explicit authorization and CI verification.
+
+
+## Persistent scheduled monitoring implementation
+- The owner can inspect status and the latest 10 runs through authenticated `GET /api/jerry/opportunity-monitor`.
+- The owner explicitly enables or pauses the monitor through authenticated `POST /api/jerry/opportunity-monitor`, supplying `enabled`, 1–20 interests, `availableCapitalUsd`, and `intervalSeconds` (24 hours to 30 days).
+- Schedules are disabled by default. There is no implicit opt-in, and no schedule is created until the owner submits the configuration.
+- A server worker polls due schedules. PostgreSQL `FOR UPDATE SKIP LOCKED` and expiring leases prevent duplicate cross-instance execution; stale leases are reclaimed and stale run records are reconciled.
+- Each scan is persisted per owner with source/opportunity counts and source-grounded results. Failures use bounded exponential retry backoff.
+- The worker respects the shared Emergency STOP, execution lease, owner provider-operation budget, and hosted-provider spending controls. Missing provider configuration fails closed; no fake results are stored.
+- Pausing monitoring cancels outstanding run records and clears the schedule lease. A currently running read-only search may finish at the provider boundary, but cannot publish results after its lease is revoked.
+- This is research/monitoring only. It does not submit an application, accept terms, connect/sign a wallet, pay fees, claim tokens, or move funds.
