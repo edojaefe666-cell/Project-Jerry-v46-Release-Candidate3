@@ -1,4 +1,6 @@
 import express from 'express';
+import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
+import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -409,6 +411,83 @@ async function startServer() {
   }, 250);
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
+  // Flutterwave hosted checkout is explicitly test-mode only in this stage.
+  // The authenticated Firebase owner is the sole source of owner identity.
+  app.post('/api/payments/flutterwave/checkout', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    let orderId: string | undefined;
+    const ownerUid = req.user!.uid;
+    try {
+      if (process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED !== '1' ||
+          process.env.FLUTTERWAVE_MODE !== 'test') {
+        res.status(503).json({ error: 'Flutterwave checkout is disabled until test-mode configuration is explicitly enabled.' });
+        return;
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
+      const body = req.body as { idempotencyKey?: unknown; amountMinorUnits?: unknown; currency?: unknown; customerEmail?: unknown };
+      if (!secretKey || !redirectUrl ||
+          typeof body.idempotencyKey !== 'string' ||
+          typeof body.amountMinorUnits !== 'string' ||
+          (body.currency !== 'USD' && body.currency !== 'NGN') ||
+          typeof body.customerEmail !== 'string') {
+        res.status(400).json({ error: 'A configured test merchant and valid payment intent are required.' });
+        return;
+      }
+      const order = await createOrGetFlutterwavePaymentOrder({
+        ownerUid,
+        ownerEmail: req.user!.email ?? 'owner@jerry.local',
+        idempotencyKey: body.idempotencyKey,
+        amountMinorUnits: body.amountMinorUnits,
+        currency: body.currency,
+        customerEmail: body.customerEmail,
+      });
+      orderId = order.id;
+      const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
+      if (claim.kind === 'existing') {
+        res.status(200).json({ orderId: order.id, checkoutUrl: claim.order.checkoutReference, status: 'checkout_pending', reused: true });
+        return;
+      }
+      try {
+        const checkout = await createFlutterwaveHostedCheckout({
+          secretKey,
+          order: {
+            ownerId: order.userId,
+            orderId: order.id,
+            idempotencyKey: order.idempotencyKey,
+            amountMinorUnits: order.amountMinorUnits,
+            currency: order.currency as 'USD' | 'NGN',
+            customerEmail: body.customerEmail,
+            redirectUrl,
+          },
+        });
+        await attachFlutterwaveCheckout({
+          ownerUid,
+          orderId: order.id,
+          providerPaymentRef: checkout.providerReference,
+          checkoutReference: checkout.checkoutUrl,
+        });
+        res.status(201).json({ orderId: order.id, checkoutUrl: checkout.checkoutUrl, status: 'checkout_pending', reused: false });
+      } catch (providerError) {
+        await markFlutterwaveCheckoutNeedsReview({ ownerUid, orderId: order.id }).catch((stateError) => {
+          console.error('Flutterwave checkout recovery state could not be recorded:', stateError);
+        });
+        throw providerError;
+      }
+    } catch (error) {
+      console.error('Flutterwave hosted checkout was not confirmed:', error);
+      if (!res.headersSent) {
+        const message = error instanceof Error ? error.message : '';
+        const conflict = /idempotency|already in progress|reconciliation|different payment intent/i.test(message);
+        res.status(conflict ? 409 : 503).json({
+          error: conflict
+            ? 'This payment intent already exists or requires provider reconciliation; no duplicate checkout was created.'
+            : 'Flutterwave checkout could not be confirmed. Check the payment order before attempting another payment.',
+          ...(orderId ? { orderId } : {}),
+        });
+      }
+    }
+  });
+
   // Private Neon object storage: owner-scoped keys, short-lived URLs and bounded uploads.
   // Permanent S3 credentials remain server-side; Android/web clients never receive them.
   const storageBucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
