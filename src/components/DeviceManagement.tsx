@@ -47,6 +47,7 @@ export function DeviceManagement() {
     ownerUidRef.current = user?.uid ?? null;
     setDevices([]);
     setLoading(true);
+    setBusy(false);
     setError(null);
     setRecoverySecret('');
     setRecoveryEnvelope(null);
