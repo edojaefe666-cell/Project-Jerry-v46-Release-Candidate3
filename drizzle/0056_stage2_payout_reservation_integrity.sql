@@ -70,5 +70,5 @@ END;
 $$;
 DROP TRIGGER IF EXISTS payout_requests_destination_validate ON payout_requests;
 CREATE TRIGGER payout_requests_destination_validate
-  BEFORE INSERT OR UPDATE OF destination_token_ref,currency,user_id ON payout_requests
+  BEFORE INSERT OR UPDATE OF destination_token_ref,currency,user_id,provider,provider_account_ref ON payout_requests
   FOR EACH ROW EXECUTE FUNCTION validate_payout_destination_currency();
