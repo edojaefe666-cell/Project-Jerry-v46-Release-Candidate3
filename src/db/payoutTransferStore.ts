@@ -128,6 +128,9 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
     }
 
     const transfer = input.transfer;
+    if (transfer && attempt.provider_transfer_id && transfer.id !== attempt.provider_transfer_id) {
+      throw new Error('Provider transfer ID changed for an existing unique reference; manual review is required.');
+    }
     if (input.outcome === 'successful' || input.outcome === 'failed') {
       const expectedStatus = input.outcome === 'successful' ? 'SUCCESSFUL' : 'FAILED';
       if (!transfer || transfer.status !== expectedStatus ||
@@ -144,7 +147,7 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
     let journalEntryId: string | null = attempt.journal_entry_id;
 
     if (input.outcome === 'successful') {
-      if (attempt.request_status !== 'submitted' && attempt.request_status !== 'paid') {
+      if (!['submitted','review','paid'].includes(attempt.request_status)) {
         throw new Error('Only a submitted payout can be completed from verified provider evidence.');
       }
       const reservation = await client.query<{
@@ -213,7 +216,7 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
         `UPDATE payout_requests SET status='paid',
              provider_evidence_sha256=COALESCE($3,provider_evidence_sha256),
              provider_paid_at=COALESCE(provider_paid_at,now()),updated_at=now()
-          WHERE user_id=$1 AND id=$2 AND status IN ('submitted','paid')`,
+          WHERE user_id=$1 AND id=$2 AND status IN ('submitted','review','paid')`,
         [userId, input.payoutRequestId, evidenceSha256],
       );
       await client.query(
@@ -242,13 +245,13 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
           (input.message ?? transfer?.completeMessage ?? '').slice(0,500)],
       );
       if (input.outcome === 'failed') {
-        if (attempt.request_status !== 'submitted' && attempt.request_status !== 'failed') {
+        if (!['submitted','review','failed'].includes(attempt.request_status)) {
           throw new Error('Only a submitted payout can be released after independently verified failure.');
         }
         await client.query(
           `UPDATE payout_requests SET status='failed',
              provider_evidence_sha256=COALESCE($3,provider_evidence_sha256),updated_at=now()
-            WHERE user_id=$1 AND id=$2 AND status IN ('submitted','failed')`,
+            WHERE user_id=$1 AND id=$2 AND status IN ('submitted','review','failed')`,
           [userId, input.payoutRequestId, evidenceSha256],
         );
         await client.query(
