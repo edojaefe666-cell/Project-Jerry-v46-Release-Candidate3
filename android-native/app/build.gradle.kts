@@ -10,13 +10,23 @@ val releaseKeyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() && !it.contains("placeholder", ignoreCase = true) }
 
-val releaseTaskRequested = gradle.startParameter.taskNames.any {
-    it.substringAfterLast(":").contains("Release", ignoreCase = true)
+// Lint and test tasks may inspect release variants but do not produce a distributable
+// release APK. Require owner-controlled signing only for tasks that create/install
+// release artifacts; never make debug verification depend on private signing material.
+val releaseArtifactTaskNames = setOf(
+    "assembleRelease",
+    "bundleRelease",
+    "packageRelease",
+    "installRelease",
+    "installReleaseAndroidTest"
+)
+val releaseArtifactRequested = gradle.startParameter.taskNames.any {
+    it.substringAfterLast(":") in releaseArtifactTaskNames
 }
-if (releaseTaskRequested && !hasReleaseSigning) {
+if (releaseArtifactRequested && !hasReleaseSigning) {
     throw GradleException("Release APK builds require the owner-controlled release keystore and signing credentials.")
 }
-if (releaseTaskRequested && !file(releaseStoreFile!!).isFile) {
+if (releaseArtifactRequested && !file(releaseStoreFile!!).isFile) {
     throw GradleException("The configured Jerry Android release keystore file does not exist.")
 }
 
