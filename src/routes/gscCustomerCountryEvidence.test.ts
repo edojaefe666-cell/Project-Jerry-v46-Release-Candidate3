@@ -50,10 +50,10 @@ test('signed provider evidence is authenticated, identity-hashed and persisted w
         body: JSON.stringify({ envelope, signature: signGscCountryEvidence(envelope, secret) }),
       });
       assert.equal(response.status, 202);
-      const body = await response.json() as { accepted: boolean; checkoutEnabled: boolean };
+      const body = await response.json() as { accepted: boolean; checkoutEnabled: boolean; offers: Array<{ status: string; total: number }> };
       assert.equal(body.accepted, true);
       assert.deepEqual(body.offers, [{ status: 'approved', total: 1 }]);
-    assert.equal(body.checkoutEnabled, false);
+      assert.equal(body.checkoutEnabled, false);
     });
   } finally {
     if (previous === undefined) delete process.env.JERRY_GSC_PROVIDER_PROFILE_WEBHOOK_SECRET;
