@@ -35,12 +35,10 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   const owner = await getOrCreateUser(uid, email);
   const destinationTokenRef = `destination-${suffix}`;
   const journalKey = `payout-funding-${suffix}`;
-  t.after(async () => {
-    await pool.query('DELETE FROM payout_request_events WHERE user_id=$1', [owner.id]);
-    await pool.query('DELETE FROM payout_transfer_attempts WHERE user_id=$1', [owner.id]);
-    await pool.query('DELETE FROM payout_reservations WHERE user_id=$1', [owner.id]);
-    await pool.query('DELETE FROM payout_requests WHERE user_id=$1', [owner.id]);
-    await pool.query('DELETE FROM payout_destination_tokens WHERE user_id=$1', [owner.id]);
+  t.after(() => {
+    if (previous.account === undefined) delete process.env.FLUTTERWAVE_ACCOUNT_REF; else process.env.FLUTTERWAVE_ACCOUNT_REF = previous.account;
+    if (previous.mode === undefined) delete process.env.FLUTTERWAVE_MODE; else process.env.FLUTTERWAVE_MODE = previous.mode;
+    if (previous.enabled === undefined) delete process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED; else process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED = previous.enabled;
   });
 
   await pool.query(
