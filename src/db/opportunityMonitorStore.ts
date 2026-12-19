@@ -200,3 +200,31 @@ export async function failOpportunityMonitorRun(input: {
     return true;
   });
 }
+
+export async function listOpportunityMonitorRuns(ownerUid: string, limit = 10): Promise<Array<{
+  id: string; status: string; startedAt: string; finishedAt: string | null;
+  sourceCount: number; opportunityCount: number; errorCode: string | null;
+  errorSummary: string | null; result: unknown;
+}>> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error('Monitor history limit is invalid.');
+  const result = await pool.query(
+    `SELECT r.id::text,r.status,r.started_at,r.finished_at,r.source_count,
+            r.opportunity_count,r.error_code,r.error_summary,r.result_json
+       FROM jerry_opportunity_monitor_runs r
+       JOIN users u ON u.id=r.user_id
+      WHERE u.uid=$1
+      ORDER BY r.started_at DESC LIMIT $2`,
+    [ownerUid,limit],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    status: row.status,
+    startedAt: new Date(row.started_at).toISOString(),
+    finishedAt: row.finished_at ? new Date(row.finished_at).toISOString() : null,
+    sourceCount: Number(row.source_count),
+    opportunityCount: Number(row.opportunity_count),
+    errorCode: row.error_code,
+    errorSummary: row.error_summary,
+    result: row.result_json,
+  }));
+}
