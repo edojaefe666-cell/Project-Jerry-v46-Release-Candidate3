@@ -208,6 +208,11 @@
       "filename": "0047_stage2_opportunity_journal_evidence.sql",
       "sha256": "a21ff49fbc0108ab5f8f8964d8d4fc930df3bb9121cb1f2b3543ab1700f819b1",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0048_stage2_opportunity_monitor_schedule.sql",
+      "sha256": "6e47b2852b879f9f147073c8c935047f7010ede551470ffa8c940973ba64c27a",
+      "provenance": "repository_snapshot"
     }
   ]
 }
