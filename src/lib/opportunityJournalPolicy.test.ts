@@ -41,7 +41,7 @@ test('airdrop receipt requires finality and owner authorization, and posts token
   const base = { ownerUid:'owner', claimId:'claim-1', status:'onchain_verified', tokenContract:'0xAbC',
     networkId:'eip155:1', transactionHash:'0x123', tokenAmountAtomicUnits:'1000000', tokenDecimals:6,
     confirmations:12, finalityVerifiedAt:new Date().toISOString(), tokenEvidenceSha256:hash, ownerApprovalId:'approval-2' };
-  assert.throws(() => buildAirdropReceiptJournal({...base, confirmations:0}), /finality evidence/);
+  assert.throws(() => buildAirdropReceiptJournal({...base, confirmations:5}), /finality evidence/);
   assert.throws(() => buildAirdropReceiptJournal({...base, ownerApprovalId:null}), /Owner authorization/);
   const posting = buildAirdropReceiptJournal(base);
   assert.match(posting.lines[0].asset, /^TKN_[A-F0-9]{16}$/);
