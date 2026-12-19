@@ -1,4 +1,5 @@
 import express from 'express';
+import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import fs from 'node:fs/promises';
@@ -291,6 +292,9 @@ async function startServer() {
     next();
   });
   app.use(express.json({ limit: '12mb', verify: (req, _res, buffer) => { (req as AuthRequest & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
+
+  // Authenticated Global Sales Command APIs share Jerry's singleton PostgreSQL pool and Firebase owner identity.
+  app.use('/api/gsc', gscCompetitorRouter);
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
