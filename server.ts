@@ -1042,6 +1042,7 @@ async function startServer() {
       if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
       let intent: Awaited<ReturnType<typeof preparePayoutTransfer>> | undefined;
       let transferSubmissionMayHaveStarted = false;
+      let providerTransferIndependentlyVerified = false;
       try {
         intent = await preparePayoutTransfer({ ownerUid, payoutRequestId: req.params.payoutRequestId });
         const client = new FlutterwavePayoutClient({ secretKey });
@@ -1071,6 +1072,7 @@ async function startServer() {
           reference: intent.providerTransferRef, currency: intent.currency,
           amountMinorUnits: intent.amountMinorUnits,
         });
+        providerTransferIndependentlyVerified = true;
         const outcome = classifyFlutterwaveTransferStatus(transfer.status);
         const saved = await recordPayoutTransferOutcome({
           ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
@@ -1087,6 +1089,26 @@ async function startServer() {
         });
       } catch (error) {
         if (intent) {
+          if (providerTransferIndependentlyVerified) {
+            try {
+              await recordPayoutTransferOutcome({
+                ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+                outcome: 'review',
+                message: 'Provider transfer was independently verified, but atomic payout accounting could not complete; reservation held for review.',
+              });
+              res.status(202).json({
+                payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+                transferOutcome: 'review', payoutAccountingStatus: 'pending_manual_review',
+                retryAllowed: false, livePayoutEnabled: false,
+              });
+            } catch {
+              res.status(503).json({
+                error: 'Provider transfer was independently verified but payout accounting could not be committed; do not resubmit.',
+                retryAllowed: false, livePayoutEnabled: false,
+              });
+            }
+            return;
+          }
           const failureOutcome = classifyPayoutSubmissionFailure({
             submissionMayHaveStarted: transferSubmissionMayHaveStarted,
           });
@@ -1115,6 +1137,7 @@ async function startServer() {
               amountMinorUnits: intent.amountMinorUnits,
             });
             if (found) {
+              providerTransferIndependentlyVerified = true;
               const outcome = classifyFlutterwaveTransferStatus(found.status);
               const saved = await recordPayoutTransferOutcome({
                 ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
@@ -1130,7 +1153,28 @@ async function startServer() {
               });
               return;
             }
-          } catch { /* lookup itself is ambiguous; preserve the reservation and block retries */ }
+          } catch {
+            if (providerTransferIndependentlyVerified) {
+              try {
+                await recordPayoutTransferOutcome({
+                  ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+                  outcome: 'review',
+                  message: 'Provider transfer was found, but atomic payout accounting could not complete; reservation held for review.',
+                });
+                res.status(202).json({
+                  payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+                  transferOutcome: 'review', payoutAccountingStatus: 'pending_manual_review',
+                  retryAllowed: false, livePayoutEnabled: false,
+                });
+              } catch {
+                res.status(503).json({
+                  error: 'Provider transfer was found but payout accounting could not be committed; do not resubmit.',
+                  retryAllowed: false, livePayoutEnabled: false,
+                });
+              }
+              return;
+            }
+          }
           await recordPayoutTransferOutcome({
             ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
             outcome: 'ambiguous', message: 'Transfer submission outcome is ambiguous; unique reference lookup required.',
