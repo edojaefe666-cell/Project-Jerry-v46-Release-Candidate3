@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import express, { type RequestHandler } from 'express';
+import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import { registerOwnerMemoryRecoveryRoutes } from './ownerMemoryRecoveryExpress.ts';
 
 async function requestFromLiveApp(
-  app: express.Express,
+  app: Express,
   path: string,
   method: 'GET' | 'POST',
 ) {
@@ -25,7 +25,7 @@ async function requestFromLiveApp(
 
 function handlers(calls: string[] = []) {
   return {
-    store: (_req: express.Request, res: express.Response) => {
+    store: (_req: Request, res: Response) => {
       calls.push('store');
       res.status(201).json({ stored: true });
     },
