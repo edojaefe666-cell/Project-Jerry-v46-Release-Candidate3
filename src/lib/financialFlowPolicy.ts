@@ -95,9 +95,11 @@ export function applyPaymentEvent(record: PaymentRecord, event: PaymentEvent): P
   }
 
   if (event.type === 'payment_confirmed') {
-    if (record.status !== 'checkout_pending') throw new Error('Provider confirmation is not valid in the current payment state.');
     const eventId = required(event.providerEventId, 'Provider event ID');
+    // Check durable event identity before state so a replay is consistently
+    // identified as a duplicate even after the first delivery advanced state.
     if (record.providerEventIds.includes(eventId)) throw new Error('Provider event has already been processed.');
+    if (record.status !== 'checkout_pending') throw new Error('Provider confirmation is not valid in the current payment state.');
     if (!event.signatureVerified || !event.accountVerified) throw new Error('Provider signature and merchant account must be verified.');
     if (event.providerPaymentId !== record.providerPaymentId || !sameMoney(event.amount, record.amount)) {
       throw new Error('Provider payment identity, amount or currency does not match the order.');
