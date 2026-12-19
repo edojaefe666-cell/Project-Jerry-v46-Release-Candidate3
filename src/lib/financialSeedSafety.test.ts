@@ -16,6 +16,26 @@ test('fresh Jerry workspace contains no fabricated financial actuals', () => {
   assert.deepEqual(INITIAL_JERRY_STATE.ventures, []);
   assert.deepEqual(INITIAL_JERRY_STATE.salesReports, []);
   assert.deepEqual(INITIAL_JERRY_STATE.incomeStreams, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.tasks, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.proactiveDiscussions, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.opportunities, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.opportunityAlerts, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.messages, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.visionHistory, []);
+  assert.ok(INITIAL_JERRY_STATE.goals.every((goal) => goal.status === 'proposed'));
+  for (const goal of INITIAL_JERRY_STATE.goals) {
+    for (const phase of goal.phases) {
+      for (const milestone of phase.milestones) {
+        for (const task of milestone.tasks) {
+          for (const subtask of task.subtasks) {
+            for (const step of subtask.actionSteps) {
+              assert.equal(step.execution.completed, false);
+            }
+          }
+        }
+      }
+    }
+  }
 });
 
 test('portfolio excludes wallet snapshots and income streams without verified evidence', () => {
