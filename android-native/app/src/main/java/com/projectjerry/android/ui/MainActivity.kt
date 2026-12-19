@@ -31,6 +31,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.projectjerry.android.security.DeviceSigningKeyStore
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import com.projectjerry.android.security.OneShotRecoveryReply
+import com.projectjerry.android.security.PendingRecoveryDialogRegistry
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -45,7 +46,7 @@ class MainActivity : AppCompatActivity() {
     private val deviceSigningKeyStore by lazy { DeviceSigningKeyStore() }
     private val deviceMemoryExchangeKeyStore by lazy { DeviceMemoryExchangeKeyStore(applicationContext) }
     private var pendingAudioPermission: PermissionRequest? = null
-    private val pendingRecoveryDialogCancels = mutableMapOf<String, () -> Unit>()
+    private val pendingRecoveryDialogCancels = PendingRecoveryDialogRegistry()
 
     // Ask for microphone access only when Jerry's trusted local UI requests audio.
     private val audioPermissionLauncher = registerForActivityResult(
@@ -123,7 +124,7 @@ class MainActivity : AppCompatActivity() {
             val messageType = message.optString("type")
             if ((messageType == "createOwnerMemoryRecoveryEnvelope" ||
                     messageType == "restoreOwnerMemoryRecoveryEnvelope") &&
-                pendingRecoveryDialogCancels.containsKey(requestId)) {
+                pendingRecoveryDialogCancels.contains(requestId)) {
                 replyProxy.postMessage(
                     JSONObject().put("ok", false).put("requestId", requestId)
                         .put("error", "A recovery confirmation with this request ID is already pending.").toString()
@@ -290,7 +291,7 @@ class MainActivity : AppCompatActivity() {
                         pendingRecoveryDialogCancels.remove(requestId)
                         runCatching { replyProxy.postMessage(response.toString()) }
                     }
-                    pendingRecoveryDialogCancels[requestId] = {
+                    pendingRecoveryDialogCancels.register(requestId) {
                         replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                             .put("error", "Owner memory recovery setup was cancelled because the app closed."))
                     }
@@ -357,7 +358,7 @@ class MainActivity : AppCompatActivity() {
                         pendingRecoveryDialogCancels.remove(requestId)
                         runCatching { replyProxy.postMessage(response.toString()) }
                     }
-                    pendingRecoveryDialogCancels[requestId] = {
+                    pendingRecoveryDialogCancels.register(requestId) {
                         replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                             .put("error", "Owner memory recovery was cancelled because the app closed."))
                     }
@@ -785,8 +786,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        pendingRecoveryDialogCancels.values.toList().forEach { cancel -> cancel() }
-        pendingRecoveryDialogCancels.clear()
+        pendingRecoveryDialogCancels.cancelAll()
         pendingAudioPermission?.deny()
         pendingAudioPermission = null
         if (::webView.isInitialized) {
