@@ -1,0 +1,59 @@
+import { apiJson } from './apiClient';
+
+export type GscOfferStatus = 'draft' | 'pending_owner_approval' | 'approved' | 'paused';
+export interface GscCommerceOffer {
+  id: string;
+  brand: 'personal' | 'company';
+  offerType: 'digital_product' | 'software';
+  salesModel: 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping';
+  title: string;
+  status: GscOfferStatus;
+  amountMinorUnits: string;
+  currency: 'USD' | 'NGN';
+  eligibleCountries: string[];
+  termsVersion: string;
+  ownerApprovalRef?: string | null;
+  approvedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+export interface GscOfferEvent {
+  id: string;
+  type: 'created' | 'approved' | 'paused' | 'resumed';
+  actorUid: string;
+  approvalReference?: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+export interface CreateGscOfferInput {
+  brand: GscCommerceOffer['brand'];
+  offerType: GscCommerceOffer['offerType'];
+  salesModel: GscCommerceOffer['salesModel'];
+  title: string;
+  amountMinorUnits: string;
+  currency: GscCommerceOffer['currency'];
+  eligibleCountries: string[];
+  termsVersion: string;
+}
+
+export const listGscCommerceOffers = () =>
+  apiJson<{ offers: GscCommerceOffer[] }>('/api/gsc/commerce/offers');
+
+export const createGscCommerceOffer = (offer: CreateGscOfferInput) =>
+  apiJson<{ offer: Pick<GscCommerceOffer, 'id' | 'status' | 'title' | 'amountMinorUnits' | 'currency'> }>(
+    '/api/gsc/commerce/offers',
+    { method: 'POST', body: JSON.stringify(offer) },
+  );
+
+export const decideGscCommerceOffer = (
+  offerId: string,
+  action: 'approve' | 'pause' | 'resume',
+) => apiJson<{ offerId: string; status: GscOfferStatus; approvalReference: string | null }>(
+  `/api/gsc/commerce/offers/${encodeURIComponent(offerId)}/decision`,
+  { method: 'POST', body: JSON.stringify({ action }) },
+);
+
+export const getGscCommerceOfferHistory = (offerId: string) =>
+  apiJson<{ events: GscOfferEvent[] }>(
+    `/api/gsc/commerce/offers/${encodeURIComponent(offerId)}/history`,
+  );
