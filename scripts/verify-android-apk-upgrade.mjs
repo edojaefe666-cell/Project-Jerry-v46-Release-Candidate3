@@ -6,7 +6,7 @@ const IDENTITY_KEYS = ['schemaVersion', 'ownerConfirmed', 'capturedAt', 'package
 
 function fingerprint(value) {
   if (typeof value !== 'string') return null;
-  const normalized = value.replaceAll(':', '').replaceAll(/\\s/g, '').toLowerCase();
+  const normalized = value.replaceAll(':', '').replaceAll(/\s/g, '').toLowerCase();
   return /^[a-f0-9]{64}$/.test(normalized) ? normalized : null;
 }
 
@@ -49,7 +49,7 @@ function readCandidate(apk) {
   const versionCode = Number(run('apkanalyzer', ['manifest', 'version-code', apk]));
   const versionName = run('apkanalyzer', ['manifest', 'version-name', apk]);
   const output = run('apksigner', ['verify', '--print-certs', apk]);
-  const certs = [...output.matchAll(/Signer #\\d+ certificate SHA-256 digest: ([a-fA-F0-9:]+)/g)].map((m) => fingerprint(m[1]));
+  const certs = [...output.matchAll(/Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9:]+)/g)].map((m) => fingerprint(m[1]));
   if (certs.length !== 1 || !certs[0]) throw new Error('Candidate APK must have exactly one readable signing certificate.');
   return { packageName, versionCode, versionName, certificateSha256: certs[0] };
 }
