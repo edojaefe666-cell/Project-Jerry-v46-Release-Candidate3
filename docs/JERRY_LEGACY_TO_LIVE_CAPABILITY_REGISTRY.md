@@ -344,3 +344,15 @@ PR #208 is diagnostic-only, open and draft. It must not be merged as a fix. The 
   - Scope: one production allowlist addition plus an instrumentation test that verifies the canonical ECDSA signature and rejects an unrelated admin path.
 - PR #209 is intentionally separate from diagnostic PR #208. It is not a merge-ready or owner-approved release; API 29/API 35 CI and review remain required.
 - No server allowlist broadening, schema/migration changes, production DB changes, deployment, phone data changes, or Emergency STOP changes were made.
+
+
+### Stage 2 review and CI checkpoint (2026-12-19)
+
+- Review records and inline review threads were queried for PRs #205, #207, #208, and #209. All four currently return zero submitted reviews and zero review threads. No independent review is evidenced by these records.
+- Latest workflow observations:
+  - Diagnostic Android run `50512970613`: API 29 and API 35 jobs remain `in_progress` at the combined Gradle build/unit-test/lint step.
+  - Diagnostic Jerry CI run `50512970628`: completed successfully.
+  - PR #209 Android run `50513160447`: API 29 and API 35 jobs remain `in_progress` at the combined Gradle build/unit-test/lint step.
+  - PR #209 Jerry CI run `50513160870`: in progress; double-entry journal gate passed; tenant-isolation gate was in progress at last inspection.
+- GitHub job-log retrieval returned `BlobNotFound` while the Android jobs were still running. No test output or crash-buffer evidence is available yet; do not infer a pass or a cause.
+- Review and workflow state is a hard Stage 2 gate. PR #205 remains unmerged; no PR in this checkpoint is independently reviewed or stage-complete.
