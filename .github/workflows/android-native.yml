@@ -32,6 +32,10 @@ concurrency:
 
 jobs:
   android:
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 35]
     runs-on: ubuntu-22.04
     timeout-minutes: 75
     steps:
@@ -135,13 +139,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Smoke test Jerry on an Android 10 emulator
+      - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 29
+          api-level: ${{ matrix.api-level }}
           target: google_apis_playstore
           arch: x86_64
           profile: pixel_2
