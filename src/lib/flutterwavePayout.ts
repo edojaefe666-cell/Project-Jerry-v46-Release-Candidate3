@@ -121,6 +121,24 @@ export class FlutterwavePayoutClient {
     return this.parseBeneficiary(payload.data, { accountBank, accountNumber, beneficiaryName });
   }
 
+  async getBeneficiary(id: string): Promise<FlutterwaveBeneficiary> {
+    if (!/^[1-9][0-9]*$/.test(id)) throw new Error('Flutterwave beneficiary ID is invalid.');
+    const payload = await this.request(`/beneficiaries/${encodeURIComponent(id)}`, { method: 'GET' });
+    const data = record(payload.data);
+    const returnedId = requiredText(String(data.id ?? ''), 'beneficiary ID', 32);
+    const accountNumber = requiredText(data.account_number, 'beneficiary account number', 64);
+    const bankCode = requiredText(data.bank_code, 'beneficiary bank code', 32);
+    const fullName = requiredText(data.full_name, 'beneficiary name', 200);
+    if (returnedId !== id || !/^[A-Za-z0-9-]{4,64}$/.test(accountNumber) ||
+        !/^\\d{2,12}$/.test(bankCode)) {
+      throw new Error('Flutterwave beneficiary response is incomplete or does not match the requested ID.');
+    }
+    return {
+      id: returnedId, account_number: accountNumber, bank_code: bankCode, full_name: fullName,
+      ...(typeof data.bank_name === 'string' ? { bank_name: data.bank_name } : {}),
+    };
+  }
+
   async fetchBeneficiary(id: string, expected: {
     accountBank: string; accountNumber: string; beneficiaryName: string;
   }): Promise<FlutterwaveBeneficiary> {
