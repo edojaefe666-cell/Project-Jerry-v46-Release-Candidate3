@@ -20,7 +20,7 @@ export interface ValidatedGscCountryEvidence {
 export function normalizeGscCustomerEmail(value: unknown): string {
   if (typeof value !== 'string') throw new Error('Customer email is required.');
   const email = value.trim().toLowerCase();
-  if (email.length > 320 || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) {
+  if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error('Customer email is invalid.');
   }
   return email;
