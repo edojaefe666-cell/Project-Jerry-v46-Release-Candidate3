@@ -88,7 +88,7 @@ export function buildAirdropReceiptJournal(input: AirdropReceiptEvidence): {
       !input.tokenAmountAtomicUnits || !INTEGER.test(input.tokenAmountAtomicUnits) ||
       BigInt(input.tokenAmountAtomicUnits) <= 0n ||
       !Number.isInteger(input.tokenDecimals) || input.tokenDecimals! < 0 || input.tokenDecimals! > 36 ||
-      !Number.isInteger(input.confirmations) || input.confirmations! < 1 ||
+      !Number.isInteger(input.confirmations) || input.confirmations! < 6 ||
       !input.finalityVerifiedAt || !Number.isFinite(Date.parse(input.finalityVerifiedAt)) ||
       !input.tokenEvidenceSha256 || !SHA256.test(input.tokenEvidenceSha256)) {
     throw new Error('Verified chain, contract, recipient receipt, token precision and finality evidence are required.');
