@@ -227,7 +227,7 @@ export function calculateAuthoritativeRevenueUsd(
       || (period === 'month' && txDay.slice(0, 7) === refMonth)
       || (period === 'week' && !Number.isNaN(refMidnightMs) && !Number.isNaN(txMidnightMs) && (refMidnightMs - txMidnightMs) >= 0 && (refMidnightMs - txMidnightMs) < 7 * 86400000);
 
-    if (!inPeriod || tx.status !== 'confirmed' || tx.type !== 'business_revenue' || tx.asset !== 'BTC' || !Number.isFinite(tx.usdValue)) {
+    if (!inPeriod || tx.status !== 'confirmed' || tx.type !== 'business_revenue' || tx.asset !== 'BTC' || tx.isVerifiedOnChain !== true || !Number.isFinite(tx.usdValue)) {
       excludedCount += 1;
       continue;
     }
