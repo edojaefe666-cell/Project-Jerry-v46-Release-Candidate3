@@ -87,7 +87,7 @@ class DeviceSigningKeyStoreTest {
             val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(publicKey)
-            verifier.update(canonicalBytes)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
             assertTrue(verifier.verify(rawToDer(raw)))
 
             val expired = org.json.JSONObject(challenge.toString())
@@ -153,7 +153,7 @@ class DeviceSigningKeyStoreTest {
             )
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(publicKey)
-            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            verifier.update(canonicalBytes)
             assertTrue(verifier.verify(rawToDer(raw)))
 
             val unsupported = org.json.JSONObject(challenge.toString())
