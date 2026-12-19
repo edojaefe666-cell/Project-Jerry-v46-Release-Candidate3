@@ -2,7 +2,7 @@ import express from 'express';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
-import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash } from './src/lib/flutterwaveWebhookSecurity.ts';
+import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -818,7 +818,7 @@ async function startServer() {
         return;
       }
 
-      let verified;
+      let verified: FlutterwaveVerifiedTransaction;
       try {
         verified = await fetchFlutterwaveVerifiedTransaction({ secretKey, transactionId });
       } catch (verificationError) {
