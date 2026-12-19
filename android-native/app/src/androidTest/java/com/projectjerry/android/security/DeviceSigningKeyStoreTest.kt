@@ -105,6 +105,9 @@ class DeviceSigningKeyStoreTest {
         val alias = "jerry-test-revocation-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
         try {
+            // The request-signing method intentionally requires an enrolled
+            // Android Keystore identity; provision the test key before signing.
+            store.createOrGetPublicKey()
             val challengeId = "challenge_revocation_123456"
             val nonce = "r".repeat(48)
             val ownerUid = "owner-uid-123"
