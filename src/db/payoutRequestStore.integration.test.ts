@@ -15,6 +15,12 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   const { getOrCreateUser } = await import('./users.ts');
   const { createPayoutRequest, approvePayoutRequest } = await import('./payoutRequestStore.ts');
   const { preparePayoutTransfer, recordPayoutTransferOutcome } = await import('./payoutTransferStore.ts');
+  // This disposable-database integration test exercises the atomic journal
+  // transaction without changing the shared emergency-stop control row.
+  const recordOutcome = (input: Parameters<typeof recordPayoutTransferOutcome>[0]) =>
+    recordPayoutTransferOutcome(input, async (work) => work({
+      epoch: 1, release: async () => undefined,
+    }));
   const { hashPayoutDestination } = await import('../lib/flutterwavePayout.ts');
   const suffix = randomUUID();
   const uid = `payout-test-${suffix}`;
@@ -139,7 +145,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     accountNumber: '0123456789', bankCode: '044', fullName: 'Test Beneficiary',
     completeMessage: 'Provider reports successful transfer',
   };
-  await recordPayoutTransferOutcome({
+  await recordOutcome({
     ownerUid: uid, payoutRequestId: first.id, attemptId: transferIntent.attemptId,
     transfer: successEvidence, outcome: 'successful',
   });
