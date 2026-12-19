@@ -233,6 +233,11 @@
       "filename": "0052_gsc_commerce_offers.sql",
       "sha256": "f3b244edc8c27996d4f7fe42461d793a3c25a82ede6b4d4baeab1a6bfec85b8c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0053_gsc_customer_country_evidence.sql",
+      "sha256": "8d9383dee23f47aa6f749a7c133747cba283793f1261d057a193725a05bb0c6b",
+      "provenance": "repository_snapshot"
     }
   ]
 }
