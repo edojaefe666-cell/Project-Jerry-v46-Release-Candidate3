@@ -287,7 +287,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       origin: 'owner_assigned',
       createdAt: '2026-11-12T18:14:00Z',
       evaluation: {
-        availableCapitalUsd: 1500,
+        availableCapitalUsd: 0,
         requiredSkills: 'Enterprise B2B sales, recurring SaaS fulfillment, margin & CAC discipline',
         weeklyHoursRequired: 12,
         technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
