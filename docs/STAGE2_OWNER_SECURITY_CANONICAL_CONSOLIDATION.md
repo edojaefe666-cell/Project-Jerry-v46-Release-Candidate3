@@ -140,3 +140,10 @@ This section supersedes the stale 2026-12-18 checkpoint above where statements c
 6. Final security documentation and exact-head review of auth/STOP/device-revocation interactions.
 
 Do not mark this PR ready or merge until all blockers are closed and GitHub protections permit the merge.
+
+
+### Additional source reconciliation — PR #190 migration manifest
+
+A changed-path comparison at canonical head `e68678dc3271527f6e851f7af46f79c9b457a9b9` found 30 overlapping paths between #190 and #205. Four #190 paths were not in #205's changed-file list: the Android workflow, migration manifest, Android emulator smoke script and Vite config. The workflow, smoke script and Vite config already exist in the canonical branch/base; their absence from the PR diff does not mean they are missing.
+
+The 193-line `drizzle/migration-manifest.json` is genuinely absent from the canonical branch. #190's version is not safe to transplant unchanged: its baseline is `ef3bd7f6d983c29bdc8fb372f3a877e878eec0ca`, its migration inventory ends at 0043, and its 0042 checksum is not evidence for the canonical patched 0042 file. A new manifest must be generated from the exact canonical migration files, include 0044, preserve the duplicate-prefix allowlist, and distinguish repository checksum provenance from proof of what any database historically executed. No production database was queried or changed for this finding.
