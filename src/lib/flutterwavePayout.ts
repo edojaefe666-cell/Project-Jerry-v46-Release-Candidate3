@@ -40,10 +40,12 @@ function amountToMinorUnits(value: unknown): string {
   const [whole, fraction = ''] = raw.split('.');
   return (BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2))).toString();
 }
-function amountToDecimal(minor: string): string {
+function amountToDecimal(minor: string): number {
   if (!/^[1-9][0-9]*$/.test(minor)) throw new Error('Transfer amount must be positive minor units.');
   const value = BigInt(minor);
-  return `${value / 100n}.${(value % 100n).toString().padStart(2, '0')}`;
+  const major = Number(value) / 100;
+  if (!Number.isFinite(major) || !Number.isSafeInteger(Number(value))) throw new Error('Transfer amount exceeds the safe provider API range.');
+  return major;
 }
 function status(value: unknown): FlutterwaveTransfer['status'] {
   const normalized = String(value ?? '').toUpperCase();
