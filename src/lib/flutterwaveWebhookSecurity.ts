@@ -29,7 +29,7 @@ export function verifyFlutterwaveWebhookSecretHash(received: string | undefined,
 
 function decimalAmountToMinorUnits(value: string | number): string | null {
   const raw = typeof value === 'number' ? (Number.isFinite(value) ? value.toFixed(2) : '') : value;
-  if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)(\\.[0-9]{1,2})?$/.test(raw)) return null;
+  if (typeof raw !== 'string' || !/^(0|[1-9][0-9]*)(\.[0-9]{1,2})?$/.test(raw)) return null;
   const [whole, fraction = ''] = raw.split('.');
   try { return (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))).toString(); }
   catch { return null; }
