@@ -294,3 +294,24 @@ Next Stage 2 actions:
 ### State correction
 
 The source-level comparison table above records provisional dispositions for JLL-0001–JLL-0012. The later generic registry-entry row saying all twelve live counterparts remain wholly uninspected is stale and must not be used to override that table. Equally, the provisional source dispositions do not mean the features have passed runtime, acceptance, independent-review, owner-approval, merge, or release gates.
+
+
+---
+
+## 2026-12-19 continuation — isolated API 35 diagnostic run
+
+A test-only diagnostic branch was created from the exact Stage 2 candidate commit `1506944e113d55c82eb758efa26e010b442e96b5`.
+
+- Branch: `work/stage2-api35-keystore-diagnostics`
+- Commit: `8da3f32095dcbed32bde5a73a201cbc740e0ae87`
+- Draft PR: [#208](https://github.com/edojaefe666-cell/Project-Jerry-v46-Release-Candidate3/pull/208)
+- Changed file only: `android-native/app/src/androidTest/java/com/projectjerry/android/security/DeviceSigningKeyStoreTest.kt`
+- The test-only patch adds checkpoints around challenge construction, Android Keystore signing, JWK decoding/reconstruction, canonical signature verification, expired-challenge rejection and test-key cleanup. Unexpected thrown failures are logged and rethrown.
+- Production Keystore implementation, owner binding, expiry policy, canonical payload, signature verification assertions and key non-exportability are unchanged.
+- No diagnostic output is yet available; do not infer root cause from the instrumentation process crash alone.
+
+Fresh pull-request workflows queued:
+- Android Native Verification run `50512739155` — API 35 and API 29 jobs queued.
+- Jerry CI run `50512739166` — verification job queued.
+
+PR #208 is diagnostic-only, open and draft. It must not be merged as a fix. The next evidence checkpoint is the isolated API 35 job log, particularly the last emitted `JerryApprovalChallengeTest` checkpoint and any fatal/tombstone diagnostics. If the test passes with checkpoints, rerun it without diagnostics before considering the underlying Stage 2 gate satisfied.
