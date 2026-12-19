@@ -315,3 +315,14 @@ Fresh pull-request workflows queued:
 - Jerry CI run `50512739166` — verification job queued.
 
 PR #208 is diagnostic-only, open and draft. It must not be merged as a fix. The next evidence checkpoint is the isolated API 35 job log, particularly the last emitted `JerryApprovalChallengeTest` checkpoint and any fatal/tombstone diagnostics. If the test passes with checkpoints, rerun it without diagnostics before considering the underlying Stage 2 gate satisfied.
+
+
+### Diagnostic follow-up — crash-buffer capture and CI state
+
+- Follow-up commit on `work/stage2-api35-keystore-diagnostics`: `89fbb12f4506fdf8044cd14b53084d50d7a61ca6`.
+- Updated only `scripts/android-emulator-smoke.sh` to include the explicit `JerryApprovalChallengeTest` log tag in failure/JUnit-summary diagnostics and to print the Android crash buffer (`adb logcat -b crash -d`) plus a larger filtered log window.
+- This closes the known observability gap: the earlier smoke-script filter did not include the newly added diagnostic tag.
+- Android run `50512739155` remains in progress; both API 35 and API 29 jobs are still in the Gradle build/unit-test/lint step. The GitHub job-log retrieval endpoint currently returns BlobNotFound, so no test checkpoint or crash trace can yet be inspected.
+- Jerry CI run `50512739166` completed successfully. The dedicated double-entry journal, tenant-isolation, device-revocation atomicity, and release verification steps all passed; production backend container build also completed successfully before overall CI success.
+- The diagnostics branch head advanced after the original workflow was queued. A fresh run for the follow-up commit has not yet appeared in the commit-run listing; verify new workflow dispatch/status before treating the log-capture patch as CI-validated.
+- No production behavior changed; no database migration, deployment, paid resource, or phone data was touched.
