@@ -13,8 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -192,7 +192,7 @@ class MainActivitySmokeTest {
     }
 
     @Test
-    fun ownerRecoveryDialogSurvivesActivityRecreationAndRepliesOnceOnCancel() {
+    fun ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce() {
         val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
         val ownerUid = "activity-recovery-${UUID.randomUUID()}"
         val deviceId = "device_${UUID.randomUUID().toString().replace("-", "")}"
