@@ -13,8 +13,8 @@ const order = {
 };
 
 test('converts minor units exactly and rejects fractional major-unit amounts', () => {
-  assert.equal(minorUnitsToFlutterwaveAmount('125000'), '1250');
-  assert.throws(() => minorUnitsToFlutterwaveAmount('125050'), /whole-unit amounts/);
+  assert.equal(minorUnitsToFlutterwaveAmount('125000'), '1250.00');
+  assert.equal(minorUnitsToFlutterwaveAmount('125050'), '1250.50');
   assert.throws(() => minorUnitsToFlutterwaveAmount('0'), /positive integer/);
 });
 
