@@ -57,7 +57,7 @@ function canonicalJson(value: unknown): string {
     const object = value as Record<string, unknown>;
     return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(object[key])}`).join(',')}}`;
   }
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? 'null';
 }
 
 /** Validate one transaction allocation within an independently fetched settlement. */
