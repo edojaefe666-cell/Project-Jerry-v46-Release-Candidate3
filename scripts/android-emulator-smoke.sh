@@ -84,7 +84,6 @@ wait_for_package_manager() {
   return 1
 }
 
-gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
