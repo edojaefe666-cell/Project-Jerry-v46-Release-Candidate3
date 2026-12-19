@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { randomUUID } from 'node:crypto';
 import type { AuthRequest } from '../middleware/authCore.ts';
 import {
   PostgresGscCompetitorObservationRepository,
@@ -42,6 +43,103 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
 
   const router = Router();
   router.use(dependencies.requireAuth);
+
+  // Owner-scoped Global Sales catalog. Creation never approves an offer or starts checkout.
+  router.get('/commerce/offers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured; commerce catalog is disabled.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage commerce offers.' }); return; }
+    try {
+      const result = await dependencies.pool.query(
+        `SELECT offer_id AS "offerId", brand, offer_type AS "offerType",
+                sales_model AS "salesModel", title, status,
+                amount_minor_units::text AS "amountMinorUnits", currency,
+                eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt"
+           FROM jerry_gsc_commerce_offers WHERE owner_uid=$1
+          ORDER BY created_at DESC LIMIT 200`,
+        [ownerUid]
+      );
+      response.json({ offers: result.rows, checkoutEnabled: false });
+    } catch {
+      response.status(503).json({ error: 'Global Sales offer catalog is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/offers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured; commerce catalog is disabled.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create commerce offers.' }); return; }
+    const body = request.body as {
+      brand?: unknown; offerType?: unknown; salesModel?: unknown; title?: unknown;
+      amountMinorUnits?: unknown; currency?: unknown; eligibleCountries?: unknown; termsVersion?: unknown;
+    } | null;
+    const brands = ['personal', 'company'];
+    const offerTypes = ['digital_product', 'software'];
+    const salesModels = ['direct_digital', 'affiliate', 'reseller', 'dropshipping'];
+    if (!body || !brands.includes(String(body.brand)) || !offerTypes.includes(String(body.offerType)) ||
+        !salesModels.includes(String(body.salesModel)) || typeof body.title !== 'string' ||
+        !body.title.trim() || body.title.trim().length > 200 ||
+        typeof body.amountMinorUnits !== 'string' || !/^[1-9][0-9]*$/.test(body.amountMinorUnits) ||
+        !Number.isSafeInteger(Number(body.amountMinorUnits)) ||
+        (body.currency !== 'USD' && body.currency !== 'NGN') ||
+        !Array.isArray(body.eligibleCountries) || body.eligibleCountries.length < 1 ||
+        body.eligibleCountries.length > 100 ||
+        !body.eligibleCountries.every(country => typeof country === 'string' && /^[A-Z]{2}$/.test(country)) ||
+        new Set(body.eligibleCountries).size !== body.eligibleCountries.length ||
+        typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.length > 80) {
+      response.status(400).json({ error: 'Provide a valid brand, offer type, sales model, title, integer price, USD/NGN currency, explicit country allowlist and terms version.' });
+      return;
+    }
+    const offerId = randomUUID();
+    try {
+      await dependencies.pool.query(
+        `INSERT INTO jerry_gsc_commerce_offers
+          (owner_uid,offer_id,brand,offer_type,sales_model,title,status,
+           amount_minor_units,currency,eligible_countries,terms_version)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)`,
+        [ownerUid, offerId, body.brand, body.offerType, body.salesModel,
+         body.title.trim(), body.amountMinorUnits, body.currency,
+         body.eligibleCountries, body.termsVersion.trim()]
+      );
+      response.status(201).json({ offerId, status: 'draft', checkoutEnabled: false });
+    } catch {
+      response.status(503).json({ error: 'Global Sales offer could not be stored.' });
+    }
+  });
+
+  // This explicit owner-only action is the sole transition into checkout eligibility.
+  router.post('/commerce/offers/:offerId/approve', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured; commerce approvals are disabled.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may approve commerce offers.' }); return; }
+    const offerId = request.params.offerId;
+    if (typeof offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(offerId)) {
+      response.status(400).json({ error: 'A valid offer ID is required.' }); return;
+    }
+    const approvalRef = randomUUID();
+    try {
+      const result = await dependencies.pool.query(
+        `UPDATE jerry_gsc_commerce_offers
+            SET status='approved', owner_approval_ref=$3, approved_by_uid=$1,
+                approved_at=now(), updated_at=now()
+          WHERE owner_uid=$1 AND offer_id=$2 AND status='draft'
+          RETURNING offer_id AS "offerId", status, owner_approval_ref AS "ownerApprovalRef",
+                    approved_at AS "approvedAt"`,
+        [ownerUid, offerId, approvalRef]
+      );
+      if (result.rows.length !== 1) { response.status(409).json({ error: 'Offer not found, not in draft state, or already approved.' }); return; }
+      response.json({ offer: result.rows[0], checkoutEnabled: false });
+    } catch {
+      response.status(503).json({ error: 'Global Sales offer approval could not be recorded.' });
+    }
+  });
 
   router.get('/seo/crawl-approvals', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
