@@ -21,7 +21,7 @@ export function inferBrainTask(message: string): ModelTask {
   const planning = /\b(plan|planning|roadmap|milestone|strategy|prioriti[sz]e|timeline|execution steps|break (?:this|it) down|goal setting|business plan|start (?:a )?business|grow (?:my |the )?business|launch (?:a )?business|sales strategy|marketing strategy)\b/;
   if (planning.test(text)) return 'planning';
 
-  const businessResearch = /\b(business idea|business opportunity|business model|customer segment|customer acquisition|go-to-market|market entry|market demand|startup idea|side hustle|new revenue stream|competitor)\b/;
+  const businessResearch = /\b(business idea|business opportunit(?:y|ies)|business model|customer segment|customer acquisition|go-to-market|market entry|market demand|startup idea|side hustle|new revenue stream|competitor)\b/;
   if (businessResearch.test(text)) return 'research';
 
   const sensitiveAnalysis = /\b(security audit|security review|privacy review|vulnerability|threat model|incident analysis|authentication review|authorization review|authentication and authorization vulnerabilities|cash flow analysis|financial analysis|profitability analysis|investment risk analysis|expense analysis|revenue analysis|budget analysis)\b/;
