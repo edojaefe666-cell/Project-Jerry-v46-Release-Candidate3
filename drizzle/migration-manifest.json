@@ -253,6 +253,11 @@
       "filename": "0056_stage2_payout_reservation_integrity.sql",
       "sha256": "b330deade48fd75fa743d993b6bff6fb17b91a6734af57756787c6c0c4d876ef",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0057_stage2_payout_transfer_attempts.sql",
+      "sha256": "f316275ff92f086e81e871ae00f257ece14e93a6615daf2386be5ff88997b4a0",
+      "provenance": "repository_snapshot"
     }
   ]
 }
