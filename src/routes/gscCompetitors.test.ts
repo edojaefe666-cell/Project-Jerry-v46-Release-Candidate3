@@ -511,3 +511,69 @@ test('Global Sales offer catalog denies a different authenticated Firebase UID',
   });
   assert.equal(pool.queries.length, 0);
 });
+
+
+test('Global Sales offer creation stores a draft under the authenticated owner and never approves it', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ownerUid: 'attacker',
+        brand: 'personal',
+        offerType: 'digital_product',
+        salesModel: 'direct_digital',
+        title: 'Example guide',
+        amountMinorUnits: '1250',
+        currency: 'USD',
+        eligibleCountries: ['US'],
+        termsVersion: 'v1'
+      })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { offerId: string; status: string; checkoutEnabled: boolean };
+    assert.match(payload.offerId, /^[0-9a-f-]{36}$/i);
+    assert.equal(payload.status, 'draft');
+    assert.equal(payload.checkoutEnabled, false);
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /INSERT INTO jerry_gsc_commerce_offers/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.equal(pool.queries[0].values[6], '1250');
+});
+
+test('Global Sales offer creation rejects invalid price, currency and non-explicit country eligibility', async () => {
+  const invalidOffers = [
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '1.25', currency: 'USD', eligibleCountries: ['US'], termsVersion: 'v1' },
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'BTC', eligibleCountries: ['US'], termsVersion: 'v1' },
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'USD', eligibleCountries: ['Worldwide'], termsVersion: 'v1' }
+  ];
+  for (const offer of invalidOffers) {
+    const pool = new FakePool();
+    await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+      const response = await fetch(`${baseUrl}/api/gsc/commerce/offers`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(offer)
+      });
+      assert.equal(response.status, 400);
+    });
+    assert.equal(pool.queries.length, 0);
+  }
+});
+
+test('Global Sales offer approval requires the configured owner and records an explicit approval', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{ offerId: '00000000-0000-4000-8000-000000000001', status: 'approved', ownerApprovalRef: 'approval-ref', approvedAt: '2026-12-01T12:00:00.000Z' }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { offer: { status: string }; checkoutEnabled: boolean };
+    assert.equal(payload.offer.status, 'approved');
+    assert.equal(payload.checkoutEnabled, false);
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /approved_by_uid=\$1/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+});
