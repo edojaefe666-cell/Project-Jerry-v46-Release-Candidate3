@@ -37,7 +37,7 @@ test('sends server-authenticated Standard request and validates hosted URL', asy
   assert.equal(result.checkoutUrl, 'https://checkout.flutterwave.com/v3/hosted/pay/test-link');
   assert.equal((request?.headers as Record<string, string>).Authorization, 'Bearer server-only-test-secret');
   const body = JSON.parse(String(request?.body));
-  assert.equal(body.amount, '1250');
+  assert.equal(body.amount, '1250.00');
   assert.equal(body.currency, 'USD');
   assert.equal(body.tx_ref, order.orderId);
   assert.equal(body.customer.email, order.customerEmail);
