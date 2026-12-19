@@ -45,6 +45,7 @@ import {
   withConsumedDeviceHttpRequestChallenge,
 } from './src/db/deviceHttpRequestChallengeStore.ts';
 import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './src/lib/deviceHttpRequestProof.ts';
+import { createDeviceHttpRequestExecutor } from './src/lib/deviceHttpRequestExecution.ts';
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, isOwnerMemoryRecoveryEnvelopeConflict, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
@@ -518,58 +519,17 @@ async function startServer() {
     }
   });
 
-  const executeEncryptedMemoryRequest = async (
-    req: RawBodyAuthRequest,
-    res: express.Response,
-    operation: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], ownerId: number) => Promise<unknown>,
-    serializeOwnerFirst = false,
-  ): Promise<void> => {
-    const challengeId = req.header('x-jerry-challenge-id') ?? '';
-    const signature = req.header('x-jerry-device-signature') ?? '';
-    const ownerUid = req.user!.uid;
-    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
-    const challenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
-    const rawBody = req.rawBody;
-    const hasTransferEncoding = Boolean(req.headers['transfer-encoding']);
-    const declaredBodyLength = Number(req.headers['content-length'] ?? 0);
-    const isRead = req.method.toUpperCase() === 'GET';
-    if ((isRead && (hasTransferEncoding || (Number.isFinite(declaredBodyLength) && declaredBodyLength > 0) || (rawBody?.byteLength ?? 0) > 0)) ||
-        (!isRead && (!rawBody || hasTransferEncoding && !Number.isFinite(declaredBodyLength))) ||
-        !challenge || challenge.method !== req.method.toUpperCase() ||
-        challenge.path !== req.originalUrl || !challenge.signingPublicKey) {
-      res.status(403).json({ error: 'Device request challenge is invalid or no longer active.' });
-      return;
-    }
-    if (!isRead && !rawBody) {
-      res.status(403).json({ error: 'Signed write request body is missing.' });
-      return;
-    }
-    const verified = await verifyDeviceHttpRequestProof(
-      challenge, { challengeId, signature }, challenge.signingPublicKey, rawBody ?? Buffer.alloc(0),
-    );
-    if (!verified) {
-      res.status(403).json({ error: 'Device request signature or body binding is invalid.' });
-      return;
-    }
-    try {
-      const result = await withSharedExecutionLease(() =>
-        withConsumedDeviceHttpRequestChallenge(ownerUid, ownerEmail, challengeId, challenge.signingPublicKey, async (tx) => {
-          const [owner] = await tx.select({ id: users.id }).from(users).where(eq(users.uid, ownerUid)).limit(1);
-          if (!owner) throw new Error('Owner account is unavailable.');
-          return operation(tx, owner.id);
-        }, serializeOwnerFirst),
-      );
-      if (result === null) {
-        res.status(409).json({ error: 'Device request challenge was already used, expired, or revoked.' });
-        return;
-      }
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Pragma', 'no-cache');
-      res.json(result);
-    } catch {
-      res.status(503).json({ error: 'Encrypted memory operation could not be completed safely.' });
-    }
-  };
+  const executeEncryptedMemoryRequest = createDeviceHttpRequestExecutor<Parameters<Parameters<typeof db.transaction>[0]>[0]>({
+    getChallenge: getDeviceHttpRequestChallengeForUser,
+    verifyProof: (challenge, proof, publicKey, rawBody) =>
+      verifyDeviceHttpRequestProof(challenge, proof, publicKey, rawBody),
+    withExecutionLease: (work) => withSharedExecutionLease(() => work()),
+    withConsumedChallenge: withConsumedDeviceHttpRequestChallenge,
+    selectOwnerId: async (tx, ownerUid) => {
+      const [owner] = await tx.select({ id: users.id }).from(users).where(eq(users.uid, ownerUid)).limit(1);
+      return owner?.id ?? null;
+    },
+  });
 
   // Device key envelopes are owner-scoped and delivered only to the active
   // device whose signing key created the one-use request challenge.
