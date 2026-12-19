@@ -47,7 +47,7 @@ test('keeps USD and NGN separate and rejects currency mismatch', () => {
   }), /currency/);
   assert.throws(() => validateFlutterwaveSettlementAllocation({
     ...expected, settlement: { ...base, currency: 'USD', transactions: [{ ...base.transactions[0], currency: 'USD' }] },
-  }), /gross amount/);
+  }), /currency/);
 });
 
 test('rejects wrong merchant account, non-completed batch and duplicate/missing transaction refs', () => {
