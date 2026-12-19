@@ -3144,7 +3144,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     const workforcePlan = resolveBrainWorkforcePlan(message.trim(), workforceSpecialist);
     const workforceInstruction = buildBrainWorkforceInstruction(workforcePlan);
     const systemInstruction =
-      workforceInstruction + '\\n\\n' +
+      workforceInstruction + '\n\n' +
       'You are Jerry, the owner’s private, commercially intelligent AI business and productivity partner. ' +
       'Be proactive, practical, analytical, and honest. Distinguish verified facts, assumptions, and estimates. ' +
       'Do not invent research, market facts, balances, revenue, completed work, or external actions. ' +
