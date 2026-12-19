@@ -20,6 +20,11 @@ done
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
 test "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
 
+# Record the actual selected System WebView provider before native bridge tests.
+echo "Selected Android WebView provider:"
+adb_safe shell dumpsys webviewupdate || true
+adb_safe shell dumpsys package com.google.android.webview 2>/dev/null | grep -m 3 -E 'versionName=|versionCode=|Package \[' || true
+
 # Probe the actual Package Manager operation rather than service check,
 # which is unreliable on some API 29 Google APIs emulator images.
 package_manager_ready=false
