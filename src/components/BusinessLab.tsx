@@ -85,15 +85,21 @@ export function BusinessLab({
   const [assessError, setAssessError] = useState<string | null>(null);
 
   const [ventureName, setVentureName] = useState('');
-  const [ventureRev, setVentureRev] = useState('1200');
-  const [ventureExp, setVentureExp] = useState('250');
-  const [ventureProjectedRoi, setVentureProjectedRoi] = useState('420');
+  const [ventureRev, setVentureRev] = useState('');
+  const [ventureExp, setVentureExp] = useState('');
   const [ventureChannel, setVentureChannel] = useState('Direct B2B Outbound');
   const [chartMetric, setChartMetric] = useState<'roi' | 'profit'>('roi');
 
-  const totalRevenue = ventures.reduce((sum, v) => sum + v.monthlyRevenueUsd, 0);
-  const totalExpenses = ventures.reduce((sum, v) => sum + v.monthlyExpensesUsd, 0);
+  const verifiedVentures = ventures.filter(
+    (venture) => venture.financialEvidenceStatus === 'verified_from_ledger'
+  );
+  const verifiedIncomeStreams = incomeStreams.filter(
+    (stream) => stream.financialEvidenceStatus === 'verified_from_ledger'
+  );
+  const totalRevenue = verifiedVentures.reduce((sum, v) => sum + v.monthlyRevenueUsd, 0);
+  const totalExpenses = verifiedVentures.reduce((sum, v) => sum + v.monthlyExpensesUsd, 0);
   const netProfit = totalRevenue - totalExpenses;
+  const verifiedPayingAccounts = verifiedVentures.reduce((sum, venture) => sum + venture.activeCustomers, 0);
   const marginPct = totalRevenue === 0 ? 0 : Math.round((netProfit / totalRevenue) * 1000) / 10;
   const newAlertsCount = opportunityAlerts.filter((a) => a.status === 'new').length;
   const ventureRoiSeries = buildVentureRoiSeries(ventures);
@@ -187,36 +193,53 @@ export function BusinessLab({
   const handleCreateVenture = (e: FormEvent) => {
     e.preventDefault();
     if (!ventureName.trim()) return;
-    const rev = Number(ventureRev) || 0;
-    const exp = Number(ventureExp) || 0;
-    const projRoi = Math.max(0, Number(ventureProjectedRoi) || 0);
-    const projProfit = exp > 0 ? Math.round((projRoi / 100) * exp) : Math.max(0, rev - exp);
+    const projectedRevenue = Number(ventureRev);
+    const projectedExpenses = Number(ventureExp);
+    if (
+      !Number.isFinite(projectedRevenue) ||
+      !Number.isFinite(projectedExpenses) ||
+      projectedRevenue < 0 ||
+      projectedExpenses < 0
+    ) return;
+    const projectedProfit = Math.round((projectedRevenue - projectedExpenses) * 100) / 100;
+    const projectedRoi = projectedExpenses > 0
+      ? Math.round((projectedProfit / projectedExpenses) * 100)
+      : 0;
+    const ventureId = `ven-${Date.now()}`;
     onAddVenture({
-      id: `ven-${Date.now()}`,
+      id: ventureId,
       name: ventureName.trim(),
       stage: 'Pilot',
-      monthlyRevenueUsd: rev,
-      monthlyExpensesUsd: exp,
-      activeCustomers: 1,
-      businessPlanSummary: `Lean pilot launch for ${ventureName.trim()} targeting positive unit margin from month one.`,
-      marketResearchSummary: 'Initial customer discovery validated core operational bottleneck.',
+      monthlyRevenueUsd: 0,
+      monthlyExpensesUsd: 0,
+      activeCustomers: 0,
+      projectedMonthlyRevenueUsd: projectedRevenue,
+      projectedMonthlyExpensesUsd: projectedExpenses,
+      financialEvidenceStatus: 'unverified',
+      businessPlanSummary: `Planned pilot for ${ventureName.trim()}. No paying customers or verified settlements have been recorded.`,
+      marketResearchSummary: 'Not yet validated; customer discovery and evidence-backed market research are required.',
       acquisitionChannel: ventureChannel.trim() || 'Direct Outreach',
-      targetCacUsd: 120,
-      estimatedLtvUsd: 2400,
-      conversionRatePct: 12.0,
-      projectedRoiPct: projRoi,
-      projectedMonthlyProfitUsd: projProfit,
+      targetCacUsd: 0,
+      estimatedLtvUsd: 0,
+      conversionRatePct: 0,
+      projectedRoiPct: projectedRoi,
+      projectedMonthlyProfitUsd: projectedProfit,
     });
     onAddIncomeStream({
       id: `stream-${Date.now()}`,
       name: ventureName.trim(),
       channel: ventureChannel.trim() || 'Direct Outreach',
-      monthlyRevenueUsd: rev,
-      monthlyExpenseUsd: exp,
+      monthlyRevenueUsd: 0,
+      monthlyExpenseUsd: 0,
+      projectedMonthlyRevenueUsd: projectedRevenue,
+      projectedMonthlyExpenseUsd: projectedExpenses,
+      financialEvidenceStatus: 'unverified',
       automationLevel: 'Semi-Automated',
       status: 'pilot',
     });
     setVentureName('');
+    setVentureRev('');
+    setVentureExp('');
   };
 
   const handleExportSalesCsv = () => {
@@ -276,21 +299,21 @@ export function BusinessLab({
         {/* Consolidated Financial Performance Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-5 border-t border-slate-200">
           <div>
-            <p className="text-xs font-medium text-slate-500">Monthly Gross Revenue</p>
+            <p className="text-xs font-medium text-slate-500">Verified Monthly Gross Revenue</p>
             <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
               ${totalRevenue.toLocaleString()}
             </p>
             <p className="text-xs text-slate-500 mt-1">{ventures.length} managed ventures</p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Monthly Operating Expenses</p>
+            <p className="text-xs font-medium text-slate-500">Verified Monthly Operating Expenses</p>
             <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
               ${totalExpenses.toLocaleString()}
             </p>
             <p className="text-xs text-slate-500 mt-1">API, hosting &amp; acquisition spend</p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Monthly Net Profit</p>
+            <p className="text-xs font-medium text-slate-500">Verified Monthly Net Profit</p>
             <p className="text-2xl font-semibold text-emerald-700 font-mono tabular-nums mt-1">
               ${netProfit.toLocaleString()}
             </p>
@@ -299,13 +322,16 @@ export function BusinessLab({
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Active Paying Accounts</p>
+            <p className="text-xs font-medium text-slate-500">Verified Paying Accounts</p>
             <p className="text-2xl font-semibold text-slate-900 font-mono tabular-nums mt-1">
-              {ventures.reduce((sum, v) => sum + v.activeCustomers, 0)}
+              {verifiedPayingAccounts}
             </p>
-            <p className="text-xs text-slate-500 mt-1">{incomeStreams.length} active revenue streams</p>
+            <p className="text-xs text-slate-500 mt-1">{verifiedIncomeStreams.length} verified revenue streams</p>
           </div>
         </div>
+        <p className="text-xs text-slate-500 pt-1">
+          Forecasts and unverified workspace entries are excluded. Actual revenue, costs and paying accounts appear only after reconciliation to Jerry's verified ledger.
+        </p>
       </section>
 
       {/* Sub-Tab 1: Managed Ventures & Active Business Plans */}
@@ -710,40 +736,29 @@ export function BusinessLab({
               </div>
               <div className="md:col-span-2">
                 <label htmlFor="venture-rev" className="block text-xs font-medium text-slate-700 mb-1">
-                  Monthly Rev ($)
+                  Projected Rev ($)
                 </label>
                 <input
                   id="venture-rev"
                   type="number"
                   min="0"
+                  step="0.01"
                   value={ventureRev}
                   onChange={(e) => setVentureRev(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
-              <div className="md:col-span-1">
+              <div className="md:col-span-2">
                 <label htmlFor="venture-exp" className="block text-xs font-medium text-slate-700 mb-1">
-                  Exp ($)
+                  Projected Cost ($)
                 </label>
                 <input
                   id="venture-exp"
                   type="number"
                   min="0"
+                  step="0.01"
                   value={ventureExp}
                   onChange={(e) => setVentureExp(e.target.value)}
-                  className="w-full px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div className="md:col-span-1">
-                <label htmlFor="venture-roi" className="block text-xs font-medium text-slate-700 mb-1">
-                  Proj ROI %
-                </label>
-                <input
-                  id="venture-roi"
-                  type="number"
-                  min="0"
-                  value={ventureProjectedRoi}
-                  onChange={(e) => setVentureProjectedRoi(e.target.value)}
                   className="w-full px-2.5 py-2 text-sm font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
