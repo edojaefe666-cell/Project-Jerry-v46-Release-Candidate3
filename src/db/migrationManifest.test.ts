@@ -5,6 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateMigrationFilenameSequence } from './migrationFilenamePolicy.ts';
+import { validateMigrationManifest } from './migrationManifest.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../');
@@ -35,6 +36,7 @@ test('migration manifest exactly inventories SQL files and verifies SHA-256 snap
   assert.deepEqual(manifestFiles, actualFiles, 'manifest must include every SQL migration exactly once');
   assert.equal(new Set(manifestFiles).size, manifestFiles.length, 'manifest must not duplicate filenames');
   assert.equal(validateMigrationFilenameSequence(actualFiles), null);
+  assert.equal(await validateMigrationManifest(migrationDir), null, 'migration runner preflight must accept the canonical snapshot');
   assert.deepEqual(manifest.grandfatheredDuplicatePrefixes, {
     '0012': ['0012_shared_security_approvals.sql', '0012_wallet_journal_outbox_reviews.sql'],
     '0013': ['0013_emergency_stop_request_idempotency.sql', '0013_shared_rate_limits.sql'],
