@@ -97,6 +97,19 @@ class DeviceSigningKeyStore(
     fun signMemoryRequestChallenge(challengeJson: String): JSONObject {
         require(challengeJson.length in 2..4096) { "Memory request challenge is invalid." }
         val challenge = JSONObject(challengeJson)
+        val canonical = canonicalMemoryRequestChallenge(challengeJson)
+        val signature = signCanonicalChallenge(canonical)
+        return JSONObject().put("challengeId", challenge.optString("challengeId")).put("signature", signature)
+    }
+
+    /**
+     * Builds the byte-for-byte payload used by the server's JSON.stringify
+     * canonicalDeviceHttpChallenge implementation. Kept internal so the
+     * Android instrumentation test can assert cross-runtime byte parity.
+     */
+    internal fun canonicalMemoryRequestChallenge(challengeJson: String): ByteArray {
+        require(challengeJson.length in 2..4096) { "Memory request challenge is invalid." }
+        val challenge = JSONObject(challengeJson)
         val challengeId = challenge.optString("challengeId")
         val nonce = challenge.optString("nonce")
         val ownerUid = challenge.optString("ownerUid")
@@ -133,8 +146,7 @@ class DeviceSigningKeyStore(
         val normalizedExpiry = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC).format(expiry)
         val canonical = """{"purpose":"jerry-device-http-v1","challengeId":${JSONObject.quote(challengeId)},"nonce":${JSONObject.quote(nonce)},"ownerUid":${JSONObject.quote(ownerUid)},"deviceId":${JSONObject.quote(deviceId)},"method":${JSONObject.quote(method)},"path":${JSONObject.quote(path)},"bodySha256":${JSONObject.quote(bodySha256)},"expiresAt":${JSONObject.quote(normalizedExpiry)}}"""
-        val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
-        return JSONObject().put("challengeId", challengeId).put("signature", signature)
+        return canonical.toByteArray(Charsets.UTF_8)
     }
 
     /** Signs the exact UTF-8 canonical challenge bytes; returns WebCrypto-compatible r||s. */
