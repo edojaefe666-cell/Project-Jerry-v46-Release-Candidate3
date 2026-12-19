@@ -132,6 +132,10 @@ export function WalletDashboard({
     e.preventDefault();
     if (!selectedAsset) return;
     setValidationError(null);
+    if (selectedAsset.isLiveOnChainBalance !== true || !selectedAsset.lastSyncedAt) {
+      setValidationError('This balance has not been verified by a live on-chain sync and cannot be used for a transfer.');
+      return;
+    }
 
     const parsedAmount = Number(amount);
     const check = validateOutgoingTransfer({
@@ -563,7 +567,7 @@ export function WalletDashboard({
 
         {/* Supported Digital Asset (BTC) */}
         <section className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-          <h2 className="text-sm font-semibold text-slate-900">Digital Asset Holdings (Live Spot Valuation)</h2>
+          <h2 className="text-sm font-semibold text-slate-900">Digital Asset Holdings (Verified Live Valuation)</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -588,21 +592,20 @@ export function WalletDashboard({
                     <td className="py-3 px-3 text-xs text-slate-700">
                       <p>{asset.source}</p>
                       <p className="text-slate-500">
-                        {asset.isLiveOnChainBalance ? 'Live On-Chain RPC' : 'Tracked Ledger'}
+                        {asset.isLiveOnChainBalance === true && asset.lastSyncedAt ? 'Live On-Chain RPC' : 'Unverified snapshot — excluded from totals'}
                       </p>
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-600">{asset.network}</td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600">
-                      ${asset.usdPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                      {asset.isLiveOnChainBalance === true && asset.lastSyncedAt ? `${asset.usdPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : 'Not verified'}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900">
-                      {asset.balance.toLocaleString(undefined, { maximumFractionDigits: 6 })}
+                      {asset.isLiveOnChainBalance === true && asset.lastSyncedAt ? asset.balance.toLocaleString(undefined, { maximumFractionDigits: 6 }) : '—'}
                     </td>
                     <td className="py-3 pl-3 text-right font-mono tabular-nums font-medium text-slate-900">
-                      ${(asset.balance * asset.usdPrice).toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
+                      {asset.isLiveOnChainBalance === true && asset.lastSyncedAt
+                        ? `${(asset.balance * asset.usdPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : '—'}
                     </td>
                   </tr>
                 ))}
