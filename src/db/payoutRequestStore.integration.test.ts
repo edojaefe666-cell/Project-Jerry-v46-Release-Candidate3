@@ -144,16 +144,39 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     transfer: successEvidence, outcome: 'successful',
   });
   const successState = await pool.query(
-    `SELECT p.status AS payout_status,a.status AS transfer_status,r.status AS reservation_status
+    `SELECT p.status AS payout_status,a.status AS transfer_status,a.journal_entry_id::text AS journal_entry_id,r.status AS reservation_status
        FROM payout_requests p
        JOIN payout_transfer_attempts a ON a.user_id=p.user_id AND a.payout_request_id=p.id
        JOIN payout_reservations r ON r.user_id=p.user_id AND r.payout_request_id=p.id
       WHERE p.user_id=$1 AND p.id=$2`,
     [owner.id, first.id],
   );
-  assert.equal(successState.rows[0].payout_status, 'submitted');
+  assert.equal(successState.rows[0].payout_status, 'paid');
   assert.equal(successState.rows[0].transfer_status, 'successful');
-  assert.equal(successState.rows[0].reservation_status, 'reserved');
+  assert.equal(successState.rows[0].reservation_status, 'consumed');
+  assert.ok(successState.rows[0].journal_entry_id, 'verified provider success must link its atomic payout journal entry');
+  const payoutJournal = await pool.query(
+    `SELECT a.account_code,l.debit_units::text,l.credit_units::text
+       FROM journal_lines l JOIN journal_accounts a
+         ON a.user_id=l.user_id AND a.id=l.account_id
+      WHERE l.user_id=$1 AND l.journal_entry_id=$2 ORDER BY a.account_code`,
+    [owner.id, successState.rows[0].journal_entry_id],
+  );
+  assert.deepEqual(payoutJournal.rows, [
+    { account_code: 'asset:cash:flutterwave:settlement:USD', debit_units: '0', credit_units: '7000' },
+    { account_code: 'equity:owner-distributions:flutterwave:USD', debit_units: '7000', credit_units: '0' },
+  ]);
+  const replayedSuccess = await recordPayoutTransferOutcome({
+    ownerUid: uid, payoutRequestId: first.id, attemptId: transferIntent.attemptId,
+    transfer: successEvidence, outcome: 'successful',
+  });
+  assert.equal(replayedSuccess.journalEntryId, successState.rows[0].journal_entry_id);
+  const payoutJournalCount = await pool.query(
+    `SELECT count(*)::text AS count FROM journal_entries
+      WHERE user_id=$1 AND idempotency_key=$2`,
+    [owner.id, `flutterwave-payout-transfer:${transferIntent.attemptId}`],
+  );
+  assert.equal(payoutJournalCount.rows[0].count, '1');
 
   const second = await createPayoutRequest({
     ownerUid: uid, idempotencyKey: `failed-request-${suffix}`, destinationTokenRef,
