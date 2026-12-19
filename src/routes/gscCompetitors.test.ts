@@ -11,10 +11,11 @@ type QueryRecord = { sql: string; values: unknown[] };
 class FakePool {
   readonly queries: QueryRecord[] = [];
   readonly transactionQueries: QueryRecord[] = [];
+  nextRows: Record<string, unknown>[] = [];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
-    return { rows: [] as Row[] };
+    return { rows: this.nextRows as Row[] };
   }
 
   async connect() {
@@ -427,4 +428,86 @@ test('router rejects oversized observation batches before database access', asyn
   });
   assert.equal(pool.queries.length, 0);
   assert.equal(pool.transactionQueries.length, 0);
+});
+
+test('Global Sales offer creation persists a draft using authenticated owner scope and never approves it', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ownerUid: 'forged-owner',
+        brand: 'personal',
+        offerType: 'digital_product',
+        salesModel: 'direct_digital',
+        title: 'Jerry digital guide',
+        amountMinorUnits: '125000',
+        currency: 'NGN',
+        eligibleCountries: ['NG'],
+        termsVersion: '2026-12-v1'
+      })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { offerId: string; status: string; checkoutEnabled: boolean };
+    assert.match(payload.offerId, /^[0-9a-f-]{36}$/i);
+    assert.equal(payload.status, 'draft');
+    assert.equal(payload.checkoutEnabled, false);
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /INSERT INTO jerry_gsc_commerce_offers/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.equal(pool.queries[0].values[5], 'Jerry digital guide');
+});
+
+test('Global Sales offer creation rejects client-controlled prices with decimals and invalid country codes', async () => {
+  for (const override of [{ amountMinorUnits: '1250.50' }, { eligibleCountries: ['Nigeria'] }]) {
+    const pool = new FakePool();
+    await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+      const response = await fetch(`${baseUrl}/api/gsc/commerce/offers`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
+          title: 'Jerry guide', amountMinorUnits: '125000', currency: 'NGN',
+          eligibleCountries: ['NG'], termsVersion: '2026-12-v1', ...override
+        })
+      });
+      assert.equal(response.status, 400);
+    });
+    assert.equal(pool.queries.length, 0);
+  }
+});
+
+test('Global Sales offer approval records a separate explicit owner action', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{ offerId: '00000000-0000-4000-8000-000000000001', status: 'approved', ownerApprovalRef: 'approval-ref' }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { offer: { status: string }; checkoutEnabled: boolean };
+    assert.equal(payload.offer.status, 'approved');
+    assert.equal(payload.checkoutEnabled, false);
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /WHERE owner_uid=\$1 AND offer_id=\$2 AND status='draft'/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+});
+
+test('Global Sales offer catalog denies a different authenticated Firebase UID', async () => {
+  const pool = new FakePool();
+  const otherOwner: RequestHandler = (request, _response, next) => {
+    (request as AuthRequest).user = { uid: 'firebase-other-user' } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  await withApi(pool, otherOwner, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
+        title: 'Guide', amountMinorUnits: '100', currency: 'NGN', eligibleCountries: ['NG'], termsVersion: 'v1' })
+    });
+    assert.equal(response.status, 403);
+  });
+  assert.equal(pool.queries.length, 0);
 });
