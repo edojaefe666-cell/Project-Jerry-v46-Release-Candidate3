@@ -33,7 +33,7 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
 
   const input = {
     ownerUid: uid, ownerEmail: email, idempotencyKey: `intent-${suffix}`, offerId: randomUUID(),
-    amountMinorUnits: '12500', currency: 'USD' as const, customerEmail: 'buyer@example.com',
+    acceptedTermsVersion: '2026-12-v1', amountMinorUnits: '12500', currency: 'USD' as const, customerEmail: 'buyer@example.com',
   };
   const first = await createOrGetFlutterwavePaymentOrder(input);
   const replay = await createOrGetFlutterwavePaymentOrder(input);
