@@ -213,6 +213,11 @@
       "filename": "0048_stage2_opportunity_monitor_schedule.sql",
       "sha256": "6e47b2852b879f9f147073c8c935047f7010ede551470ffa8c940973ba64c27a",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0049_flutterwave_checkout_recovery_state.sql",
+      "sha256": "5fa094b96ce0afc50c028e417fb9d07b3dff82bc5af9dd0c7ac0d01a532f61b3",
+      "provenance": "repository_snapshot"
     }
   ]
 }
