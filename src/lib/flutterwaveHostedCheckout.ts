@@ -1,4 +1,4 @@
-import { validateFlutterwaveCheckoutResponse, type FlutterwaveCheckoutOrder } from './flutterwaveCheckoutPolicy.ts';
+import { validateFlutterwaveCheckoutOrder, validateFlutterwaveCheckoutResponse, type FlutterwaveCheckoutOrder } from './flutterwaveCheckoutPolicy.ts';
 
 const FLUTTERWAVE_CREATE_PAYMENT_URL = 'https://api.flutterwave.com/v3/payments';
 
@@ -36,7 +36,8 @@ export async function createFlutterwaveHostedCheckout(
 ): Promise<FlutterwaveHostedCheckoutResult> {
   const secretKey = input.secretKey.trim();
   if (!secretKey || secretKey.length > 512) throw new Error('Flutterwave server secret is not configured.');
-  const amount = minorUnitsToFlutterwaveAmount(input.order.amountMinorUnits);
+  const order = validateFlutterwaveCheckoutOrder(input.order);
+  const amount = minorUnitsToFlutterwaveAmount(order.amountMinorUnits);
   const fetchImpl = input.fetchImpl ?? fetch;
   const timeoutMs = input.timeoutMs ?? 12_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30_000) {
@@ -54,10 +55,10 @@ export async function createFlutterwaveHostedCheckout(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        tx_ref: input.order.orderId,
+        tx_ref: order.orderId,
         amount,
-        currency: input.order.currency,
-        redirect_url: input.order.redirectUrl,
+        currency: order.currency,
+        redirect_url: order.redirectUrl,
         customer: { email: input.order.customerEmail },
         customizations: { title: 'Jerry customer payment' },
       }),
@@ -70,7 +71,7 @@ export async function createFlutterwaveHostedCheckout(
       data?: { link?: string };
     };
     const validated = validateFlutterwaveCheckoutResponse({
-      order: input.order,
+      order,
       response: { status: payload.status ?? '', message: payload.message, data: payload.data },
     });
     return { checkoutUrl: validated.checkoutUrl, providerReference: input.order.orderId };
