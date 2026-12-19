@@ -4,6 +4,7 @@ import { INITIAL_JERRY_STATE } from './seedData';
 import {
   buildIncomeProjection,
   buildVentureRoiSeries,
+  calculateAuthoritativeRevenueUsd,
   calculateUnifiedPortfolio,
 } from './jerryEngine';
 
@@ -120,4 +121,28 @@ test('income projection ignores unverified legacy sales rows', () => {
   assert.equal(result.lastRevenueUsd, 0);
   assert.equal(result.projectedRevenueUsd, 0);
   assert.deepEqual(result.points, []);
+});
+
+test('confirmed-looking BTC revenue without explicit chain verification is excluded', () => {
+  const base = {
+    id: 'btc-revenue',
+    timestamp: '2026-12-19T12:00:00.000Z',
+    type: 'business_revenue' as const,
+    asset: 'BTC' as const,
+    network: 'Bitcoin Mainnet',
+    amount: 0.1,
+    usdValue: 9000,
+    fee: 0,
+    counterparty: 'Test customer',
+    status: 'confirmed' as const,
+    note: 'Test settlement',
+  };
+
+  const unverified = calculateAuthoritativeRevenueUsd([{ ...base, isVerifiedOnChain: false }]);
+  const missingProof = calculateAuthoritativeRevenueUsd([base]);
+  const verified = calculateAuthoritativeRevenueUsd([{ ...base, isVerifiedOnChain: true }]);
+
+  assert.equal(unverified.confirmedBusinessRevenueUsd, 0);
+  assert.equal(missingProof.confirmedBusinessRevenueUsd, 0);
+  assert.equal(verified.confirmedBusinessRevenueUsd, 9000);
 });
