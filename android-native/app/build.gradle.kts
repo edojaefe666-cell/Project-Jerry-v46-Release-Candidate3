@@ -10,6 +10,16 @@ val releaseKeyPassword = System.getenv("JERRY_ANDROID_KEY_PASSWORD")
 val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() && !it.contains("placeholder", ignoreCase = true) }
 
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.substringAfterLast(":").contains("Release", ignoreCase = true)
+}
+if (releaseTaskRequested && !hasReleaseSigning) {
+    throw GradleException("Release APK builds require the owner-controlled release keystore and signing credentials.")
+}
+if (releaseTaskRequested && !file(releaseStoreFile!!).isFile) {
+    throw GradleException("The configured Jerry Android release keystore file does not exist.")
+}
+
 android {
     namespace = "com.projectjerry.android"
     compileSdk = 35
