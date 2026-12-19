@@ -74,7 +74,7 @@ test('produces the exact hash format verified by the shared security audit chain
     revokedKeyEnvelopeCount: input.revokedKeyEnvelopeCount,
   });
   const expected = createHash('sha256').update(
-    `${input.previousHash}\\n${createdAt.toISOString()}\\n${input.ownerUid}\\n${entry.event}\\n${canonicalDetails}`,
+    `${input.previousHash}\n${createdAt.toISOString()}\n${input.ownerUid}\n${entry.event}\n${canonicalDetails}`,
   ).digest('hex');
   assert.equal(entry.entryHash, expected);
 });
