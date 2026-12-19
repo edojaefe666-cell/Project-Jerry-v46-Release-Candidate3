@@ -30,6 +30,11 @@ export interface StoredFlutterwaveOrder {
 export async function createOrGetFlutterwavePaymentOrder(
   input: CreateFlutterwaveOrderInput,
 ): Promise<StoredFlutterwaveOrder> {
+  if (!input.ownerUid.trim() || !input.ownerEmail.includes('@')) throw new Error('Authenticated owner identity is required.');
+  if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) throw new Error('A valid idempotency key is required.');
+  if (!/^[1-9][0-9]*$/.test(input.amountMinorUnits) || !Number.isSafeInteger(Number(input.amountMinorUnits))) throw new Error('Amount must be a positive safe integer in minor units.');
+  if (input.currency !== 'USD' && input.currency !== 'NGN') throw new Error('Only USD or NGN is supported.');
+  if (!input.customerEmail.includes('@') || input.customerEmail.length > 256) throw new Error('A valid customer email is required.');
   const user = await getOrCreateUser(input.ownerUid, input.ownerEmail);
   const client = await pool.connect();
   try {
@@ -102,7 +107,8 @@ export async function attachFlutterwaveCheckout(
            checkout_reference = $4, updated_at = now()
      WHERE id = $1 AND user_id = $2 AND provider = 'flutterwave'
        AND status IN ('created', 'checkout_pending')
-       AND (provider_payment_ref IS NULL OR provider_payment_ref = $3)`,
+       AND (provider_payment_ref IS NULL OR provider_payment_ref = $3)
+       AND (checkout_reference IS NULL OR checkout_reference = $4)`,
     [input.orderId, user.rows[0].id, input.providerPaymentRef, input.checkoutReference],
   );
   if (result.rowCount !== 1) throw new Error('Flutterwave checkout could not be attached to this owner payment order.');
