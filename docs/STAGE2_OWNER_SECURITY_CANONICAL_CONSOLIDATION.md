@@ -112,3 +112,31 @@ This preparation branch does not authorize production migrations, deployments, F
 ## Canonical destination
 
 One canonical Stage 2 PR: this branch, based on the Stage 1 canonical branch. No separate final integration PR unless a verified cross-stage change genuinely cannot be owned by its stage PR.
+
+
+## Continuation checkpoint — 2026-12-19, exact head `273572fe386896b6eebeef1225ef464e177be6c1`
+
+This section supersedes the stale 2026-12-18 checkpoint above where statements conflict. Earlier text is retained as historical audit context.
+
+- Canonical PR #205 is still draft and unmerged; base remains final Stage 1 commit `cf0bbca95d491ed3168d1bf3354f7d7751a0db60`.
+- Current PR tree contains 77 changed paths (GitHub changed-file listing); this replaces the earlier historical count of 48.
+- Recovery UI and native restore bridge are integrated in `DeviceManagement.tsx`, mounted by `src/App.tsx` on the approvals/security surface. The UI includes offline-secret acknowledgement, owner reauthentication, replacement-device restore, UID/generation guards and transient secret/envelope/input clearing on owner change and teardown. This corrects the earlier statement that recovery UI was not integrated.
+- The recovery server stores the encrypted envelope only. The offline secret is not sent to the API. Existing handler tests cover recent-auth checks, payload validation, immutable create-once conflict, storage outage, retrieval absence/unavailability and no-store responses. Existing native one-shot bridge tests cover terminal callback behavior; full Activity lifecycle instrumentation remains incomplete.
+- Added `src/lib/ownerMemoryRecoveryResult.ts` and `src/lib/ownerMemoryRecoveryResult.test.ts`; `getOwnerMemoryRecoveryEnvelope` now uses the tested helper so only an `ApiError` with status 404 maps to `null`. Authentication errors, 503 and network errors propagate. The test is included in the package test command.
+- Exact-head PostgreSQL schema/migration verification run `50483948161` completed successfully on this commit for PostgreSQL 16 and 17.
+- Exact-head Jerry CI run `50483948212` was still running its backend container build at the last check. Exact-head Android Native Verification run `50483948215` was pending. Earlier cancelled Android run `50483458862` is not a pass.
+- The component-level React setup/restore lifecycle test is still missing. Existing `ownerLifecycle.test.ts` tests the pure generation/UID predicate, not the rendered component or complete setup/restore interaction.
+- The source-to-canonical matrix is not yet complete: this checkpoint does not certify every source PR's unique behavior/blob as preserved. Keep source PRs open. In particular, do not close historical source PRs or transplant PR #190 wholesale.
+- The Stage 2 exact-head verification and consolidation gates remain open. No production migration, deployment, Firebase mutation, credential rotation, paid-resource action, or phone-data operation was performed.
+- Owner authorization to merge when ready and the owner's confirmation of private independent expert review are recorded in PR discussion comment `7866558780`. This is owner-provided assurance, not a fabricated GitHub review event; no GitHub review event is asserted here.
+
+### Remaining merge blockers
+
+1. Exact-head Jerry CI completion, including release verification, tenant-isolation/revocation atomicity checks and backend build.
+2. Exact-head Android debug build, unit tests, lint, candidate checksums and Android 10 emulator smoke test.
+3. Component-level recovery setup/restore lifecycle coverage and any native Activity recreation/cancellation gaps.
+4. Signed-device request proof integration at the actual authenticated server route boundary; existing client proof/parser tests and middleware harnesses are not a substitute.
+5. Complete source-to-canonical behavior/blob matrix and migration inventory/bootstrap review, including historical key-rotation lineage `0026`–`0027`.
+6. Final security documentation and exact-head review of auth/STOP/device-revocation interactions.
+
+Do not mark this PR ready or merge until all blockers are closed and GitHub protections permit the merge.
