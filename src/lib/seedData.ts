@@ -303,7 +303,303 @@ export const INITIAL_JERRY_STATE: JerryState = {
               id: 'ms-5k-1',
               title: 'Milestone 1.1: Stack Weekly & Monthly Retainer Pipeline',
               targetDate: '2026-11-26',
-              tasks: [],
+              tasks: [
+                {
+                  id: 't-5k-1',
+                  title: 'Prioritize $20,000/Month ($5,000/Week) Net Profit Execution Queue',
+                  subtasks: [
+                    {
+                      id: 'st-5k-1',
+                      title: 'Close recurring B2B accounts and settle revenue milestones to Jerry Wallet',
+                      actionSteps: [
+                        {
+                          id: 'step-5k-1',
+                          title: 'Execute highest-margin client deliverables and track monthly ($20,000+) & weekly ($5,000+) net profit',
+                          execution: {
+                            tools: ['Command Hub', 'Tasks & Recovery', 'Jerry Wallet'],
+                            resources: ['Active B2B pipeline', 'Bitcoin settlement address'],
+                            instructions: 'Always rank tasks and business ventures by contribution toward the $20,000/month ($5,000/week) minimum profit floor.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-22',
+                            completionCheck: 'Monthly net profit clears $20,000+ and weekly net profit clears $5,000+ in Jerry Wallet.',
+                            completed: false,
+                          },
+                        },
+                        {
+                          id: 'step-5k-2',
+                          title: 'Expand recurring SaaS & Extraction API seats to lock baseline $5,000/week run-rate',
+                          execution: {
+                            tools: ['Jerry Business', 'Opportunity Radar'],
+                            resources: ['Account conversion playbooks', 'Usage billing ledger'],
+                            instructions: 'Convert pilot accounts onto annual or auto-renewing monthly retainers prioritizing >80% gross margin.',
+                            dependencies: ['step-5k-1'],
+                            deadline: '2026-11-26',
+                            completionCheck: 'Recurring run-rate contributes at least $5,000/week ($20,000/month) across active ventures.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'goal-b2b-invoicing',
+      title: 'Launch Automated B2B Compliance & Invoice Reconciliation Micro-SaaS',
+      strategy:
+        'Target mid-market logistics agencies with an automated PDF-to-ledger reconciliation workflow priced at $149/month per seat, leveraging founder-led outreach and zero-inventory SaaS margins.',
+      category: 'Revenue',
+      status: 'proposed',
+      origin: 'jerry_recommended',
+      createdAt: '2026-11-04T09:30:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'TypeScript, OCR/Vision APIs, B2B outbound sales',
+        weeklyHoursRequired: 12,
+        technologyStack: 'Node.js, Gemini Vision document extraction, Stripe / USD invoicing',
+        marketDemandSummary: 'High recurring pain point for freight brokers processing 400+ weekly carrier invoices.',
+        profitabilityPotential: 'Estimated $4,500–$9,000/mo gross revenue at 82% margin after 90 days (estimate).',
+      },
+      phases: [
+        {
+          id: 'phase-1',
+          title: 'Phase 1: Market Validation & Technical Prototype',
+          milestones: [
+            {
+              id: 'ms-1',
+              title: 'Milestone 1.1: Confirm 10 Qualified Design Partners',
+              targetDate: '2026-11-24',
+              tasks: [
+                {
+                  id: 't-node-1',
+                  title: 'Build Verified Freight Broker Prospect List',
+                  subtasks: [
+                    {
+                      id: 'st-1',
+                      title: 'Extract and qualify 50 active regional logistics operators',
+                      actionSteps: [
+                        {
+                          id: 'step-1',
+                          title: 'Query public FMCSA broker registry and filter 10–50 truck fleets',
+                          execution: {
+                            tools: ['Public Registry Parser', 'Jerry Business Research'],
+                            resources: ['FMCSA Open Dataset', 'CRM Sheet'],
+                            instructions: 'Filter active licensed brokers in target corridor with verified ops email.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-15',
+                            completionCheck: '50 validated broker records saved to prospect ledger.',
+                            completed: false,
+                          },
+                        },
+                        {
+                          id: 'step-2',
+                          title: 'Draft personalized 3-line audit offer highlighting invoice mismatch savings',
+                          execution: {
+                            tools: ['Jerry Brain', 'Email Draft Engine'],
+                            resources: ['Case benchmark template'],
+                            instructions: 'Prepare non-spammy outreach drafts for owner review prior to sending.',
+                            dependencies: ['step-1'],
+                            deadline: '2026-11-18',
+                            completionCheck: '15 personalized drafts queued and approved.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  id: 't-node-2',
+                  title: 'Validate Extraction Accuracy on Real Invoices',
+                  subtasks: [
+                    {
+                      id: 'st-2',
+                      title: 'Benchmark Jerry Vision OCR against 25 sample bills of lading',
+                      actionSteps: [
+                        {
+                          id: 'step-3',
+                          title: 'Run structured JSON extraction on sample quarterly & carrier documents',
+                          execution: {
+                            tools: ['Jerry Vision', 'Node Validation Runner'],
+                            resources: ['Sample PDF & PNG invoice corpus'],
+                            instructions: 'Verify line-item totals, tax rates, and currency parsing with <1% error.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-21',
+                            completionCheck: 'Accuracy report shows >= 99% numeric extraction accuracy.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'phase-2',
+          title: 'Phase 2: Production Billing & Automated Onboarding',
+          milestones: [
+            {
+              id: 'ms-2',
+              title: 'Milestone 2.1: Activate Recurring Revenue Collection',
+              targetDate: '2026-12-10',
+              tasks: [
+                {
+                  id: 't-node-3',
+                  title: 'Configure Automated USD & Card Settlement Pipeline',
+                  subtasks: [
+                    {
+                      id: 'st-3',
+                      title: 'Connect business revenue ledger to Jerry Wallet treasury',
+                      actionSteps: [
+                        {
+                          id: 'step-4',
+                          title: 'Verify Bitcoin merchant receiving address and webhook reconciliation',
+                          execution: {
+                            tools: ['Jerry Wallet', 'Webhook Verifier'],
+                            resources: ['Bitcoin verification API', 'Treasury Address'],
+                            instructions: 'Confirm incoming USD test transfer reconciles cleanly into Income Streams.',
+                            dependencies: ['step-3'],
+                            deadline: '2026-12-05',
+                            completionCheck: 'Test invoice marked Paid and reflected in Unified Financial Dashboard.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'goal-workflow-automation',
+      title: 'Automate Digital Asset Treasury Rebalancing & Yield Reporting',
+      strategy:
+        'Consolidate multi-wallet revenue tracking across Built-in Jerry Wallet and Jerry Built-in/Jerry Built-in into automated weekly P&L summaries with strict human approval on all outgoing moves.',
+      category: 'Automation',
+      status: 'proposed',
+      origin: 'collaborative',
+      createdAt: '2026-11-08T14:15:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'Portfolio accounting, on-chain read-only indexing',
+        weeklyHoursRequired: 3,
+        technologyStack: 'Read-only RPC balance watchers, CSV/JSON financial reporting',
+        marketDemandSummary: 'Internal operational multiplier saving ~4 hours/week in manual bookkeeping.',
+        profitabilityPotential: 'Preserves capital via fee minimization and zero-custody-leak alerts.',
+      },
+      phases: [
+        {
+          id: 'phase-w1',
+          title: 'Phase 1: Read-Only Aggregation & Alerting',
+          milestones: [
+            {
+              id: 'ms-w1',
+              title: 'Milestone 1.1: Unified Portfolio Feed Live',
+              targetDate: '2026-11-28',
+              tasks: [
+                {
+                  id: 't-w1',
+                  title: 'Sync Jerry Built-in & Bitcoin Balances',
+                  subtasks: [
+                    {
+                      id: 'st-w1',
+                      title: 'Configure address watchlists without exposing private keys',
+                      actionSteps: [
+                        {
+                          id: 'step-w1',
+                          title: 'Verify public address checksums across BTC',
+                          execution: {
+                            tools: ['Jerry Wallet'],
+                            resources: ['Public wallet addresses'],
+                            instructions: 'Read balances exclusively via public addresses; never request seed phrases.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-19',
+                            completionCheck: 'All 4 supported assets display accurate live USD valuations.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'goal-daily-1k-profit',
+      title: 'Reach & Sustain $1,000/Day Portfolio Profit Threshold',
+      strategy:
+        'Scale recurring B2B automation retainers, usage-based extraction APIs, and daily revenue task settlements to achieve $1,000 net profit per day ($30,000/month equivalent) across the Jerry Business and Jerry Wallet portfolio.',
+      category: 'Revenue',
+      status: 'proposed',
+      origin: 'collaborative',
+      createdAt: '2026-11-12T18:00:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'B2B outbound conversion, SaaS pricing optimization, automated task fulfillment',
+        weeklyHoursRequired: 10,
+        technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
+        marketDemandSummary: 'Stacking 10–12 B2B retainers plus 40+ SaaS seats closes the gap to $1,000/day net profit.',
+        profitabilityPotential: 'Target: $1,000/day ($30,000/mo) net portfolio profit with >80% operating margin (goal target, not guaranteed).',
+      },
+      phases: [
+        {
+          id: 'phase-1k-1',
+          title: 'Phase 1: Expand Daily Revenue Run-Rate to $500/Day',
+          milestones: [
+            {
+              id: 'ms-1k-1',
+              title: 'Milestone 1.1: Convert Pilot Cohort & Queue High-Value Deliverables',
+              targetDate: '2026-11-30',
+              tasks: [
+                {
+                  id: 't-1k-1',
+                  title: 'Close 3 Additional B2B Advisory & Reconciliation Accounts',
+                  subtasks: [
+                    {
+                      id: 'st-1k-1',
+                      title: 'Execute daily client deliverables and settle USD invoices to Jerry Wallet',
+                      actionSteps: [
+                        {
+                          id: 'step-1k-1',
+                          title: 'Deliver carrier variance audits and record daily settlements toward the $1,000/day portfolio goal',
+                          execution: {
+                            tools: ['Tasks & Recovery', 'Jerry Wallet', 'Jerry Business'],
+                            resources: ['Active pilot prospects', 'Bitcoin settlement address'],
+                            instructions: 'Prioritize recurring contracts and same-day deliverable settlements above $250/day net contribution.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-25',
+                            completionCheck: 'Daily portfolio profit progress crosses 50% ($500/day) in Jerry Wallet.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  tasks: [],
   proactiveDiscussions: [],
   opportunities: [],
   incomeStreams: [],
