@@ -2,6 +2,7 @@ import express from 'express';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
+import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -705,6 +706,208 @@ async function startServer() {
           ...(orderId ? { orderId } : {}),
         });
       }
+    }
+  });
+
+
+  // Public Flutterwave webhook: authenticate, persist the event, independently
+  // verify the transaction, then confirm only the canonical payment order.
+  // Settlement and ledger posting are deliberately separate later steps.
+  app.post('/api/payments/flutterwave/webhook', async (req: AuthRequest, res) => {
+    const secretHash = process.env.FLUTTERWAVE_SECRET_HASH;
+    if (!verifyFlutterwaveWebhookSecretHash(req.get('verif-hash') ?? undefined, secretHash)) {
+      res.status(401).end();
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      event?: unknown;
+      data?: { id?: unknown; tx_ref?: unknown };
+    };
+    if (body.event !== 'charge.completed') {
+      res.status(200).end();
+      return;
+    }
+    const transactionId = typeof body.data?.id === 'number' && Number.isSafeInteger(body.data.id)
+      ? String(body.data.id)
+      : typeof body.data?.id === 'string' ? body.data.id : '';
+    const txRef = typeof body.data?.tx_ref === 'string' ? body.data.tx_ref : '';
+    const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+    const merchantAccountId = process.env.FLUTTERWAVE_ACCOUNT_ID?.trim();
+    const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+    const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+    if (!/^[1-9][0-9]*$/.test(transactionId) || !/^[0-9a-f-]{36}$/i.test(txRef) ||
+        !accountRef || !merchantAccountId || !secretKey || !ownerUid) {
+      res.status(503).json({ error: 'Flutterwave webhook verification is not configured.' });
+      return;
+    }
+
+    let eventId: string | undefined;
+    let paymentOrderId: string | undefined;
+    let userId: number | undefined;
+    try {
+      const matched = await pool.query<{
+        id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN'; status: string;
+      }>(
+        `SELECT id, user_id AS "userId", amount_minor_units::text AS "amountMinorUnits", currency, status
+           FROM payment_orders
+          WHERE provider='flutterwave' AND provider_account_ref=$1
+            AND provider_payment_ref=$2
+          LIMIT 2`,
+        [accountRef, txRef],
+      );
+      if (matched.rows.length > 1) throw new Error('Flutterwave transaction reference is ambiguous.');
+      const order = matched.rows[0];
+      paymentOrderId = order?.id;
+      userId = order?.userId;
+      if (!userId) {
+        const owner = await pool.query<{ id: number }>('SELECT id FROM users WHERE uid=$1 LIMIT 1', [ownerUid]);
+        userId = owner.rows[0]?.id;
+      }
+      if (!userId) {
+        res.status(503).json({ error: 'Webhook event owner could not be resolved.' });
+        return;
+      }
+
+      const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
+      const bodyHash = createHash('sha256')
+        .update(rawBody ?? Buffer.from(JSON.stringify(body), 'utf8'))
+        .digest('hex');
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO payment_provider_events
+          (user_id, provider, provider_account_ref, provider_event_id,
+           provider_payment_ref, payment_order_id, event_type, raw_body_sha256,
+           signature_verified, processing_status)
+         VALUES ($1,'flutterwave',$2,$3,$4,$5,'charge.completed',$6,true,'received')
+         ON CONFLICT (provider,provider_account_ref,provider_event_id) DO NOTHING
+         RETURNING id`,
+        [userId, accountRef, transactionId, txRef, paymentOrderId ?? null, bodyHash],
+      );
+      if (inserted.rows[0]) {
+        eventId = inserted.rows[0].id;
+      } else {
+        const prior = await pool.query<{ id: string; processingStatus: string; paymentOrderId: string | null }>(
+          `SELECT id, processing_status AS "processingStatus", payment_order_id AS "paymentOrderId"
+             FROM payment_provider_events
+            WHERE provider='flutterwave' AND provider_account_ref=$1 AND provider_event_id=$2
+            LIMIT 1`,
+          [accountRef, transactionId],
+        );
+        const existing = prior.rows[0];
+        if (!existing) throw new Error('Flutterwave webhook inbox event could not be recovered.');
+        if (existing.processingStatus !== 'received') {
+          res.status(200).end();
+          return;
+        }
+        eventId = existing.id;
+        if (paymentOrderId && !existing.paymentOrderId) {
+          await pool.query(
+            'UPDATE payment_provider_events SET payment_order_id=$2 WHERE id=$1 AND processing_status=\'received\'',
+            [eventId, paymentOrderId],
+          );
+        }
+      }
+
+      if (!paymentOrderId || !matched.rows[0]) {
+        await pool.query(
+          `UPDATE payment_provider_events SET processing_status='review',
+             rejection_reason='No matching canonical payment order', processed_at=now()
+           WHERE id=$1 AND processing_status='received'`,
+          [eventId],
+        );
+        res.status(200).end();
+        return;
+      }
+
+      let verified;
+      try {
+        verified = await fetchFlutterwaveVerifiedTransaction({ secretKey, transactionId });
+      } catch (verificationError) {
+        console.error('Flutterwave transaction verification is temporarily unavailable:', verificationError);
+        res.status(503).json({ error: 'Provider verification is temporarily unavailable; the event remains safely queued.' });
+        return;
+      }
+
+      try {
+        validateFlutterwaveVerifiedTransaction({
+          expected: {
+            transactionId,
+            orderReference: txRef,
+            amountMinorUnits: matched.rows[0].amountMinorUnits,
+            currency: matched.rows[0].currency,
+            merchantAccountId,
+          },
+          transaction: verified,
+        });
+      } catch (validationError) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `UPDATE payment_orders SET status='checkout_review', updated_at=now()
+              WHERE id=$1 AND status IN ('checkout_pending','provider_confirmed')`,
+            [paymentOrderId],
+          );
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='review',
+               rejection_reason=$2, processed_at=now()
+             WHERE id=$1 AND processing_status='received'`,
+            [eventId, (validationError instanceof Error ? validationError.message : 'Provider transaction did not match canonical order').slice(0, 500)],
+          );
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+        res.status(200).end();
+        return;
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const locked = await client.query<{ status: string }>(
+          'SELECT status FROM payment_orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
+          [paymentOrderId, userId],
+        );
+        const currentStatus = locked.rows[0]?.status;
+        if (currentStatus === 'checkout_pending') {
+          await client.query(
+            `UPDATE payment_orders SET status='provider_confirmed', updated_at=now()
+              WHERE id=$1 AND user_id=$2 AND status='checkout_pending'`,
+            [paymentOrderId, userId],
+          );
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='processed', processed_at=now(),
+               rejection_reason=NULL WHERE id=$1 AND processing_status='received'`,
+            [eventId],
+          );
+        } else if (currentStatus === 'provider_confirmed') {
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='processed', processed_at=now(),
+               rejection_reason=NULL WHERE id=$1 AND processing_status='received'`,
+            [eventId],
+          );
+        } else {
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='review',
+               rejection_reason='Canonical payment order is not awaiting provider confirmation',
+               processed_at=now() WHERE id=$1 AND processing_status='received'`,
+            [eventId],
+          );
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      res.status(200).end();
+    } catch (error) {
+      console.error('Flutterwave webhook processing failed safely:', error);
+      if (!res.headersSent) res.status(503).json({ error: 'Webhook event could not be safely processed; provider retry is permitted.' });
     }
   });
 
