@@ -1,8 +1,8 @@
 # Jerry Legacy-to-Live Capability Registry
 
-**Status:** Registry framework created; source inventory not yet verified.  
+**Status:** Original AI Studio project source recovered and inventoried; first-pass demo security/capability review recorded. Live v46 parity remains unverified.  
 **Purpose:** Preserve the original Jerry demo's capabilities while reconciling them with the live Jerry implementation.  
-**Reference demo:** `automated-form-f7cvm` (source and deployed screens still require direct inspection).  
+**Reference demo:** Google AI Studio project `https://ai.studio/apps/62eed93c-922b-4477-be88-351c56878d1f`; recovered export `jerry-—-ai-business-&-productivity-partner.zip`.  
 **Live target:** Project Jerry v46 repository and its connected Android/backend surfaces.  
 **Roadmap:** The eight-stage roadmap remains authoritative. This registry is a parallel reconciliation workstream and must not delay security gates.
 
@@ -69,6 +69,49 @@ Track implementation state separately: **not started / in progress / implemented
 
 The **Demo-to-Live Architecture & Capability Reconciliation** workstream spans all eight stages. Stage mapping does not authorize pulling downstream business or financial work into Stage 2.
 
+## Recovered original AI Studio source — first-pass evidence
+
+The Library contains an archive whose internal README points to the exact Google AI Studio project ID above. It is therefore a direct source export for the requested demo, not merely a similarly named Jerry archive.
+
+- Archive: `jerry-—-ai-business-&-productivity-partner.zip`
+- SHA-256: `a7d149d1117bec4f93965da8ff9b63a35fbac09add2f280c86575985eb2d1ba9`
+- Size: 106,772,252 bytes; ZIP integrity test passed; 99 entries (83 files).
+- Main app: React + TypeScript; Express server; Firebase client/admin; Drizzle/PostgreSQL schema and user/workspace persistence.
+- Key source sizes: `src/App.tsx` 1,601 lines; `server.ts` 2,145 lines; `src/lib/jerryEngine.ts` 1,346 lines; `src/lib/jerryEngine.test.ts` 650 lines.
+- Feature components: OverviewHub, BrainConsole, GoalsPlanner, TasksRecovery, BusinessLab, WalletDashboard, VoiceVisionStudio, SelfGrowthStudio, MemoryAndSystem, OwnerAvatar.
+- Nested archive inventory: ten prior/reference ZIPs under `public/assets/aistudio/`, including the all-uploads backup, continuity bundle, autonomous business OS Phase 2.14, authoritative register, device/session management, product engineering foundation, orchestrator, and earlier interface/voice packages. These are source lineage/reference packages, not automatically live integrations.
+- A smaller archive `Jerry-AI-main (1).zip` is also present. Its core files differ from the exact-project-ID export; do not treat it as identical or latest. The exact historically named `Jerry-AI-main (2).zip` has not been found by filename yet. The recovered exact-project-ID export is the strongest verified match to the supplied AI Studio URL.
+
+### First-pass capability inventory
+
+| Capability ID | Original capability / user outcome | Exact demo evidence | Initial demo assessment | Live v46 disposition |
+|---|---|---|---|---|
+| JLL-0001 | Jerry command/overview hub | `src/App.tsx`, `src/components/OverviewHub.tsx` | UI and state dashboard present; seeded values require demo-data labeling | UNVERIFIED |
+| JLL-0002 | Conversational AI partner / Brain | `src/components/BrainConsole.tsx`; `POST /api/jerry/chat` | Gemini-backed chat route and UI present | UNVERIFIED |
+| JLL-0003 | Eight-level goal planning | `src/components/GoalsPlanner.tsx`; `POST /api/jerry/plan-goal` | Planning workflow and server endpoint present | UNVERIFIED |
+| JLL-0004 | Task execution and recovery | `src/components/TasksRecovery.tsx`; `POST /api/jerry/execute-task` | UI/API present; execution/revenue semantics are unsafe to accept as real without verified executor and settlement evidence | UNVERIFIED |
+| JLL-0005 | Business/opportunity management | `src/components/BusinessLab.tsx`; `POST /api/jerry/assess-opportunity`, `/api/jerry/scan-opportunities` | Business research and opportunity workflows present; outputs are advisory unless independently executed/verified | UNVERIFIED |
+| JLL-0006 | Wallet and financial activity | `src/components/WalletDashboard.tsx`; `/api/wallet/*` routes | UI and server endpoints present; EVM/Base transaction verification and client-originated state paths require reconciliation against live financial policy; do not count simulated/local mutations as settled money | UNVERIFIED |
+| JLL-0007 | Voice, transcription and vision | `src/components/VoiceVisionStudio.tsx`; `/api/jerry/tts`, `/transcribe`, `/vision` | UI and server routes present; microphone permission declared in metadata | UNVERIFIED |
+| JLL-0008 | Self-growth, learning and memory | `src/components/SelfGrowthStudio.tsx`, `MemoryAndSystem.tsx`; `/teach`, `/learn-human-insight`, `/learn-internet-growth` | Learning/memory UI and endpoints present; persistence, owner scope and safety boundaries need verification | UNVERIFIED |
+| JLL-0009 | Self-programming / self-upgrade | `SelfGrowthStudio.tsx`; `/self-program`, `/verify-upgrade` | Existing engine and verification path present; verification does not establish real test execution and deployment permission logic requires strict reconciliation | UNVERIFIED |
+| JLL-0010 | Firebase sign-in and private workspace | `src/lib/AuthContext.tsx`, `src/middleware/auth.ts`, `src/db/users.ts`; `/api/cloudsql/workspace` | Firebase client sign-in, token middleware and per-UID DB workspace functions exist; server middleware is applied to Cloud SQL routes, not consistently across state, reset, wallet, AI and task routes; owner-only UID enforcement not found | UNVERIFIED |
+| JLL-0011 | Daily opportunity discovery and reports | `/api/jerry/discover-daily-ways`, `/api/jerry/daily-summary`; OverviewHub/TasksRecovery | Daily discovery/report endpoints present; hard-coded target/profit defaults and seeded examples must not become real financial evidence | UNVERIFIED |
+| JLL-0012 | Persistent workspace and ledger | `src/db/schema.ts`, `src/db/users.ts`, `GET/PUT /api/cloudsql/workspace` | PostgreSQL tables and user-scoped workspace persistence exist; broad JSON workspace write includes sensitive state and needs server-side field/command boundaries | UNVERIFIED |
+
+### First-pass security and truthfulness findings (demo source only)
+
+1. Firebase sign-in exists in the client, and `requireAuth` verifies bearer tokens. However, only Cloud SQL workspace and daily-summary routes visibly use this middleware. The general `/api/state` GET/PUT/reset routes, wallet routes, AI routes and task/self-upgrade routes are not consistently authenticated.
+2. The server initializes its local state file and exposes state read/write/reset routes. The reset route writes `INITIAL_JERRY_STATE`; this is not acceptable as an unauthenticated live owner operation.
+3. Cloud SQL workspace routes derive UID from the verified token, a useful foundation, but no `JERRY_OWNER_UID` check was found. Per-user tenancy is not equivalent to the required single-owner access policy.
+4. The workspace PUT accepts a broad `JerryState` object. Financial/security truth should not be authoritative merely because it arrived inside a client snapshot; use server-owned commands, validation, ledger evidence and audit controls.
+5. Wallet verification code contains EVM/Base-specific transaction-hash handling. Treat as historical/demo functionality pending explicit owner policy reconciliation, not as permission to restore unsupported assets into live Jerry.
+6. Self-upgrade routes exist, but source review shows verification behavior is not sufficient proof that supplied tests were executed. Keep changes non-deploying and approval-gated; reconcile with the already-existing live engine rather than creating another.
+7. The task endpoint exists, but a task-completion response or expected-revenue field is not evidence of a real external action, customer delivery, payment or settled revenue.
+8. Demo state and seeded financial/business metrics must remain clearly marked as fixtures. They cannot be imported as owner financial records.
+
+These are source-review findings, not runtime penetration-test results. No production service, database, Firebase secret, or phone was accessed or changed during this inspection.
+
 ## Initial confirmed context (not yet a feature inventory)
 
 These are product-level facts from the established project context, not claims that individual screens or workflows have been inspected:
@@ -83,7 +126,7 @@ Each item above must be decomposed into evidence-backed capability rows only aft
 
 ## Inventory workflow
 
-1. Securely locate and inspect the original `automated-form-f7cvm` source, routes, screens, workflows, integrations, and available version history.
+1. Recover the exact AI Studio export (completed for the project ID above); continue locating the historically named `Jerry-AI-main (2).zip` and inspect all ten nested lineage archives where relevant.
 2. Inspect the current live v46 repository and app/backend surfaces at pinned commits.
 3. Build a screen-to-screen and workflow-to-workflow comparison; include non-visual backend capabilities and integrations.
 4. Add one registry row per independently testable user capability. Split large workflows into smaller rows where outcomes or security boundaries differ.
@@ -95,11 +138,11 @@ Each item above must be decomposed into evidence-backed capability rows only aft
 
 ## Registry entries
 
-No individual demo feature has yet been marked PRESERVED, IMPROVED, MISSING, or DEMO_ONLY in this initial file. The original demo source and live implementation must be inspected first.
+Initial original-demo inventory rows JLL-0001 through JLL-0012 have now been recorded from source paths. Their live v46 dispositions intentionally remain UNVERIFIED until the exact live branch/screens/routes are inspected. No item is yet claimed PRESERVED, IMPROVED, MISSING, or DEMO_ONLY.
 
 | Capability ID | Capability / user outcome | Demo evidence | Live counterpart | Disposition | Stage | Implementation state | Verification evidence |
 |---|---|---|---|---|---|---|---|
-| — | Inventory pending source inspection | — | — | UNVERIFIED | Cross-stage | not started | — |
+| JLL-0001–0012 | Initial source inventory recorded above | AI Studio export paths listed above | Exact live counterpart still to inspect | UNVERIFIED | Cross-stage | in progress | Archive SHA-256 and source inspection recorded; no live parity test yet |
 
 ## Completion criteria for the parallel workstream
 
