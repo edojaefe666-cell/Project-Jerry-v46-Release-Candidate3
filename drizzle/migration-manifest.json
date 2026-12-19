@@ -258,6 +258,11 @@
       "filename": "0057_stage2_payout_transfer_attempts.sql",
       "sha256": "f316275ff92f086e81e871ae00f257ece14e93a6615daf2386be5ff88997b4a0",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0058_stage2_atomic_payout_ledger_posting.sql",
+      "sha256": "c97b54e168259854ca57f4aafa73d37d5097e90b19dfcdd9c04d5f216cf2fd26",
+      "provenance": "repository_snapshot"
     }
   ]
 }
