@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -30,7 +31,7 @@ test('accepts an authentic provider-profile assertion and hashes normalized cust
   const result = validate();
   assert.equal(result.source, 'verified_provider_profile');
   assert.equal(result.countryCode, 'NG');
-  assert.equal(result.customerEmailSha256.length, 64);
+  assert.equal(result.customerEmailSha256, createHash('sha256').update('buyer@example.com').digest('hex'));
   assert.equal(result.evidenceReference, envelope.evidenceReference);
 });
 
