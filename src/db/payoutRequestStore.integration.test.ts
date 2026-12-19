@@ -237,4 +237,34 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   );
 
 
+  const mismatch = await createPayoutRequest({
+    ownerUid: uid, idempotencyKey: `mismatch-request-${suffix}`, destinationTokenRef,
+    amountMinorUnits: '500', currency: 'USD',
+  });
+  await approvePayoutRequest({
+    ownerUid: uid, payoutRequestId: mismatch.id, approvalReference: `mismatch-approval-${suffix}`,
+  });
+  const mismatchIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: mismatch.id });
+  await assert.rejects(recordPayoutTransferOutcome({
+    ownerUid: uid, payoutRequestId: mismatch.id, attemptId: mismatchIntent.attemptId,
+    transfer: {
+      id: '903', reference: mismatchIntent.providerTransferRef, status: 'SUCCESSFUL',
+      currency: 'USD', amountMinorUnits: '499', accountNumber: '0123456789',
+      bankCode: '044', fullName: 'Test Beneficiary', completeMessage: 'Mismatched amount',
+    },
+    outcome: 'successful',
+  }), /does not exactly match/);
+  const mismatchState = await pool.query(
+    `SELECT p.status AS payout_status,a.status AS transfer_status,r.status AS reservation_status
+       FROM payout_requests p
+       JOIN payout_transfer_attempts a ON a.user_id=p.user_id AND a.payout_request_id=p.id
+       JOIN payout_reservations r ON r.user_id=p.user_id AND r.payout_request_id=p.id
+      WHERE p.user_id=$1 AND p.id=$2`,
+    [owner.id, mismatch.id],
+  );
+  assert.equal(mismatchState.rows[0].payout_status, 'submitted');
+  assert.equal(mismatchState.rows[0].transfer_status, 'submission_started');
+  assert.equal(mismatchState.rows[0].reservation_status, 'reserved');
+
+
 });
