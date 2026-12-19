@@ -12,6 +12,7 @@ import { buildGscSocialContentPlan, type GscSocialContentRequest } from '../lib/
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 import { PostgresGscSeoCrawlApprovalStore } from '../db/gscSeoCrawlApprovalRepository.ts';
 import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
+import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -42,7 +43,54 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
   }
 
   const router = Router();
+
+  // Signed provider-to-server evidence ingestion; source-specific HMAC authenticates the upstream adapter.
+  router.post('/commerce/country-evidence/ingest', (request: Request, response: Response): void => {
+    const body = request.body as { envelope?: GscCountryEvidenceEnvelope; signature?: unknown } | null;
+    const envelope = body?.envelope;
+    const secret = envelope?.source === 'verified_provider_profile'
+      ? process.env.JERRY_GSC_PROVIDER_PROFILE_WEBHOOK_SECRET
+      : envelope?.source === 'verified_billing_profile'
+        ? process.env.JERRY_GSC_BILLING_PROFILE_WEBHOOK_SECRET : undefined;
+    try {
+      const evidence = validateGscCountryEvidence({
+        envelope: envelope as GscCountryEvidenceEnvelope,
+        signature: typeof body?.signature === 'string' ? body.signature : '',
+        secret: secret ?? '', now: dependencies.now?.() ?? Date.now(),
+      });
+      const ownerUid = dependencies.configuredOwnerUid?.trim();
+      if (!ownerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+      void dependencies.pool.query(
+        `INSERT INTO jerry_gsc_customer_country_evidence
+          (owner_uid,customer_email_sha256,country_code,source,evidence_reference,verified_at)
+         VALUES ($1,$2,$3,$4,$5,$6::timestamptz)
+         ON CONFLICT (owner_uid,customer_email_sha256,source) DO UPDATE
+           SET country_code=EXCLUDED.country_code, evidence_reference=EXCLUDED.evidence_reference,
+               verified_at=EXCLUDED.verified_at
+         WHERE jerry_gsc_customer_country_evidence.verified_at < EXCLUDED.verified_at`,
+        [ownerUid, evidence.customerEmailSha256, evidence.countryCode, evidence.source, evidence.evidenceReference, evidence.verifiedAt],
+      ).then(() => response.status(202).json({ accepted: true, source: evidence.source, countryCode: evidence.countryCode, customerIdentityMatched: true, checkoutEnabled: false }))
+       .catch(() => response.status(503).json({ error: 'Country evidence could not be persisted.' }));
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Country evidence is invalid.' });
+    }
+  });
+
   router.use(dependencies.requireAuth);
+
+  router.get('/commerce/checkout-readiness', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may inspect checkout readiness.' }); return; }
+    const providerProfileConfigured = Boolean(process.env.JERRY_GSC_PROVIDER_PROFILE_WEBHOOK_SECRET?.trim());
+    const billingProfileConfigured = Boolean(process.env.JERRY_GSC_BILLING_PROFILE_WEBHOOK_SECRET?.trim());
+    try {
+      const result = await dependencies.pool.query(`SELECT status, count(*)::int AS total FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 GROUP BY status`, [ownerUid]);
+      response.json({ offers: result.rows, countryEvidenceSources: { verifiedProviderProfile: providerProfileConfigured, verifiedBillingProfile: billingProfileConfigured }, countryEvidenceIngestionConfigured: providerProfileConfigured || billingProfileConfigured, customerCountryStillRequiredAtCheckout: true, checkoutEnabled: false, reason: 'Offer approval alone never enables checkout. Each customer requires fresh signed country evidence and independent checkout authorization.' });
+    } catch { response.status(503).json({ error: 'Global Sales checkout readiness is unavailable.' }); }
+  });
 
   // Owner-scoped Global Sales catalog. Creation never approves an offer or starts checkout.
   router.get('/commerce/offers', async (request: Request, response: Response): Promise<void> => {
