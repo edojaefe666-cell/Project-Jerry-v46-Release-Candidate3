@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveExpectedPayment, type FlutterwaveVerifiedTransaction } from './flutterwaveWebhookSecurity.ts';
+import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveExpectedPayment, type FlutterwaveVerifiedTransaction } from './flutterwaveWebhookSecurity.ts';
 
 const expected: FlutterwaveExpectedPayment = {
   transactionId: '987654321', orderReference: 'd8f6bb84-4a47-47f1-a765-4f18b78b2db1',
@@ -44,4 +44,34 @@ test('rejects malformed canonical order expectations', () => {
   assert.throws(() => validateFlutterwaveVerifiedTransaction({
     expected: { ...expected, amountMinorUnits: '1250.50' }, transaction: transaction(),
   }), /Expected canonical/);
+});
+
+test('queries Flutterwave verification API using the server secret and transaction ID', async () => {
+  let requestUrl = '';
+  let request: RequestInit | undefined;
+  const result = await fetchFlutterwaveVerifiedTransaction({
+    secretKey: 'server-test-secret',
+    transactionId: '987654321',
+    fetchImpl: async (url, init) => {
+      requestUrl = String(url);
+      request = init;
+      return new Response(JSON.stringify({ status: 'success', data: transaction() }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  assert.equal(requestUrl, 'https://api.flutterwave.com/v3/transactions/987654321/verify');
+  assert.equal((request?.headers as Record<string, string>).Authorization, 'Bearer server-test-secret');
+  assert.equal(result.id, 987654321);
+});
+
+test('does not treat provider API errors as verified payments', async () => {
+  await assert.rejects(fetchFlutterwaveVerifiedTransaction({
+    secretKey: 'secret', transactionId: '987654321',
+    fetchImpl: async () => new Response('{}', { status: 503 }),
+  }), /HTTP 503/);
+  await assert.rejects(fetchFlutterwaveVerifiedTransaction({
+    secretKey: 'secret', transactionId: '987654321',
+    fetchImpl: async () => new Response(JSON.stringify({ status: 'error' }), { status: 200 }),
+  }), /did not return a confirmed transaction/);
 });
