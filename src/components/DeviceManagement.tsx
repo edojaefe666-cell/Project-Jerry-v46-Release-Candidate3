@@ -99,33 +99,45 @@ export function DeviceManagement() {
       setError('Device enrollment requires Jerry running inside the Android app with its secure Keystore bridge.');
       return;
     }
+    const ownerUid = user?.uid ?? null;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => isOwnerLifecycleCurrent(
+      { generation, ownerUid }, lifecycleRef.current, ownerUidRef.current, auth.currentUser?.uid ?? null,
+    );
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const registration = await requestAndroidDeviceEnrollment(deviceName.trim() || 'Jerry Android phone');
+      if (!stillCurrent()) return;
       setMessage(`This phone is registered as pending (registration ${registration.id}). If it is the first trusted device, complete the owner-confirmed first-device setup below.`);
       await loadDevices();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Device registration failed.');
+      if (stillCurrent()) setError(cause instanceof Error ? cause.message : 'Device registration failed.');
     } finally {
-      setBusy(false);
+      if (stillCurrent()) setBusy(false);
     }
   };
 
   const bootstrapFirstDevice = async () => {
     if (!currentRecord || currentRecord.status !== 'pending') return;
+    const ownerUid = user?.uid ?? null;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => isOwnerLifecycleCurrent(
+      { generation, ownerUid }, lifecycleRef.current, ownerUidRef.current, auth.currentUser?.uid ?? null,
+    );
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       await bootstrapFirstJerryOwnerDevice(currentRecord.id);
+      if (!stillCurrent()) return;
       setMessage('This phone is now Jerry’s first trusted owner device. The server verified recent owner authentication and the Android Keystore confirmation.');
       await loadDevices();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'First-device trust could not be established.');
+      if (stillCurrent()) setError(cause instanceof Error ? cause.message : 'First-device trust could not be established.');
     } finally {
-      setBusy(false);
+      if (stillCurrent()) setBusy(false);
     }
   };
 
@@ -134,17 +146,23 @@ export function DeviceManagement() {
       setError('Approval requires an already-active Jerry Android device with its Keystore signing key.');
       return;
     }
+    const ownerUid = user?.uid ?? null;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => isOwnerLifecycleCurrent(
+      { generation, ownerUid }, lifecycleRef.current, ownerUidRef.current, auth.currentUser?.uid ?? null,
+    );
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       await approvePendingJerryDevice(target.id);
+      if (!stillCurrent()) return;
       setMessage(`${target.deviceName} is now approved. The server verified this active device’s Keystore signature.`);
       await loadDevices();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Device approval failed.');
+      if (stillCurrent()) setError(cause instanceof Error ? cause.message : 'Device approval failed.');
     } finally {
-      setBusy(false);
+      if (stillCurrent()) setBusy(false);
     }
   };
 
