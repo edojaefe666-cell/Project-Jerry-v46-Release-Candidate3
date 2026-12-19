@@ -111,6 +111,30 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # system_server can become overloaded during the combined crypto suite; method-
 # level isolation identifies a single slow/failing test without losing results
 # from the remaining native security checks.
+collect_instrumentation_crash_diagnostics() {
+  local selector="$1"
+  echo "===== Instrumentation crash diagnostics: $selector ====="
+  echo "--- Device/build identity ---"
+  adb_safe shell getprop ro.build.fingerprint || true
+  adb_safe shell getprop ro.build.version.sdk || true
+  echo "--- Instrumentation and app processes ---"
+  adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|androidx|keystore' | tail -n 120 || true
+  adb_safe shell dumpsys activity processes 2>&1 | tail -n 120 || true
+  echo "--- Dedicated crash buffer (unfiltered) ---"
+  adb_safe logcat -b crash -d -v threadtime 2>&1 | tail -n 300 || true
+  echo "--- Main/system buffers: fatal, native, tombstone, runtime, keystore ---"
+  adb_safe logcat -b main -b system -d -v threadtime 2>&1 |
+    grep -i -E 'FATAL EXCEPTION|Fatal signal|DEBUG|tombstone|crash_dump|AndroidRuntime|am_crash|am_proc_died|keystore2|KeyStore|KeyMint|INSTRUMENTATION' |
+    tail -n 400 || true
+  echo "--- Keystore service state ---"
+  adb_safe shell service check android.system.keystore2.IKeystoreService/default 2>&1 || true
+  adb_safe shell dumpsys keystore 2>&1 | tail -n 160 || true
+  adb_safe shell dumpsys keystore2 2>&1 | tail -n 160 || true
+  echo "--- Tombstone directory metadata (access may be restricted) ---"
+  adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 40 || true
+  echo "===== End instrumentation crash diagnostics ====="
+}
+
 run_instrumentation_test() {
   local selector="$1" timeout_seconds="$2" label="$3"
   local output_file
@@ -120,10 +144,8 @@ run_instrumentation_test() {
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
     echo "Instrumentation test failed or timed out: $selector"
     echo "Focused device diagnostics:"
+    collect_instrumentation_crash_diagnostics "$selector"
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
-    adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
-    adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore' | tail -n 300 || true
     rm -f "$output_file"
     return 1
   fi
@@ -136,7 +158,7 @@ run_instrumentation_test() {
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
     rm -f "$normalized_output_file"
-    adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
+    collect_instrumentation_crash_diagnostics "$selector"
     rm -f "$output_file"
     return 1
   fi
