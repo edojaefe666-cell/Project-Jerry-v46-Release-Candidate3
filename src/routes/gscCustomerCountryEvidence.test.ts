@@ -13,7 +13,9 @@ class FakePool {
   readonly queries: Array<{ sql: string; values: unknown[] }> = [];
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
-    return { rows: [] as Row[] };
+    const rows = sql.includes('FROM jerry_gsc_commerce_offers')
+      ? [{ status: 'approved', total: 1 }] : [];
+    return { rows: rows as Row[] };
   }
   async connect() { throw new Error('Not used by this route test.'); }
 }
@@ -50,7 +52,8 @@ test('signed provider evidence is authenticated, identity-hashed and persisted w
       assert.equal(response.status, 202);
       const body = await response.json() as { accepted: boolean; checkoutEnabled: boolean };
       assert.equal(body.accepted, true);
-      assert.equal(body.checkoutEnabled, false);
+      assert.deepEqual(body.offers, [{ status: 'approved', total: 1 }]);
+    assert.equal(body.checkoutEnabled, false);
     });
   } finally {
     if (previous === undefined) delete process.env.JERRY_GSC_PROVIDER_PROFILE_WEBHOOK_SECRET;
@@ -92,7 +95,7 @@ test('owner checkout-readiness API explicitly reports checkout disabled regardle
   await withApi(pool, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/checkout-readiness`);
     assert.equal(response.status, 200);
-    const body = await response.json() as { checkoutEnabled: boolean; customerCountryStillRequiredAtCheckout: boolean; reason: string };
+    const body = await response.json() as { offers: Array<{ status: string; total: number }>; checkoutEnabled: boolean; customerCountryStillRequiredAtCheckout: boolean; reason: string };
     assert.equal(body.checkoutEnabled, false);
     assert.equal(body.customerCountryStillRequiredAtCheckout, true);
     assert.match(body.reason, /approval alone never enables checkout/i);
