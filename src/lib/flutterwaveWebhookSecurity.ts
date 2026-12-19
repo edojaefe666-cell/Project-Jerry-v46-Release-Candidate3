@@ -56,3 +56,43 @@ export function validateFlutterwaveVerifiedTransaction(input: {
   if (amountMinorUnits === null || amountMinorUnits !== expected.amountMinorUnits) throw new Error('Flutterwave transaction amount does not exactly match the canonical order.');
   return { transactionId, orderReference: expected.orderReference, amountMinorUnits, currency: expected.currency };
 }
+
+
+export async function fetchFlutterwaveVerifiedTransaction(input: {
+  secretKey: string;
+  transactionId: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<FlutterwaveVerifiedTransaction> {
+  const secretKey = input.secretKey.trim();
+  if (!secretKey || secretKey.length > 512 || !/^[1-9][0-9]*$/.test(input.transactionId)) {
+    throw new Error('Flutterwave verification credentials or transaction ID are invalid.');
+  }
+  const timeoutMs = input.timeoutMs ?? 10000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30000) {
+    throw new Error('Flutterwave verification timeout must be between 1 and 30 seconds.');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await (input.fetchImpl ?? fetch)(
+      'https://api.flutterwave.com/v3/transactions/' + encodeURIComponent(input.transactionId) + '/verify',
+      {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + secretKey, Accept: 'application/json' },
+        signal: controller.signal,
+      },
+    );
+    if (!response.ok) throw new Error('Flutterwave transaction verification API returned HTTP ' + response.status + '.');
+    const payload = await response.json() as { status?: string; data?: FlutterwaveVerifiedTransaction };
+    if (payload.status !== 'success' || !payload.data) {
+      throw new Error('Flutterwave transaction verification did not return a confirmed transaction.');
+    }
+    return payload.data;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('Flutterwave transaction verification timed out; order remains unconfirmed.');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
