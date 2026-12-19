@@ -1,4 +1,5 @@
 import { ApiError, apiFetch, apiJson } from './apiClient.ts';
+import { returnNullOnNotFound } from './ownerMemoryRecoveryResult.ts';
 import { digestDeviceHttpBody, type DeviceHttpRequestChallenge } from './deviceHttpRequestProof.ts';
 import { getOrCreateJerryDeviceId } from './deviceIdentity.ts';
 import {
@@ -265,23 +266,22 @@ export async function getOwnerMemoryRecoveryEnvelope(
       !Number.isSafeInteger(keyVersion) || keyVersion < 1 || keyVersion > 999_999_999) {
     throw new Error('Owner memory recovery context is invalid.');
   }
-  try {
-    const result = await apiJson<{ envelope: StoredOwnerMemoryRecoveryEnvelope }>(
+  const result = await returnNullOnNotFound(
+    () => apiJson<{ envelope: StoredOwnerMemoryRecoveryEnvelope }>(
       `/api/memory/recovery-envelope/${keyVersion}`,
       { method: 'GET', cache: 'no-store' },
-    );
-    const stored = result.envelope;
-    if (!stored || typeof stored.id !== 'string' || !stored.id ||
-        typeof stored.createdAt !== 'string' || !Number.isFinite(Date.parse(stored.createdAt))) {
-      throw new Error('Jerry returned an invalid stored recovery envelope.');
-    }
-    validateOwnerRecoveryEnvelope({
-      version: stored.version, algorithm: stored.algorithm, context: stored.context,
-      salt: stored.salt, iv: stored.iv, ciphertext: stored.ciphertext,
-    }, ownerUid, keyVersion);
-    return stored;
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
-    throw error;
+    ),
+    (error) => error instanceof ApiError && error.status === 404,
+  );
+  if (result === null) return null;
+  const stored = result.envelope;
+  if (!stored || typeof stored.id !== 'string' || !stored.id ||
+      typeof stored.createdAt !== 'string' || !Number.isFinite(Date.parse(stored.createdAt))) {
+    throw new Error('Jerry returned an invalid stored recovery envelope.');
   }
+  validateOwnerRecoveryEnvelope({
+    version: stored.version, algorithm: stored.algorithm, context: stored.context,
+    salt: stored.salt, iv: stored.iv, ciphertext: stored.ciphertext,
+  }, ownerUid, keyVersion);
+  return stored;
 }
