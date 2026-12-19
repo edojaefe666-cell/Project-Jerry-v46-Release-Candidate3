@@ -430,6 +430,35 @@ test('router rejects oversized observation batches before database access', asyn
   assert.equal(pool.transactionQueries.length, 0);
 });
 
+test('Global Sales offer catalog returns the client contract shape and remains owner-scoped', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{
+    id: '00000000-0000-4000-8000-000000000001',
+    brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
+    title: 'Jerry guide', status: 'draft', amountMinorUnits: '1250', currency: 'USD',
+    eligibleCountries: ['US'], termsVersion: 'v1',
+    createdAt: '2026-12-01T12:00:00.000Z', updatedAt: '2026-12-01T12:00:00.000Z'
+  }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers`);
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { offers: Array<{ id: string; amountMinorUnits: string }>; checkoutEnabled?: boolean };
+    assert.equal(payload.offers[0].id, '00000000-0000-4000-8000-000000000001');
+    assert.equal(payload.offers[0].amountMinorUnits, '1250');
+  });
+  assert.equal(pool.queries.length, 1);
+  assert.match(pool.queries[0].sql, /offer_id AS id/);
+  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+});
+
+test('Global Sales offer catalog fails closed without owner configuration', async () => {
+  const pool = new FakePool();
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    assert.equal((await fetch(`${baseUrl}/api/gsc/commerce/offers`)).status, 503);
+  }, null);
+  assert.equal(pool.queries.length, 0);
+});
+
 test('Global Sales offer creation persists a draft using authenticated owner scope and never approves it', async () => {
   const pool = new FakePool();
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
