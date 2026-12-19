@@ -158,6 +158,38 @@ export function applyPaymentEvent(record: PaymentRecord, event: PaymentEvent): P
   return assertNever(event);
 }
 
+/**
+ * Compute spendable cash only from the caller's independently reconciled,
+ * posted ledger cash balance. Active reservations are deducted before a new
+ * payout is evaluated; currencies are never converted or netted together.
+ */
+export function calculateWithdrawableBalance(input: {
+  ledgerCash: Money;
+  activeReservations: Money[];
+}): Money {
+  const currency = input.ledgerCash?.currency;
+  const ledgerUnits = input.ledgerCash?.minorUnits;
+  if (!currency || !/^[A-Z]{3}$/.test(currency) ||
+      typeof ledgerUnits !== 'string' || !/^(0|[1-9][0-9]*)$/.test(ledgerUnits)) {
+    throw new Error('Reconciled ledger cash must use a currency code and non-negative integer minor units.');
+  }
+  let reserved = 0n;
+  for (const reservation of input.activeReservations) {
+    if (!reservation || reservation.currency !== currency) {
+      throw new Error('Payout reservations must use the exact ledger currency; cross-currency netting is forbidden.');
+    }
+    if (typeof reservation.minorUnits !== 'string' || !/^(0|[1-9][0-9]*)$/.test(reservation.minorUnits)) {
+      throw new Error('Payout reservations must use non-negative integer minor units.');
+    }
+    reserved += BigInt(reservation.minorUnits);
+  }
+  const available = BigInt(ledgerUnits) - reserved;
+  if (available < 0n) {
+    throw new Error('Active payout reservations exceed reconciled ledger cash; manual review is required.');
+  }
+  return { currency, minorUnits: available.toString() };
+}
+
 export function requestPayout(input: {
   payout: Omit<PayoutRecord, 'status'>;
   available: Money;
