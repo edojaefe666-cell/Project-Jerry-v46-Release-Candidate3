@@ -130,7 +130,7 @@ export class FlutterwavePayoutClient {
     const bankCode = requiredText(data.bank_code, 'beneficiary bank code', 32);
     const fullName = requiredText(data.full_name, 'beneficiary name', 200);
     if (returnedId !== id || !/^[A-Za-z0-9-]{4,64}$/.test(accountNumber) ||
-        !/^\\d{2,12}$/.test(bankCode)) {
+        !/^\d{2,12}$/.test(bankCode)) {
       throw new Error('Flutterwave beneficiary response is incomplete or does not match the requested ID.');
     }
     return {
