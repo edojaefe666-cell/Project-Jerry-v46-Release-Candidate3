@@ -42,6 +42,12 @@ test('rejects client-declared, stale, future-dated and ineligible country eviden
   assert.throws(() => resolveGscCheckoutOffer({ offers: [offer()], offerId: 'ebook-us-001', verifiedCountry: { ...verifiedCountry, countryCode: 'NG' }, now }), /not enabled/);
 });
 
+test('rejects unsupported brand, offer type and sales model values at runtime', () => {
+  assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), brand: 'unknown' as never }], offerId: 'ebook-us-001', verifiedCountry, now }), /brand, type or sales model/);
+  assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), offerType: 'service' as never }], offerId: 'ebook-us-001', verifiedCountry, now }), /brand, type or sales model/);
+  assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), salesModel: 'unapproved' as never }], offerId: 'ebook-us-001', verifiedCountry, now }), /brand, type or sales model/);
+});
+
 test('rejects malformed catalog price, currency and empty worldwide-style eligibility', () => {
   assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), amountMinorUnits: '12.50' }], offerId: 'ebook-us-001', verifiedCountry, now }), /positive safe integer/);
   assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), currency: 'BTC' as never }], offerId: 'ebook-us-001', verifiedCountry, now }), /USD or NGN/);
