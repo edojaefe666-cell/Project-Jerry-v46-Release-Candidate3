@@ -22,6 +22,10 @@ class FakePool {
     return {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.transactionQueries.push({ sql, values });
+        if (sql.startsWith('SELECT status FROM jerry_gsc_commerce_offers')) return { rows: this.nextRows as Row[] };
+        if (sql.startsWith('UPDATE jerry_gsc_commerce_offers')) {
+          return { rows: [{ offerId: values[1], status: 'approved', ownerApprovalRef: values[2], approvedAt: '2026-12-01T12:00:00.000Z' }] as Row[] };
+        }
         return { rows: [] as Row[] };
       },
       release: () => undefined
@@ -516,7 +520,7 @@ test('Global Sales offer creation rejects client-controlled prices with decimals
 
 test('Global Sales offer approval records a separate explicit owner action', async () => {
   const pool = new FakePool();
-  pool.nextRows = [{ offerId: '00000000-0000-4000-8000-000000000001', status: 'approved', ownerApprovalRef: 'approval-ref' }];
+  pool.nextRows = [{ status: 'draft' }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
     assert.equal(response.status, 200);
@@ -524,9 +528,13 @@ test('Global Sales offer approval records a separate explicit owner action', asy
     assert.equal(payload.offer.status, 'approved');
     assert.equal(payload.checkoutEnabled, false);
   });
-  assert.equal(pool.queries.length, 1);
-  assert.match(pool.queries[0].sql, /WHERE owner_uid=\$1 AND offer_id=\$2 AND status='draft'/);
-  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.equal(pool.queries.length, 0);
+  const update = pool.transactionQueries.find(query => query.sql.includes('UPDATE jerry_gsc_commerce_offers'));
+  assert.ok(update);
+  assert.match(update.sql, /WHERE owner_uid=\$1 AND offer_id=\$2 AND status='draft'/);
+  assert.equal(update.values[0], 'firebase-owner-123');
+  assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offer_events')));
+  assert.ok(pool.transactionQueries.some(query => query.sql === 'COMMIT'));
 });
 
 test('Global Sales offer catalog denies a different authenticated Firebase UID', async () => {
@@ -604,7 +612,7 @@ test('Global Sales offer creation rejects invalid price, currency and non-explic
 
 test('Global Sales offer approval requires the configured owner and records an explicit approval', async () => {
   const pool = new FakePool();
-  pool.nextRows = [{ offerId: '00000000-0000-4000-8000-000000000001', status: 'approved', ownerApprovalRef: 'approval-ref', approvedAt: '2026-12-01T12:00:00.000Z' }];
+  pool.nextRows = [{ status: 'draft' }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
     assert.equal(response.status, 200);
@@ -612,7 +620,10 @@ test('Global Sales offer approval requires the configured owner and records an e
     assert.equal(payload.offer.status, 'approved');
     assert.equal(payload.checkoutEnabled, false);
   });
-  assert.equal(pool.queries.length, 1);
-  assert.match(pool.queries[0].sql, /approved_by_uid=\$1/);
-  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
+  assert.equal(pool.queries.length, 0);
+  const update = pool.transactionQueries.find(query => query.sql.includes('UPDATE jerry_gsc_commerce_offers'));
+  assert.ok(update);
+  assert.match(update.sql, /approved_by_uid=\$1/);
+  assert.equal(update.values[0], 'firebase-owner-123');
+  assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offer_events')));
 });
