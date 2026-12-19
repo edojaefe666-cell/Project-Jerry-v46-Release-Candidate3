@@ -39,7 +39,8 @@ export type PaymentEvent =
   | { type: 'settlement_verified'; settlementReference: string; amount: Money; providerEvidenceVerified: boolean }
   | { type: 'ledger_posted'; journalEntryId: string }
   | { type: 'reconciled'; reconciliationReference: string }
-  | { type: 'failed' | 'cancelled' }
+  | { type: 'failed' }
+  | { type: 'cancelled' }
   | { type: 'refund_verified'; refundReference: string; reversalJournalEntryId: string; providerEvidenceVerified: boolean }
   | { type: 'dispute_opened'; disputeReference: string };
 
@@ -165,7 +166,7 @@ export function requestPayout(input: {
     throw new Error('Payout owner, ID and idempotency key are required.');
   }
   required(input.payout.destinationReference, 'Verified payout destination reference');
-  if (!sameMoney(input.payout.amount, input.available)) {
+  if (input.payout.amount.currency !== input.available.currency) {
     throw new Error('Payout currency must match the reconciled available balance.');
   }
   if (BigInt(input.payout.amount.minorUnits) > BigInt(input.available.minorUnits)) {
