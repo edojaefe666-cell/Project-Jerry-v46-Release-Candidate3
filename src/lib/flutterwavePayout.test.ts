@@ -25,6 +25,31 @@ test('beneficiary creation is followed by exact provider-returned destination va
   assert.equal((JSON.parse(String(calls[0].init.body)) as Record<string, unknown>).currency, 'NGN');
 });
 
+test('fresh beneficiary lookup returns the current provider destination for fingerprint comparison', async () => {
+  const client = new FlutterwavePayoutClient({
+    secretKey: 'test-secret',
+    fetchImpl: async () => response({
+      id: 123, account_number: '0123456789', bank_code: '044',
+      full_name: 'Ada Example', bank_name: 'Test Bank',
+    }),
+  });
+  const beneficiary = await client.getBeneficiary('123');
+  assert.equal(beneficiary.id, '123');
+  assert.equal(beneficiary.bank_code, '044');
+  assert.equal(beneficiary.account_number, '0123456789');
+});
+
+test('fresh beneficiary lookup rejects malformed provider bank codes', async () => {
+  const client = new FlutterwavePayoutClient({
+    secretKey: 'test-secret',
+    fetchImpl: async () => response({
+      id: 123, account_number: '0123456789', bank_code: 'BAD',
+      full_name: 'Ada Example',
+    }),
+  });
+  await assert.rejects(client.getBeneficiary('123'), /incomplete or does not match/);
+});
+
 test('beneficiary verification rejects changed bank, account or name', async () => {
   const client = new FlutterwavePayoutClient({
     secretKey: 'test-secret',
