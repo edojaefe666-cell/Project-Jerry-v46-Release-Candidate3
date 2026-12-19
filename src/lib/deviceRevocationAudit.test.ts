@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createDeviceRevocationAuditEntry } from './deviceRevocationAudit.ts';
 
@@ -51,4 +52,29 @@ test('rejects invalid audit inputs', () => {
     revokedKeyEnvelopeCount: -1,
     previousHash: 'GENESIS',
   }));
+});
+
+test('produces the exact hash format verified by the shared security audit chain', () => {
+  const createdAt = new Date('2026-12-19T12:34:56.789Z');
+  const input = {
+    ownerUid: 'owner-a',
+    registrationId: 'registration_123456789',
+    deviceId: 'device_123456789',
+    authorizingDeviceId: 'authorizer_123456789',
+    revokedKeyEnvelopeCount: 3,
+    previousHash: 'b'.repeat(64),
+    createdAt,
+  };
+  const entry = createDeviceRevocationAuditEntry(input);
+  const canonicalDetails = JSON.stringify({
+    authorizingDeviceId: input.authorizingDeviceId,
+    deviceId: input.deviceId,
+    recordsPreserved: true,
+    registrationId: input.registrationId,
+    revokedKeyEnvelopeCount: input.revokedKeyEnvelopeCount,
+  });
+  const expected = createHash('sha256').update(
+    `${input.previousHash}\\n${createdAt.toISOString()}\\n${input.ownerUid}\\n${entry.event}\\n${canonicalDetails}`,
+  ).digest('hex');
+  assert.equal(entry.entryHash, expected);
 });
