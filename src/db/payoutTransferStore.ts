@@ -296,11 +296,14 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
   } finally { client.release(); }
 }
 
-export async function recordPayoutTransferOutcome(input: {
-  ownerUid: string; payoutRequestId: string; attemptId: string;
-  transfer?: FlutterwaveTransfer; outcome: AttemptStatus; message?: string;
-}): Promise<{ status: AttemptStatus; evidenceSha256: string | null; journalEntryId: string | null }> {
-  return withSharedExecutionLease(() => recordPayoutTransferOutcomeWithinLease(input));
+export async function recordPayoutTransferOutcome(
+  input: {
+    ownerUid: string; payoutRequestId: string; attemptId: string;
+    transfer?: FlutterwaveTransfer; outcome: AttemptStatus; message?: string;
+  },
+  executionLease: typeof withSharedExecutionLease = withSharedExecutionLease,
+): Promise<{ status: AttemptStatus; evidenceSha256: string | null; journalEntryId: string | null }> {
+  return executionLease(() => recordPayoutTransferOutcomeWithinLease(input));
 }
 
 export async function getPayoutTransferIntent(input: {
