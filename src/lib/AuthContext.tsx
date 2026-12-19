@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (auth.currentUser?.uid !== pending.uid || result.user.uid !== pending.uid) {
               throw new Error('The signed-in owner changed during reauthentication.');
             }
-            const refreshedToken = await result.user.getIdToken(true);
+            const refreshedToken = await getIdentityBoundIdToken(result.user, () => auth.currentUser?.uid, true);
             if (auth.currentUser?.uid !== pending.uid) {
               throw new Error('The signed-in owner changed during token refresh.');
             }
@@ -211,7 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (auth.currentUser?.uid !== initiatingUid || result.user.uid !== initiatingUid) {
         throw new Error('The signed-in owner changed during reauthentication.');
       }
-      const refreshedToken = await result.user.getIdToken(true);
+      const refreshedToken = await getIdentityBoundIdToken(result.user, () => auth.currentUser?.uid, true);
       if (auth.currentUser?.uid !== initiatingUid) {
         throw new Error('The signed-in owner changed during token refresh.');
       }
