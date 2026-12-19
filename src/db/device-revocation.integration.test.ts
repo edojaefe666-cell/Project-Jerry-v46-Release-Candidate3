@@ -61,7 +61,10 @@ test('PostgreSQL revocation rolls back device, key, audit and challenge when aud
       return revokeDeviceRegistrationInTransaction(tx, {
         ownerUid: uid, ownerId: owner.id, targetRegistrationId: targetId, authorizingDeviceId: authorizerDeviceId,
       });
-    }, true), /injected disposable test audit failure/);
+    }, true), (error: unknown) => {
+      const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+      return cause instanceof Error && cause.message.includes('injected disposable test audit failure');
+    });
 
     const [target] = await db.select({ status: deviceRegistrations.status }).from(deviceRegistrations)
       .where(eq(deviceRegistrations.id, targetId));
