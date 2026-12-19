@@ -69,6 +69,8 @@ import { parseProviderPricingFromEnvironment } from './src/lib/providerAdapters.
 import { assertHostedProviderSpendEnabled } from './src/lib/providerSpendPolicy.ts';
 import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunityRadar.ts';
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
+import { validateOpportunityMonitorConfiguration } from './src/lib/opportunityMonitorPolicy.ts';
+import { configureOpportunityMonitor, getOpportunityMonitorStatus, claimDueOpportunityMonitorRun, completeOpportunityMonitorRun, failOpportunityMonitorRun } from './src/db/opportunityMonitorStore.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
@@ -2575,6 +2577,40 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     finally{res.removeListener('close',cancelOnDisconnect);execution.release();}
   });
 
+  // Owner-controlled continuous discovery. Disabled until the authenticated owner opts in.
+  app.get('/api/jerry/opportunity-monitor', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const status = await getOpportunityMonitorStatus(req.user!.uid);
+      res.json({ status: status ?? { enabled: false, configured: false } });
+    } catch {
+      res.status(503).json({ error: 'Opportunity monitor status is temporarily unavailable.' });
+    }
+  });
+
+  app.post('/api/jerry/opportunity-monitor', requireAuth, async (req: AuthRequest, res) => {
+    const parsed = validateOpportunityMonitorConfiguration(req.body);
+    if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
+    if (parsed.value.enabled) {
+      try {
+        const shared = await readSharedExecutionControl();
+        if (shared.stopped || isEmergencyStopActive()) {
+          res.status(423).json({ error: 'Jerry execution is stopped. Monitoring cannot be enabled.' });
+          return;
+        }
+      } catch {
+        res.status(503).json({ error: 'Shared execution control is unavailable; monitoring remains unchanged.' });
+        return;
+      }
+    }
+    try {
+      await configureOpportunityMonitor({ ownerUid: req.user!.uid, ...parsed.value });
+      const status = await getOpportunityMonitorStatus(req.user!.uid);
+      res.json({ status, message: parsed.value.enabled ? 'Opportunity monitoring enabled.' : 'Opportunity monitoring paused.' });
+    } catch (error) {
+      res.status(503).json({ error: error instanceof Error ? error.message.slice(0,200) : 'Opportunity monitor could not be saved.' });
+    }
+  });
+
   // Jerry Proactive Opportunity Radar. All findings must be grounded in retrieved sources.
   app.post('/api/jerry/scan-opportunities', requireAuth, requireExecutionEnabled, opportunityRateLimit, async (req: AuthRequest, res) => {
     const parsedRequest = parseOpportunityScanRequest(req.body as {
@@ -3601,6 +3637,68 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Jerry Partner Server running on http://0.0.0.0:${PORT}`);
   });
+
+  // Durable opportunity monitor worker. No owner is scanned until they explicitly enable a schedule.
+  if (process.env.JERRY_DISABLE_OPPORTUNITY_MONITOR_WORKER !== '1') {
+    let opportunityMonitorInFlight = false;
+    const runDueOpportunityMonitor = async () => {
+      if (opportunityMonitorInFlight) return;
+      opportunityMonitorInFlight = true;
+      let claim: Awaited<ReturnType<typeof claimDueOpportunityMonitorRun>> = null;
+      let execution: ReturnType<typeof registerSharedExecution> | null = null;
+      try {
+        const shared = await readSharedExecutionControl();
+        if (shared.stopped || isEmergencyStopActive()) return;
+        claim = await claimDueOpportunityMonitorRun();
+        if (!claim) return;
+        execution = await registerSharedExecution();
+        if (execution.signal.aborted || isEmergencyStopActive()) {
+          await failOpportunityMonitorRun({ claim, code: 'EXECUTION_STOPPED', summary: 'Jerry execution stop prevented the scheduled scan.' });
+          return;
+        }
+        const result = await runOpportunityRadar({
+          interests: claim.interests,
+          availableCapitalUsd: claim.availableCapitalUsd,
+          researchApiKey: process.env.TAVILY_API_KEY,
+          ownerUid: claim.ownerUid,
+          configuration: providerConfigurationFromEnvironment(process.env),
+          signal: execution.signal,
+        });
+        if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+          await failOpportunityMonitorRun({ claim, code: 'EXECUTION_STOPPED', summary: 'Emergency stop prevented scan results from being accepted.' });
+          return;
+        }
+        const completed = await completeOpportunityMonitorRun({
+          claim,
+          result: { alerts: result.alerts, modelUsed: result.modelUsed, sources: result.sources },
+          sourceCount: result.sources.length,
+          opportunityCount: result.alerts.length,
+        });
+        if (!completed) console.warn('Opportunity monitor result was not stored because its lease expired or was revoked.');
+      } catch (error) {
+        if (claim) {
+          try {
+            await failOpportunityMonitorRun({
+              claim,
+              code: error instanceof OpportunityRadarError ? error.code : 'MONITOR_SCAN_FAILED',
+              summary: error instanceof Error ? error.message : 'Scheduled opportunity scan failed.',
+            });
+          } catch (storeError) {
+            console.error('Opportunity monitor failure could not be persisted:', storeError);
+          }
+        }
+        console.error('Scheduled opportunity monitor failed:', error);
+      } finally {
+        execution?.release();
+        opportunityMonitorInFlight = false;
+      }
+    };
+    const monitorTimer = setInterval(() => {
+      void runDueOpportunityMonitor();
+    }, 60_000);
+    monitorTimer.unref();
+    void runDueOpportunityMonitor();
+  }
 
   // Recover journal events after crashes or transient PostgreSQL failures.
   // The outbox is durable and tenant-scoped; the worker is best-effort and
