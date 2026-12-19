@@ -193,6 +193,11 @@
       "filename": "0044_owner_memory_recovery_envelopes.sql",
       "sha256": "a4b2363795dcc4c6c12628567d20bafd84a5a158affa4f14a515f819f29b8fea",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0045_stage2_financial_payment_payout_records.sql",
+      "sha256": "8203c0082ec00ff199fe183dcb6323258efbedd376de88855a5ca0af07d96678",
+      "provenance": "repository_snapshot"
     }
   ]
 }
