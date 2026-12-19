@@ -248,6 +248,11 @@
       "filename": "0055_flutterwave_settlement_allocations.sql",
       "sha256": "7cd7c70400ba4248768745a4f995e3f9361d70aa057201d7fdcc85f3d65da7e1",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0056_stage2_payout_reservation_integrity.sql",
+      "sha256": "7c4f29c880df3493feea1469c2ade4a9f6b60447a962e8a12d089dfe16c55cb1",
+      "provenance": "repository_snapshot"
     }
   ]
 }
