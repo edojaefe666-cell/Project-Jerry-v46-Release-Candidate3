@@ -172,7 +172,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     { account_code: 'asset:cash:flutterwave:settlement:USD', debit_units: '0', credit_units: '7000' },
     { account_code: 'equity:owner-distributions:flutterwave:USD', debit_units: '7000', credit_units: '0' },
   ]);
-  const replayedSuccess = await recordPayoutTransferOutcome({
+  const replayedSuccess = await recordOutcome({
     ownerUid: uid, payoutRequestId: first.id, attemptId: transferIntent.attemptId,
     transfer: successEvidence, outcome: 'successful',
   });
@@ -193,7 +193,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   });
   assert.equal(secondApproved.status, 'owner_approved');
   const failedIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: second.id });
-  await recordPayoutTransferOutcome({
+  await recordOutcome({
     ownerUid: uid, payoutRequestId: second.id, attemptId: failedIntent.attemptId,
     transfer: {
       id: '902', reference: failedIntent.providerTransferRef, status: 'FAILED',
@@ -222,7 +222,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     ownerUid: uid, payoutRequestId: ambiguous.id, approvalReference: `ambiguous-approval-${suffix}`,
   });
   const ambiguousIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: ambiguous.id });
-  await recordPayoutTransferOutcome({
+  await recordOutcome({
     ownerUid: uid, payoutRequestId: ambiguous.id, attemptId: ambiguousIntent.attemptId,
     outcome: 'ambiguous', message: 'Provider lookup unavailable after submission timeout.',
   });
@@ -251,7 +251,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     ownerUid: uid, payoutRequestId: mismatch.id, approvalReference: `mismatch-approval-${suffix}`,
   });
   const mismatchIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: mismatch.id });
-  await assert.rejects(recordPayoutTransferOutcome({
+  await assert.rejects(recordOutcome({
     ownerUid: uid, payoutRequestId: mismatch.id, attemptId: mismatchIntent.attemptId,
     transfer: {
       id: '903', reference: mismatchIntent.providerTransferRef, status: 'SUCCESSFUL',
