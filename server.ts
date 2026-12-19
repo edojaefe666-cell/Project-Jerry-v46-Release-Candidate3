@@ -48,7 +48,7 @@ import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, isOwnerMemoryRecoveryEnvelopeConflict, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
-import { createDeviceRevocationAuditEntry } from './src/lib/deviceRevocationAudit.ts';
+import { revokeDeviceRegistrationInTransaction } from './src/db/deviceRevocationTransaction.ts';
 import { createOwnerMemoryRecoveryRouteHandlers } from './src/lib/ownerMemoryRecoveryRoutes.ts';
 import { registerOwnerMemoryRecoveryRoutes } from './src/lib/ownerMemoryRecoveryExpress.ts';
 import { registerDeviceRevocationRoute } from './src/lib/deviceRevocationExpress.ts';
@@ -719,74 +719,10 @@ async function startServer() {
       res.status(403).json({ error: 'An active trusted-device signature is required.' });
       return;
     }
-    await executeEncryptedMemoryRequest(req as RawBodyAuthRequest, res, async (tx, ownerId) => {
-      // Serialize all revocations for this owner so two concurrent requests
-      // cannot each observe two active devices and revoke both.
-      const [owner] = await tx.select({ id: users.id }).from(users)
-        .where(eq(users.uid, ownerUid)).limit(1).for('update');
-      if (!owner || owner.id !== ownerId) throw new Error('Owner account is unavailable.');
-      const [target] = await tx.select().from(deviceRegistrations)
-        .where(and(
-          eq(deviceRegistrations.userId, ownerId),
-          eq(deviceRegistrations.id, targetRegistrationId),
-          eq(deviceRegistrations.status, 'active'),
-        )).limit(1).for('update');
-      if (!target) throw new Error('The selected device is not active or does not belong to this owner.');
-      const [authorizer] = await tx.select({ id: deviceRegistrations.id }).from(deviceRegistrations)
-        .where(and(
-          eq(deviceRegistrations.userId, ownerId),
-          eq(deviceRegistrations.deviceId, proofChallenge.deviceId),
-          eq(deviceRegistrations.status, 'active'),
-        )).limit(1);
-      if (!authorizer) throw new Error('The authorizing device is no longer active.');
-      if (target.id === authorizer.id) throw new Error('Use another trusted device to revoke this phone.');
-      const active = await tx.select({ id: deviceRegistrations.id }).from(deviceRegistrations)
-        .where(and(eq(deviceRegistrations.userId, ownerId), eq(deviceRegistrations.status, 'active')));
-      if (active.length <= 1) throw new Error('Jerry will not revoke the last active owner device.');
-      const revokedAt = new Date();
-      const [revoked] = await tx.update(deviceRegistrations)
-        .set({ status: 'revoked', revokedAt })
-        .where(and(
-          eq(deviceRegistrations.userId, ownerId),
-          eq(deviceRegistrations.id, target.id),
-          eq(deviceRegistrations.status, 'active'),
-        )).returning({ id: deviceRegistrations.id, deviceName: deviceRegistrations.deviceName });
-      if (!revoked) throw new Error('Device state changed before revocation could be committed.');
-      const revokedEnvelopes = await tx.update(deviceMemoryKeyEnvelopes)
-        .set({ status: 'revoked', revokedAt })
-        .where(and(
-          eq(deviceMemoryKeyEnvelopes.userId, ownerId),
-          eq(deviceMemoryKeyEnvelopes.deviceRegistrationId, target.id),
-          eq(deviceMemoryKeyEnvelopes.status, 'active'),
-        )).returning({ id: deviceMemoryKeyEnvelopes.id });
-      // Record the revocation in the append-only owner audit chain inside
-      // this same transaction as the device, envelope and challenge changes.
-      const auditTimestamp = new Date();
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`jerry-security-audit:${ownerUid}`}))`);
-      const previousAudit = await tx.execute(sql`SELECT entry_hash FROM jerry_security_audit WHERE owner_uid=${ownerUid} ORDER BY seq DESC LIMIT 1`);
-      const previousRows = (previousAudit as unknown as { rows?: Array<{ entry_hash: string }> }).rows ?? [];
-      const finalAuditEntry = createDeviceRevocationAuditEntry({
-        ownerUid,
-        registrationId: target.id,
-        deviceId: target.deviceId,
-        authorizingDeviceId: proofChallenge.deviceId,
-        revokedKeyEnvelopeCount: revokedEnvelopes.length,
-        previousHash: String(previousRows[0]?.entry_hash ?? 'GENESIS'),
-        createdAt: auditTimestamp,
-      });
-      await tx.execute(sql`INSERT INTO jerry_security_audit(owner_uid,actor_uid,event,details,created_at,previous_hash,entry_hash)
-        VALUES(${ownerUid},${ownerUid},${finalAuditEntry.event},${JSON.stringify(finalAuditEntry.details)}::jsonb,${finalAuditEntry.createdAt},${finalAuditEntry.previousHash},${finalAuditEntry.entryHash})`);
-      // Outstanding challenges become unusable immediately because every
-      // challenge lookup and consumption joins the registry and requires
-      // status='active'. Keep the rows as revocation evidence until expiry.
-      return {
-        revoked: true,
-        deviceName: revoked.deviceName,
-        revokedKeyEnvelopeCount: revokedEnvelopes.length,
-        recordsPreserved: true,
-        auditEvent: finalAuditEntry.event,
-      };
-    }, true);
+    await executeEncryptedMemoryRequest(req as RawBodyAuthRequest, res, (tx, ownerId) =>
+      revokeDeviceRegistrationInTransaction(tx, {
+        ownerUid, ownerId, targetRegistrationId, authorizingDeviceId: proofChallenge.deviceId,
+      }), true);
   });
 
   app.post('/api/memory/encrypted', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
