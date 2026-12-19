@@ -12,6 +12,7 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
 import { deletePrivateStorageObject } from './src/lib/privateStorageDeletion.ts';
@@ -225,6 +226,10 @@ async function generateDirectGeminiWithBudget<T extends {
 
 async function startServer() {
   const app = express();
+
+  // Allow the bundled Android WebView to call the configured HTTPS API.
+  // This transport policy does not replace Firebase auth or device proofs.
+  app.use(androidWebViewCors);
 
   // Liveness is intentionally independent of PostgreSQL so an orchestrator
   // can distinguish a running process from a dependency-readiness failure.
