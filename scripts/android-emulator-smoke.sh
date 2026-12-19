@@ -18,7 +18,7 @@ for attempt in $(seq 1 60); do
 done
 
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
-api_level="$(adb_safe shell getprop ro.build.version.sdk | tr -d \"\\r\")"
+api_level="$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')"
 test "$api_level" = "29" -o "$api_level" = "35"
 
 # Record the actual selected System WebView provider before native bridge tests.
