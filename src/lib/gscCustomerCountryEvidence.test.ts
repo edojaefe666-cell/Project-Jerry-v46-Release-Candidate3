@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   signGscCountryEvidence,
+  gscCountryEvidenceSigningPayload,
+  normalizeGscCustomerEmail,
   validateGscCountryEvidence,
   type GscCountryEvidenceEnvelope,
 } from './gscCustomerCountryEvidence.ts';
@@ -81,4 +83,12 @@ test('requires a configured source secret of at least 32 characters', () => {
   assert.throws(() => validateGscCountryEvidence({
     envelope, signature: '0'.repeat(64), secret: 'too-short', now,
   }));
+});
+
+test('uses the documented newline-delimited HMAC contract and accepts ordinary email domains', () => {
+  assert.equal(normalizeGscCustomerEmail(' Buyer@Example.com '), 'buyer@example.com');
+  assert.equal(gscCountryEvidenceSigningPayload(envelope), [
+    envelope.issuedAt, 'verified_provider_profile', 'buyer@example.com', 'NG',
+    'provider-profile:customer-123', envelope.verifiedAt,
+  ].join('\\n'));
 });
