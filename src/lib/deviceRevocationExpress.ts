@@ -1,10 +1,17 @@
-import type { Application, RequestHandler } from 'express';
+import type { Application, NextFunction, Response, RequestHandler } from 'express';
+import type { AuthRequest } from '../middleware/authCore.ts';
 
 export interface DeviceRevocationMiddleware {
   authenticate: RequestHandler;
   requireExecutionEnabled: RequestHandler;
   rateLimit: RequestHandler;
 }
+
+export type DeviceRevocationHandler = (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+) => unknown;
 
 /**
  * Keep the production revocation middleware order centralized and testable.
@@ -14,7 +21,7 @@ export interface DeviceRevocationMiddleware {
 export function registerDeviceRevocationRoute(
   app: Pick<Application, 'post'>,
   middleware: DeviceRevocationMiddleware,
-  handler: RequestHandler,
+  handler: DeviceRevocationHandler,
 ): void {
   const noStore: RequestHandler = (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -28,6 +35,6 @@ export function registerDeviceRevocationRoute(
     middleware.authenticate,
     middleware.requireExecutionEnabled,
     middleware.rateLimit,
-    handler,
+    (req, res, next) => handler(req as AuthRequest, res, next),
   );
 }

@@ -701,7 +701,7 @@ async function startServer() {
     authenticate: requireAuth,
     requireExecutionEnabled,
     rateLimit: encryptedMemoryRateLimit,
-  }, async (req, res) => {
+  }, async (req: AuthRequest, res) => {
     const body = req.body as Record<string, unknown> | undefined;
     const targetRegistrationId = req.params.registrationId;
     if (!body || Object.keys(body).length !== 0 ||
