@@ -80,7 +80,7 @@ class DeviceSigningKeyStore(
         require(expiry.isAfter(now) && !expiry.isAfter(now.plusSeconds(360))) { "Approval challenge has expired or exceeds its allowed lifetime." }
         val normalizedExpiry = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC).format(expiry)
-        val canonical = """{"purpose":"jerry-device-approval-v1","challengeId":${JSONObject.quote(challengeId)},"nonce":${JSONObject.quote(nonce)},"ownerUid":${JSONObject.quote(ownerUid)},"approverDeviceId":${JSONObject.quote(approverDeviceId)},"targetRegistrationId":${JSONObject.quote(targetRegistrationId)},"expiresAt":${JSONObject.quote(normalizedExpiry)}}"""
+        val canonical = """{"purpose":"jerry-device-approval-v1","challengeId":${quoteJsonString(challengeId)},"nonce":${quoteJsonString(nonce)},"ownerUid":${quoteJsonString(ownerUid)},"approverDeviceId":${quoteJsonString(approverDeviceId)},"targetRegistrationId":${quoteJsonString(targetRegistrationId)},"expiresAt":${quoteJsonString(normalizedExpiry)}}"""
         val publicKey = createOrGetPublicKey()
         val signature = signCanonicalChallenge(canonical.toByteArray(Charsets.UTF_8))
         return JSONObject()
@@ -107,6 +107,49 @@ class DeviceSigningKeyStore(
      * canonicalDeviceHttpChallenge implementation. Kept internal so the
      * Android instrumentation test can assert cross-runtime byte parity.
      */
+    /**
+     * Kotlin JSONObject.quote escapes forward slashes, while the server's
+     * JavaScript JSON.stringify does not. Device HTTP signatures must use
+     * byte-identical JSON string encoding across both runtimes.
+     */
+    private fun quoteJsonString(value: String): String {
+        val output = StringBuilder(value.length + 2)
+        output.append('"')
+        var index = 0
+        while (index < value.length) {
+            val character = value[index]
+            when (character) {
+                '"' -> output.append("\\\"")
+                '\\' -> output.append("\\\\")
+                '\b' -> output.append("\\b")
+                '\u000C' -> output.append("\\f")
+                '\n' -> output.append("\\n")
+                '\r' -> output.append("\\r")
+                '\t' -> output.append("\\t")
+                else -> {
+                    when {
+                        character.code < 0x20 ->
+                            output.append("\\u").append(character.code.toString(16).padStart(4, '0'))
+                        Character.isHighSurrogate(character) -> {
+                            if (index + 1 < value.length && Character.isLowSurrogate(value[index + 1])) {
+                                output.append(character).append(value[index + 1])
+                                index += 1
+                            } else {
+                                output.append("\\u").append(character.code.toString(16).padStart(4, '0'))
+                            }
+                        }
+                        Character.isLowSurrogate(character) ->
+                            output.append("\\u").append(character.code.toString(16).padStart(4, '0'))
+                        else -> output.append(character)
+                    }
+                }
+            }
+            index += 1
+        }
+        output.append('"')
+        return output.toString()
+    }
+
     internal fun canonicalMemoryRequestChallenge(challengeJson: String): ByteArray {
         require(challengeJson.length in 2..4096) { "Memory request challenge is invalid." }
         val challenge = JSONObject(challengeJson)
@@ -145,7 +188,7 @@ class DeviceSigningKeyStore(
         }
         val normalizedExpiry = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
             .withZone(ZoneOffset.UTC).format(expiry)
-        val canonical = """{"purpose":"jerry-device-http-v1","challengeId":${JSONObject.quote(challengeId)},"nonce":${JSONObject.quote(nonce)},"ownerUid":${JSONObject.quote(ownerUid)},"deviceId":${JSONObject.quote(deviceId)},"method":${JSONObject.quote(method)},"path":${JSONObject.quote(path)},"bodySha256":${JSONObject.quote(bodySha256)},"expiresAt":${JSONObject.quote(normalizedExpiry)}}"""
+        val canonical = """{"purpose":"jerry-device-http-v1","challengeId":${quoteJsonString(challengeId)},"nonce":${quoteJsonString(nonce)},"ownerUid":${quoteJsonString(ownerUid)},"deviceId":${quoteJsonString(deviceId)},"method":${quoteJsonString(method)},"path":${quoteJsonString(path)},"bodySha256":${quoteJsonString(bodySha256)},"expiresAt":${quoteJsonString(normalizedExpiry)}}"""
         return canonical.toByteArray(Charsets.UTF_8)
     }
 
