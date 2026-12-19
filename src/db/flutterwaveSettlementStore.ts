@@ -117,7 +117,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
     ...(BigInt(allocation.feeMinorUnits) > 0n ? [{ accountCode: `expense:payment-fees:flutterwave:${asset}`, asset, debitUnits: allocation.feeMinorUnits }] : []),
     ...(BigInt(allocation.chargebackMinorUnits) > 0n ? [{ accountCode: `expense:chargebacks:flutterwave:${asset}`, asset, debitUnits: allocation.chargebackMinorUnits }] : []),
     ...(BigInt(allocation.refundMinorUnits) > 0n ? [{ accountCode: `contra-revenue:refunds:flutterwave:${asset}`, asset, debitUnits: allocation.refundMinorUnits }] : []),
-    { accountCode: `liability:payment-clearing:flutterwave:${asset}`, asset, creditUnits: allocation.grossMinorUnits },
+    { accountCode: `income:global-sales:flutterwave:${asset}`, asset, creditUnits: allocation.grossMinorUnits },
   ];
   const journal = await postJournalEntry({
     uid: input.ownerUid,
