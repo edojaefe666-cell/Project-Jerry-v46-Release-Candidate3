@@ -422,6 +422,11 @@ async function startServer() {
     let orderId: string | undefined;
     const ownerUid = req.user!.uid;
     try {
+      const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+      if (!configuredOwnerUid || ownerUid !== configuredOwnerUid) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may initialize Global Sales checkout.' });
+        return;
+      }
       if (process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED !== '1' ||
           process.env.FLUTTERWAVE_MODE !== 'test') {
         res.status(503).json({ error: 'Flutterwave checkout is disabled until test-mode configuration is explicitly enabled.' });
@@ -429,14 +434,15 @@ async function startServer() {
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
-      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; customerEmail?: unknown };
+      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; customerEmail?: unknown; acceptedTermsVersion?: unknown };
       if (!secretKey || !redirectUrl ||
           typeof body.idempotencyKey !== 'string' || body.idempotencyKey.trim().length < 8 ||
           body.idempotencyKey.length > 128 ||
           typeof body.offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.offerId) ||
           typeof body.customerEmail !== 'string' ||
+          typeof body.acceptedTermsVersion !== 'string' || !body.acceptedTermsVersion.trim() || body.acceptedTermsVersion.length > 80 ||
           !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.customerEmail.trim())) {
-        res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID and valid customer email are required.' });
+        res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
         return;
       }
       const customerEmail = body.customerEmail.trim().toLowerCase();
@@ -466,7 +472,7 @@ async function startServer() {
         return;
       }
       const offer = resolveGscCheckoutOffer({
-        offers: offerResult.rows as any[],
+        offers: offerResult.rows,
         offerId: body.offerId,
         verifiedCountry: {
           countryCode: countryResult.rows[0].countryCode,
@@ -474,11 +480,16 @@ async function startServer() {
           verifiedAt: new Date(countryResult.rows[0].verifiedAt).toISOString(),
         },
       });
+      if (body.acceptedTermsVersion !== offer.termsVersion) {
+        res.status(409).json({ error: 'Checkout is blocked: the customer must accept the current version of the offer terms.' });
+        return;
+      }
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid,
         ownerEmail: req.user!.email ?? 'owner@jerry.local',
         idempotencyKey: body.idempotencyKey.trim(),
         offerId: offer.id,
+        acceptedTermsVersion: offer.termsVersion,
         amountMinorUnits: offer.amountMinorUnits,
         currency: offer.currency,
         customerEmail,
