@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
 const IDENTITY_KEYS = ['schemaVersion', 'ownerConfirmed', 'capturedAt', 'packageName', 'versionCode', 'versionName', 'certificateSha256'];
@@ -8,6 +9,14 @@ function fingerprint(value) {
   if (typeof value !== 'string') return null;
   const normalized = value.replaceAll(':', '').replaceAll(/\s/g, '').toLowerCase();
   return /^[a-f0-9]{64}$/.test(normalized) ? normalized : null;
+}
+
+function isCanonicalUtcTimestamp(value) {
+  if (typeof value !== 'string' || !value.endsWith('Z')) return false;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return false;
+  const canonical = new Date(parsed).toISOString();
+  return value === canonical || value === canonical.replace('.000Z', 'Z');
 }
 
 export function validateUpgradeIdentity({ installed, candidate }) {
@@ -22,8 +31,8 @@ export function validateUpgradeIdentity({ installed, candidate }) {
   if (installed.schemaVersion !== 1 || installed.ownerConfirmed !== true) {
     errors.push('Installed identity requires schemaVersion 1 and ownerConfirmed true.');
   }
-  if (typeof installed.capturedAt !== 'string' || !installed.capturedAt.endsWith('Z') || !Number.isFinite(Date.parse(installed.capturedAt))) {
-    errors.push('Installed identity capturedAt must be a valid UTC ISO timestamp.');
+  if (!isCanonicalUtcTimestamp(installed.capturedAt)) {
+    errors.push('Installed identity capturedAt must be a canonical UTC ISO timestamp.');
   }
   if (typeof installed.packageName !== 'string' || !installed.packageName.trim()) errors.push('Installed packageName is required.');
   if (!Number.isSafeInteger(installed.versionCode) || installed.versionCode < 1) errors.push('Installed versionCode must be a positive safe integer.');
@@ -31,7 +40,7 @@ export function validateUpgradeIdentity({ installed, candidate }) {
   const oldCert = fingerprint(installed.certificateSha256);
   if (!oldCert) errors.push('Installed certificateSha256 must be a 64-character SHA-256 fingerprint.');
 
-  if (!candidate || typeof candidate !== 'object') return [...errors, 'Candidate APK identity could not be read.'];
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return [...errors, 'Candidate APK identity could not be read.'];
   if (typeof candidate.packageName !== 'string' || !candidate.packageName.trim()) errors.push('Candidate packageName is missing.');
   else if (candidate.packageName !== installed.packageName) errors.push('Candidate packageName differs from installed packageName.');
   if (!Number.isSafeInteger(candidate.versionCode) || candidate.versionCode < 1) errors.push('Candidate versionCode must be a positive safe integer.');
@@ -75,7 +84,7 @@ function main() {
   console.log('Candidate: ' + candidate.packageName + ' ' + candidate.versionName + ' (versionCode ' + candidate.versionCode + ')');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { main(); } catch (error) {
     console.error(error instanceof Error ? error.message : 'APK identity verification failed.');
     process.exitCode = 1;
