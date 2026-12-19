@@ -61,7 +61,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   });
 
   const id = randomUUID();
-  const inserted = await pool.query<{ id: string }>(
+  const inserted = await pool.query<{ id: string; evidenceSha256: string; status: string; journalEntryId: string | null; grossMinorUnits: string; feeMinorUnits: string; netMinorUnits: string; currency: 'USD' | 'NGN' }>(
     `INSERT INTO payment_settlement_allocations
       (id,user_id,payment_order_id,provider,provider_account_ref,provider_account_id,
        provider_settlement_ref,provider_transaction_ref,provider_transaction_id,
@@ -73,7 +73,9 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
        $9::bigint,$10::bigint,$11::bigint,$12::bigint,$13::bigint,$14::bigint,
        $15::bigint,$16::bigint,$17,$18,now(),'verified')
      ON CONFLICT (user_id,payment_order_id) DO NOTHING
-     RETURNING id::text`,
+     RETURNING id::text,evidence_sha256 AS "evidenceSha256",status,
+       journal_entry_id::text AS "journalEntryId",gross_minor_units::text AS "grossMinorUnits",
+       fee_minor_units::text AS "feeMinorUnits",net_minor_units::text AS "netMinorUnits",currency`,
     [id, order.userId, order.id, allocation.providerAccountRef, allocation.providerAccountId,
      allocation.providerSettlementRef, allocation.providerTransactionRef, allocation.providerTransactionId,
      allocation.grossMinorUnits, allocation.appFeeMinorUnits, allocation.merchantFeeMinorUnits,
