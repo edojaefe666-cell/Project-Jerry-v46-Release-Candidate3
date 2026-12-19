@@ -15,7 +15,8 @@ ALTER TABLE sponsorship_opportunities
 
 ALTER TABLE airdrop_claims
   ADD COLUMN IF NOT EXISTS token_decimals smallint
-    CHECK (token_decimals IS NULL OR token_decimals BETWEEN 0 AND 36);
+    CHECK (token_decimals IS NULL OR token_decimals BETWEEN 0 AND 36),
+  ADD COLUMN IF NOT EXISTS journal_entry_ref text;
 
 ALTER TABLE airdrop_claims
   DROP CONSTRAINT IF EXISTS airdrop_claims_verified_precision_required;
