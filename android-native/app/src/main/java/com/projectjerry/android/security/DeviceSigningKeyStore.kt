@@ -116,7 +116,10 @@ class DeviceSigningKeyStore(
         val allowedKeyEnvelopeCollection = path == "/api/memory/key-envelopes" && method == "POST"
         val allowedKeyEnvelopeRead = path.matches(Regex("/api/memory/key-envelopes/[1-9][0-9]{0,8}")) &&
             method == "GET"
-        require(allowedCollection || allowedRecord || allowedKeyEnvelopeCollection || allowedKeyEnvelopeRead) {
+        val allowedDeviceRevocation = path.matches(Regex("/api/devices/[A-Za-z0-9_-]{16,128}/revoke")) &&
+            method == "POST"
+        require(allowedCollection || allowedRecord || allowedKeyEnvelopeCollection ||
+            allowedKeyEnvelopeRead || allowedDeviceRevocation) {
             "Memory request target is not allowed."
         }
         require(!path.contains("?") && !path.contains("#") && !path.contains("%") && !path.contains("//")) {
