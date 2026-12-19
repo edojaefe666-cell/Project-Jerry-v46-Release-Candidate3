@@ -6,7 +6,7 @@ export const OPERATING_CYCLE_STAGES: CycleStage[] = [
     stepNumber: 1,
     label: 'Discover',
     description: 'Surface viable revenue ideas',
-    status: 'completed',
+    status: 'active',
   },
   {
     id: 'discuss',
@@ -159,118 +159,10 @@ export const INITIAL_JERRY_STATE: JerryState = {
   lastDailyProfitRunDate: undefined,
   lastDailyDiscoveryDate: undefined,
   dailyProfitHistory: [],
-  humanInsights: [
-    {
-      id: 'hi-1',
-      learnedDate: '2026-11-12',
-      domain: 'Buyer Psychology',
-      title: 'Quantify Time & Stress Saved Before Presenting Price',
-      observation:
-        'Operators decide 2.4x faster when shown concrete weekly hours returned and operational headaches eliminated before seeing a retainer fee.',
-      practicalApplication:
-        'Every Jerry pitch and offer summary opens with exact weekly hours saved and zero-risk verification before stating USD fee.',
-      clarityScoreGain: 3,
-    },
-    {
-      id: 'hi-2',
-      learnedDate: '2026-11-11',
-      domain: 'Communication & Trust',
-      title: 'Calm Executive Brevity Outperforms Hype & Jargon',
-      observation:
-        'Human partners trust clear numbers, explicit caveats between verified facts vs. estimates, and concise action options over long sales copy.',
-      practicalApplication:
-        'Jerry speaks as a measured 50-year-old executive partner—plain truth, explicit risk notes, zero fluff.',
-      clarityScoreGain: 3,
-    },
-    {
-      id: 'hi-3',
-      learnedDate: '2026-11-10',
-      domain: 'Owner Style',
-      title: 'Protect Principal Strictly While Automating Low-Friction Cash Flow',
-      observation:
-        'Knowing invested capital is untouched lowers cognitive friction and builds confidence to scale daily revenue experiments.',
-      practicalApplication:
-        'Keep Profit Reserve visibly separated from Invested Holdings and route all daily tasks through zero-drawdown templates.',
-      clarityScoreGain: 2,
-    },
-  ],
-  internetMastery: [
-    {
-      id: 'net-1',
-      learnedDate: '2026-11-12',
-      pillar: 'SEO & Organic Reach',
-      title: 'Programmatic Problem-Solution Landing Pages for Freight & Compliance Queries',
-      tactic:
-        'Publish 15 intent-matched diagnostic landing pages targeting exact carrier invoice error queries so organic search compounds customer acquisition at $0 ad spend.',
-      expectedImpact: '+28% weekly organic signups and compounding domain authority',
-      authorityGainPts: 4,
-    },
-    {
-      id: 'net-2',
-      learnedDate: '2026-11-11',
-      pillar: 'Autonomous Distribution',
-      title: 'Zero-Friction Interactive Calculator Embeds That Spread Across B2B Teams',
-      tactic:
-        'Package our invoice variance check as a shareable web tool with embedded referral attribution so every operator sharing a report introduces 3+ new prospects.',
-      expectedImpact: '+1.6x referral loop multiplier across B2B operations teams',
-      authorityGainPts: 3,
-    },
-    {
-      id: 'net-3',
-      learnedDate: '2026-11-10',
-      pillar: 'Developer & API Ecosystem',
-      title: 'Self-Serve Webhook & OpenAPI Spec Directory Distribution',
-      tactic:
-        'Publish clean OpenAPI snippets and copy-paste TypeScript webhooks so developers integrate Jerry APIs in under 5 minutes.',
-      expectedImpact: '3x faster developer onboarding and metered usage licensing',
-      authorityGainPts: 3,
-    },
-  ],
+  humanInsights: [],
+  internetMastery: [],
   dailySummaryReports: [],
-  dailyDiscoveries: [
-    {
-      id: 'disc-way-1',
-      discoveredDate: '2026-11-12',
-      title: 'One-Click Freight Bill Variance Packager',
-      methodCategory: 'Productized Service',
-      whyEasierAndFaster:
-        'Replaces 45 minutes of manual spreadsheet reconciliation per broker with a pre-built PDF/CSV audit template that executes in under 90 seconds.',
-      executionShortcut:
-        'Run batch carrier OCR schema check -> export PDF variance summary -> issue $295 fixed-fee USD invoice automatically.',
-      estimatedHoursSavedPerWeek: 6,
-      estimatedDailyProfitUsd: 425,
-      startupCapitalUsd: 0,
-      status: 'adopted_into_daily_routine',
-    },
-    {
-      id: 'disc-way-2',
-      discoveredDate: '2026-11-12',
-      title: 'Zero-Touch Retainer Onboarding & Auto-Billing Link',
-      methodCategory: 'Automation Template',
-      whyEasierAndFaster:
-        'Eliminates multi-day proposal back-and-forth by bundling scope, SLA, and recurring Bitcoin/card checkout into one pre-approved template.',
-      executionShortcut:
-        'Send 1-page pre-scoped retainer link -> auto-provision API workspace key -> collect day-1 milestone settlement.',
-      estimatedHoursSavedPerWeek: 5,
-      estimatedDailyProfitUsd: 360,
-      startupCapitalUsd: 0,
-      status: 'discovered',
-    },
-    {
-      id: 'disc-way-3',
-      discoveredDate: '2026-11-12',
-      title: 'Compliance Invoice Anomaly Webhook Micro-Tool',
-      methodCategory: 'AI Micro-Tool',
-      whyEasierAndFaster:
-        'Turns existing Gemini Vision extraction rules into a self-serve metered webhook endpoint so clients pay per batch without manual Jerry intervention.',
-      executionShortcut:
-        'Deploy reusable JSON validator schema -> charge $0.18/document overage automatically settled weekly.',
-      estimatedHoursSavedPerWeek: 4,
-      estimatedDailyProfitUsd: 340,
-      startupCapitalUsd: 0,
-      status: 'discovered',
-    },
-  ],
+  dailyDiscoveries: [],
   activeCycleStep: 'discover',
   interestTopics: ['AI startups', 'renewable energy stocks', 'e-commerce trends'],
   opportunityAlerts: [],
