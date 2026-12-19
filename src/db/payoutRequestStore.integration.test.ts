@@ -168,4 +168,33 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   assert.equal(failedState.rows[0].transfer_status, 'failed');
   assert.equal(failedState.rows[0].reservation_status, 'released');
 
+  const ambiguous = await createPayoutRequest({
+    ownerUid: uid, idempotencyKey: `ambiguous-request-${suffix}`, destinationTokenRef,
+    amountMinorUnits: '1000', currency: 'USD',
+  });
+  await approvePayoutRequest({
+    ownerUid: uid, payoutRequestId: ambiguous.id, approvalReference: `ambiguous-approval-${suffix}`,
+  });
+  const ambiguousIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: ambiguous.id });
+  await recordPayoutTransferOutcome({
+    ownerUid: uid, payoutRequestId: ambiguous.id, attemptId: ambiguousIntent.attemptId,
+    outcome: 'ambiguous', message: 'Provider lookup unavailable after submission timeout.',
+  });
+  const ambiguousState = await pool.query(
+    `SELECT p.status AS payout_status,a.status AS transfer_status,r.status AS reservation_status
+       FROM payout_requests p
+       JOIN payout_transfer_attempts a ON a.user_id=p.user_id AND a.payout_request_id=p.id
+       JOIN payout_reservations r ON r.user_id=p.user_id AND r.payout_request_id=p.id
+      WHERE p.user_id=$1 AND p.id=$2`,
+    [owner.id, ambiguous.id],
+  );
+  assert.equal(ambiguousState.rows[0].payout_status, 'submitted');
+  assert.equal(ambiguousState.rows[0].transfer_status, 'ambiguous');
+  assert.equal(ambiguousState.rows[0].reservation_status, 'reserved');
+  await assert.rejects(
+    preparePayoutTransfer({ ownerUid: uid, payoutRequestId: ambiguous.id }),
+    /already exists/,
+  );
+
+
 });
