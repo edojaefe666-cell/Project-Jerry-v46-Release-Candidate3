@@ -106,6 +106,19 @@ test('payout cannot exceed reconciled available funds or change currency', () =>
   assert.throws(() => requestPayout({ payout: base, available: { currency: 'NGN', minorUnits: '999999' } }), /currency/);
 });
 
+test('payout permits a partial withdrawal within the available balance', () => {
+  const payout = requestPayout({
+    payout: {
+      id: 'payout-partial', ownerUid: 'owner-1',
+      amount: { currency: 'USD', minorUnits: '5000' },
+      destinationReference: 'dest-token-1', idempotencyKey: 'payout-partial-idem',
+    },
+    available: { currency: 'USD', minorUnits: '12500' },
+  });
+  assert.equal(payout.amount.minorUnits, '5000');
+  assert.equal(payout.status, 'requested');
+});
+
 test('payout requires explicit owner approval before submission and provider evidence before paid', () => {
   const payout = requestPayout({
     payout: { id: 'payout-1', ownerUid: 'owner-1', amount: money, destinationReference: 'dest-token-1', idempotencyKey: 'payout-idem-1' },
