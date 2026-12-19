@@ -330,3 +330,17 @@ PR #208 is diagnostic-only, open and draft. It must not be merged as a fix. The 
 
 - Follow-up workflow confirmation: the earlier run `50512739155` was cancelled after the diagnostics branch advanced (both Android jobs concluded `cancelled`); it did not produce a valid result and must not be counted as a failure or pass.
 - Fresh workflows for the log-capture commit are now queued: Android Native Verification `50512970613` (API 29 and API 35 jobs queued) and Jerry CI `50512970628` (verification queued).
+
+
+### Stage 2 source audit — Android device-revocation signing parity (2026-12-19)
+
+- Cross-checked `src/lib/deviceHttpRequestProof.ts`, `src/db/deviceHttpRequestChallengeStore.ts`, migration `0042_device_http_request_challenges.sql`, `MainActivity.kt`, and `DeviceSigningKeyStore.kt`.
+- The server verifier, challenge store, migration constraints, and native WebView bridge all recognize owner-authorized `POST /api/devices/{deviceId}/revoke` challenges. The bridge presents an explicit owner confirmation before signing.
+- The lower-level Android `DeviceSigningKeyStore.signMemoryRequestChallenge()` allowlist omitted that exact revocation route, so the request passed the bridge allowlist/confirmation but failed at the Keystore signing boundary. This is a confirmed source-level integration defect; runtime reproduction is still pending.
+- Added PR #209, draft/open/unmerged: https://github.com/edojaefe666-cell/Project-Jerry-v46-Release-Candidate3/pull/209
+  - Branch: `work/stage2-android-device-revocation-signing-parity`
+  - Base: exact Stage 2 candidate `1506944e113d55c82eb758efa26e010b442e96b5`
+  - Head: `42f0c0c02e232b000bfed90aff0a86965bddf7dd`
+  - Scope: one production allowlist addition plus an instrumentation test that verifies the canonical ECDSA signature and rejects an unrelated admin path.
+- PR #209 is intentionally separate from diagnostic PR #208. It is not a merge-ready or owner-approved release; API 29/API 35 CI and review remain required.
+- No server allowlist broadening, schema/migration changes, production DB changes, deployment, phone data changes, or Emergency STOP changes were made.
