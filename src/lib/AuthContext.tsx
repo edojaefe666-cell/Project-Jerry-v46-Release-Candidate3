@@ -160,7 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       const result = await signInWithPopup(auth, googleAuthProvider);
-      const token = await result.user.getIdToken();
+      const token = await getIdentityBoundIdToken(result.user, () => auth.currentUser?.uid);
       setUser(result.user);
       setIdToken(token);
     } catch (error: unknown) {
