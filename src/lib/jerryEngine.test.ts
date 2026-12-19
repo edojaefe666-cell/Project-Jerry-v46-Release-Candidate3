@@ -106,17 +106,34 @@ test('recoverInterruptedTasks resumes interrupted tasks safely without duplicati
   assert.equal(updatedTasks[1].status, 'interrupted');
 });
 
-test('calculateUnifiedPortfolio sums built-in, external wallets, and monthly net revenue', () => {
+test('calculateUnifiedPortfolio counts only live wallet assets and ledger-verified income', () => {
   const summary = calculateUnifiedPortfolio(
-    INITIAL_JERRY_STATE.walletAssets,
-    INITIAL_JERRY_STATE.incomeStreams
+    [{
+      id: 'live-btc',
+      symbol: 'BTC',
+      network: 'Bitcoin Mainnet',
+      balance: 0.1,
+      usdPrice: 10000,
+      source: 'Jerry Built-in',
+      address: 'verified-address',
+      lastSyncedAt: '2026-12-19T12:00:00Z',
+      isLiveOnChainBalance: true,
+    }],
+    [{
+      id: 'verified-income',
+      name: 'Verified service',
+      channel: 'Settlement',
+      monthlyRevenueUsd: 1200,
+      monthlyExpenseUsd: 250,
+      financialEvidenceStatus: 'verified_from_ledger',
+      automationLevel: 'Manual',
+      status: 'active',
+    }]
   );
-  assert.ok(summary.totalBalanceUsd > 0);
-  assert.equal(
-    Math.round((summary.builtInBalanceUsd + summary.externalBalanceUsd) * 100) / 100,
-    summary.totalBalanceUsd
-  );
-  assert.ok(summary.monthlyGrossRevenueUsd > summary.monthlyNetProfitUsd);
+  assert.equal(summary.totalBalanceUsd, 1000);
+  assert.equal(summary.builtInBalanceUsd, 1000);
+  assert.equal(summary.monthlyGrossRevenueUsd, 1200);
+  assert.equal(summary.monthlyNetProfitUsd, 950);
 });
 
 test('spendable BTC excludes pending outgoing reservations but releases rejected and reorged transfers', () => {
@@ -251,29 +268,45 @@ test('executeRevenueTask completes authorized work without manufacturing a crypt
   assert.equal(blockedExec.updatedTask.status, 'awaiting_approval');
 });
 
-test('buildVentureRoiSeries computes projected vs actual ROI and excludes Planning ventures', () => {
+test('buildVentureRoiSeries computes verified actual ROI and excludes Planning ventures', () => {
+  const verifiedVenture = {
+    id: 'ven-verified',
+    name: 'Verified Venture',
+    stage: 'Pilot' as const,
+    monthlyRevenueUsd: 596,
+    monthlyExpensesUsd: 90,
+    activeCustomers: 4,
+    financialEvidenceStatus: 'verified_from_ledger' as const,
+    projectedMonthlyRevenueUsd: 700,
+    projectedMonthlyExpensesUsd: 100,
+    businessPlanSummary: 'Verified venture',
+    marketResearchSummary: 'Validated',
+    acquisitionChannel: 'Direct',
+    targetCacUsd: 150,
+    estimatedLtvUsd: 2680,
+    conversionRatePct: 14.5,
+    projectedRoiPct: 650,
+    projectedMonthlyProfitUsd: 585,
+  };
   const series = buildVentureRoiSeries([
-    ...INITIAL_JERRY_STATE.ventures,
-    {
-      ...INITIAL_JERRY_STATE.ventures[0],
-      id: 'ven-planning',
-      name: 'Planned Future Venture',
-      stage: 'Planning',
-    },
+    verifiedVenture,
+    { ...verifiedVenture, id: 'ven-planning', stage: 'Planning', name: 'Planned Venture' },
   ]);
 
-  assert.equal(series.length, INITIAL_JERRY_STATE.ventures.length);
-  assert.ok(series.every((point) => point.stage !== 'Planning'));
-
-  const first = series[0];
-  assert.equal(first.projectedRoiPct, 650);
-  assert.equal(first.actualProfitUsd, 506);
-  assert.equal(first.actualRoiPct, 562);
-  assert.equal(first.variancePct, -88);
+  assert.equal(series.length, 1);
+  assert.equal(series[0].projectedRoiPct, 650);
+  assert.equal(series[0].actualProfitUsd, 506);
+  assert.equal(series[0].actualRoiPct, 562);
+  assert.equal(series[0].variancePct, -88);
 });
 
-test('buildIncomeProjection forecasts next-month revenue from historical performance data', () => {
-  const forecast = buildIncomeProjection(INITIAL_JERRY_STATE.salesReports);
+test('buildIncomeProjection forecasts only from ledger-verified sales history', () => {
+  const forecast = buildIncomeProjection([
+    { id: 'sr-1', period: '2026-09', ventureName: 'Verified', dealsClosed: 3, pipelineValueUsd: 6400, closedRevenueUsd: 3820, expensesUsd: 490, financialEvidenceStatus: 'verified_from_ledger' },
+    { id: 'sr-2', period: '2026-10', ventureName: 'Verified', dealsClosed: 5, pipelineValueUsd: 9200, closedRevenueUsd: 4580, expensesUsd: 530, financialEvidenceStatus: 'verified_from_ledger' },
+    { id: 'sr-3', period: '2026-11', ventureName: 'Verified', dealsClosed: 6, pipelineValueUsd: 12450, closedRevenueUsd: 5246, expensesUsd: 515, financialEvidenceStatus: 'verified_from_ledger' },
+    { id: 'sr-demo', period: '2026-11', ventureName: 'Legacy demo', dealsClosed: 50, pipelineValueUsd: 99999, closedRevenueUsd: 99999, expensesUsd: 0, financialEvidenceStatus: 'unverified' },
+  ]);
 
   assert.equal(forecast.lastPeriod, '2026-11');
   assert.equal(forecast.nextPeriod, '2026-12');
@@ -348,6 +381,7 @@ test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day 
         fee: 0.04,
         counterparty: 'Task Settlement: Pilot Deliverable',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Settled revenue task',
       },
     ],
@@ -424,6 +458,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Task Settlement: Enterprise Retainer',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Within 7-day window',
       },
       {
@@ -437,6 +472,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Task Settlement: API Rollout',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same-day settlement',
       },
       {
@@ -450,6 +486,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Prior Week Settlement',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Outside 7-day window',
       },
     ],
@@ -494,6 +531,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Task Settlement: Enterprise Retainer Batch',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same month',
       },
       {
@@ -507,6 +545,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Task Settlement: Annual API Contract',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same month',
       },
       {
@@ -520,6 +559,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Prior Month Settlement',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Previous month excluded',
       },
     ],
@@ -535,20 +575,10 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
 });
 
 test('calculateUnifiedPortfolio treats saved profit reserve as a separate capital bucket', () => {
-  const withoutReserve = calculateUnifiedPortfolio(
-    INITIAL_JERRY_STATE.walletAssets,
-    INITIAL_JERRY_STATE.incomeStreams,
-    0
-  );
-  const withReserve = calculateUnifiedPortfolio(
-    INITIAL_JERRY_STATE.walletAssets,
-    INITIAL_JERRY_STATE.incomeStreams,
-    INITIAL_JERRY_STATE.profitReserveUsd
-  );
+  const withoutReserve = calculateUnifiedPortfolio([], [], 0);
+  const withReserve = calculateUnifiedPortfolio([], [], 1450);
 
   assert.equal(withReserve.savedProfitReserveUsd, 1450);
-  // Reserve is not embedded in walletAssets, so it must not reduce the
-  // authoritative wallet/invested-principal figure.
   assert.equal(withReserve.investedPrincipalUsd, withoutReserve.investedPrincipalUsd);
   assert.equal(withReserve.totalBalanceUsd, withoutReserve.totalBalanceUsd + 1450);
   assert.equal(
@@ -666,12 +696,11 @@ test('daily growth uses reconciled ledger state instead of stale snapshots after
 
 test('evaluateDailyGrowthProgression tracks beating previous day profit and rising streak', () => {
   const today = '2026-11-12';
-  const before = evaluateDailyGrowthProgression(
-    INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.dailyProfitHistory,
-    1000,
-    today
-  );
+  const history = [
+    { date: '2026-11-10', profitUsd: 960, methodsUsed: 2, summary: 'verified historical test fixture' },
+    { date: '2026-11-11', profitUsd: 1085, methodsUsed: 3, summary: 'verified historical test fixture' },
+  ];
+  const before = evaluateDailyGrowthProgression([], history, 1000, today);
 
   assert.equal(before.previousDayProfitUsd, 1085);
   assert.equal(before.todayProfitUsd, 0);
@@ -679,23 +708,21 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
   assert.ok(before.targetToBeatPreviousDayUsd > 1085);
 
   const after = evaluateDailyGrowthProgression(
-    [
-      ...INITIAL_JERRY_STATE.transactions,
-      {
-        id: 'tx-rev-way-boost',
-        timestamp: `${today}T18:30:00Z`,
-        type: 'business_revenue',
-        asset: 'BTC',
-        network: 'Bitcoin Mainnet',
-        amount: 1280,
-        usdValue: 1280,
-        fee: 0.04,
-        counterparty: 'New Way Execution · Upgraded Kit',
-        status: 'confirmed',
-        note: 'Beating previous day profit',
-      },
-    ],
-    INITIAL_JERRY_STATE.dailyProfitHistory,
+    [{
+      id: 'tx-rev-way-boost',
+      timestamp: `${today}T18:30:00Z`,
+      type: 'business_revenue',
+      asset: 'BTC',
+      network: 'Bitcoin Mainnet',
+      amount: 0.01,
+      usdValue: 1280,
+      fee: 0.04,
+      counterparty: 'Test customer',
+      status: 'confirmed',
+      isVerifiedOnChain: true,
+      note: 'Verified test settlement',
+    }],
+    history,
     1000,
     today
   );
