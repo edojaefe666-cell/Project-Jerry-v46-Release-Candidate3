@@ -44,12 +44,12 @@ export async function preparePayoutTransfer(input: {
     );
     if (!request.rowCount) throw new Error('Payout request was not found for this owner.');
     const row = request.rows[0];
-    if (row.status !== 'owner_approved') throw new Error('Only an explicitly owner-approved payout can be submitted.');
     const existing = await client.query(
       `SELECT 1 FROM payout_transfer_attempts WHERE user_id=$1 AND payout_request_id=$2`,
       [userId, row.id],
     );
     if (existing.rowCount) throw new Error('A transfer intent already exists; reconcile its unique reference instead of submitting another transfer.');
+    if (row.status !== 'owner_approved') throw new Error('Only an explicitly owner-approved payout can be submitted.');
     const attemptId = randomUUID();
     const providerTransferRef = `jerry-payout-${randomUUID()}`;
     await client.query(
