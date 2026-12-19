@@ -57,3 +57,18 @@ export const getGscCommerceOfferHistory = (offerId: string) =>
   apiJson<{ events: GscOfferEvent[] }>(
     `/api/gsc/commerce/offers/${encodeURIComponent(offerId)}/history`,
   );
+
+export interface GscCheckoutReadiness {
+  offers: Array<{ status: GscOfferStatus; total: number }>;
+  countryEvidenceSources: {
+    verifiedProviderProfile: boolean;
+    verifiedBillingProfile: boolean;
+  };
+  countryEvidenceIngestionConfigured: boolean;
+  customerCountryStillRequiredAtCheckout: true;
+  checkoutEnabled: false;
+  reason: string;
+}
+
+export const getGscCheckoutReadiness = () =>
+  apiJson<GscCheckoutReadiness>('/api/gsc/commerce/checkout-readiness');
