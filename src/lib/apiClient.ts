@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { getIdentityBoundIdToken } from './authIdentity';
 import { mergeRequestHeaders, resolveRequestForFetch } from './apiRequestHeaders';
 
 const API_BASE = (() => {
@@ -52,7 +53,8 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const user = auth.currentUser;
   if (user && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${await user.getIdToken()}`);
+    const token = await getIdentityBoundIdToken(user, () => auth.currentUser?.uid);
+    headers.set('Authorization', `Bearer ${token}`);
   }
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !headers.has('Idempotency-Key')) {
     headers.set('Idempotency-Key', createIdempotencyKey());
