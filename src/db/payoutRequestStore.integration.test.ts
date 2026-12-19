@@ -13,7 +13,6 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     'A disposable PostgreSQL database is required.');
   const { pool } = await import('./index.ts');
   const { getOrCreateUser } = await import('./users.ts');
-  const { postJournalEntry } = await import('./journal.ts');
   const { createPayoutRequest, approvePayoutRequest } = await import('./payoutRequestStore.ts');
   const { preparePayoutTransfer, recordPayoutTransferOutcome } = await import('./payoutTransferStore.ts');
   const { hashPayoutDestination } = await import('../lib/flutterwavePayout.ts');
@@ -36,19 +35,12 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   const owner = await getOrCreateUser(uid, email);
   const destinationTokenRef = `destination-${suffix}`;
   const journalKey = `payout-funding-${suffix}`;
-  let journalId: string | undefined;
   t.after(async () => {
     await pool.query('DELETE FROM payout_request_events WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_transfer_attempts WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_reservations WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_requests WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_destination_tokens WHERE user_id=$1', [owner.id]);
-    if (journalId) {
-      await pool.query('DELETE FROM journal_lines WHERE user_id=$1 AND journal_entry_id=$2', [owner.id, journalId]);
-      await pool.query('DELETE FROM journal_entries WHERE user_id=$1 AND id=$2', [owner.id, journalId]);
-    }
-    await pool.query('DELETE FROM journal_accounts WHERE user_id=$1', [owner.id]);
-    await pool.query('DELETE FROM users WHERE id=$1', [owner.id]);
   });
 
   await pool.query(
@@ -59,14 +51,41 @@ test('payout requests reserve only posted cash and require a verified owner-boun
       accountNumber: '0123456789', bankCode: '044', beneficiaryName: 'Test Beneficiary',
     })],
   );
-  const journal = await postJournalEntry({
-    uid, idempotencyKey: journalKey, description: 'Test-only settled cash funding',
-    lines: [
-      { accountCode: 'asset:cash:flutterwave:settlement:USD', asset: 'USD', debitUnits: '10000' },
-      { accountCode: 'income:global-sales:flutterwave:USD', asset: 'USD', creditUnits: '10000' },
-    ],
-  });
-  journalId = journal.id;
+  // Seed an immutable, balanced posted journal fixture directly. This payout
+  // store test must remain independent of the shared emergency-stop state and
+  // must not attempt to resume global execution merely to create test cash.
+  await pool.query('BEGIN');
+  try {
+    const cashAccount = await pool.query(
+      `INSERT INTO journal_accounts (user_id,account_code,asset)
+       VALUES ($1,'asset:cash:flutterwave:settlement:USD','USD')
+       ON CONFLICT (user_id,account_code,asset) DO UPDATE SET account_code=EXCLUDED.account_code
+       RETURNING id`,
+      [owner.id],
+    );
+    const incomeAccount = await pool.query(
+      `INSERT INTO journal_accounts (user_id,account_code,asset)
+       VALUES ($1,'income:global-sales:flutterwave:USD','USD')
+       ON CONFLICT (user_id,account_code,asset) DO UPDATE SET account_code=EXCLUDED.account_code
+       RETURNING id`,
+      [owner.id],
+    );
+    const entry = await pool.query(
+      `INSERT INTO journal_entries (user_id,idempotency_key,description,status)
+       VALUES ($1,$2,'Test-only settled cash funding','draft') RETURNING id`,
+      [owner.id, journalKey],
+    );
+    await pool.query(
+      `INSERT INTO journal_lines (user_id,journal_entry_id,account_id,asset,debit_units,credit_units)
+       VALUES ($1,$2,$3,'USD',10000,0),($1,$2,$4,'USD',0,10000)`,
+      [owner.id, entry.rows[0].id, cashAccount.rows[0].id, incomeAccount.rows[0].id],
+    );
+    await pool.query(`UPDATE journal_entries SET status='posted' WHERE user_id=$1 AND id=$2`, [owner.id, entry.rows[0].id]);
+    await pool.query('COMMIT');
+  } catch (error) {
+    await pool.query('ROLLBACK');
+    throw error;
+  }
 
   const first = await createPayoutRequest({
     ownerUid: uid, idempotencyKey: `request-${suffix}`, destinationTokenRef,
