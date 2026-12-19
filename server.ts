@@ -1080,7 +1080,9 @@ async function startServer() {
           payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
           providerTransferId: transfer.id, providerStatus: transfer.status,
           transferOutcome: saved.status,
-          payoutAccountingStatus: transfer.status === 'SUCCESSFUL' ? 'awaiting_double_entry_cash_debit' : 'not_paid',
+          payoutAccountingStatus: saved.journalEntryId ? 'ledger_posted' : 'not_paid',
+          payoutStatus: saved.journalEntryId ? 'paid' : saved.status,
+          journalEntryId: saved.journalEntryId,
           livePayoutEnabled: false,
         });
       } catch (error) {
@@ -1121,7 +1123,9 @@ async function startServer() {
               res.status(202).json({
                 payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
                 providerTransferId: found.id, providerStatus: found.status, transferOutcome: saved.status,
-                payoutAccountingStatus: found.status === 'SUCCESSFUL' ? 'awaiting_double_entry_cash_debit' : 'not_paid',
+                payoutAccountingStatus: saved.journalEntryId ? 'ledger_posted' : 'not_paid',
+                payoutStatus: saved.journalEntryId ? 'paid' : saved.status,
+                journalEntryId: saved.journalEntryId,
                 livePayoutEnabled: false,
               });
               return;
@@ -1179,7 +1183,9 @@ async function startServer() {
         res.status(outcome === 'review' ? 202 : 200).json({
           providerTransferRef: transfer.reference, providerTransferId: transfer.id,
           providerStatus: transfer.status, transferOutcome: saved.status,
-          payoutAccountingStatus: transfer.status === 'SUCCESSFUL' ? 'awaiting_double_entry_cash_debit' : 'not_paid',
+          payoutAccountingStatus: saved.journalEntryId ? 'ledger_posted' : 'not_paid',
+          payoutStatus: saved.journalEntryId ? 'paid' : saved.status,
+          journalEntryId: saved.journalEntryId,
           livePayoutEnabled: false,
         });
       } catch (error) {
