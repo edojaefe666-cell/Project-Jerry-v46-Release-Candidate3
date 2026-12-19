@@ -4,6 +4,7 @@ export interface DeviceRevocationAuditEntry {
   ownerUid: string;
   event: 'device.registration.revoked';
   details: {
+    authorizingDeviceId: string;
     deviceId: string;
     recordsPreserved: true;
     registrationId: string;
@@ -19,11 +20,12 @@ export function createDeviceRevocationAuditEntry(input: {
   ownerUid: string;
   registrationId: string;
   deviceId: string;
+  authorizingDeviceId: string;
   revokedKeyEnvelopeCount: number;
   previousHash: string;
   createdAt?: Date;
 }): DeviceRevocationAuditEntry {
-  if (!input.ownerUid || !input.registrationId || !input.deviceId ||
+  if (!input.ownerUid || !input.registrationId || !input.deviceId || !input.authorizingDeviceId ||
       !Number.isSafeInteger(input.revokedKeyEnvelopeCount) || input.revokedKeyEnvelopeCount < 0 ||
       !input.previousHash) {
     throw new Error('Device revocation audit input is invalid.');
@@ -34,6 +36,7 @@ export function createDeviceRevocationAuditEntry(input: {
   // Property insertion order is deliberately canonical and matches the
   // shared audit chain's canonicalize() implementation.
   const details = {
+    authorizingDeviceId: input.authorizingDeviceId,
     deviceId: input.deviceId,
     recordsPreserved: true as const,
     registrationId: input.registrationId,

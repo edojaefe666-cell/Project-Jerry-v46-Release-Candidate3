@@ -8,12 +8,14 @@ test('creates a canonical owner-scoped revocation audit event', () => {
     ownerUid: 'owner-a',
     registrationId: 'registration_123456789',
     deviceId: 'device_123456789',
+    authorizingDeviceId: 'authorizer_123456789',
     revokedKeyEnvelopeCount: 2,
     previousHash: 'GENESIS',
     createdAt,
   });
   assert.equal(entry.event, 'device.registration.revoked');
   assert.deepEqual(entry.details, {
+    authorizingDeviceId: 'authorizer_123456789',
     deviceId: 'device_123456789',
     recordsPreserved: true,
     registrationId: 'registration_123456789',
@@ -42,6 +44,7 @@ test('rejects invalid audit inputs', () => {
     ownerUid: 'owner-a',
     registrationId: 'registration_123456789',
     deviceId: 'device_123456789',
+    authorizingDeviceId: 'authorizer_123456789',
     revokedKeyEnvelopeCount: -1,
     previousHash: 'GENESIS',
   }));

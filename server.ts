@@ -768,6 +768,7 @@ async function startServer() {
         ownerUid,
         registrationId: target.id,
         deviceId: target.deviceId,
+        authorizingDeviceId: proofChallenge.deviceId,
         revokedKeyEnvelopeCount: revokedEnvelopes.length,
         previousHash: String(previousRows[0]?.entry_hash ?? 'GENESIS'),
         createdAt: auditTimestamp,
