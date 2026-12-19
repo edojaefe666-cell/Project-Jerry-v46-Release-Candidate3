@@ -1349,8 +1349,8 @@ export function BusinessLab({
                 <p className="text-xs font-semibold text-slate-800">Checkout readiness · fail-closed</p>
                 <p className="text-xs text-slate-600">{checkoutReadiness.reason}</p>
                 <ul className="text-xs text-slate-600 space-y-1">
-                  <li>Provider-profile evidence adapter: {checkoutReadiness.countryEvidenceSources.verifiedProviderProfile ? 'configured' : 'not configured'}</li>
-                  <li>Billing-profile evidence adapter: {checkoutReadiness.countryEvidenceSources.verifiedBillingProfile ? 'configured' : 'not configured'}</li>
+                  <li>Provider-profile signing secret: {checkoutReadiness.countryEvidenceSources.verifiedProviderProfile ? 'configured' : 'not configured'}</li>
+                  <li>Billing-profile signing secret: {checkoutReadiness.countryEvidenceSources.verifiedBillingProfile ? 'configured' : 'not configured'}</li>
                   <li>Customer country verification: required for every checkout</li>
                   <li>Checkout authorization: disabled until independent policy checks pass</li>
                 </ul>
