@@ -195,11 +195,11 @@ Each item above must be decomposed into evidence-backed capability rows only aft
 
 ## Registry entries
 
-Initial original-demo inventory rows JLL-0001 through JLL-0012 have now been recorded from source paths. Their live v46 dispositions intentionally remain UNVERIFIED until the exact live branch/screens/routes are inspected. No item is yet claimed PRESERVED, IMPROVED, MISSING, or DEMO_ONLY.
+The individual live source dispositions for JLL-0001–JLL-0012 are recorded in the **First-pass live v46 source comparison** table above. Those entries are provisional source-level classifications, not runtime acceptance or release claims. Do not replace their individual dispositions with a blanket UNVERIFIED label. Implementation, runtime testing, independent review, owner approval, merge, and release remain separate states.
 
 | Capability ID | Capability / user outcome | Demo evidence | Live counterpart | Disposition | Stage | Implementation state | Verification evidence |
 |---|---|---|---|---|---|---|---|
-| JLL-0001–0012 | Initial source inventory recorded above | AI Studio export paths listed above | Exact live counterpart still to inspect | UNVERIFIED | Cross-stage | in progress | Archive SHA-256 and source inspection recorded; no live parity test yet |
+| JLL-0001–0012 | Individual user outcomes are listed in the first-pass inventory and source-comparison tables above | Exact AI Studio archive paths and route/component evidence listed above | Per-capability live source evidence is listed above | See individual per-capability dispositions above | Cross-stage | Source-reviewed provisionally; runtime state remains separately unverified | Archive integrity/hash and pinned live-source blob IDs are recorded above; feature-level runtime acceptance remains outstanding |
 
 ## Completion criteria for the parallel workstream
 
@@ -356,3 +356,23 @@ PR #208 is diagnostic-only, open and draft. It must not be merged as a fix. The 
   - PR #209 Jerry CI run `50513160870`: in progress; double-entry journal gate passed; tenant-isolation gate was in progress at last inspection.
 - GitHub job-log retrieval returned `BlobNotFound` while the Android jobs were still running. No test output or crash-buffer evidence is available yet; do not infer a pass or a cause.
 - Review and workflow state is a hard Stage 2 gate. PR #205 remains unmerged; no PR in this checkpoint is independently reviewed or stage-complete.
+
+
+---
+
+## 2026-12-19 continuation — exact PR #209 Android verification checkpoint (17:50 UTC)
+
+This update is pinned to the exact commit and current workflow metadata fetched from GitHub. It supersedes earlier PR #209 head/run observations below where they refer to older attempts; it does not erase their history.
+
+- PR #209 current head: `50ab943357ab6696fa4c2fa42536b0c7b9b01476` on `work/stage2-android-device-revocation-signing-parity`; base is the Stage 2 candidate `1506944e113d55c82eb758efa26e010b442e96b5`.
+- The exact-head commit adds millisecond truncation to the instrumentation challenge expiry fixture so the test canonical timestamp matches the server's millisecond representation. The production allowlist change remains limited to `POST /api/devices/{deviceId}/revoke` with the existing constrained device-ID pattern.
+- Exact-head Android workflow run `50518166442` is still `in_progress`.
+  - API 29 job `155877285840`: web UI build, Android debug APK build, unit tests, lint, and candidate/checksum publication passed; emulator smoke step is still running.
+  - API 35 job `155877286197`: the same pre-emulator build/unit-test/lint and candidate/checksum steps passed; emulator smoke step is still running.
+  - The selected test `DeviceSigningKeyStoreTest#signsOwnerAuthorizedDeviceRevocationRequestAndRejectsOtherTargets` has not yet produced a retrievable JUnit result for either API level. Do not record either instrumentation test as passed or failed until the actual smoke result is available.
+  - GitHub job-log download currently returns `BlobNotFound` while the jobs remain active. This is a log-availability limitation, not test evidence.
+- Exact-head Jerry CI run `50518166233` completed successfully. The job reports success for the release-identity preflight, dependency-lock consistency, dedicated PostgreSQL double-entry journal, tenant-isolation, device-revocation atomicity, release verification, and production backend container build. The container was built only; no deployment occurred.
+- Android candidate artifacts were published by the run. Artifact publication is build evidence only and does not establish emulator/instrumentation success.
+- PR #209 remains open, draft, unmerged, and mergeable according to GitHub metadata. There are zero submitted GitHub reviews and zero inline review threads. Mergeability is not review, owner approval, or release clearance.
+- PR #205 remains open/draft/unmerged at head `1506944e113d55c82eb758efa26e010b442e96b5`; PR #207 remains open/draft/unmerged at its separate documentation branch. Their formal review and governance gates remain outstanding.
+- Do not merge PR #209 or #205 on the basis of these CI results. Keep the selected API 29/API 35 smoke steps running; after completion, inspect each API's actual JUnit/logcat evidence independently. No production database, deployment, paid resource, financial transaction, credential, Emergency STOP, or phone-data operation was performed.
