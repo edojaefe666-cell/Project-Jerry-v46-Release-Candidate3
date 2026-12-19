@@ -139,6 +139,27 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # Start and probe the host ADB server before the emulator action starts.
+      # This catches runner-level daemon startup failures separately from
+      # Android guest boot and instrumentation failures.
+      - name: Preflight host ADB server
+        run: |
+          set -eu
+          adb version
+          adb start-server
+          for attempt in $(seq 1 10); do
+            if adb devices -l >/dev/null 2>&1; then
+              echo "Host ADB server is responding (attempt $attempt)."
+              adb devices -l
+              exit 0
+            fi
+            echo "Waiting for host ADB server (attempt $attempt/10)..."
+            adb start-server || true
+            sleep 2
+          done
+          echo "Host ADB server failed to become ready before emulator startup."
+          exit 1
+
       - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
@@ -153,4 +174,3 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh
-
