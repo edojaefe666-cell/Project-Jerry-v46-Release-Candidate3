@@ -228,6 +228,11 @@
       "filename": "0051_gsc_seo_crawl_approvals.sql",
       "sha256": "bd7aec3c817c3085461342cff8a7464b63379008f03f2e2ea3cf0b92a1cded8f",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0052_gsc_commerce_offers.sql",
+      "sha256": "f3b244edc8c27996d4f7fe42461d793a3c25a82ede6b4d4baeab1a6bfec85b8c",
+      "provenance": "repository_snapshot"
     }
   ]
 }
