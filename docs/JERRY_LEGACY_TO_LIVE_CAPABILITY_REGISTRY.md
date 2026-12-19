@@ -376,3 +376,45 @@ This update is pinned to the exact commit and current workflow metadata fetched 
 - PR #209 remains open, draft, unmerged, and mergeable according to GitHub metadata. There are zero submitted GitHub reviews and zero inline review threads. Mergeability is not review, owner approval, or release clearance.
 - PR #205 remains open/draft/unmerged at head `1506944e113d55c82eb758efa26e010b442e96b5`; PR #207 remains open/draft/unmerged at its separate documentation branch. Their formal review and governance gates remain outstanding.
 - Do not merge PR #209 or #205 on the basis of these CI results. Keep the selected API 29/API 35 smoke steps running; after completion, inspect each API's actual JUnit/logcat evidence independently. No production database, deployment, paid resource, financial transaction, credential, Emergency STOP, or phone-data operation was performed.
+
+
+---
+
+## 2026-12-19 continuation — PR #201 dependency-aware bootstrap hardening reconciliation
+
+Read-only source comparison was performed between PR #201 and the exact Stage 2 candidate branch. This records a concrete port gap; no code was copied and no database operation was run.
+
+### Source PR #201
+
+- PR #201: `Security: harden disposable PostgreSQL bootstrap subprocess and cleanup`
+- Source branch/head: `security/harden-bootstrap-subprocess-cleanup` / `a01bd918293f76f7e16ed86acadb2d4c9db8d422`
+- Its base is the separate branch `fix/fail-closed-sql-migration-execution-gate-20261215` at `ad10625926bb6f46c8d54049f1914de17a99c1eb`, not the Stage 2 canonical base.
+- The PR changes only `scripts/test-sql-migration-bootstrap.ts`. Its security hardening adds:
+  - integer/range validation for `PGPORT`;
+  - an explicit minimal child-process environment instead of inheriting all parent variables (including unrelated credentials or a production `DATABASE_URL`);
+  - a 120-second subprocess timeout, `SIGKILL`, and bounded output buffer;
+  - explicit handling of `spawnSync` errors and non-zero/signal exits;
+  - preservation of the primary bootstrap-test error while still attempting cleanup and reporting cleanup failures.
+
+### Stage 2 dependency comparison
+
+At the pinned Stage 2 candidate `1506944e113d55c82eb758efa26e010b442e96b5`:
+
+- `scripts/test-sql-migration-bootstrap.ts`, `scripts/bootstrap-target-guard.ts`, `scripts/inspect-sql-migration-ledger.ts`, and `scripts/verify-sql-migration-manifest.ts` are absent (repository file lookups returned 404 at that ref).
+- Stage 2 instead has `src/db/migrationManifest.ts` / `src/db/migrationManifest.test.ts`, which validate the canonical migration manifest and exact migration-directory inventory before the first migration write.
+- Stage 2's `package.json` has `db:test:foundation`, `db:test:push`, and `db:migrate`, but no `db:test:migrations` invocation for the bootstrap harness.
+- The Stage 2 `.github/workflows/foundational-postgres-verification.yml` runs the empty-database foundation, ordered SQL migration sequence, and `scripts/test-migration-runtime-privileges.ts` on disposable PostgreSQL 16/17 services. This covers important schema and privilege assertions, but it is not the same three-scenario bootstrap/cleanup harness from PR #201.
+- The source #201 harness imports the three helper layers above and relies on its own migration-ledger/manifest APIs. Cherry-picking its one-file patch into Stage 2 would leave unresolved imports and incompatible fixtures; importing its entire source branch would also cross unrelated migration and lineage differences.
+
+### Required port decision
+
+Do not merge PR #201 wholesale and do not copy its changed file alone. The safe port is a Stage 2-native, test-only reconciliation that:
+1. maps the disposable-target guard onto Stage 2's existing CI environment and manifest contract;
+2. decides whether the three-scenario bootstrap/partial-history/legacy-ledger test still adds unique coverage beyond the current PostgreSQL 16/17 workflow;
+3. adapts the harness to Stage 2's actual migration filenames, duplicate-prefix policy, migration manifest and runner interfaces;
+4. carries over the explicit child-process environment allowlist, bounded timeout/output and primary-error-preserving cleanup semantics;
+5. proves the harness cannot target production or a non-loopback database, then runs only against the disposable CI service.
+
+### Current disposition
+
+PR #201's hardening is **UNRECONCILED / PORT REQUIRED** for Stage 2. It is not marked preserved merely because some related migration/privilege checks exist. The Stage 2 PostgreSQL workflow remains the tested coverage currently available; PR #201's additional bootstrap-harness coverage has not been ported or tested on the canonical Stage 2 branch. This is a source-reconciliation finding, not a production migration authorization.
