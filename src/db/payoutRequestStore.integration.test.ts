@@ -15,6 +15,8 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   const { getOrCreateUser } = await import('./users.ts');
   const { postJournalEntry } = await import('./journal.ts');
   const { createPayoutRequest, approvePayoutRequest } = await import('./payoutRequestStore.ts');
+  const { preparePayoutTransfer, recordPayoutTransferOutcome } = await import('./payoutTransferStore.ts');
+  const { hashPayoutDestination } = await import('../lib/flutterwavePayout.ts');
   const suffix = randomUUID();
   const uid = `payout-test-${suffix}`;
   const email = `payout-${suffix}@example.invalid`;
@@ -37,6 +39,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   let journalId: string | undefined;
   t.after(async () => {
     await pool.query('DELETE FROM payout_request_events WHERE user_id=$1', [owner.id]);
+    await pool.query('DELETE FROM payout_transfer_attempts WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_reservations WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_requests WHERE user_id=$1', [owner.id]);
     await pool.query('DELETE FROM payout_destination_tokens WHERE user_id=$1', [owner.id]);
@@ -50,9 +53,11 @@ test('payout requests reserve only posted cash and require a verified owner-boun
 
   await pool.query(
     `INSERT INTO payout_destination_tokens
-      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at)
-     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now())`,
-    [owner.id, destinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF, 'a'.repeat(64)],
+      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256)
+     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5)`,
+    [owner.id, destinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF, 'a'.repeat(64), hashPayoutDestination({
+      accountNumber: '0123456789', bankCode: '044', beneficiaryName: 'Test Beneficiary',
+    })],
   );
   const journal = await postJournalEntry({
     uid, idempotencyKey: journalKey, description: 'Test-only settled cash funding',
@@ -101,4 +106,66 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     pool.query(`UPDATE payout_reservations SET amount_minor_units=7001 WHERE user_id=$1 AND payout_request_id=$2`, [owner.id, first.id]),
     /exactly match request amount and currency/,
   );
+
+  const transferIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id });
+  assert.equal(transferIntent.providerTransferRef.startsWith('jerry-payout-'), true);
+  assert.equal(transferIntent.destinationDetailsSha256.length, 64);
+  assert.equal(transferIntent.providerAccountRef, process.env.FLUTTERWAVE_ACCOUNT_REF);
+  await assert.rejects(
+    preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }),
+    /already exists/,
+  );
+
+  const successEvidence = {
+    id: '901', reference: transferIntent.providerTransferRef, status: 'SUCCESSFUL' as const,
+    currency: 'USD' as const, amountMinorUnits: '7000',
+    accountNumber: '0123456789', bankCode: '044', fullName: 'Test Beneficiary',
+    completeMessage: 'Provider reports successful transfer',
+  };
+  await recordPayoutTransferOutcome({
+    ownerUid: uid, payoutRequestId: first.id, attemptId: transferIntent.attemptId,
+    transfer: successEvidence, outcome: 'successful',
+  });
+  const successState = await pool.query(
+    `SELECT p.status AS payout_status,a.status AS transfer_status,r.status AS reservation_status
+       FROM payout_requests p
+       JOIN payout_transfer_attempts a ON a.user_id=p.user_id AND a.payout_request_id=p.id
+       JOIN payout_reservations r ON r.user_id=p.user_id AND r.payout_request_id=p.id
+      WHERE p.user_id=$1 AND p.id=$2`,
+    [owner.id, first.id],
+  );
+  assert.equal(successState.rows[0].payout_status, 'submitted');
+  assert.equal(successState.rows[0].transfer_status, 'successful');
+  assert.equal(successState.rows[0].reservation_status, 'reserved');
+
+  const second = await createPayoutRequest({
+    ownerUid: uid, idempotencyKey: `failed-request-${suffix}`, destinationTokenRef,
+    amountMinorUnits: '1000', currency: 'USD',
+  });
+  const secondApproved = await approvePayoutRequest({
+    ownerUid: uid, payoutRequestId: second.id, approvalReference: `failed-approval-${suffix}`,
+  });
+  assert.equal(secondApproved.status, 'owner_approved');
+  const failedIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: second.id });
+  await recordPayoutTransferOutcome({
+    ownerUid: uid, payoutRequestId: second.id, attemptId: failedIntent.attemptId,
+    transfer: {
+      id: '902', reference: failedIntent.providerTransferRef, status: 'FAILED',
+      currency: 'USD', amountMinorUnits: '1000', accountNumber: '0123456789',
+      bankCode: '044', fullName: 'Test Beneficiary', completeMessage: 'Provider reports failed transfer',
+    },
+    outcome: 'failed',
+  });
+  const failedState = await pool.query(
+    `SELECT p.status AS payout_status,a.status AS transfer_status,r.status AS reservation_status
+       FROM payout_requests p
+       JOIN payout_transfer_attempts a ON a.user_id=p.user_id AND a.payout_request_id=p.id
+       JOIN payout_reservations r ON r.user_id=p.user_id AND r.payout_request_id=p.id
+      WHERE p.user_id=$1 AND p.id=$2`,
+    [owner.id, second.id],
+  );
+  assert.equal(failedState.rows[0].payout_status, 'failed');
+  assert.equal(failedState.rows[0].transfer_status, 'failed');
+  assert.equal(failedState.rows[0].reservation_status, 'released');
+
 });
