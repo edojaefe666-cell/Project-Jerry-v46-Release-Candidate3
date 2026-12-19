@@ -1,6 +1,7 @@
 package com.projectjerry.android.security
 
 import android.util.Base64
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,8 +57,10 @@ class DeviceSigningKeyStoreTest {
 
     @Test
     fun signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge() {
+        val tag = "JerryApprovalChallengeTest"
         val alias = "jerry-test-approval-${System.nanoTime()}"
         val store = DeviceSigningKeyStore(alias)
+        Log.i(tag, "checkpoint 01: test entered; unique alias allocated")
         try {
             val expiry = java.time.Instant.now().plusSeconds(180).toString()
             val challenge = org.json.JSONObject()
@@ -67,36 +70,51 @@ class DeviceSigningKeyStoreTest {
                 .put("approverDeviceId", "approver_device_123456")
                 .put("targetRegistrationId", "pending_registration_123")
                 .put("expiresAt", expiry)
+            Log.i(tag, "checkpoint 02: challenge JSON constructed")
             val proof = store.signApprovalChallenge(challenge.toString())
+            Log.i(tag, "checkpoint 03: signApprovalChallenge returned")
             val jwk = proof.getJSONObject("publicKey")
             val raw = Base64.decode(
                 proof.getString("signature"),
                 Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
             )
             assertEquals(64, raw.size)
+            Log.i(tag, "checkpoint 04: signature decoded; raw length=${raw.size}")
             val normalizedExpiry = java.time.format.DateTimeFormatter
                 .ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
                 .withZone(java.time.ZoneOffset.UTC)
                 .format(java.time.Instant.parse(expiry))
             val canonical = """{"purpose":"jerry-device-approval-v1","challengeId":"challenge_1234567890123456","nonce":"${"n".repeat(48)}","ownerUid":"owner-uid-123","approverDeviceId":"approver_device_123456","targetRegistrationId":"pending_registration_123","expiresAt":"$normalizedExpiry"}"""
+            Log.i(tag, "checkpoint 05: canonical payload constructed")
             val parameters = AlgorithmParameters.getInstance("EC").apply {
                 init(ECGenParameterSpec("secp256r1"))
             }.getParameterSpec(ECParameterSpec::class.java)
+            Log.i(tag, "checkpoint 06: EC parameters loaded")
             val x = BigInteger(1, Base64.decode(jwk.getString("x"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
             val y = BigInteger(1, Base64.decode(jwk.getString("y"), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            Log.i(tag, "checkpoint 07: JWK coordinates decoded")
             val publicKey = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ECPoint(x, y), parameters))
+            Log.i(tag, "checkpoint 08: public key reconstructed")
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(publicKey)
             verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            Log.i(tag, "checkpoint 09: verifier initialized and canonical payload supplied")
             assertTrue(verifier.verify(rawToDer(raw)))
-
+            Log.i(tag, "checkpoint 10: canonical signature verified")
             val expired = org.json.JSONObject(challenge.toString())
                 .put("expiresAt", java.time.Instant.now().minusSeconds(10).toString())
+            Log.i(tag, "checkpoint 11: expired challenge constructed")
             org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
                 store.signApprovalChallenge(expired.toString())
             }
+            Log.i(tag, "checkpoint 12: expired challenge rejected")
+        } catch (failure: Throwable) {
+            Log.e(tag, "checkpoint failure: ${failure.javaClass.name}: ${failure.message}", failure)
+            throw failure
         } finally {
+            Log.i(tag, "checkpoint 13: deleting test-only key")
             store.deleteKey()
+            Log.i(tag, "checkpoint 14: test-only key deletion complete")
         }
     }
 
