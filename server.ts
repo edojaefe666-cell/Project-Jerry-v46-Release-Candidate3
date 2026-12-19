@@ -2578,7 +2578,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
   });
 
   // Owner-controlled continuous discovery. Disabled until the authenticated owner opts in.
-  app.get('/api/jerry/opportunity-monitor', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/jerry/opportunity-monitor', requireAuth, opportunityRateLimit, async (req: AuthRequest, res) => {
     try {
       const status = await getOpportunityMonitorStatus(req.user!.uid);
       res.json({ status: status ?? { enabled: false, configured: false } });
@@ -2587,7 +2587,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     }
   });
 
-  app.post('/api/jerry/opportunity-monitor', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/jerry/opportunity-monitor', requireAuth, opportunityRateLimit, async (req: AuthRequest, res) => {
     const parsed = validateOpportunityMonitorConfiguration(req.body);
     if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
     if (parsed.value.enabled) {
@@ -3645,7 +3645,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       if (opportunityMonitorInFlight) return;
       opportunityMonitorInFlight = true;
       let claim: Awaited<ReturnType<typeof claimDueOpportunityMonitorRun>> = null;
-      let execution: ReturnType<typeof registerSharedExecution> | null = null;
+      let execution: Awaited<ReturnType<typeof registerSharedExecution>> | null = null;
       try {
         const shared = await readSharedExecutionControl();
         if (shared.stopped || isEmergencyStopActive()) return;
