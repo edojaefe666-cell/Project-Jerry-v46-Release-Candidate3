@@ -54,7 +54,7 @@ export function validateFlutterwaveCheckoutOrder(
     throw new Error('Only explicitly supported USD or NGN orders can use this checkout boundary.');
   }
   const email = required(order.customerEmail, 'Customer email');
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error('A valid customer email is required by hosted checkout.');
   }
   const redirect = new URL(order.redirectUrl);
@@ -80,7 +80,7 @@ export function validateFlutterwaveCheckoutResponse(input: {
   const rawLink = input.response.data?.link;
   if (!rawLink) throw new Error('Flutterwave response did not include a hosted checkout URL.');
   const url = new URL(rawLink);
-  if (url.protocol !== 'https:' || !/(^|\\.)flutterwave\\.com$/i.test(url.hostname)) {
+  if (url.protocol !== 'https:' || !/(^|\.)flutterwave\.com$/i.test(url.hostname)) {
     throw new Error('Flutterwave checkout URL must be HTTPS on an official Flutterwave domain.');
   }
   return {
