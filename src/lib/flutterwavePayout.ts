@@ -44,7 +44,10 @@ function amountToDecimal(minor: string): number {
   if (!/^[1-9][0-9]*$/.test(minor)) throw new Error('Transfer amount must be positive minor units.');
   const value = BigInt(minor);
   const major = Number(value) / 100;
-  if (!Number.isFinite(major) || !Number.isSafeInteger(Number(value))) throw new Error('Transfer amount exceeds the safe provider API range.');
+  if (!Number.isFinite(major) || !Number.isSafeInteger(Number(value)) ||
+      amountToMinorUnits(major) !== minor) {
+    throw new Error('Transfer amount cannot be represented exactly by the provider API.');
+  }
   return major;
 }
 function status(value: unknown): FlutterwaveTransfer['status'] {
