@@ -51,6 +51,7 @@ import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelop
 import { createDeviceRevocationAuditEntry } from './src/lib/deviceRevocationAudit.ts';
 import { createOwnerMemoryRecoveryRouteHandlers } from './src/lib/ownerMemoryRecoveryRoutes.ts';
 import { registerOwnerMemoryRecoveryRoutes } from './src/lib/ownerMemoryRecoveryExpress.ts';
+import { registerDeviceRevocationRoute } from './src/lib/deviceRevocationExpress.ts';
 import {
   createDeviceApprovalChallengeForUser,
   getDeviceApprovalChallengeForUser,
@@ -696,11 +697,11 @@ async function startServer() {
   // and challenge evidence, but atomically blocks the target device and its
   // key envelopes. The last active device and the authorizing device cannot
   // revoke themselves through this path.
-  app.post('/api/devices/:registrationId/revoke', (req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Pragma', 'no-cache');
-    next();
-  }, requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+  registerDeviceRevocationRoute(app, {
+    authenticate: requireAuth,
+    requireExecutionEnabled,
+    rateLimit: encryptedMemoryRateLimit,
+  }, async (req, res) => {
     const body = req.body as Record<string, unknown> | undefined;
     const targetRegistrationId = req.params.registrationId;
     if (!body || Object.keys(body).length !== 0 ||
@@ -718,7 +719,7 @@ async function startServer() {
       res.status(403).json({ error: 'An active trusted-device signature is required.' });
       return;
     }
-    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+    await executeEncryptedMemoryRequest(req as RawBodyAuthRequest, res, async (tx, ownerId) => {
       // Serialize all revocations for this owner so two concurrent requests
       // cannot each observe two active devices and revoke both.
       const [owner] = await tx.select({ id: users.id }).from(users)
