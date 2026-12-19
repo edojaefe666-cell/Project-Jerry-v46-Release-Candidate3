@@ -67,6 +67,15 @@ jobs:
           SQL_PASSWORD: jerry_test
           SQL_DB_NAME: jerry_tenant_test
         run: bun run test:tenant
+      - name: Dedicated PostgreSQL device-revocation atomicity gate
+        env:
+          NODE_ENV: test
+          JERRY_DEVICE_REVOCATION_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: bun run test:device-revocation
       - name: Release verification
         env:
           NODE_ENV: test

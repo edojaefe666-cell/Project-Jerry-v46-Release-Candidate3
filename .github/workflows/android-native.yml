@@ -32,6 +32,10 @@ concurrency:
 
 jobs:
   android:
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 35]
     runs-on: ubuntu-22.04
     timeout-minutes: 75
     steps:
@@ -119,7 +123,7 @@ jobs:
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:lintRelease
+          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease
           sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
 
       # Publish compiled candidates even if the emulator smoke test fails, so
@@ -135,17 +139,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Smoke test Jerry on an Android 10 emulator
+      - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 29
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 4 -wipe-data
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh

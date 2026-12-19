@@ -1,10 +1,14 @@
-name: Jerry Foundational PostgreSQL Schema Verification
+name: Jerry PostgreSQL Schema and Migration Verification
 
 on:
   pull_request:
     paths:
-      - 'drizzle/0000_foundational_schema.sql'
+      - 'drizzle/**'
+      - 'scripts/apply-sql-migrations.ts'
       - 'scripts/test-foundational-schema.ts'
+      - 'src/db/schema.ts'
+      - 'src/db/migrationPool.ts'
+      - 'src/db/drizzle.config.ts'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/foundational-postgres-verification.yml'
@@ -15,7 +19,7 @@ permissions:
 
 jobs:
   foundational-postgres:
-    name: PostgreSQL ${{ matrix.postgres-version }} foundational schema
+    name: PostgreSQL ${{ matrix.postgres-version }} schema and migration sequence
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -52,3 +56,14 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Verify empty-database foundation and idempotent rerun
         run: bun run db:test:foundation
+      - name: Verify complete ordered SQL migration sequence
+        env:
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test_only
+          SQL_DB_NAME: jerry_test
+          SQL_ADMIN_USER: jerry_test
+          SQL_ADMIN_PASSWORD: jerry_test_only
+        run: bun run db:test:push
+      - name: Verify restricted runtime and audit privilege boundaries
+        run: node --import tsx scripts/test-migration-runtime-privileges.ts

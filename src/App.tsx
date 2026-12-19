@@ -55,6 +55,7 @@ import type {
 } from './lib/types';
 import { OwnerAvatar } from './components/OwnerAvatar';
 import { SecurityApprovals } from './components/SecurityApprovals';
+import { DeviceManagement } from './components/DeviceManagement';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
 import { BrainConsole } from './components/BrainConsole';
@@ -1464,7 +1465,14 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'approvals' && <SecurityApprovals />}
+              {activeTab === 'approvals' && (
+                <>
+                  <SecurityApprovals />
+                  <div className="mt-6 border-t border-slate-800 pt-6">
+                    <DeviceManagement />
+                  </div>
+                </>
+              )}
 
               {activeTab === 'memory' && (
                 <MemoryAndSystem

@@ -18,7 +18,13 @@ for attempt in $(seq 1 60); do
 done
 
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
-test "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" = "29"
+api_level="$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')"
+test "$api_level" = "29" -o "$api_level" = "35"
+
+# Record the actual selected System WebView provider before native bridge tests.
+echo "Selected Android WebView provider:"
+adb_safe shell dumpsys webviewupdate || true
+adb_safe shell dumpsys package com.google.android.webview 2>/dev/null | grep -m 3 -E 'versionName=|versionCode=|Package \[' || true
 
 # Probe the actual Package Manager operation rather than service check,
 # which is unreliable on some API 29 Google APIs emulator images.
@@ -78,7 +84,6 @@ wait_for_package_manager() {
   return 1
 }
 
-gradle --no-daemon -p android-native :app:assembleDebugAndroidTest
 wait_for_package_manager
 
 install_with_retry() {
@@ -157,6 +162,19 @@ fi
 run_instrumentation_test \
   'com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29' 240 \
   "bundled Jerry WebView UI"
+
+# Verify bridge exposure exactly matches WebMessageListener support on both API levels.
+run_instrumentation_test \
+  'com.projectjerry.android.ui.MainActivitySmokeTest#nativeBridgeAvailabilityMatchesWebViewFeatureSupport' 180 \
+  "native bridge capability fail-closed assertion"
+
+if [[ "$api_level" -ge 35 ]]; then
+  run_instrumentation_test \
+    'com.projectjerry.android.ui.MainActivitySmokeTest#ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce' 300 \
+    "owner recovery dialog Activity recreation and one-shot cancellation"
+else
+  echo "API 29: recovery lifecycle test is not run; unsupported bridge capability must be proven unavailable."
+fi
 
 # Do not use am start -W here: on API 29 Google APIs images the wait-for-launch
 # response can time out while ActivityManager and unrelated ContentProviders are

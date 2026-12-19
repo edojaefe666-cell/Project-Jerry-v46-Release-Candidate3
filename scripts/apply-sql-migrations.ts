@@ -2,19 +2,26 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMigrationPool } from '../src/db/migrationPool.ts';
+import { validateMigrationFilenameSequence } from '../src/db/migrationFilenamePolicy.ts';
+import { validateMigrationManifest } from '../src/db/migrationManifest.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
 const pool = createMigrationPool();
 
 try {
+  const files = (await fs.readdir(migrationDirectory))
+    .filter((name) => /^\d{4}_.+\.sql$/.test(name))
+    .sort();
+  const sequenceError = validateMigrationFilenameSequence(files);
+  if (sequenceError) throw new Error(sequenceError);
+  const manifestError = await validateMigrationManifest(migrationDirectory);
+  if (manifestError) throw new Error(manifestError);
+
   await pool.query(`CREATE TABLE IF NOT EXISTS app_sql_migrations (
     migration_name text PRIMARY KEY,
     applied_at timestamptz NOT NULL DEFAULT now()
   )`);
-  const files = (await fs.readdir(migrationDirectory))
-    .filter((name) => /^\d{4}_.+\.sql$/.test(name))
-    .sort();
 
   for (const name of files) {
     const client = await pool.connect();
@@ -40,6 +47,10 @@ try {
       client.release();
     }
   }
+
+  // The migration principal owns this registry. The restricted application
+  // role needs read-only access so /readyz can verify the applied migration set.
+  await pool.query('GRANT SELECT ON TABLE public.app_sql_migrations TO jerry_runtime');
 } finally {
   await pool.end();
 }

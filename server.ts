@@ -12,6 +12,7 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
 import { deletePrivateStorageObject } from './src/lib/privateStorageDeletion.ts';
@@ -37,6 +38,30 @@ import { generateWithModelFallback, providerConfigurationFromEnvironment } from 
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
+import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser } from './src/db/deviceRegistrationStore.ts';
+import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes } from './src/db/schema.ts';
+import {
+  createDeviceHttpRequestChallengeForUser,
+  getDeviceHttpRequestChallengeForUser,
+  withConsumedDeviceHttpRequestChallenge,
+} from './src/db/deviceHttpRequestChallengeStore.ts';
+import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './src/lib/deviceHttpRequestProof.ts';
+import { createDeviceHttpRequestExecutor } from './src/lib/deviceHttpRequestExecution.ts';
+import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
+import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, isOwnerMemoryRecoveryEnvelopeConflict, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
+import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
+import { revokeDeviceRegistrationInTransaction } from './src/db/deviceRevocationTransaction.ts';
+import { createOwnerMemoryRecoveryRouteHandlers } from './src/lib/ownerMemoryRecoveryRoutes.ts';
+import { registerOwnerMemoryRecoveryRoutes } from './src/lib/ownerMemoryRecoveryExpress.ts';
+import { registerDeviceRevocationRoute } from './src/lib/deviceRevocationExpress.ts';
+import {
+  createDeviceApprovalChallengeForUser,
+  getDeviceApprovalChallengeForUser,
+  consumeDeviceApprovalChallengeAndApproveForUser,
+} from './src/db/deviceApprovalChallengeStore.ts';
+import { verifyDeviceApprovalProof } from './src/lib/deviceApprovalSigningProof.ts';
+import { createFirstDeviceBootstrapChallenge, getFirstDeviceBootstrapChallenge, consumeFirstDeviceBootstrapChallenge } from './src/db/deviceFirstBootstrapStore.ts';
+import { hasRecentOwnerAuthentication } from './src/lib/deviceFirstBootstrap.ts';
 import { reserveConfiguredProviderOperation } from './src/db/providerOperationStore.ts';
 import { reserveProviderTokens, settleProviderTokens, getProviderUsageAudit, type ProviderUsageReservation } from './src/db/providerUsageStore.ts';
 import { estimateProviderCostMicroUsd, reserveProviderCost, settleProviderCost, getProviderCostAudit, type ProviderCostReservation } from './src/db/providerCostStore.ts';
@@ -47,7 +72,7 @@ import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
-import { sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import {
   getWorkspaceForUser,
   saveDailySummaryForUser,
@@ -202,6 +227,10 @@ async function generateDirectGeminiWithBudget<T extends {
 async function startServer() {
   const app = express();
 
+  // Allow the bundled Android WebView to call the configured HTTPS API.
+  // This transport policy does not replace Firebase auth or device proofs.
+  app.use(androidWebViewCors);
+
   // Liveness is intentionally independent of PostgreSQL so an orchestrator
   // can distinguish a running process from a dependency-readiness failure.
   app.get('/healthz', (_req, res) => {
@@ -230,7 +259,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0017_provider_token_reservations.sql'
+        WHERE migration_name = '0044_owner_memory_recovery_envelopes.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
@@ -257,7 +286,7 @@ async function startServer() {
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
-  app.use(express.json({ limit: '12mb' }));
+  app.use(express.json({ limit: '12mb', verify: (req, _res, buffer) => { (req as AuthRequest & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
@@ -455,6 +484,428 @@ async function startServer() {
       }
     },
   );
+
+  const encryptedMemoryRateLimit = createSharedOwnerRateLimiter('encrypted-memory', 60, 60_000);
+
+  // Owner-held recovery stores ciphertext only. The offline secret is never accepted by Jerry.
+  const ownerMemoryRecoveryHandlers = createOwnerMemoryRecoveryRouteHandlers({
+    hasRecentAuthentication: hasRecentOwnerAuthentication,
+    withExecutionLease: (work) => withSharedExecutionLease(work),
+    validateEnvelope: validateOwnerMemoryRecoveryEnvelope,
+    isConflict: isOwnerMemoryRecoveryEnvelopeConflict,
+    createEnvelope: createOwnerMemoryRecoveryEnvelopeForUser,
+    getEnvelope: getOwnerMemoryRecoveryEnvelopeForUser,
+  });
+  registerOwnerMemoryRecoveryRoutes(app, {
+    authenticate: requireAuth,
+    requireExecutionEnabled,
+    rateLimit: encryptedMemoryRateLimit,
+  }, ownerMemoryRecoveryHandlers);
+
+  type RawBodyAuthRequest = AuthRequest & { rawBody?: Buffer };
+
+  app.post('/api/memory/encrypted/challenge', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { deviceId?: unknown; method?: unknown; path?: unknown; bodySha256?: unknown };
+      if (typeof body.deviceId !== 'string' || typeof body.method !== 'string' ||
+          typeof body.path !== 'string' || typeof body.bodySha256 !== 'string' ||
+          !isAllowedEncryptedMemoryTarget(body.method, body.path)) {
+        res.status(400).json({ error: 'A valid device and exact encrypted-memory request target are required.' });
+        return;
+      }
+      const challenge = await withSharedExecutionLease(() => createDeviceHttpRequestChallengeForUser(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local',
+        body.deviceId as string, body.method as string, body.path as string, body.bodySha256 as string,
+      ));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json({ challenge });
+    } catch {
+      res.status(403).json({ error: 'A device request challenge could not be issued.' });
+    }
+  });
+
+  const executeEncryptedMemoryRequest = createDeviceHttpRequestExecutor<Parameters<Parameters<typeof db.transaction>[0]>[0]>({
+    getChallenge: getDeviceHttpRequestChallengeForUser,
+    verifyProof: (challenge, proof, publicKey, rawBody) =>
+      verifyDeviceHttpRequestProof(challenge, proof, publicKey, rawBody),
+    withExecutionLease: (work) => withSharedExecutionLease(() => work()),
+    withConsumedChallenge: withConsumedDeviceHttpRequestChallenge,
+    selectOwnerId: async (tx, ownerUid) => {
+      const [owner] = await tx.select({ id: users.id }).from(users).where(eq(users.uid, ownerUid)).limit(1);
+      return owner?.id ?? null;
+    },
+  });
+
+  // Device key envelopes are owner-scoped and delivered only to the active
+  // device whose signing key created the one-use request challenge.
+  app.post('/api/memory/key-envelopes', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const challengeId = req.header('x-jerry-challenge-id') ?? '';
+    const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
+    if (!proofChallenge || proofChallenge.method !== 'POST' ||
+        proofChallenge.path !== '/api/memory/key-envelopes') {
+      res.status(403).json({ error: 'An active owner-device authorization is required.' });
+      return;
+    }
+    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+      const body = req.body as { recipientDeviceId?: unknown; envelope?: unknown };
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((key) => key !== 'recipientDeviceId' && key !== 'envelope') ||
+          typeof body.recipientDeviceId !== 'string' ||
+          !/^[A-Za-z0-9_-]{16,128}$/.test(body.recipientDeviceId)) {
+        throw new Error('Recipient device or envelope is invalid.');
+      }
+      const envelope = body.envelope as Record<string, unknown>;
+      const validationError = validateDeviceMemoryKeyEnvelope(envelope);
+      if (validationError) throw new Error(validationError);
+      const context = envelope.context as { ownerUid: string; deviceId: string; keyVersion: number };
+      if (context.ownerUid !== ownerUid || context.deviceId !== body.recipientDeviceId) {
+        throw new Error('Envelope context does not match its owner and recipient.');
+      }
+      const [recipient] = await tx.select().from(deviceRegistrations).where(and(
+        eq(deviceRegistrations.userId, ownerId),
+        eq(deviceRegistrations.deviceId, body.recipientDeviceId),
+        eq(deviceRegistrations.status, 'active'),
+      )).limit(1).for('update');
+      const [authorizer] = await tx.select().from(deviceRegistrations).where(and(
+        eq(deviceRegistrations.userId, ownerId),
+        eq(deviceRegistrations.deviceId, proofChallenge.deviceId),
+        eq(deviceRegistrations.status, 'active'),
+      )).limit(1).for('share');
+      if (!recipient || !authorizer) throw new Error('Recipient and authorizing devices must both be active and owner-approved.');
+      const [row] = await tx.insert(deviceMemoryKeyEnvelopes).values({
+        id: randomUUID(),
+        userId: ownerId,
+        deviceRegistrationId: recipient.id,
+        createdByDeviceRegistrationId: authorizer.id,
+        keyVersion: context.keyVersion,
+        envelopeVersion: 1,
+        algorithm: 'ECDH-P256-HKDF-SHA256-AES-256-GCM',
+        ephemeralPublicKey: envelope.ephemeralPublicKey as Record<string, string>,
+        salt: envelope.salt as string,
+        iv: envelope.iv as string,
+        ciphertext: envelope.ciphertext as string,
+        status: 'active',
+      }).returning();
+      if (!row) throw new Error('Device key envelope was not stored.');
+      return { envelope: {
+        id: row.id,
+        keyVersion: row.keyVersion,
+        envelopeVersion: 1,
+        algorithm: row.algorithm,
+        context: { ownerUid, deviceId: body.recipientDeviceId, keyVersion: row.keyVersion },
+        ephemeralPublicKey: row.ephemeralPublicKey,
+        salt: row.salt,
+        iv: row.iv,
+        ciphertext: row.ciphertext,
+        createdAt: row.createdAt.toISOString(),
+      } };
+    });
+  });
+
+  app.get('/api/memory/key-envelopes/:keyVersion', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const challengeId = req.header('x-jerry-challenge-id') ?? '';
+    const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
+    const keyVersion = Number(req.params.keyVersion);
+    if (!proofChallenge || proofChallenge.method !== 'GET' ||
+        proofChallenge.path !== req.originalUrl || !Number.isSafeInteger(keyVersion) || keyVersion < 1) {
+      res.status(403).json({ error: 'An active recipient-device authorization is required.' });
+      return;
+    }
+    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+      const [row] = await tx.select({ envelope: deviceMemoryKeyEnvelopes, device: deviceRegistrations })
+        .from(deviceMemoryKeyEnvelopes)
+        .innerJoin(deviceRegistrations, eq(deviceMemoryKeyEnvelopes.deviceRegistrationId, deviceRegistrations.id))
+        .where(and(
+          eq(deviceMemoryKeyEnvelopes.userId, ownerId),
+          eq(deviceMemoryKeyEnvelopes.keyVersion, keyVersion),
+          eq(deviceMemoryKeyEnvelopes.status, 'active'),
+          eq(deviceRegistrations.userId, ownerId),
+          eq(deviceRegistrations.deviceId, proofChallenge.deviceId),
+          eq(deviceRegistrations.status, 'active'),
+        )).limit(1);
+      if (!row) throw new Error('No active key envelope exists for this approved device.');
+      return { envelope: {
+        id: row.envelope.id,
+        keyVersion: row.envelope.keyVersion,
+        version: 1,
+        envelopeVersion: 1,
+        algorithm: row.envelope.algorithm,
+        context: { ownerUid, deviceId: proofChallenge.deviceId, keyVersion: row.envelope.keyVersion },
+        ephemeralPublicKey: row.envelope.ephemeralPublicKey,
+        salt: row.envelope.salt,
+        iv: row.envelope.iv,
+        ciphertext: row.envelope.ciphertext,
+        createdAt: row.envelope.createdAt.toISOString(),
+      } };
+    });
+  });
+
+  app.get('/api/memory/encrypted', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+      const rows = await tx.select().from(encryptedMemoryRecords)
+        .where(eq(encryptedMemoryRecords.userId, ownerId))
+        .orderBy(desc(encryptedMemoryRecords.updatedAt), desc(encryptedMemoryRecords.id))
+        .limit(100);
+      return { records: rows.map((row) => ({
+        schemaVersion: 1, recordId: row.id, keyVersion: row.keyVersion,
+        revision: row.revision, iv: row.iv, ciphertext: row.ciphertext,
+        createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+      })) };
+    });
+  });
+
+  // Device revocation is a signed, owner-confirmed command. It retains records
+  // and challenge evidence, but atomically blocks the target device and its
+  // key envelopes. The last active device and the authorizing device cannot
+  // revoke themselves through this path.
+  registerDeviceRevocationRoute(app, {
+    authenticate: requireAuth,
+    requireExecutionEnabled,
+    rateLimit: encryptedMemoryRateLimit,
+  }, async (req: AuthRequest, res) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const targetRegistrationId = req.params.registrationId;
+    if (!body || Object.keys(body).length !== 0 ||
+        !/^[A-Za-z0-9_-]{16,128}$/.test(targetRegistrationId)) {
+      res.status(400).json({ error: 'A valid device registration target and empty command body are required.' });
+      return;
+    }
+    const ownerUid = req.user!.uid;
+    const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+    const challengeId = req.header('x-jerry-challenge-id') ?? '';
+    const proofChallenge = await getDeviceHttpRequestChallengeForUser(ownerUid, ownerEmail, challengeId);
+    if (!proofChallenge || proofChallenge.method !== 'POST' ||
+        proofChallenge.path !== `/api/devices/${targetRegistrationId}/revoke` ||
+        proofChallenge.deviceId.length < 16) {
+      res.status(403).json({ error: 'An active trusted-device signature is required.' });
+      return;
+    }
+    await executeEncryptedMemoryRequest(req as RawBodyAuthRequest, res, (tx, ownerId) =>
+      revokeDeviceRegistrationInTransaction(tx, {
+        ownerUid, ownerId, targetRegistrationId, authorizingDeviceId: proofChallenge.deviceId,
+      }), true);
+  });
+
+  app.post('/api/memory/encrypted', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+      const record = req.body as Record<string, unknown>;
+      const validationError = validateEncryptedMemoryRecord(record);
+      if (validationError || record.revision !== 1) throw new Error('Encrypted memory envelope is invalid.');
+      const [row] = await tx.insert(encryptedMemoryRecords).values({
+        id: record.recordId as string, userId: ownerId,
+        keyVersion: record.keyVersion as number, revision: 1,
+        iv: record.iv as string, ciphertext: record.ciphertext as string,
+      }).returning();
+      if (!row) throw new Error('Encrypted memory record was not stored.');
+      return { record: {
+        schemaVersion: 1, recordId: row.id, keyVersion: row.keyVersion,
+        revision: row.revision, iv: row.iv, ciphertext: row.ciphertext,
+        createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+      } };
+    });
+  });
+
+  app.get('/api/memory/encrypted/:recordId', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+      const [row] = await tx.select().from(encryptedMemoryRecords).where(and(
+        eq(encryptedMemoryRecords.userId, ownerId),
+        eq(encryptedMemoryRecords.id, req.params.recordId),
+      )).limit(1);
+      if (!row) throw new Error('Encrypted memory record was not found.');
+      return { record: {
+        schemaVersion: 1, recordId: row.id, keyVersion: row.keyVersion,
+        revision: row.revision, iv: row.iv, ciphertext: row.ciphertext,
+        createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+      } };
+    });
+  });
+
+  app.put('/api/memory/encrypted/:recordId', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+    await executeEncryptedMemoryRequest(req, res, async (tx, ownerId) => {
+      const body = req.body as { record?: Record<string, unknown>; expectedRevision?: unknown };
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          Object.keys(body).some((key) => key !== 'record' && key !== 'expectedRevision') ||
+          !Object.prototype.hasOwnProperty.call(body, 'record') ||
+          !Object.prototype.hasOwnProperty.call(body, 'expectedRevision')) {
+        throw new Error('Encrypted memory update contains unexpected fields.');
+      }
+      const record = body.record;
+      const expectedRevision = body?.expectedRevision;
+      const validationError = validateEncryptedMemoryRecord(record);
+      if (validationError || !record || record.recordId !== req.params.recordId ||
+          !Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 1 ||
+          record.revision !== (expectedRevision as number) + 1) {
+        throw new Error('Encrypted memory revision transition is invalid.');
+      }
+      const [row] = await tx.update(encryptedMemoryRecords).set({
+        keyVersion: record.keyVersion as number,
+        revision: record.revision as number,
+        iv: record.iv as string,
+        ciphertext: record.ciphertext as string,
+        updatedAt: new Date(),
+      }).where(and(
+        eq(encryptedMemoryRecords.userId, ownerId),
+        eq(encryptedMemoryRecords.id, req.params.recordId),
+        eq(encryptedMemoryRecords.revision, expectedRevision as number),
+      )).returning();
+      if (!row) throw new Error('Encrypted memory record changed on another device; reload and retry.');
+      return { record: {
+        schemaVersion: 1, recordId: row.id, keyVersion: row.keyVersion,
+        revision: row.revision, iv: row.iv, ciphertext: row.ciphertext,
+        createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+      } };
+    });
+  });
+
+  
+const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 8, 60_000);
+
+  // Device enrollment is owner-scoped. New devices always remain pending until
+  // an already-active device proves possession of its separate ECDSA signing key.
+  app.get('/api/devices', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const devices = await listDeviceRegistrationsForUser(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local',
+      );
+      res.json({ devices });
+    } catch {
+      res.status(503).json({ error: 'Device registrations are unavailable.' });
+    }
+  });
+
+  app.post('/api/devices/register', requireAuth, requireExecutionEnabled, deviceApprovalRateLimit, async (req: AuthRequest, res) => {
+    try {
+      const registration = await withSharedExecutionLease(() => requestDeviceRegistrationForUser(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.local',
+        req.body as Parameters<typeof requestDeviceRegistrationForUser>[2],
+      ));
+      res.status(201).json({ registration });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Device registration was rejected.' });
+    }
+  });
+
+  app.post('/api/devices/:registrationId/approval-challenge', requireAuth, requireExecutionEnabled, deviceApprovalRateLimit, async (req: AuthRequest, res) => {
+    try {
+      const approverDeviceId = (req.body as { approverDeviceId?: unknown })?.approverDeviceId;
+      if (typeof approverDeviceId !== 'string') {
+        res.status(400).json({ error: 'An enrolled approver device ID is required.' });
+        return;
+      }
+      const challenge = await withSharedExecutionLease(() => createDeviceApprovalChallengeForUser(
+        req.user!.uid,
+        req.user!.email ?? 'owner@jerry.local',
+        approverDeviceId,
+        req.params.registrationId,
+      ));
+      res.status(201).json({ challenge });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to create device approval challenge.' });
+    }
+  });
+
+  app.post('/api/devices/approval/complete', requireAuth, requireExecutionEnabled, deviceApprovalRateLimit, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { challengeId?: unknown; signature?: unknown };
+      if (typeof body?.challengeId !== 'string' || typeof body.signature !== 'string') {
+        res.status(400).json({ error: 'A challenge ID and ECDSA signature are required.' });
+        return;
+      }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const challenge = await getDeviceApprovalChallengeForUser(ownerUid, ownerEmail, body.challengeId);
+      if (!challenge || !challenge.approverSigningPublicKey) {
+        res.status(409).json({ error: 'Approval challenge is missing, expired, consumed, or no longer valid.' });
+        return;
+      }
+      const verified = await verifyDeviceApprovalProof(
+        challenge,
+        { challengeId: body.challengeId, signature: body.signature },
+        challenge.approverSigningPublicKey,
+      );
+      if (!verified) {
+        res.status(403).json({ error: 'The active device signing proof is invalid.' });
+        return;
+      }
+      const approved = await withSharedExecutionLease(() =>
+        consumeDeviceApprovalChallengeAndApproveForUser(ownerUid, ownerEmail, body.challengeId as string),
+      );
+      if (!approved) {
+        res.status(409).json({ error: 'The challenge was already consumed or device state changed.' });
+        return;
+      }
+      res.json({ approved: true });
+    } catch {
+      res.status(503).json({ error: 'Secure device approval is unavailable; no device was activated.' });
+    }
+  });
+
+  // First-device bootstrap is a one-time owner recovery boundary, not ordinary
+  // self-approval. It requires fresh Firebase authentication, a pending device,
+  // zero active devices, native confirmation, and an atomic owner-row lock.
+  app.post('/api/devices/bootstrap/first/challenge', requireAuth, requireExecutionEnabled, deviceApprovalRateLimit, async (req: AuthRequest, res) => {
+    try {
+      if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+        res.status(401).json({ error: 'Recent owner sign-in is required before first-device trust can be established.' });
+        return;
+      }
+      const registrationId = (req.body as { registrationId?: unknown })?.registrationId;
+      if (typeof registrationId !== 'string') {
+        res.status(400).json({ error: 'A pending device registration ID is required.' });
+        return;
+      }
+      const challenge = await withSharedExecutionLease(() => createFirstDeviceBootstrapChallenge(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.local', registrationId,
+      ));
+      res.status(201).json({ challenge });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'First-device bootstrap could not be started.' });
+    }
+  });
+
+  app.post('/api/devices/bootstrap/first/complete', requireAuth, requireExecutionEnabled, deviceApprovalRateLimit, async (req: AuthRequest, res) => {
+    try {
+      if (!hasRecentOwnerAuthentication(req.user?.auth_time)) {
+        res.status(401).json({ error: 'Recent owner sign-in is required to complete first-device trust.' });
+        return;
+      }
+      const body = req.body as { challengeId?: unknown; signature?: unknown };
+      if (typeof body?.challengeId !== 'string' || typeof body.signature !== 'string') {
+        res.status(400).json({ error: 'A bootstrap challenge ID and native ECDSA signature are required.' });
+        return;
+      }
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const challenge = await getFirstDeviceBootstrapChallenge(ownerUid, ownerEmail, body.challengeId);
+      if (!challenge?.approverSigningPublicKey) {
+        res.status(409).json({ error: 'First-device challenge is missing, expired, consumed, or bootstrap is no longer available.' });
+        return;
+      }
+      const verified = await verifyDeviceApprovalProof(
+        challenge, { challengeId: body.challengeId, signature: body.signature },
+        challenge.approverSigningPublicKey,
+      );
+      if (!verified) {
+        res.status(403).json({ error: 'The pending device native confirmation proof is invalid.' });
+        return;
+      }
+      const activated = await withSharedExecutionLease(() =>
+        consumeFirstDeviceBootstrapChallenge(ownerUid, ownerEmail, body.challengeId as string),
+      );
+      if (!activated) {
+        res.status(409).json({ error: 'First-device bootstrap lost its one-time race or device state changed.' });
+        return;
+      }
+      res.json({ activated: true });
+    } catch {
+      res.status(503).json({ error: 'First-device trust could not be confirmed; no device was activated.' });
+    }
+  });
 
   app.get('/api/storage/files', requireAuth, async (req: AuthRequest, res) => {
     try {

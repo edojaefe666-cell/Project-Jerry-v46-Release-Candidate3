@@ -1,20 +1,24 @@
 package com.projectjerry.android.ui
 
 import android.content.Intent
-
 import android.os.Handler
-import android.util.Log
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import com.projectjerry.android.security.DeviceMemoryExchangeKeyStore
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,78 +41,56 @@ class MainActivitySmokeTest {
         val launchIntent = Intent(targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val scenario = ActivityScenario.launch<MainActivity>(launchIntent)
-        val rendered = StringBuilder()
-        val diagnostics = StringBuilder()
         val completed = CountDownLatch(1)
         val handler = Handler(Looper.getMainLooper())
+        val success = AtomicBoolean(false)
+        val summary = AtomicReference("probe_not_completed")
+        val deadline = SystemClock.uptimeMillis() + 120_000L
         var probe: Runnable? = null
 
         try {
             scenario.onActivity { activity ->
                 val content = activity.findViewById<ViewGroup>(android.R.id.content)
-                // Find the WebView anywhere in the native view tree; the root may differ
-                // between Android shell revisions and may also contain independent STOP controls.
                 val webView = findWebView(content)
                 assertNotNull("Jerry must host its bundled UI in a WebView", webView)
 
-                // Preserve the production WebViewClient and asset interception while
-                // recording Chromium console errors for actionable Android 10 failures.
-                webView?.webChromeClient = object : WebChromeClient() {
-                    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                        Log.e(
-                            "JerryWebView",
-                            "console ${message.messageLevel()}: ${message.message()} at ${message.sourceId()}:${message.lineNumber()}"
-                        )
-                        return true
-                    }
-                }
-
-                // Cold Android 10 emulators can spend over 30 seconds starting WebView and parsing the bundled React app.
-                // Keep the render assertion strict, but allow a realistic cold-start window.
-                val deadline = SystemClock.uptimeMillis() + 120_000
                 probe = object : Runnable {
                     override fun run() {
                         webView?.evaluateJavascript(
-                            """
-                            (() => {
-                              if (!window.__jerrySmokeProbeStarted) {
-                                window.__jerrySmokeProbeStarted = true;
-                                window.__jerrySmokeErrors = [];
-                                window.addEventListener('error', event => window.__jerrySmokeErrors.push(String(event.message || event.error || 'resource error')));
-                                window.addEventListener('unhandledrejection', event => window.__jerrySmokeErrors.push(String(event.reason || 'unhandled rejection')));
-                                window.__jerrySmokeAssetChecks = Promise.all(Array.from(document.scripts).filter(script => script.src).map(async script => {
-                                  try { const response = await fetch(script.src); const source = await response.text(); return {src: script.src, status: response.status, ok: response.ok, bytes: source.length, preview: source.slice(0, 180)}; }
-                                  catch (error) { return {src: script.src, error: String(error)}; }
-                                }));
-                              }
-                              const root = document.getElementById('root');
-                              const hasRenderedReactTree = !!(root && root.children.length > 0);
-                              return (hasRenderedReactTree ? 'JERRY_RENDERED:' : '') + JSON.stringify({
-                                href: location.href, title: document.title, ready: document.readyState,
-                                body: (document.body && document.body.innerText) || '',
-                                root: (document.getElementById('root') && document.getElementById('root').innerHTML.slice(0, 600)) || '',
-                                scripts: Array.from(document.scripts).map(script => ({src: script.src, type: script.type})),
-                                resources: performance.getEntriesByType('resource').map(entry => ({name: entry.name, duration: Math.round(entry.duration), bytes: entry.transferSize || 0})),
-                                assetChecks: window.__jerrySmokeAssetResults || null, errors: window.__jerrySmokeErrors || [],
-                                html: (document.documentElement && document.documentElement.outerHTML ? document.documentElement.outerHTML.substring(0, 1600) : '')
-                              });
-                            })()
-                            """.trimIndent()
-                        ) { value ->
-                            if (value != null) {
-                                diagnostics.setLength(0)
-                                diagnostics.append(value)
-                                webView?.evaluateJavascript("if (window.__jerrySmokeAssetChecks) window.__jerrySmokeAssetChecks.then(result => window.__jerrySmokeAssetResults = result)", null)
-                                if (value.contains("JERRY_RENDERED:")) {
-                                    rendered.append(value)
-                                    completed.countDown()
-                                    return@evaluateJavascript
+                            """(function () {
+                                var root = document.getElementById('root');
+                                return {
+                                    readyState: document.readyState,
+                                    bodyPresent: !!document.body,
+                                    rootPresent: !!root,
+                                    rootHasChildren: !!root && root.children.length > 0,
+                                    scriptCount: document.scripts.length
+                                };
+                            })()""".trimIndent()
+                        ) { raw ->
+                            try {
+                                val result = JSONObject(raw)
+                                val readyState = result.optString("readyState", "unknown")
+                                val bodyPresent = result.optBoolean("bodyPresent", false)
+                                val rootPresent = result.optBoolean("rootPresent", false)
+                                val rootHasChildren = result.optBoolean("rootHasChildren", false)
+                                val scriptCount = result.optInt("scriptCount", -1)
+                                summary.set(
+                                    "readyState=$readyState, bodyPresent=$bodyPresent, " +
+                                        "rootPresent=$rootPresent, rootHasChildren=$rootHasChildren, " +
+                                        "scriptCount=$scriptCount"
+                                )
+                                if (readyState == "complete" && bodyPresent && rootPresent && rootHasChildren) {
+                                    success.set(true)
                                 }
+                            } catch (_: Exception) {
+                                summary.set("structural_probe_parse_failed")
                             }
-                            if (SystemClock.uptimeMillis() < deadline) {
-                                handler.postDelayed(this, 250)
-                            } else {
+
+                            if (success.get() || SystemClock.uptimeMillis() >= deadline) {
                                 completed.countDown()
+                            } else {
+                                handler.postDelayed(this, 250L)
                             }
                         }
                     }
@@ -117,16 +99,179 @@ class MainActivitySmokeTest {
             }
 
             assertTrue(
-                "Jerry's bundled React UI did not render within 120 seconds. WebView state: $diagnostics",
-                completed.await(125, TimeUnit.SECONDS),
-            )
-            assertTrue(
-                "The owner sign-in shell was not rendered: $rendered; WebView state: $diagnostics",
-                rendered.contains("JERRY_RENDERED:"),
+                "Jerry UI did not render on Android API 29 (structural probe: ${summary.get()})",
+                completed.await(125, TimeUnit.SECONDS) && success.get()
             )
         } finally {
             probe?.let { handler.removeCallbacks(it) }
             scenario.close()
         }
     }
+
+
+    @Test
+    fun nativeBridgeAvailabilityMatchesWebViewFeatureSupport() {
+        val supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val launchIntent = Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val scenario = ActivityScenario.launch<MainActivity>(launchIntent)
+        try {
+            val deadline = SystemClock.uptimeMillis() + 120_000L
+            var uiReady = false
+            while (SystemClock.uptimeMillis() < deadline && !uiReady) {
+                uiReady = evaluateJavascript(
+                    scenario,
+                    "Boolean(document.readyState === 'complete' && document.getElementById('root') && document.getElementById('root').children.length > 0)"
+                ) == "true"
+                if (!uiReady) SystemClock.sleep(250L)
+            }
+            assertTrue("Jerry UI must render before bridge capability is checked", uiReady)
+            val exposed = evaluateJavascript(
+                scenario,
+                "Boolean(window.JerryNativeAuth && typeof window.JerryNativeAuth.postMessage === 'function')"
+            ) == "true"
+            assertEquals(
+                "Native bridge exposure must match WEB_MESSAGE_LISTENER support; unsupported providers must fail closed",
+                supported,
+                exposed
+            )
+        } finally {
+            scenario.close()
+        }
+    }
+
+    private fun evaluateJavascript(scenario: ActivityScenario<MainActivity>, script: String): String? {
+        val completed = CountDownLatch(1)
+        val result = AtomicReference<String?>(null)
+        scenario.onActivity { activity ->
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            findWebView(content)?.evaluateJavascript(script) { value ->
+                result.set(value)
+                completed.countDown()
+            }
+        }
+        return if (completed.await(5, TimeUnit.SECONDS)) result.get() else null
+    }
+
+    private fun awaitBridge(scenario: ActivityScenario<MainActivity>, timeoutMs: Long = 60_000L): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (evaluateJavascript(
+                    scenario,
+                    "Boolean(document.readyState === 'complete' && window.JerryNativeAuth && typeof window.JerryNativeAuth.postMessage === 'function')"
+                ) == "true"
+            ) return true
+            SystemClock.sleep(250L)
+        }
+        return false
+    }
+
+    private fun postDuplicateRecoveryRequests(
+        scenario: ActivityScenario<MainActivity>,
+        requestId: String,
+        ownerUid: String,
+        deviceId: String,
+    ) {
+        val message = JSONObject()
+            .put("type", "createOwnerMemoryRecoveryEnvelope")
+            .put("requestId", requestId)
+            .put("ownerUid", ownerUid)
+            .put("deviceId", deviceId)
+            .put("keyVersion", 1)
+        val encoded = JSONObject.quote(message.toString())
+        val script = """
+            window.__jerryRecoveryReplies = [];
+            window.JerryNativeAuth.onmessage = function(event) {
+              try { window.__jerryRecoveryReplies.push(JSON.parse(event.data)); } catch (_) {}
+            };
+            window.JerryNativeAuth.postMessage($encoded);
+            window.JerryNativeAuth.postMessage($encoded);
+        """.trimIndent()
+        assertNotNull("Jerry native bridge must accept the recovery request", evaluateJavascript(scenario, script))
+    }
+
+    private fun awaitDuplicateReplyCount(
+        scenario: ActivityScenario<MainActivity>,
+        expected: Int,
+        timeoutMs: Long = 10_000L,
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val count = evaluateJavascript(
+                scenario,
+                "(window.__jerryRecoveryReplies || []).filter(function(reply) { return String(reply.error || '').indexOf('already pending') >= 0; }).length"
+            )?.trim('"')?.toIntOrNull()
+            if (count == expected) return true
+            SystemClock.sleep(100L)
+        }
+        return false
+    }
+
+    private fun awaitRecoveryCancellationReply(
+        scenario: ActivityScenario<MainActivity>,
+        timeoutMs: Long = 10_000L,
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val cancelled = evaluateJavascript(
+                scenario,
+                "(window.__jerryRecoveryReplies || []).some(function(reply) { return String(reply.error || '').toLowerCase().indexOf('cancelled') >= 0; })"
+            )
+            if (cancelled == "true") return true
+            SystemClock.sleep(100L)
+        }
+        return false
+    }
+
+    @Test
+    fun ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce() {
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val ownerUid = "activity-recovery-${UUID.randomUUID()}"
+        val deviceId = "device_${UUID.randomUUID().toString().replace("-", "")}"
+        val requestId = "recovery-lifecycle-request-123456"
+
+        // Seed only a disposable local test key. The production bridge still
+        // requires an installed owner/device/version key before showing recovery.
+        assertTrue(
+            DeviceMemoryExchangeKeyStore(targetContext)
+                .createInitialMemoryDataKey(ownerUid, deviceId, 1)
+        )
+
+        val launchIntent = Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val scenario = ActivityScenario.launch<MainActivity>(launchIntent)
+        try {
+            assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridge(scenario))
+            postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
+            assertTrue(
+                "A second matching request must be rejected while the owner confirmation is pending",
+                awaitDuplicateReplyCount(scenario, 1)
+            )
+
+            // Recreate while the first confirmation dialog is still pending.
+            // MainActivity.onDestroy must drain its cancellation registry safely.
+            scenario.recreate()
+            assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
+            postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
+            assertTrue(
+                "The recreated Activity must accept a fresh request ID after teardown",
+                awaitDuplicateReplyCount(scenario, 1)
+            )
+
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            assertTrue(
+                "Cancelling the recreated recovery dialog must deliver a terminal native reply",
+                awaitRecoveryCancellationReply(scenario)
+            )
+            val replyCount = evaluateJavascript(
+                scenario,
+                "(window.__jerryRecoveryReplies || []).length"
+            )?.trim('"')?.toIntOrNull()
+            assertTrue("One duplicate rejection and one cancellation reply are expected; actual reply count was $replyCount", replyCount == 2)
+        } finally {
+            scenario.close()
+        }
+    }
+
 }
