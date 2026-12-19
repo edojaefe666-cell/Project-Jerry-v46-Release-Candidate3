@@ -39,7 +39,12 @@ export function resolveGscCheckoutOffer(input: {
   const matches = input.offers.filter((offer) => offer.id === input.offerId);
   if (matches.length !== 1) throw new Error('Offer was not found or is ambiguous in the server catalog.');
   const offer = matches[0];
-  if (offer.status !== 'approved' || !offer.ownerApprovalRef?.trim()) {
+  if (!['personal', 'company'].includes(offer.brand) ||
+      !['digital_product', 'software'].includes(offer.offerType) ||
+      !['direct_digital', 'affiliate', 'reseller', 'dropshipping'].includes(offer.salesModel)) {
+    throw new Error('Offer brand, type or sales model is unsupported.');
+  }
+  if (offer.status !== 'approved' || !offer.ownerApprovalRef?.trim() || offer.ownerApprovalRef.length > 256) {
     throw new Error('Offer is not owner-approved for checkout.');
   }
   if (!offer.title?.trim() || !offer.termsVersion?.trim()) {
