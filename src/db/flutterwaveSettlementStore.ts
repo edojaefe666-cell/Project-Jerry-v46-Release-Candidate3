@@ -32,7 +32,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   );
   const order = orderResult.rows[0];
   if (!order) throw new Error('Flutterwave payment order was not found for this owner and merchant account.');
-  if (!['provider_confirmed','ledger_posted'].includes(order.status) || !order.providerPaymentRef) {
+  if (!['provider_confirmed','settled','ledger_posted'].includes(order.status) || !order.providerPaymentRef) {
     throw new Error('Only an independently provider-confirmed payment can enter settlement reconciliation.');
   }
 
@@ -111,6 +111,15 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
     };
   }
 
+  const settlementState = await pool.query(
+    `UPDATE payment_orders SET status='settled',updated_at=now()
+      WHERE id=$1 AND user_id=$2 AND status IN ('provider_confirmed','settled')`,
+    [order.id, order.userId],
+  );
+  if (settlementState.rowCount !== 1) {
+    throw new Error('Canonical payment order is no longer eligible for settlement posting.');
+  }
+
   const asset = allocation.currency;
   const lines = [
     { accountCode: `asset:cash:flutterwave:settlement:${asset}`, asset, debitUnits: allocation.netMinorUnits },
@@ -146,7 +155,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
     );
     await client.query(
       `UPDATE payment_orders SET status='ledger_posted',updated_at=now()
-        WHERE id=$1 AND user_id=$2 AND status IN ('provider_confirmed','ledger_posted')`,
+        WHERE id=$1 AND user_id=$2 AND status IN ('settled','ledger_posted')`,
       [order.id, order.userId],
     );
     await client.query('COMMIT');
