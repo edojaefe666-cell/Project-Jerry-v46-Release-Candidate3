@@ -265,7 +265,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0052_gsc_commerce_offers.sql'
+        WHERE migration_name = '0053_gsc_customer_country_evidence.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
