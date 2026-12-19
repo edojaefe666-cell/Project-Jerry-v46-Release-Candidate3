@@ -8,6 +8,7 @@ import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSett
 import { createPayoutRequest, approvePayoutRequest } from './src/db/payoutRequestStore.ts';
 import { FlutterwavePayoutClient, hashPayoutDestination } from './src/lib/flutterwavePayout.ts';
 import { persistVerifiedPayoutDestination } from './src/db/payoutDestinationStore.ts';
+import { classifyFlutterwaveTransferStatus } from './src/lib/payoutTransferOutcome.ts';
 import { preparePayoutTransfer, recordPayoutTransferOutcome, getPayoutTransferIntent } from './src/db/payoutTransferStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1050,9 +1051,7 @@ async function startServer() {
           reference: intent.providerTransferRef,
           narration: 'Jerry Stage 2 test payout',
         });
-        const outcome = transfer.status === 'SUCCESSFUL' ? 'successful'
-          : transfer.status === 'FAILED' ? 'failed'
-          : transfer.status === 'NEW' || transfer.status === 'PENDING' ? 'submitted' : 'review';
+        const outcome = classifyFlutterwaveTransferStatus(transfer.status);
         const saved = await recordPayoutTransferOutcome({
           ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
           transfer, outcome, message: transfer.completeMessage,
@@ -1074,9 +1073,7 @@ async function startServer() {
               amountMinorUnits: intent.amountMinorUnits,
             });
             if (found) {
-              const outcome = found.status === 'SUCCESSFUL' ? 'successful'
-                : found.status === 'FAILED' ? 'failed'
-                : found.status === 'NEW' || found.status === 'PENDING' ? 'submitted' : 'review';
+              const outcome = classifyFlutterwaveTransferStatus(found.status);
               const saved = await recordPayoutTransferOutcome({
                 ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
                 transfer: found, outcome, message: found.completeMessage,
@@ -1134,9 +1131,7 @@ async function startServer() {
           res.status(202).json({ transferOutcome: 'ambiguous', retryAllowed: false, providerTransferRef: intent.providerTransferRef, livePayoutEnabled: false });
           return;
         }
-        const outcome = transfer.status === 'SUCCESSFUL' ? 'successful'
-          : transfer.status === 'FAILED' ? 'failed'
-          : transfer.status === 'NEW' || transfer.status === 'PENDING' ? 'submitted' : 'review';
+        const outcome = classifyFlutterwaveTransferStatus(transfer.status);
         const saved = await recordPayoutTransferOutcome({
           ownerUid, payoutRequestId: req.params.payoutRequestId, attemptId: intent.attemptId,
           transfer, outcome, message: transfer.completeMessage,
