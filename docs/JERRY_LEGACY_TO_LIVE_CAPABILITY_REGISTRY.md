@@ -99,6 +99,46 @@ The Library contains an archive whose internal README points to the exact Google
 | JLL-0011 | Daily opportunity discovery and reports | `/api/jerry/discover-daily-ways`, `/api/jerry/daily-summary`; OverviewHub/TasksRecovery | Daily discovery/report endpoints present; hard-coded target/profit defaults and seeded examples must not become real financial evidence | UNVERIFIED |
 | JLL-0012 | Persistent workspace and ledger | `src/db/schema.ts`, `src/db/users.ts`, `GET/PUT /api/cloudsql/workspace` | PostgreSQL tables and user-scoped workspace persistence exist; broad JSON workspace write includes sensitive state and needs server-side field/command boundaries | UNVERIFIED |
 
+### First-pass live v46 source comparison
+
+A read-only comparison was performed against the live branch ref `stage2/owner-security-canonical-waiting-stage1`. Exact fetched source blob IDs are recorded below so this source review can be repeated. This is not a runtime test or an independent security review.
+
+| Live source | Fetched blob SHA |
+|---|---|
+| `server.ts` | `98e359d8559acaeb1d50499ec11955918d0c3440` |
+| `src/App.tsx` | `7e6cde8091a4118076c4db378589a1097acf118c` |
+| `src/middleware/auth.ts` | `0d2229ace39861b183fd1976a6e692f6c6453878` |
+| `src/middleware/authCore.ts` | `1208998bd77995a65ccd7381ff3c2ae19c00301a` |
+| `src/lib/jerryEngine.ts` | `e8cccfc567c720803a5a604133dbd162be912d26` |
+
+Source-level comparison (not production acceptance):
+
+| Capability ID | Live source evidence | First-pass disposition | Primary stage |
+|---|---|---|---|
+| JLL-0001 | `src/App.tsx` imports and renders OverviewHub | PRESERVED at UI/source level; live metrics truth still requires data verification | 1 |
+| JLL-0002 | `POST /api/jerry/chat` uses `requireAuth` and `requireExecutionEnabled` | IMPROVED at API boundary; runtime/provider behavior unverified | 2 |
+| JLL-0003 | `POST /api/jerry/plan-goal` is authenticated and execution-gated | PRESERVED/IMPROVED at source level; acceptance test still required | 2 |
+| JLL-0004 | `POST /api/jerry/execute-task` returns HTTP 501 and explicitly states no task was started or completed without a verified adapter; recovery route exists | PARTIAL; safer than demo simulation, but actual task execution capability remains unavailable | 3 |
+| JLL-0005 | Authenticated opportunity assessment and discovery routes; BusinessLab remains in App navigation | PRESERVED/IMPROVED at source level; end-to-end business workflow unverified | 6 |
+| JLL-0006 | Wallet command routes include record-income, submit-transfer, on-chain sync, transaction reconciliation and financial-truth; transaction actions use approvals and execution controls; transaction verification defaults to Bitcoin Mainnet | IMPROVED at source level; financial settlement evidence and end-to-end tests remain separate gates | 5 |
+| JLL-0007 | Voice/vision UI remains in App; `/vision`, `/tts`, `/transcribe` are authenticated and execution-gated | PRESERVED/IMPROVED at source level; device/microphone and provider tests unverified | 8 |
+| JLL-0008 | Memory routes and encrypted-memory challenge/envelope/record routes; authenticated and execution-gated | IMPROVED at source level; recovery and key lifecycle acceptance remain open | 2 |
+| JLL-0009 | Existing SelfGrowthStudio and `/api/jerry/self-upgrades`, verify routes remain; authenticated and gated | PARTIAL; no duplicate engine introduced; actual isolated assertion execution and guarded release path must be proven | 3 |
+| JLL-0010 | `createRequireAuth` verifies Firebase ID tokens with revocation check and rejects non-owner UID when configured; `JERRY_OWNER_UID` missing in production yields 503; state routes use auth | IMPROVED at source level; real Firebase signature/expiry/revocation and exact configured-owner tests still open | 2 |
+| JLL-0011 | Daily discovery and daily summary routes now require auth; daily summary comments explicitly reject client-supplied profit/targets as accounting authority | IMPROVED at source level; no real profit/revenue claim without ledger/settlement evidence | 5 |
+| JLL-0012 | Authenticated `/api/state` and Cloud SQL workspace routes, Drizzle-backed persistence, user-scoped data access; broad workspace snapshot still requires careful field-boundary review | IMPROVED at source level; database + HTTP tenant gate and snapshot-integrity tests still required | 1 |
+
+Additional live capabilities now visible in the App/server source but not in the original archive's named component set include DeviceManagement, SecurityApprovals, security audit, Emergency STOP, session revocation, backup/restore and encrypted memory. Record these as LIVE_ADDED capabilities in the expanded inventory; they must not be mistaken for original demo features.
+
+### Current reconciliation milestone
+
+- Original AI Studio source archive located by matching the internal README's exact app ID to the user's supplied URL.
+- Full export integrity verified and extracted; 83 files inspected at archive level, including 10 embedded historical/reference ZIPs.
+- First-pass original capability inventory JLL-0001–0012 recorded.
+- First-pass source comparison against the live Stage 2 branch ref completed for app navigation, server routes, auth boundary and engine.
+- No production DB, Firebase secrets, hosting resources, phone data or deployment was touched.
+- Remaining: enumerate the ten embedded lineage archives; inspect full component workflows and route handlers; verify exact live branch HEAD; run exact-source tests/build where dependencies/environment allow; complete all feature-level mappings and independent review.
+
 ### First-pass security and truthfulness findings (demo source only)
 
 1. Firebase sign-in exists in the client, and `requireAuth` verifies bearer tokens. However, only Cloud SQL workspace and daily-summary routes visibly use this middleware. The general `/api/state` GET/PUT/reset routes, wallet routes, AI routes and task/self-upgrade routes are not consistently authenticated.
