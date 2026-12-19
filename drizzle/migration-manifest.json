@@ -243,6 +243,11 @@
       "filename": "0054_gsc_commerce_offer_events.sql",
       "sha256": "d305a66172d1aeb08c12814d676eb104bdd0e91b9306bbe1dbcb689dca18fa35",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0055_flutterwave_settlement_allocations.sql",
+      "sha256": "fec14c7ac803cb373c18bf13fd3f33babf739e0f89662e4c3dfef34753d8a85d",
+      "provenance": "repository_snapshot"
     }
   ]
 }
