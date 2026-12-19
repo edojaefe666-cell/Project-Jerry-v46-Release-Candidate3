@@ -8,7 +8,7 @@ import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSett
 import { createPayoutRequest, approvePayoutRequest } from './src/db/payoutRequestStore.ts';
 import { FlutterwavePayoutClient, hashPayoutDestination } from './src/lib/flutterwavePayout.ts';
 import { persistVerifiedPayoutDestination } from './src/db/payoutDestinationStore.ts';
-import { classifyFlutterwaveTransferStatus } from './src/lib/payoutTransferOutcome.ts';
+import { classifyFlutterwaveTransferStatus, classifyPayoutSubmissionFailure } from './src/lib/payoutTransferOutcome.ts';
 import { preparePayoutTransfer, recordPayoutTransferOutcome, getPayoutTransferIntent } from './src/db/payoutTransferStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1041,6 +1041,7 @@ async function startServer() {
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
       let intent: Awaited<ReturnType<typeof preparePayoutTransfer>> | undefined;
+      let transferSubmissionMayHaveStarted = false;
       try {
         intent = await preparePayoutTransfer({ ownerUid, payoutRequestId: req.params.payoutRequestId });
         const client = new FlutterwavePayoutClient({ secretKey });
@@ -1056,6 +1057,7 @@ async function startServer() {
         if (currentDestinationFingerprint !== intent.destinationDetailsSha256) {
           throw new Error('Flutterwave beneficiary details changed after initial verification; payout requires manual review.');
         }
+        transferSubmissionMayHaveStarted = true;
         const submittedTransfer = await client.createTransfer({
           beneficiaryId: intent.beneficiaryId,
           amountMinorUnits: intent.amountMinorUnits,
@@ -1083,7 +1085,27 @@ async function startServer() {
         });
       } catch (error) {
         if (intent) {
-          // Resolve by unique reference before classifying a timeout or network error.
+          const failureOutcome = classifyPayoutSubmissionFailure({
+            submissionMayHaveStarted: transferSubmissionMayHaveStarted,
+          });
+          if (failureOutcome === 'review') {
+            await recordPayoutTransferOutcome({
+              ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+              outcome: 'review',
+              message: 'Beneficiary or merchant-account preflight could not be verified; no transfer submission was started.',
+            });
+            res.status(202).json({
+              payoutRequestId: intent.payoutRequestId,
+              providerTransferRef: intent.providerTransferRef,
+              transferOutcome: 'review',
+              retryAllowed: false,
+              message: 'Destination verification requires manual review. No transfer was submitted and the reservation remains held.',
+              livePayoutEnabled: false,
+            });
+            return;
+          }
+          // Once the transfer POST may have started, resolve by unique reference before
+          // classifying a timeout or network error. Never submit a second transfer.
           try {
             const client = new FlutterwavePayoutClient({ secretKey });
             const found = await client.fetchTransferByReference({
