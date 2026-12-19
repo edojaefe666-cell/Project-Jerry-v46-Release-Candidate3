@@ -7,6 +7,7 @@ export interface CreateFlutterwaveOrderInput {
   ownerEmail: string;
   idempotencyKey: string;
   offerId: string;
+  acceptedTermsVersion: string;
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   customerEmail: string;
@@ -36,6 +37,7 @@ export async function createOrGetFlutterwavePaymentOrder(
   if (!providerAccountRef) throw new Error('Flutterwave merchant account reference must be explicitly configured before checkout orders can be created.');
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) throw new Error('A valid idempotency key is required.');
   if (!/^[0-9a-f-]{36}$/i.test(input.offerId)) throw new Error('A valid Global Sales offer ID is required.');
+  if (!input.acceptedTermsVersion.trim() || input.acceptedTermsVersion.length > 80) throw new Error('Accepted offer terms version is required.');
   if (!/^[1-9][0-9]*$/.test(input.amountMinorUnits) || !Number.isSafeInteger(Number(input.amountMinorUnits))) throw new Error('Amount must be a positive safe integer in minor units.');
   if (input.currency !== 'USD' && input.currency !== 'NGN') throw new Error('Only USD or NGN is supported.');
   if (!input.customerEmail.includes('@') || input.customerEmail.length > 256) throw new Error('A valid customer email is required.');
@@ -62,13 +64,13 @@ export async function createOrGetFlutterwavePaymentOrder(
         providerAccountRef,
         input.amountMinorUnits,
         input.currency,
-        JSON.stringify({ customerEmail: input.customerEmail, offerId: input.offerId }),
+        JSON.stringify({ customerEmail: input.customerEmail, offerId: input.offerId, acceptedTermsVersion: input.acceptedTermsVersion }),
       ],
     );
 
     let order = inserted.rows[0];
     if (!order) {
-      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string; offerId?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string }>(
+      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string; offerId?: string; acceptedTermsVersion?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string }>(
         `SELECT id, user_id AS "userId", idempotency_key AS "idempotencyKey",
            amount_minor_units::text AS "amountMinorUnits", currency, status,
            provider, provider_account_ref AS "providerAccountRef",
@@ -91,6 +93,7 @@ export async function createOrGetFlutterwavePaymentOrder(
         row.currency !== input.currency ||
         row.metadata?.customerEmail !== input.customerEmail ||
         row.metadata?.offerId !== input.offerId ||
+        row.metadata?.acceptedTermsVersion !== input.acceptedTermsVersion ||
         row.deliverableReference !== 'gsc-offer:' + input.offerId
       ) {
         throw new Error('Idempotency key was already used for a different payment intent.');
