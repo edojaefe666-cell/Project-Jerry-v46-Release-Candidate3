@@ -59,7 +59,7 @@ test('PostgreSQL revocation rolls back device, key, audit and challenge when aud
         .where(eq(users.uid, uid)).limit(1).for('update');
       assert.ok(owner);
       return revokeDeviceRegistrationInTransaction(tx, {
-        ownerUid: uid, ownerId: owner.id, targetRegistrationId: targetId, authorizingDeviceId,
+        ownerUid: uid, ownerId: owner.id, targetRegistrationId: targetId, authorizingDeviceId: authorizerDeviceId,
       });
     }, true), /injected disposable test audit failure/);
 
