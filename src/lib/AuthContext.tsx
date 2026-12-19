@@ -18,6 +18,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth, googleAuthProvider } from './firebase';
+import { getIdentityBoundIdToken } from './authIdentity';
 
 interface AuthContextValue {
   user: User | null;
@@ -100,8 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       void signInWithCredential(auth, GoogleAuthProvider.credential(token))
         .then(async (result) => {
+          const token = await getIdentityBoundIdToken(result.user, () => auth.currentUser?.uid);
           setUser(result.user);
-          setIdToken(await result.user.getIdToken());
+          setIdToken(token);
           setAuthError(null);
         })
         .catch((cause: unknown) => {
@@ -133,10 +135,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(nextUser);
       if (nextUser) {
         try {
-          const token = await nextUser.getIdToken();
+          const token = await getIdentityBoundIdToken(nextUser, () => auth.currentUser?.uid);
           setIdToken(token);
         } catch {
-          setIdToken(null);
+          if (auth.currentUser?.uid === nextUser.uid) setIdToken(null);
         }
       } else {
         setIdToken(null);
