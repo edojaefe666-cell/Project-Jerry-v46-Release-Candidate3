@@ -428,7 +428,7 @@ async function startServer() {
         return;
       }
       const ownerEmail = req.user?.email?.trim();
-      if (!ownerEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(ownerEmail)) {
+      if (!ownerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
         res.status(403).json({ error: 'A verified Firebase owner email is required to create the canonical payment order.' });
         return;
       }
