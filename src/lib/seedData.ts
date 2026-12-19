@@ -716,7 +716,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       area: 'Applications & Navigation',
       capabilities: 'Open and navigate supported productivity, finance, and messaging apps.',
       accessTier: 'Standard Permission',
-      enabled: true,
+      enabled: false,
       securityImplication: 'Scoped to explicitly allowlisted package names; cannot inspect banking PIN screens.',
     },
     {
@@ -724,7 +724,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       area: 'Messages & Calls',
       capabilities: 'Read permitted threads, draft replies, and prepare calls with contacts.',
       accessTier: 'Standard Permission',
-      enabled: true,
+      enabled: false,
       securityImplication: 'Outgoing messages and calls require draft confirmation unless contact is whitelisted.',
     },
     {
@@ -732,7 +732,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       area: 'Calendar, Reminders & Files',
       capabilities: 'Schedule appointments, manage project reminders, and organize workspace documents.',
       accessTier: 'Standard Permission',
-      enabled: true,
+      enabled: false,
       securityImplication: 'Restricted to designated Jerry workspace folders and authorized calendars.',
     },
     {
@@ -754,22 +754,5 @@ export const INITIAL_JERRY_STATE: JerryState = {
         'Device Owner or Root access alters OS security boundaries, may void manufacturer warranty, and requires explicit hardware owner confirmation.',
     },
   ],
-  selfUpgrades: [
-    {
-      id: 'upg-seed-1',
-      prompt: 'Build a Python fuel-surcharge variance detector for carrier bills of lading.',
-      language: 'Python',
-      targetModule: 'Jerry Business',
-      title: 'Carrier Fuel Surcharge Variance Calculator',
-      summary: 'Checks billed diesel surcharge percentages against DOE regional index thresholds and flags overbillings above 2.5%.',
-      code: `def detect_fuel_variance(billed_pct: float, benchmark_pct: float, base_freight_usd: float) -> dict:\n    variance_pct = round(billed_pct - benchmark_pct, 2)\n    overcharge_usd = round(max(0.0, (variance_pct / 100.0) * base_freight_usd), 2)\n    return {\n        "flagged": variance_pct > 2.5,\n        "variance_pct": variance_pct,\n        "recoverable_usd": overcharge_usd,\n    }`,
-      testCode: `assert detect_fuel_variance(24.0, 19.5, 2000.0)["flagged"] is True\nassert detect_fuel_variance(24.0, 19.5, 2000.0)["recoverable_usd"] == 90.0\nassert detect_fuel_variance(20.0, 19.5, 2000.0)["flagged"] is False`,
-      securityAuditPassed: true,
-      securityAuditNotes: 'Pure calculation module; zero external network writes or security policy modifications.',
-      testStatus: 'passed',
-      testReport: '3/3 deterministic assertions verified; security policy invariants preserved.',
-      approvalStatus: 'awaiting_permission',
-      createdAt: '2026-11-12T15:30:00Z',
-    },
-  ],
+  selfUpgrades: [],
 };
