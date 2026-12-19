@@ -5,6 +5,7 @@ import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
+import { createPayoutRequest, approvePayoutRequest } from './src/db/payoutRequestStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -914,6 +915,57 @@ async function startServer() {
     } catch (error) {
       console.error('Flutterwave webhook processing failed safely:', error);
       if (!res.headersSent) res.status(503).json({ error: 'Webhook event could not be safely processed; provider retry is permitted.' });
+    }
+  });
+
+  // Withdrawal requests reserve only posted, reconciled Flutterwave settlement cash.
+  // Owner approval is recorded separately; neither endpoint submits a transfer.
+  app.post('/api/payments/flutterwave/payout-requests', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may request a withdrawal.' }); return;
+    }
+    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+      res.status(503).json({ error: 'Withdrawal requests are disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    }
+    const body = (req.body ?? {}) as { idempotencyKey?: unknown; destinationTokenRef?: unknown; amountMinorUnits?: unknown; currency?: unknown };
+    if (typeof body.idempotencyKey !== 'string' || typeof body.destinationTokenRef !== 'string' ||
+        typeof body.amountMinorUnits !== 'string' || (body.currency !== 'USD' && body.currency !== 'NGN')) {
+      res.status(400).json({ error: 'A request idempotency key, verified destination token reference, positive minor-unit amount and supported currency are required.' }); return;
+    }
+    try {
+      const result = await createPayoutRequest({
+        ownerUid, idempotencyKey: body.idempotencyKey,
+        destinationTokenRef: body.destinationTokenRef,
+        amountMinorUnits: body.amountMinorUnits, currency: body.currency,
+      });
+      res.status(result.replayed ? 200 : 201).json({ ...result, transferSubmitted: false, livePayoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /exceeds|currency|verified destination|idempotency|manual review|positive|BIGINT|cross-currency/i.test(message);
+      res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Withdrawal request could not be safely reserved.' });
+    }
+  });
+
+  app.post('/api/payments/flutterwave/payout-requests/:payoutRequestId/approve', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may approve a withdrawal request.' }); return;
+    }
+    const body = (req.body ?? {}) as { approvalReference?: unknown };
+    if (typeof body.approvalReference !== 'string' || !body.approvalReference.trim()) {
+      res.status(400).json({ error: 'An explicit owner approval audit reference is required.' }); return;
+    }
+    try {
+      const result = await approvePayoutRequest({
+        ownerUid, payoutRequestId: req.params.payoutRequestId,
+        approvalReference: body.approvalReference,
+      });
+      res.status(200).json({ ...result, transferSubmitted: false, livePayoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /only a requested|not found|valid payout request/i.test(message);
+      res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Withdrawal approval could not be recorded.' });
     }
   });
 
