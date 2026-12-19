@@ -137,7 +137,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     }
   });
 
-  // This explicit owner-only action is the sole transition into checkout eligibility.
+  // Legacy approve endpoint is retained for compatibility, but remains audited and never enables checkout.
   router.post('/commerce/offers/:offerId/approve', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
     const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
@@ -148,9 +148,20 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (typeof offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(offerId)) {
       response.status(400).json({ error: 'A valid offer ID is required.' }); return;
     }
+    const client = await dependencies.pool.connect();
     const approvalRef = randomUUID();
     try {
-      const result = await dependencies.pool.query(
+      await client.query('BEGIN');
+      const current = await client.query<{ status: string }>(
+        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+        [ownerUid, offerId]
+      );
+      if (current.rows[0]?.status !== 'draft') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Offer not found, not in draft state, or already approved.' });
+        return;
+      }
+      const result = await client.query(
         `UPDATE jerry_gsc_commerce_offers
             SET status='approved', owner_approval_ref=$3, approved_by_uid=$1,
                 approved_at=now(), updated_at=now()
@@ -159,10 +170,24 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
                     approved_at AS "approvedAt"`,
         [ownerUid, offerId, approvalRef]
       );
-      if (result.rows.length !== 1) { response.status(409).json({ error: 'Offer not found, not in draft state, or already approved.' }); return; }
+      if (result.rows.length !== 1) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Offer could not be approved from its current state.' });
+        return;
+      }
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, approval_reference, details)
+         VALUES ($1,$2,$3,'approved',$2,$4,$5::jsonb)`,
+        [randomUUID(), ownerUid, offerId, approvalRef, JSON.stringify({ previousStatus: 'draft', newStatus: 'approved' })]
+      );
+      await client.query('COMMIT');
       response.json({ offer: result.rows[0], checkoutEnabled: false });
     } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
       response.status(503).json({ error: 'Global Sales offer approval could not be recorded.' });
+    } finally {
+      client.release();
     }
   });
 
