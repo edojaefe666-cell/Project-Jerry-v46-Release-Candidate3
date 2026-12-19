@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
 import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment, approvePendingJerryDevice } from '../lib/deviceEnrollmentApi';
-import { fetchAndInstallDeviceMemoryKeyEnvelope, isAndroidMemoryKeyInstalled, revokeTrustedJerryDevice, shareAndroidMemoryKeyWithApprovedDevice, type DevicePublicKey } from '../lib/encryptedMemoryApi';
+import { revokeTrustedJerryDevice } from '../lib/encryptedMemoryApi';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 import { useAuth } from '../lib/AuthContext';
 import { auth } from '../lib/firebase';
 import { isOwnerLifecycleCurrent } from '../lib/ownerLifecycle.ts';
-import { CURRENT_MEMORY_KEY_VERSION, getOwnerMemoryRecoveryEnvelope, isAndroidMemoryKeyInstalled, storeOwnerMemoryRecoveryEnvelope } from '../lib/encryptedMemoryApi';
+import { CURRENT_MEMORY_KEY_VERSION, fetchAndInstallDeviceMemoryKeyEnvelope, getOwnerMemoryRecoveryEnvelope, isAndroidMemoryKeyInstalled, shareAndroidMemoryKeyWithApprovedDevice, storeOwnerMemoryRecoveryEnvelope } from '../lib/encryptedMemoryApi';
+import type { DevicePublicKey } from '../lib/memoryKeyEnvelope';
 import { createNativeOwnerMemoryRecoveryEnvelope, restoreNativeOwnerMemoryRecoveryEnvelope, type OwnerMemoryRecoveryEnvelope } from '../lib/nativeDeviceSigning';
 
 interface DeviceRecord {
