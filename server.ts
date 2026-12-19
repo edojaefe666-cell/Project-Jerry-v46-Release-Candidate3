@@ -1,6 +1,7 @@
 import express from 'express';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
+import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -32,7 +33,7 @@ import {
 } from './src/db/approvalStore.ts';
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
-import { db } from './src/db/index.ts';
+import { db, pool } from './src/db/index.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -415,8 +416,8 @@ async function startServer() {
   }, 250);
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
-  // Flutterwave hosted checkout is explicitly test-mode only in this stage.
-  // The authenticated Firebase owner is the sole source of owner identity.
+  // Global Sales offer -> canonical payment order -> Flutterwave hosted checkout.
+  // The client supplies an offer ID, never a price, currency, owner, or country.
   app.post('/api/payments/flutterwave/checkout', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     let orderId: string | undefined;
     const ownerUid = req.user!.uid;
@@ -428,22 +429,58 @@ async function startServer() {
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
-      const body = (req.body ?? {}) as { idempotencyKey?: unknown; amountMinorUnits?: unknown; currency?: unknown; customerEmail?: unknown };
+      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; customerEmail?: unknown };
       if (!secretKey || !redirectUrl ||
-          typeof body.idempotencyKey !== 'string' ||
-          typeof body.amountMinorUnits !== 'string' ||
-          (body.currency !== 'USD' && body.currency !== 'NGN') ||
-          typeof body.customerEmail !== 'string') {
-        res.status(400).json({ error: 'A configured test merchant and valid payment intent are required.' });
+          typeof body.idempotencyKey !== 'string' || body.idempotencyKey.trim().length < 8 ||
+          body.idempotencyKey.length > 128 ||
+          typeof body.offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.offerId) ||
+          typeof body.customerEmail !== 'string' ||
+          !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.customerEmail.trim())) {
+        res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID and valid customer email are required.' });
         return;
       }
+      const customerEmail = body.customerEmail.trim().toLowerCase();
+      const emailHash = createHash('sha256').update(customerEmail, 'utf8').digest('hex');
+      const [offerResult, countryResult] = await Promise.all([
+        pool.query(
+          `SELECT offer_id AS id, brand, offer_type AS "offerType",
+                  sales_model AS "salesModel", title, status,
+                  amount_minor_units::text AS "amountMinorUnits", currency,
+                  eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                  owner_approval_ref AS "ownerApprovalRef"
+             FROM jerry_gsc_commerce_offers
+            WHERE owner_uid=$1 AND offer_id=$2 LIMIT 2`,
+          [ownerUid, body.offerId]
+        ),
+        pool.query(
+          `SELECT country_code AS "countryCode", source, verified_at AS "verifiedAt"
+             FROM jerry_gsc_customer_country_evidence
+            WHERE owner_uid=$1 AND customer_email_sha256=$2
+              AND verified_at <= now() AND verified_at >= now() - interval '30 days'
+            ORDER BY verified_at DESC LIMIT 1`,
+          [ownerUid, emailHash]
+        )
+      ]);
+      if (countryResult.rows.length !== 1) {
+        res.status(409).json({ error: 'Checkout is blocked: independently verified customer-country evidence is not available or is stale.' });
+        return;
+      }
+      const offer = resolveGscCheckoutOffer({
+        offers: offerResult.rows as any[],
+        offerId: body.offerId,
+        verifiedCountry: {
+          countryCode: countryResult.rows[0].countryCode,
+          source: countryResult.rows[0].source,
+          verifiedAt: new Date(countryResult.rows[0].verifiedAt).toISOString(),
+        },
+      });
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid,
         ownerEmail: req.user!.email ?? 'owner@jerry.local',
-        idempotencyKey: body.idempotencyKey,
-        amountMinorUnits: body.amountMinorUnits,
-        currency: body.currency,
-        customerEmail: body.customerEmail,
+        idempotencyKey: body.idempotencyKey.trim(),
+        amountMinorUnits: offer.amountMinorUnits,
+        currency: offer.currency,
+        customerEmail,
       });
       orderId = order.id;
       const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
@@ -460,7 +497,7 @@ async function startServer() {
             idempotencyKey: order.idempotencyKey,
             amountMinorUnits: order.amountMinorUnits,
             currency: order.currency as 'USD' | 'NGN',
-            customerEmail: body.customerEmail,
+            customerEmail,
             redirectUrl,
           },
         });
@@ -470,7 +507,7 @@ async function startServer() {
           providerPaymentRef: checkout.providerReference,
           checkoutReference: checkout.checkoutUrl,
         });
-        res.status(201).json({ orderId: order.id, checkoutUrl: checkout.checkoutUrl, status: 'checkout_pending', reused: false });
+        res.status(201).json({ orderId: order.id, offerId: offer.id, checkoutUrl: checkout.checkoutUrl, status: 'checkout_pending', reused: false });
       } catch (providerError) {
         await markFlutterwaveCheckoutNeedsReview({ ownerUid, orderId: order.id }).catch((stateError) => {
           console.error('Flutterwave checkout recovery state could not be recorded:', stateError);
@@ -478,14 +515,14 @@ async function startServer() {
         throw providerError;
       }
     } catch (error) {
-      console.error('Flutterwave hosted checkout was not confirmed:', error);
+      console.error('Global Sales Flutterwave checkout was not confirmed:', error);
       if (!res.headersSent) {
         const message = error instanceof Error ? error.message : '';
-        const conflict = /idempotency|already in progress|reconciliation|different payment intent/i.test(message);
+        const conflict = /idempotency|already in progress|reconciliation|different payment intent|not owner-approved|not enabled for the verified customer country|not found or is ambiguous/i.test(message);
         res.status(conflict ? 409 : 503).json({
           error: conflict
-            ? 'This payment intent already exists or requires provider reconciliation; no duplicate checkout was created.'
-            : 'Flutterwave checkout could not be confirmed. Check the payment order before attempting another payment.',
+            ? 'This offer or payment intent is not eligible, already exists, or requires reconciliation; no duplicate checkout was created.'
+            : 'Global Sales checkout could not be confirmed. Check the payment order before attempting another payment.',
           ...(orderId ? { orderId } : {}),
         });
       }
