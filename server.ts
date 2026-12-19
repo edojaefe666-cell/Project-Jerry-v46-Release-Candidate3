@@ -441,7 +441,7 @@ async function startServer() {
           typeof body.offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.offerId) ||
           typeof body.customerEmail !== 'string' ||
           typeof body.acceptedTermsVersion !== 'string' || !body.acceptedTermsVersion.trim() || body.acceptedTermsVersion.length > 80 ||
-          !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(body.customerEmail.trim())) {
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail.trim())) {
         res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
         return;
       }
