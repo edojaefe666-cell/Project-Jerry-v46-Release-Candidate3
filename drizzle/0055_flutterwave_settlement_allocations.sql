@@ -1,7 +1,7 @@
 -- Stage 2: transaction-level allocations from independently retrieved Flutterwave v3 settlements.
 -- A settlement may batch many charges; never apply its aggregate net to one payment order.
-ALTER TABLE payment_orders
-  ADD CONSTRAINT payment_orders_user_id_id_currency_unique UNIQUE (user_id, id, currency);
+CREATE UNIQUE INDEX IF NOT EXISTS payment_orders_user_id_id_currency_uidx
+  ON payment_orders(user_id, id, currency);
 
 CREATE TABLE IF NOT EXISTS payment_settlement_allocations (
   id uuid PRIMARY KEY,
