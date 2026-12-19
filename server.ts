@@ -760,13 +760,7 @@ async function startServer() {
         )).returning({ id: deviceMemoryKeyEnvelopes.id });
       // Record the revocation in the append-only owner audit chain inside
       // this same transaction as the device, envelope and challenge changes.
-      const auditEntry = createDeviceRevocationAuditEntry({
-        ownerUid,
-        registrationId: target.id,
-        deviceId: target.deviceId,
-        revokedKeyEnvelopeCount: revokedEnvelopes.length,
-        previousHash: 'GENESIS',
-      });
+      const auditTimestamp = new Date();
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`jerry-security-audit:${ownerUid}`}))`);
       const previousAudit = await tx.execute(sql`SELECT entry_hash FROM jerry_security_audit WHERE owner_uid=${ownerUid} ORDER BY seq DESC LIMIT 1`);
       const previousRows = (previousAudit as unknown as { rows?: Array<{ entry_hash: string }> }).rows ?? [];
@@ -776,7 +770,7 @@ async function startServer() {
         deviceId: target.deviceId,
         revokedKeyEnvelopeCount: revokedEnvelopes.length,
         previousHash: String(previousRows[0]?.entry_hash ?? 'GENESIS'),
-        createdAt: auditEntry.createdAt,
+        createdAt: auditTimestamp,
       });
       await tx.execute(sql`INSERT INTO jerry_security_audit(owner_uid,actor_uid,event,details,created_at,previous_hash,entry_hash)
         VALUES(${ownerUid},${ownerUid},${finalAuditEntry.event},${JSON.stringify(finalAuditEntry.details)}::jsonb,${finalAuditEntry.createdAt},${finalAuditEntry.previousHash},${finalAuditEntry.entryHash})`);

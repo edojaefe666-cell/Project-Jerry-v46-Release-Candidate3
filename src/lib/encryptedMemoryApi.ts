@@ -79,11 +79,15 @@ export async function revokeTrustedJerryDevice(registrationId: string): Promise<
   if (typeof registrationId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(registrationId)) {
     throw new Error('Jerry device registration ID is invalid.');
   }
-  await signedEncryptedMemoryRequest<{
+  const result = await signedEncryptedMemoryRequest<{
     revoked: boolean;
     recordsPreserved: boolean;
     auditEvent: string;
   }>('POST', `/api/devices/${registrationId}/revoke`, {});
+  if (result.revoked !== true || result.recordsPreserved !== true ||
+      result.auditEvent !== 'device.registration.revoked') {
+    throw new Error('Jerry did not confirm an audited device revocation.');
+  }
 }
 
 export async function listEncryptedMemoryRecords(): Promise<StoredEncryptedMemoryRecord[]> {
