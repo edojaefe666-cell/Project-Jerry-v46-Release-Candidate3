@@ -1,6 +1,7 @@
 import { createPool } from './index.ts';
 import {
   finalizeSharedApprovalReservation,
+  getSharedApproval,
   reserveSharedApproval,
 } from './approvalStore.ts';
 import { postJournalEntry } from './journal.ts';
@@ -40,8 +41,16 @@ export async function journalSponsorshipReceipt(input: {
   );
   if (!result.rowCount) throw new Error('Sponsorship opportunity was not found for this owner.');
   const row = result.rows[0];
-  if (row.journal_entry_ref) return { action: 'already-posted', journalEntryId: String(row.journal_entry_ref) };
   requireApprovalReference(row.owner_approval_audit_ref, input.approvalId);
+  const reservationId = 'opportunity-journal:sponsorship:' + row.id;
+  if (row.journal_entry_ref) {
+    const approval = await getSharedApproval(input.approvalId, input.uid);
+    if (!approval || approval.status !== 'approved') throw new Error('The linked owner approval is unavailable.');
+    if (!approval.consumedAt && !await finalizeSharedApprovalReservation(input.approvalId, input.uid, reservationId)) {
+      throw new Error('Existing sponsorship journal posting requires approval-consumption reconciliation.');
+    }
+    return { action: 'already-posted', journalEntryId: String(row.journal_entry_ref) };
+  }
   const posting = buildSponsorshipReceiptJournal({
     ownerUid: input.uid,
     opportunityId: row.id,
@@ -63,7 +72,6 @@ export async function journalSponsorshipReceipt(input: {
     currency: row.currency,
     settlementReference: row.settlement_reference,
   };
-  const reservationId = 'opportunity-journal:sponsorship:' + row.id;
   const approval = await reserveSharedApproval(
     input.approvalId, 'high_impact_change', input.uid, reservationId, scope,
   );
@@ -113,8 +121,16 @@ export async function journalVerifiedAirdropClaim(input: {
   );
   if (!result.rowCount) throw new Error('Airdrop claim was not found for this owner.');
   const row = result.rows[0];
-  if (row.journal_entry_ref) return { action: 'already-posted', journalEntryId: String(row.journal_entry_ref) };
   requireApprovalReference(row.owner_authorization_audit_ref, input.approvalId);
+  const reservationId = 'opportunity-journal:airdrop:' + row.id;
+  if (row.journal_entry_ref) {
+    const approval = await getSharedApproval(input.approvalId, input.uid);
+    if (!approval || approval.status !== 'approved') throw new Error('The linked owner approval is unavailable.');
+    if (!approval.consumedAt && !await finalizeSharedApprovalReservation(input.approvalId, input.uid, reservationId)) {
+      throw new Error('Existing airdrop journal posting requires approval-consumption reconciliation.');
+    }
+    return { action: 'already-posted', journalEntryId: String(row.journal_entry_ref) };
+  }
   const posting = buildAirdropReceiptJournal({
     ownerUid: input.uid,
     claimId: row.id,
@@ -139,7 +155,6 @@ export async function journalVerifiedAirdropClaim(input: {
     tokenAmountAtomicUnits: row.token_amount_numeric,
     tokenDecimals: Number(row.token_decimals),
   };
-  const reservationId = 'opportunity-journal:airdrop:' + row.id;
   const approval = await reserveSharedApproval(
     input.approvalId, 'high_impact_change', input.uid, reservationId, scope,
   );
