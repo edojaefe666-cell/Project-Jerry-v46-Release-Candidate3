@@ -6,6 +6,8 @@ import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransac
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
 import { createPayoutRequest, approvePayoutRequest } from './src/db/payoutRequestStore.ts';
+import { FlutterwavePayoutClient, hashPayoutDestination } from './src/lib/flutterwavePayout.ts';
+import { persistVerifiedPayoutDestination } from './src/db/payoutDestinationStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -915,6 +917,60 @@ async function startServer() {
     } catch (error) {
       console.error('Flutterwave webhook processing failed safely:', error);
       if (!res.headersSent) res.status(503).json({ error: 'Webhook event could not be safely processed; provider retry is permitted.' });
+    }
+  });
+
+  // Test-mode-only beneficiary creation followed by an independent provider fetch.
+  // Raw bank details are passed to Flutterwave but never persisted by Jerry.
+  app.post('/api/payments/flutterwave/payout-destinations/verify', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may register a payout destination.' }); return;
+    }
+    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+      res.status(503).json({ error: 'Beneficiary verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    }
+    const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+    const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+    if (!secretKey || !accountRef) {
+      res.status(503).json({ error: 'Flutterwave test credentials and merchant account reference are not configured.' }); return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof body.accountBank !== 'string' || typeof body.accountNumber !== 'string' ||
+        typeof body.beneficiaryName !== 'string' || (body.currency !== 'USD' && body.currency !== 'NGN')) {
+      res.status(400).json({ error: 'Bank code, account number, beneficiary name and supported currency are required.' }); return;
+    }
+    try {
+      const client = new FlutterwavePayoutClient({ secretKey });
+      const submitted = {
+        accountBank: body.accountBank, accountNumber: body.accountNumber,
+        beneficiaryName: body.beneficiaryName, currency: body.currency,
+        ...(typeof body.bankName === 'string' ? { bankName: body.bankName } : {}),
+      };
+      const created = await client.createBeneficiary(submitted);
+      const verified = await client.fetchBeneficiary(created.id, submitted);
+      const destinationDetailsSha256 = hashPayoutDestination({
+        accountNumber: submitted.accountNumber, bankCode: submitted.accountBank,
+        beneficiaryName: submitted.beneficiaryName,
+      });
+      const persisted = await persistVerifiedPayoutDestination({
+        ownerUid, providerAccountRef: accountRef, beneficiaryId: verified.id,
+        currency: submitted.currency, accountNumber: verified.account_number,
+        bankCode: verified.bank_code, beneficiaryName: verified.full_name,
+        bankName: verified.bank_name, destinationDetailsSha256,
+      });
+      res.status(201).json({
+        status: 'provider_beneficiary_verified',
+        destinationTokenRef: persisted.destinationTokenRef,
+        currency: submitted.currency,
+        evidenceSha256: persisted.verificationEvidenceSha256,
+        rawBankDetailsStored: false,
+        transferSubmitted: false,
+        livePayoutEnabled: false,
+      });
+    } catch (error) {
+      console.error('Flutterwave beneficiary verification failed:', error);
+      res.status(409).json({ error: 'Flutterwave could not independently verify the beneficiary details; no payout destination was enabled.' });
     }
   });
 
