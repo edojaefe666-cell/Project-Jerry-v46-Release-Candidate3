@@ -22,6 +22,8 @@ test('fresh Jerry workspace contains no fabricated financial actuals', () => {
   assert.deepEqual(INITIAL_JERRY_STATE.opportunityAlerts, []);
   assert.deepEqual(INITIAL_JERRY_STATE.messages, []);
   assert.deepEqual(INITIAL_JERRY_STATE.visionHistory, []);
+  assert.deepEqual(INITIAL_JERRY_STATE.selfUpgrades, []);
+  assert.ok(INITIAL_JERRY_STATE.phoneIntegrations.every((integration) => !integration.enabled));
   assert.ok(INITIAL_JERRY_STATE.goals.every((goal) => goal.status === 'proposed'));
   for (const goal of INITIAL_JERRY_STATE.goals) {
     for (const phase of goal.phases) {
