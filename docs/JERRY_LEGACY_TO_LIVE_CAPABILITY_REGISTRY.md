@@ -82,6 +82,23 @@ The Library contains an archive whose internal README points to the exact Google
 - Nested archive inventory: ten prior/reference ZIPs under `public/assets/aistudio/`, including the all-uploads backup, continuity bundle, autonomous business OS Phase 2.14, authoritative register, device/session management, product engineering foundation, orchestrator, and earlier interface/voice packages. These are source lineage/reference packages, not automatically live integrations.
 - A smaller archive `Jerry-AI-main (1).zip` is also present. Its core files differ from the exact-project-ID export; do not treat it as identical or latest. The exact historically named `Jerry-AI-main (2).zip` has not been found by filename yet. The recovered exact-project-ID export is the strongest verified match to the supplied AI Studio URL.
 
+### Embedded archive lineage inventory
+
+All ten embedded ZIPs passed ZIP integrity checks. They are retained as historical source evidence and have not been merged into the live app:
+
+| Embedded archive | SHA-256 |
+|---|---|
+| `19_Project-Jerry-Phase2.9-Device-Session-Management_4e813570.zip` | `4e813570d85234f2e093d4af311bfb21322f224278c6f5be1014af9d3b20c5aa` |
+| `34_Project-Jerry-Phase2.1-Interface-Identity_d42034b1.zip` | `d42034b1a77cf85bb61d2deba221cc8e660be26374c62393662e941b62998ab4` |
+| `45_Project-Jerry-Phase2.2-Joshua-Voice-Identity_57fd29cc.zip` | `57fd29cce5d1b393d9572140f89dadcb6320dfd6ff0278dacaa633b30f472593` |
+| `Jerry-Orchestrator-v0.1_734ca0a5.zip` | `734ca0a5436ed92be31aabad2f6cb7cf2607a0ba16ba5a72efe6a958b5df613c` |
+| `Jerry_Core_1_7_Phase_1_8_Integration_v0.1_Pydroid3_177d8732.zip` | `177d8732d25b22552f53e54667009ff0e92a082309a565c777d8c560f86592b7` |
+| `PROJECT_JERRY_ALL_UPLOADS_BACKUP_2026-11-13_711a8a85.zip` | `711a8a85cac805a438b2382b8b3c55cc3c2f06ec3f8353aa4c7b301c0bc4a684` |
+| `PROJECT_JERRY_CONTINUITY_BUNDLE_2026-11-13_6f3df732.zip` | `6f3df732150584482dc70317aa650b35a74b60a8c1cd0159995002946dc94587` |
+| `Project-Jerry-Authoritative-Register-v1.1_0a6944bf.zip` | `0a6944bf9a909189b1af4a110a83da682979b63c766608ae9bdb440cf068dabf` |
+| `Project-Jerry-Autonomous-Business-Operating-System-Phase2.14_a0f4e57b.zip` | `a0f4e57b58adbe47602b278fafebc3e84b1e197f75a72dc889d90196ac6ccad9` |
+| `Project-Jerry-Product-Engineering-Foundation_1f4708b2.zip` | `1f4708b22e3592669daf5eeaffd951085de2928ad2c1d35e95e1010d4a3b4486` |
+
 ### First-pass capability inventory
 
 | Capability ID | Original capability / user outcome | Exact demo evidence | Initial demo assessment | Live v46 disposition |
