@@ -5,6 +5,7 @@ import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment, approve
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 import { useAuth } from '../lib/AuthContext';
 import { auth } from '../lib/firebase';
+import { isOwnerLifecycleCurrent } from '../lib/ownerLifecycle.ts';
 import { CURRENT_MEMORY_KEY_VERSION, getOwnerMemoryRecoveryEnvelope, isAndroidMemoryKeyInstalled, storeOwnerMemoryRecoveryEnvelope } from '../lib/encryptedMemoryApi';
 import { createNativeOwnerMemoryRecoveryEnvelope, restoreNativeOwnerMemoryRecoveryEnvelope, type OwnerMemoryRecoveryEnvelope } from '../lib/nativeDeviceSigning';
 
@@ -43,6 +44,9 @@ export function DeviceManagement() {
   useEffect(() => {
     lifecycleRef.current += 1;
     ownerUidRef.current = user?.uid ?? null;
+    setDevices([]);
+    setLoading(true);
+    setError(null);
     setRecoverySecret('');
     setRecoveryEnvelope(null);
     setRecoveryInput('');
@@ -63,17 +67,26 @@ export function DeviceManagement() {
   const nativeAvailable = isAndroidNativeBridgeAvailable();
 
   const loadDevices = useCallback(async () => {
+    const ownerUid = user?.uid ?? null;
+    const request = { generation: lifecycleRef.current, ownerUid };
+    const isCurrent = () => isOwnerLifecycleCurrent(
+      request,
+      lifecycleRef.current,
+      ownerUidRef.current,
+      auth.currentUser?.uid ?? null,
+    );
     setLoading(true);
     setError(null);
     try {
       const result = await apiJson<{ devices: DeviceRecord[] }>('/api/devices');
+      if (!isCurrent()) return;
       setDevices(result.devices);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load registered devices.');
+      if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Could not load registered devices.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [user?.uid]);
 
   useEffect(() => { void loadDevices(); }, [loadDevices]);
 
