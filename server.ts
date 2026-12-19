@@ -424,7 +424,7 @@ async function startServer() {
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
-      const body = req.body as { idempotencyKey?: unknown; amountMinorUnits?: unknown; currency?: unknown; customerEmail?: unknown };
+      const body = (req.body ?? {}) as { idempotencyKey?: unknown; amountMinorUnits?: unknown; currency?: unknown; customerEmail?: unknown };
       if (!secretKey || !redirectUrl ||
           typeof body.idempotencyKey !== 'string' ||
           typeof body.amountMinorUnits !== 'string' ||
