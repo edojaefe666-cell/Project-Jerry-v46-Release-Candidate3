@@ -449,15 +449,21 @@ test('Global Sales offer creation persists a draft using authenticated owner sco
       })
     });
     assert.equal(response.status, 201);
-    const payload = await response.json() as { offerId: string; status: string; checkoutEnabled: boolean };
-    assert.match(payload.offerId, /^[0-9a-f-]{36}$/i);
-    assert.equal(payload.status, 'draft');
+    const payload = await response.json() as { offer: { id: string; status: string; amountMinorUnits: string; currency: string }; checkoutEnabled: boolean };
+    assert.match(payload.offer.id, /^[0-9a-f-]{36}$/i);
+    assert.equal(payload.offer.status, 'draft');
+    assert.equal(payload.offer.amountMinorUnits, '125000');
+    assert.equal(payload.offer.currency, 'NGN');
     assert.equal(payload.checkoutEnabled, false);
   });
-  assert.equal(pool.queries.length, 1);
-  assert.match(pool.queries[0].sql, /INSERT INTO jerry_gsc_commerce_offers/);
-  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
-  assert.equal(pool.queries[0].values[5], 'Jerry digital guide');
+  assert.equal(pool.queries.length, 0);
+  const insert = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offers'));
+  const audit = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offer_events'));
+  assert.ok(insert);
+  assert.ok(audit);
+  assert.equal(insert.values[0], 'firebase-owner-123');
+  assert.equal(insert.values[5], 'Jerry digital guide');
+  assert.ok(pool.transactionQueries.some(query => query.sql === 'COMMIT'));
 });
 
 test('Global Sales offer creation rejects client-controlled prices with decimals and invalid country codes', async () => {
@@ -532,15 +538,19 @@ test('Global Sales offer creation stores a draft under the authenticated owner a
       })
     });
     assert.equal(response.status, 201);
-    const payload = await response.json() as { offerId: string; status: string; checkoutEnabled: boolean };
-    assert.match(payload.offerId, /^[0-9a-f-]{36}$/i);
-    assert.equal(payload.status, 'draft');
+    const payload = await response.json() as { offer: { id: string; status: string }; checkoutEnabled: boolean };
+    assert.match(payload.offer.id, /^[0-9a-f-]{36}$/i);
+    assert.equal(payload.offer.status, 'draft');
     assert.equal(payload.checkoutEnabled, false);
   });
-  assert.equal(pool.queries.length, 1);
-  assert.match(pool.queries[0].sql, /INSERT INTO jerry_gsc_commerce_offers/);
-  assert.equal(pool.queries[0].values[0], 'firebase-owner-123');
-  assert.equal(pool.queries[0].values[6], '1250');
+  assert.equal(pool.queries.length, 0);
+  const insert = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offers'));
+  const audit = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offer_events'));
+  assert.ok(insert);
+  assert.ok(audit);
+  assert.equal(insert.values[0], 'firebase-owner-123');
+  assert.equal(insert.values[6], '1250');
+  assert.ok(pool.transactionQueries.some(query => query.sql === 'COMMIT'));
 });
 
 test('Global Sales offer creation rejects invalid price, currency and non-explicit country eligibility', async () => {
