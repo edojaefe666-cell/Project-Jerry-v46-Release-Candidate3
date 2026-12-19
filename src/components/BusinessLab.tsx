@@ -13,10 +13,12 @@ import {
   createGscCommerceOffer,
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
+  getGscCheckoutReadiness,
   listGscCommerceOffers,
   type CreateGscOfferInput,
   type GscCommerceOffer,
   type GscOfferEvent,
+  type GscCheckoutReadiness,
 } from '../lib/gscCommerceOffersClient';
 import {
   BarChart,
@@ -106,6 +108,7 @@ export function BusinessLab({
   const [commerceNotice, setCommerceNotice] = useState<string | null>(null);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [offerHistory, setOfferHistory] = useState<GscOfferEvent[]>([]);
+  const [checkoutReadiness, setCheckoutReadiness] = useState<GscCheckoutReadiness | null>(null);
   const [offerDraft, setOfferDraft] = useState<CreateGscOfferInput>({
     brand: 'company',
     offerType: 'software',
@@ -121,8 +124,9 @@ export function BusinessLab({
     setCommerceLoading(true);
     setCommerceError(null);
     try {
-      const result = await listGscCommerceOffers();
+      const [result, readiness] = await Promise.all([listGscCommerceOffers(), getGscCheckoutReadiness()]);
       setCommerceOffers(result.offers);
+      setCheckoutReadiness(readiness);
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
     } finally {
@@ -1340,6 +1344,18 @@ export function BusinessLab({
                 {commerceLoading ? 'Refreshing…' : 'Refresh offers'}
               </button>
             </div>
+            {checkoutReadiness && (
+              <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="global-sales-checkout-readiness">
+                <p className="text-xs font-semibold text-slate-800">Checkout readiness · fail-closed</p>
+                <p className="text-xs text-slate-600">{checkoutReadiness.reason}</p>
+                <ul className="text-xs text-slate-600 space-y-1">
+                  <li>Provider-profile evidence adapter: {checkoutReadiness.countryEvidenceSources.verifiedProviderProfile ? 'configured' : 'not configured'}</li>
+                  <li>Billing-profile evidence adapter: {checkoutReadiness.countryEvidenceSources.verifiedBillingProfile ? 'configured' : 'not configured'}</li>
+                  <li>Customer country verification: required for every checkout</li>
+                  <li>Checkout authorization: disabled until independent policy checks pass</li>
+                </ul>
+              </div>
+            )}
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               Approval is not payment readiness. This screen does not start checkout. Flutterwave remains test-mode-only and requires fresh, independently verified customer-country evidence, accepted current terms and server-side merchant configuration.
             </p>
