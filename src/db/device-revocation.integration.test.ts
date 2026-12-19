@@ -88,3 +88,75 @@ test('PostgreSQL revocation rolls back device, key, audit and challenge when aud
     }
   }
 });
+
+
+test('PostgreSQL signed device challenge consumption commits once and rejects replay and cross-owner use', {
+  skip: !enabled ? 'Set JERRY_DEVICE_REVOCATION_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production', 'Challenge integration tests must never run in production.');
+  assert.ok(configured, 'A disposable test database connection is required.');
+  const pool = createPool();
+  const suffix = randomUUID().replace(/-/g, '');
+  const uid = `device-challenge-test-${suffix}`;
+  const email = `device-challenge-${suffix}@example.invalid`;
+  const otherUid = `device-challenge-other-${suffix}`;
+  const otherEmail = `device-challenge-other-${suffix}@example.invalid`;
+  const deviceId = `device-${suffix}`;
+  const challengeId = randomUUID();
+  const signingKey = { kty: 'EC' as const, crv: 'P-256' as const, x: 'A'.repeat(43), y: 'B'.repeat(43) };
+  let userId: number | undefined;
+  let otherUserId: number | undefined;
+  let operationCalls = 0;
+  try {
+    const user = await getOrCreateUser(uid, email);
+    userId = user.id;
+    const otherUser = await getOrCreateUser(otherUid, otherEmail);
+    otherUserId = otherUser.id;
+    await db.insert(deviceRegistrations).values({
+      id: `registration-${suffix}`, userId, deviceId, deviceName: 'Challenge integration device',
+      platform: 'android', exchangePublicKey: signingKey, signingPublicKey: signingKey,
+      status: 'active', approvedAt: new Date(),
+    });
+    await db.insert(deviceHttpRequestChallenges).values({
+      id: challengeId, userId, deviceRegistrationId: `registration-${suffix}`,
+      nonce: randomBytes(32).toString('base64url'), method: 'POST',
+      path: '/api/memory/encrypted', bodySha256: randomBytes(32).toString('base64url'),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    const first = await withConsumedDeviceHttpRequestChallenge(
+      uid, email, challengeId, signingKey,
+      async () => { operationCalls += 1; return { committed: true }; },
+    );
+    assert.deepEqual(first, { committed: true });
+    assert.equal(operationCalls, 1);
+
+    const replay = await withConsumedDeviceHttpRequestChallenge(
+      uid, email, challengeId, signingKey,
+      async () => { operationCalls += 1; return { committed: false }; },
+    );
+    assert.equal(replay, null, 'A consumed challenge must not authorize a second operation.');
+    assert.equal(operationCalls, 1, 'The protected operation must execute exactly once.');
+
+    const crossOwner = await withConsumedDeviceHttpRequestChallenge(
+      otherUid, otherEmail, challengeId, signingKey,
+      async () => { operationCalls += 1; return { committed: false }; },
+    );
+    assert.equal(crossOwner, null, 'A different owner must not consume or use another owner challenge.');
+    assert.equal(operationCalls, 1);
+
+    const [stored] = await db.select({ consumedAt: deviceHttpRequestChallenges.consumedAt })
+      .from(deviceHttpRequestChallenges).where(eq(deviceHttpRequestChallenges.id, challengeId));
+    assert.ok(stored?.consumedAt instanceof Date, 'Successful execution must commit challenge consumption.');
+  } finally {
+    if (userId !== undefined) {
+      await db.delete(deviceHttpRequestChallenges).where(eq(deviceHttpRequestChallenges.userId, userId));
+      await db.delete(deviceRegistrations).where(eq(deviceRegistrations.userId, userId));
+      await db.delete(users).where(eq(users.id, userId));
+    }
+    if (otherUserId !== undefined) {
+      await db.delete(users).where(eq(users.id, otherUserId));
+    }
+    await pool.end();
+  }
+});
