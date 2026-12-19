@@ -13,7 +13,7 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
     'A disposable PostgreSQL database is required.');
   const { pool } = await import('./index.ts');
   const { getOrCreateUser } = await import('./users.ts');
-  const { createOrGetFlutterwavePaymentOrder } = await import('./flutterwavePaymentOrderStore.ts');
+  const { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } = await import('./flutterwavePaymentOrderStore.ts');
   const previousAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF;
   const suffix = randomUUID();
   process.env.FLUTTERWAVE_ACCOUNT_REF = `test-account-${suffix}`;
@@ -49,6 +49,37 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
     createOrGetFlutterwavePaymentOrder({ ...input, amountMinorUnits: '12501' }),
     /different payment intent/,
   );
+
+  const recoveryOrder = await createOrGetFlutterwavePaymentOrder({
+    ...input, idempotencyKey: `recovery-${suffix}`,
+  });
+  const claimed = await claimFlutterwaveCheckoutInitialization({ ownerUid: uid, orderId: recoveryOrder.id });
+  assert.equal(claimed.kind, 'initialize');
+  assert.equal(claimed.order.status, 'checkout_initializing');
+  await assert.rejects(
+    claimFlutterwaveCheckoutInitialization({ ownerUid: uid, orderId: recoveryOrder.id }),
+    /already in progress or requires provider reconciliation/,
+  );
+  await markFlutterwaveCheckoutNeedsReview({ ownerUid: uid, orderId: recoveryOrder.id });
+  await assert.rejects(
+    claimFlutterwaveCheckoutInitialization({ ownerUid: uid, orderId: recoveryOrder.id }),
+    /already in progress or requires provider reconciliation/,
+  );
+
+  const completedOrder = await createOrGetFlutterwavePaymentOrder({
+    ...input, idempotencyKey: `completed-${suffix}`,
+  });
+  const completedClaim = await claimFlutterwaveCheckoutInitialization({ ownerUid: uid, orderId: completedOrder.id });
+  assert.equal(completedClaim.kind, 'initialize');
+  await attachFlutterwaveCheckout({
+    ownerUid: uid,
+    orderId: completedOrder.id,
+    providerPaymentRef: completedOrder.id,
+    checkoutReference: 'https://checkout.flutterwave.com/v3/hosted/pay/test-session',
+  });
+  const replayClaim = await claimFlutterwaveCheckoutInitialization({ ownerUid: uid, orderId: completedOrder.id });
+  assert.equal(replayClaim.kind, 'existing');
+  assert.equal(replayClaim.order.checkoutReference, 'https://checkout.flutterwave.com/v3/hosted/pay/test-session');
 
   const isolated = await createOrGetFlutterwavePaymentOrder({
     ...input, ownerUid: otherUid, ownerEmail: `other-${email}`,
