@@ -27,7 +27,7 @@ test('migration manifest exactly inventories SQL files and verifies SHA-256 snap
   assert.match(manifest.provenanceNote, /do not prove which migrations were historically executed/i);
 
   const actualFiles = (await readdir(migrationDir))
-    .filter((name) => /^\\d{4}_.+\\.sql$/.test(name))
+    .filter((name) => /^[0-9]{4}_.+[.]sql$/.test(name))
     .sort();
   const manifestFiles = manifest.migrations.map((entry) => entry.filename).sort();
   assert.deepEqual(manifestFiles, actualFiles, 'manifest must include every SQL migration exactly once');
