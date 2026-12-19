@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMigrationPool } from '../src/db/migrationPool.ts';
 import { validateMigrationFilenameSequence } from '../src/db/migrationFilenamePolicy.ts';
+import { validateMigrationManifest } from '../src/db/migrationManifest.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationDirectory = path.resolve(here, '../drizzle');
@@ -14,6 +15,8 @@ try {
     .sort();
   const sequenceError = validateMigrationFilenameSequence(files);
   if (sequenceError) throw new Error(sequenceError);
+  const manifestError = await validateMigrationManifest(migrationDirectory);
+  if (manifestError) throw new Error(manifestError);
 
   await pool.query(`CREATE TABLE IF NOT EXISTS app_sql_migrations (
     migration_name text PRIMARY KEY,
