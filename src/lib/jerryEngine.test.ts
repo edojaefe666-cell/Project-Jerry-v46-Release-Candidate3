@@ -381,6 +381,7 @@ test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day 
         fee: 0.04,
         counterparty: 'Task Settlement: Pilot Deliverable',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Settled revenue task',
       },
     ],
@@ -457,6 +458,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Task Settlement: Enterprise Retainer',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Within 7-day window',
       },
       {
@@ -470,6 +472,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Task Settlement: API Rollout',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same-day settlement',
       },
       {
@@ -483,6 +486,7 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         fee: 0.04,
         counterparty: 'Prior Week Settlement',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Outside 7-day window',
       },
     ],
@@ -527,6 +531,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Task Settlement: Enterprise Retainer Batch',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same month',
       },
       {
@@ -540,6 +545,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Task Settlement: Annual API Contract',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Same month',
       },
       {
@@ -553,6 +559,7 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         fee: 0.04,
         counterparty: 'Prior Month Settlement',
         status: 'confirmed',
+        isVerifiedOnChain: true,
         note: 'Previous month excluded',
       },
     ],
