@@ -115,7 +115,8 @@ class DeviceSigningKeyStoreTest {
             val method = "POST"
             val path = "/api/devices/$deviceId/revoke"
             val bodySha256 = "a".repeat(43)
-            val expiry = java.time.Instant.now().plusSeconds(45).toString()
+            val expiry = java.time.Instant.now().plusSeconds(45)
+                .truncatedTo(java.time.temporal.ChronoUnit.MILLIS).toString()
             val challenge = org.json.JSONObject()
                 .put("challengeId", challengeId)
                 .put("nonce", nonce)
