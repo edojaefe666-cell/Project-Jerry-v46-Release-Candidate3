@@ -36,3 +36,16 @@ The script reads candidate metadata with Android SDK `apkanalyzer` and verifies 
 - the installed identity record has the required schema and owner confirmation.
 
 A passing result is only an identity compatibility check. It does not prove application behavior, data migration safety, backup validity, release backend correctness, or successful installation. Those remain separate release gates. Never use a CI debug APK as a substitute for the owner-signed release candidate.
+
+
+## Current Jerry Stage 2 candidate
+
+- Package: `com.projectjerry.android`
+- Version name: `2.12.4-native-shell`
+- Version code: `3`
+- Minimum Android API: 29
+- Target Android API: 35
+
+This is a higher version than the previously uploaded `2.12.3-native-shell` / versionCode `2`. It is only an upgrade candidate until the installed package and certificate identity are owner-confirmed and the release APK is signed with the matching owner-controlled key.
+
+The Android Gradle configuration now fails a Release task when the owner-controlled keystore credentials are absent or the keystore file does not exist. CI/debug signing is not accepted as a production upgrade key. The exact installed certificate fingerprint must still be compared with the candidate using the verifier above.
