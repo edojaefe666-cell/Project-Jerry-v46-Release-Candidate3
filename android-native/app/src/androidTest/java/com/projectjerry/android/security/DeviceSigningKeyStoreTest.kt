@@ -100,6 +100,66 @@ class DeviceSigningKeyStoreTest {
         }
     }
 
+    @Test
+    fun signsOwnerAuthorizedDeviceRevocationRequestAndRejectsOtherTargets() {
+        val alias = "jerry-test-revocation-${System.nanoTime()}"
+        val store = DeviceSigningKeyStore(alias)
+        try {
+            val challengeId = "challenge_revocation_123456"
+            val nonce = "r".repeat(48)
+            val ownerUid = "owner-uid-123"
+            val deviceId = "target_device_123456"
+            val method = "POST"
+            val path = "/api/devices/$deviceId/revoke"
+            val bodySha256 = "a".repeat(43)
+            val expiry = java.time.Instant.now().plusSeconds(45).toString()
+            val challenge = org.json.JSONObject()
+                .put("challengeId", challengeId)
+                .put("nonce", nonce)
+                .put("ownerUid", ownerUid)
+                .put("deviceId", deviceId)
+                .put("method", method)
+                .put("path", path)
+                .put("bodySha256", bodySha256)
+                .put("expiresAt", expiry)
+
+            val proof = store.signMemoryRequestChallenge(challenge.toString())
+            assertEquals(challengeId, proof.getString("challengeId"))
+            val raw = Base64.decode(
+                proof.getString("signature"),
+                Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+            )
+            assertEquals(64, raw.size)
+
+            val normalizedExpiry = java.time.format.DateTimeFormatter
+                .ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'")
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(java.time.Instant.parse(expiry))
+            val canonical = """{"purpose":"jerry-device-http-v1","challengeId":"$challengeId","nonce":"$nonce","ownerUid":"$ownerUid","deviceId":"$deviceId","method":"$method","path":"$path","bodySha256":"$bodySha256","expiresAt":"$normalizedExpiry"}"""
+            val jwk = store.createOrGetPublicKey()
+            val parameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val x = BigInteger(1, Base64.decode(jwk.x, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val y = BigInteger(1, Base64.decode(jwk.y, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            val publicKey = KeyFactory.getInstance("EC").generatePublic(
+                ECPublicKeySpec(ECPoint(x, y), parameters)
+            )
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(canonical.toByteArray(Charsets.UTF_8))
+            assertTrue(verifier.verify(rawToDer(raw)))
+
+            val unsupported = org.json.JSONObject(challenge.toString())
+                .put("path", "/api/admin/delete")
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                store.signMemoryRequestChallenge(unsupported.toString())
+            }
+        } finally {
+            store.deleteKey()
+        }
+    }
+
     private fun rawToDer(raw: ByteArray): ByteArray {
         require(raw.size == 64)
         fun integer(part: ByteArray): ByteArray {
