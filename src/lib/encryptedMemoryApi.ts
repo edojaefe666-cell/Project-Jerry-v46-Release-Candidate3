@@ -74,6 +74,18 @@ async function signedEncryptedMemoryRequest<T>(
 }
 
 /** Fetches opaque ciphertext envelopes; decryption and search stay on-device. */
+/** Revokes another active owner device through a one-use native-signed command. */
+export async function revokeTrustedJerryDevice(registrationId: string): Promise<void> {
+  if (typeof registrationId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(registrationId)) {
+    throw new Error('Jerry device registration ID is invalid.');
+  }
+  await signedEncryptedMemoryRequest<{
+    revoked: boolean;
+    recordsPreserved: boolean;
+    auditEvent: string;
+  }>('POST', `/api/devices/${registrationId}/revoke`, {});
+}
+
 export async function listEncryptedMemoryRecords(): Promise<StoredEncryptedMemoryRecord[]> {
   const result = await signedEncryptedMemoryRequest<{ records: StoredEncryptedMemoryRecord[] }>(
     'GET', '/api/memory/encrypted',

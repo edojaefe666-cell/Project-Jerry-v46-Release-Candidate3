@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Clock3, KeyRound, RefreshCw, ShieldCheck, Smartphone } from 'lucide-react';
 import { apiJson } from '../lib/apiClient';
 import { bootstrapFirstJerryOwnerDevice, requestAndroidDeviceEnrollment, approvePendingJerryDevice } from '../lib/deviceEnrollmentApi';
+import { revokeTrustedJerryDevice } from '../lib/encryptedMemoryApi';
 import { getOrCreateJerryDeviceId } from '../lib/deviceIdentity';
 import { useAuth } from '../lib/AuthContext';
 import { auth } from '../lib/firebase';
@@ -141,6 +142,31 @@ export function DeviceManagement() {
       setError(cause instanceof Error ? cause.message : 'Device approval failed.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const revokeDevice = async (target: DeviceRecord) => {
+    if (!currentDeviceId || !nativeAvailable || target.status !== 'active' ||
+        target.deviceId === currentDeviceId || !currentRecord || currentRecord.status !== 'active') {
+      setError('Revocation requires another active device and this phone must be an active trusted device.');
+      return;
+    }
+    const ownerUid = user?.uid;
+    const generation = lifecycleRef.current;
+    const stillCurrent = () => lifecycleRef.current === generation &&
+      ownerUidRef.current === ownerUid && auth.currentUser?.uid === ownerUid;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await revokeTrustedJerryDevice(target.id);
+      if (!stillCurrent()) return;
+      setMessage(`${target.deviceName} was revoked. Jerry preserved encrypted memory records and invalidated its active memory-key envelopes.`);
+      await loadDevices();
+    } catch (cause) {
+      if (stillCurrent()) setError(cause instanceof Error ? cause.message : 'Device revocation was not confirmed.');
+    } finally {
+      if (stillCurrent()) setBusy(false);
     }
   };
 
@@ -309,11 +335,12 @@ export function DeviceManagement() {
             {device.status === 'pending' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void approveDevice(device)} disabled={busy || !nativeAvailable || !currentRecord || currentRecord.status !== 'active'} className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"><ShieldCheck className="h-3.5 w-3.5" /> Approve from this active device</button>}
             {device.status === 'pending' && device.deviceId === currentDeviceId && <p className="mt-3 flex items-center gap-2 text-xs text-amber-200"><Clock3 className="h-3.5 w-3.5" /> Waiting for approval from another active device.</p>}
             {device.status === 'active' && <p className="mt-3 flex items-center gap-2 text-xs text-emerald-300"><CheckCircle2 className="h-3.5 w-3.5" /> Owner-approved device</p>}
+            {device.status === 'active' && device.deviceId !== currentDeviceId && <button type="button" onClick={() => void revokeDevice(device)} disabled={busy || !nativeAvailable || currentRecord?.status !== 'active'} className="mt-3 rounded-lg border border-rose-500/40 px-3 py-2 text-xs font-semibold text-rose-200 disabled:opacity-40">Revoke this device (Android confirmation required)</button>}
           </article>
         ))}
       </div>
       {pendingDevices.length > 0 && !devices.some((device) => device.status === 'active' && device.deviceId === currentDeviceId) && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">An already-active device is required to approve pending devices. This phone cannot approve itself.</p>}
-      <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation, recovery, and signing-key rotation are separate protected operations and are not enabled by this enrollment screen.</div>
+      <div className="rounded-lg border border-slate-800 p-4 text-xs text-slate-500"><KeyRound className="mr-2 inline h-4 w-4" />Revocation requires an active trusted Android device and a separate native confirmation. Jerry will not revoke this phone or the last active owner device; encrypted memory records are preserved.</div>
     </section>
   );
 }

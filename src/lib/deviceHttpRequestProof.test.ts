@@ -20,6 +20,12 @@ const challenge: DeviceHttpRequestChallenge = {
   expiresAt: new Date(now + 30_000).toISOString(),
 };
 
+test('allows only the canonical owner device revocation command as a signed POST target', () => {
+  assert.equal(isAllowedEncryptedMemoryTarget('POST', '/api/devices/registration_123456789/revoke'), true);
+  assert.equal(isAllowedEncryptedMemoryTarget('GET', '/api/devices/registration_123456789/revoke'), false);
+  assert.equal(isAllowedEncryptedMemoryTarget('POST', '/api/devices/registration_123456789/revoke/extra'), false);
+});
+
 test('allows only canonical encrypted-memory paths and methods', () => {
   assert.equal(isAllowedEncryptedMemoryTarget('GET', '/api/memory/encrypted'), true);
   assert.equal(isAllowedEncryptedMemoryTarget('POST', '/api/memory/encrypted'), true);
