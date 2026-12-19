@@ -158,6 +158,11 @@ run_instrumentation_test \
   'com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29' 240 \
   "bundled Jerry WebView UI"
 
+# Recovery confirmation must remain single-shot across Activity teardown/recreation.
+run_instrumentation_test \
+  'com.projectjerry.android.ui.MainActivitySmokeTest#ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce' 300 \
+  "owner recovery dialog Activity recreation and one-shot cancellation"
+
 # Do not use am start -W here: on API 29 Google APIs images the wait-for-launch
 # response can time out while ActivityManager and unrelated ContentProviders are
 # ANRing under emulator load, even though the ActivityScenario UI test passed.
