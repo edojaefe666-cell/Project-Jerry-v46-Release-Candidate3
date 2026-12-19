@@ -427,6 +427,11 @@ async function startServer() {
         res.status(403).json({ error: 'Only the configured Jerry owner may initialize Global Sales checkout.' });
         return;
       }
+      const ownerEmail = req.user?.email?.trim();
+      if (!ownerEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(ownerEmail)) {
+        res.status(403).json({ error: 'A verified Firebase owner email is required to create the canonical payment order.' });
+        return;
+      }
       if (process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED !== '1' ||
           process.env.FLUTTERWAVE_MODE !== 'test') {
         res.status(503).json({ error: 'Flutterwave checkout is disabled until test-mode configuration is explicitly enabled.' });
@@ -486,7 +491,7 @@ async function startServer() {
       }
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid,
-        ownerEmail: req.user!.email ?? 'owner@jerry.local',
+        ownerEmail,
         idempotencyKey: body.idempotencyKey.trim(),
         offerId: offer.id,
         acceptedTermsVersion: offer.termsVersion,
