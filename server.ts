@@ -48,6 +48,7 @@ import { verifyDeviceHttpRequestProof, isAllowedEncryptedMemoryTarget } from './
 import { validateEncryptedMemoryRecord } from './src/db/encryptedMemoryStore.ts';
 import { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser, isOwnerMemoryRecoveryEnvelopeConflict, validateOwnerMemoryRecoveryEnvelope } from './src/db/memoryRecoveryEnvelopeStore.ts';
 import { validateDeviceMemoryKeyEnvelope } from './src/db/deviceMemoryKeyEnvelopeStore.ts';
+import { createDeviceRevocationAuditEntry } from './src/lib/deviceRevocationAudit.ts';
 import { createOwnerMemoryRecoveryRouteHandlers } from './src/lib/ownerMemoryRecoveryRoutes.ts';
 import { registerOwnerMemoryRecoveryRoutes } from './src/lib/ownerMemoryRecoveryExpress.ts';
 import {
@@ -695,7 +696,11 @@ async function startServer() {
   // and challenge evidence, but atomically blocks the target device and its
   // key envelopes. The last active device and the authorizing device cannot
   // revoke themselves through this path.
-  app.post('/api/devices/:registrationId/revoke', requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
+  app.post('/api/devices/:registrationId/revoke', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  }, requireAuth, requireExecutionEnabled, encryptedMemoryRateLimit, async (req: RawBodyAuthRequest, res) => {
     const body = req.body as Record<string, unknown> | undefined;
     const targetRegistrationId = req.params.registrationId;
     if (!body || Object.keys(body).length !== 0 ||
@@ -753,6 +758,28 @@ async function startServer() {
           eq(deviceMemoryKeyEnvelopes.deviceRegistrationId, target.id),
           eq(deviceMemoryKeyEnvelopes.status, 'active'),
         )).returning({ id: deviceMemoryKeyEnvelopes.id });
+      // Record the revocation in the append-only owner audit chain inside
+      // this same transaction as the device, envelope and challenge changes.
+      const auditEntry = createDeviceRevocationAuditEntry({
+        ownerUid,
+        registrationId: target.id,
+        deviceId: target.deviceId,
+        revokedKeyEnvelopeCount: revokedEnvelopes.length,
+        previousHash: 'GENESIS',
+      });
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`jerry-security-audit:${ownerUid}`}))`);
+      const previousAudit = await tx.execute(sql`SELECT entry_hash FROM jerry_security_audit WHERE owner_uid=${ownerUid} ORDER BY seq DESC LIMIT 1`);
+      const previousRows = (previousAudit as unknown as { rows?: Array<{ entry_hash: string }> }).rows ?? [];
+      const finalAuditEntry = createDeviceRevocationAuditEntry({
+        ownerUid,
+        registrationId: target.id,
+        deviceId: target.deviceId,
+        revokedKeyEnvelopeCount: revokedEnvelopes.length,
+        previousHash: String(previousRows[0]?.entry_hash ?? 'GENESIS'),
+        createdAt: auditEntry.createdAt,
+      });
+      await tx.execute(sql`INSERT INTO jerry_security_audit(owner_uid,actor_uid,event,details,created_at,previous_hash,entry_hash)
+        VALUES(${ownerUid},${ownerUid},${finalAuditEntry.event},${JSON.stringify(finalAuditEntry.details)}::jsonb,${finalAuditEntry.createdAt},${finalAuditEntry.previousHash},${finalAuditEntry.entryHash})`);
       // Outstanding challenges become unusable immediately because every
       // challenge lookup and consumption joins the registry and requires
       // status='active'. Keep the rows as revocation evidence until expiry.
@@ -761,6 +788,7 @@ async function startServer() {
         deviceName: revoked.deviceName,
         revokedKeyEnvelopeCount: revokedEnvelopes.length,
         recordsPreserved: true,
+        auditEvent: finalAuditEntry.event,
       };
     }, true);
   });
