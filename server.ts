@@ -416,6 +416,168 @@ async function startServer() {
   }, 250);
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
+  // Owner-only Global Sales catalog management. These routes never contact customers,
+  // publish offers, spend funds, or initiate payment-provider operations.
+  const requireGscOwner = (req: AuthRequest, res: express.Response): boolean => {
+    const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+    if (!configuredOwnerUid || req.user?.uid !== configuredOwnerUid) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may manage Global Sales offers.' });
+      return false;
+    }
+    return true;
+  };
+
+  app.get('/api/gsc/commerce/offers', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    try {
+      const result = await pool.query(
+        `SELECT offer_id AS id, brand, offer_type AS "offerType",
+                sales_model AS "salesModel", title, status,
+                amount_minor_units::text AS "amountMinorUnits", currency,
+                eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
+                created_at AS "createdAt", updated_at AS "updatedAt"
+           FROM jerry_gsc_commerce_offers
+          WHERE owner_uid=$1 ORDER BY updated_at DESC, offer_id`,
+        [req.user!.uid],
+      );
+      res.status(200).json({ offers: result.rows });
+    } catch {
+      res.status(503).json({ error: 'Global Sales offer catalog is unavailable.' });
+    }
+  });
+
+  app.post('/api/gsc/commerce/offers', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const countries = body.eligibleCountries;
+    if (
+      typeof body.brand !== 'string' || !['personal', 'company'].includes(body.brand) ||
+      typeof body.offerType !== 'string' || !['digital_product', 'software'].includes(body.offerType) ||
+      typeof body.salesModel !== 'string' || !['direct_digital', 'affiliate', 'reseller', 'dropshipping'].includes(body.salesModel) ||
+      typeof body.title !== 'string' || !body.title.trim() || body.title.trim().length > 200 ||
+      typeof body.amountMinorUnits !== 'string' || !/^[1-9][0-9]*$/.test(body.amountMinorUnits) ||
+      !Number.isSafeInteger(Number(body.amountMinorUnits)) ||
+      (body.currency !== 'USD' && body.currency !== 'NGN') ||
+      !Array.isArray(countries) || countries.length < 1 || countries.length > 100 ||
+      countries.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) ||
+      new Set(countries).size !== countries.length ||
+      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80
+    ) {
+      res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist and terms version is required.' });
+      return;
+    }
+    const client = await pool.connect();
+    const offerId = randomUUID();
+    try {
+      await client.query('BEGIN');
+      const inserted = await client.query(
+        `INSERT INTO jerry_gsc_commerce_offers
+          (owner_uid, offer_id, brand, offer_type, sales_model, title, status,
+           amount_minor_units, currency, eligible_countries, terms_version)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)
+         RETURNING offer_id AS id, status, title, amount_minor_units::text AS "amountMinorUnits", currency`,
+        [req.user!.uid, offerId, body.brand, body.offerType, body.salesModel,
+         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim()],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, details)
+         VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
+        [randomUUID(), req.user!.uid, offerId, JSON.stringify({ currency: body.currency, eligibleCountries: countries })],
+      );
+      await client.query('COMMIT');
+      res.status(201).json({ offer: inserted.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      console.error('Global Sales draft offer creation failed:', error);
+      res.status(503).json({ error: 'Draft offer could not be saved.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post('/api/gsc/commerce/offers/:offerId/decision', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const offerId = req.params.offerId;
+    const action = (req.body as { action?: unknown } | undefined)?.action;
+    if (!/^[0-9a-f-]{36}$/i.test(offerId) || !['approve', 'pause', 'resume'].includes(String(action))) {
+      res.status(400).json({ error: 'A valid offer ID and approve, pause or resume action are required.' });
+      return;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: string }>(
+        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+        [req.user!.uid, offerId],
+      );
+      if (!current.rows[0]) {
+        await client.query('ROLLBACK');
+        res.status(404).json({ error: 'Offer not found.' });
+        return;
+      }
+      const prior = current.rows[0].status;
+      let next: string;
+      let event: string;
+      let approvalRef: string | null = null;
+      if (action === 'approve' && (prior === 'draft' || prior === 'pending_owner_approval' || prior === 'paused')) {
+        next = 'approved'; event = 'approved'; approvalRef = randomUUID();
+      } else if (action === 'pause' && prior === 'approved') {
+        next = 'paused'; event = 'paused';
+      } else if (action === 'resume' && prior === 'paused') {
+        next = 'pending_owner_approval'; event = 'resumed';
+      } else {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: 'This offer cannot make that lifecycle transition.' });
+        return;
+      }
+      await client.query(
+        `UPDATE jerry_gsc_commerce_offers
+            SET status=$3, owner_approval_ref=$4,
+                approved_by_uid=CASE WHEN $3='approved' THEN $1 ELSE NULL END,
+                approved_at=CASE WHEN $3='approved' THEN now() ELSE NULL END,
+                updated_at=now()
+          WHERE owner_uid=$1 AND offer_id=$2`,
+        [req.user!.uid, offerId, next, approvalRef],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, approval_reference, details)
+         VALUES ($1,$2,$3,$4,$2,$5,$6::jsonb)`,
+        [randomUUID(), req.user!.uid, offerId, event, approvalRef, JSON.stringify({ previousStatus: prior, newStatus: next })],
+      );
+      await client.query('COMMIT');
+      res.status(200).json({ offerId, status: next, approvalReference: approvalRef });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      console.error('Global Sales offer decision failed:', error);
+      res.status(503).json({ error: 'Offer decision could not be recorded.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.get('/api/gsc/commerce/offers/:offerId/history', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.offerId)) {
+      res.status(400).json({ error: 'A valid offer ID is required.' });
+      return;
+    }
+    try {
+      const result = await pool.query(
+        `SELECT event_id AS id, event_type AS type, actor_uid AS "actorUid",
+                approval_reference AS "approvalReference", details, created_at AS "createdAt"
+           FROM jerry_gsc_commerce_offer_events
+          WHERE owner_uid=$1 AND offer_id=$2 ORDER BY created_at DESC, event_id DESC LIMIT 100`,
+        [req.user!.uid, req.params.offerId],
+      );
+      res.status(200).json({ events: result.rows });
+    } catch {
+      res.status(503).json({ error: 'Offer audit history is unavailable.' });
+    }
+  });
+
   // Global Sales offer -> canonical payment order -> Flutterwave hosted checkout.
   // The client supplies an offer ID, never a price, currency, owner, or country.
   app.post('/api/payments/flutterwave/checkout', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
