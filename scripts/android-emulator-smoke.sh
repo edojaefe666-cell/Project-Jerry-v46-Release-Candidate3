@@ -154,6 +154,9 @@ if [[ -f android-native/app/src/androidTest/java/com/projectjerry/android/securi
   run_instrumentation_test \
     'com.projectjerry.android.security.DeviceSigningKeyStoreTest#signsCanonicalOwnerBoundApprovalChallengeAndRejectsExpiredChallenge' 180 \
     "owner-bound approval challenge"
+  run_instrumentation_test \
+    'com.projectjerry.android.security.DeviceSigningKeyStoreTest#signsOwnerAuthorizedDeviceRevocationRequestAndRejectsOtherTargets' 180 \
+    "owner-authorized device revocation signing and target rejection"
 else
   echo "Device-signing instrumentation tests are not in this PR's source set; no signing-test selectors will be sent to AndroidJUnitRunner."
 fi
