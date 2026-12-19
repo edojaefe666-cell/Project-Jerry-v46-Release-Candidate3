@@ -16,7 +16,9 @@ async function requestFromLiveApp(
     });
     const address = server.address();
     assert.ok(address && typeof address !== 'string');
-    return await fetch(`http://127.0.0.1:${address.port}${path}`, { method });
+    const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { method });
+    await response.arrayBuffer();
+    return response;
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => error ? reject(error) : resolve()));
