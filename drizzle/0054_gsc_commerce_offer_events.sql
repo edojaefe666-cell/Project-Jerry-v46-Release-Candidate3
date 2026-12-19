@@ -13,3 +13,18 @@ CREATE TABLE IF NOT EXISTS jerry_gsc_commerce_offer_events (
 );
 CREATE INDEX IF NOT EXISTS jerry_gsc_commerce_offer_events_history_idx
   ON jerry_gsc_commerce_offer_events(owner_uid, offer_id, created_at DESC, event_id);
+
+CREATE OR REPLACE FUNCTION jerry_reject_gsc_commerce_event_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Global Sales commerce offer events are append-only';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS jerry_gsc_commerce_offer_events_immutable
+  ON jerry_gsc_commerce_offer_events;
+CREATE TRIGGER jerry_gsc_commerce_offer_events_immutable
+  BEFORE UPDATE OR DELETE ON jerry_gsc_commerce_offer_events
+  FOR EACH ROW EXECUTE FUNCTION jerry_reject_gsc_commerce_event_mutation();
