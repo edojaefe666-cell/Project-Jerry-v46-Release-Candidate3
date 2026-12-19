@@ -58,22 +58,34 @@ export async function configureOpportunityMonitor(input: OpportunityMonitorSched
   if (!Number.isInteger(input.intervalSeconds) || input.intervalSeconds < 86_400 || input.intervalSeconds > 2_592_000) {
     throw new Error('Opportunity monitoring interval must be between 24 hours and 30 days.');
   }
-  await pool.query(
-    `INSERT INTO jerry_opportunity_monitor_schedules
-      (id,user_id,enabled,interests_json,available_capital_usd,interval_seconds,next_run_at,lease_token,lease_until)
-     VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4::jsonb,$5,$6,
-       CASE WHEN $3 THEN now() ELSE now()+make_interval(secs=>$6) END,NULL,NULL)
-     ON CONFLICT(user_id) DO UPDATE SET
-       enabled=EXCLUDED.enabled,
-       interests_json=EXCLUDED.interests_json,
-       available_capital_usd=EXCLUDED.available_capital_usd,
-       interval_seconds=EXCLUDED.interval_seconds,
-       next_run_at=CASE WHEN EXCLUDED.enabled THEN LEAST(jerry_opportunity_monitor_schedules.next_run_at,now()) ELSE now()+make_interval(secs=>EXCLUDED.interval_seconds) END,
-       lease_token=CASE WHEN EXCLUDED.enabled THEN jerry_opportunity_monitor_schedules.lease_token ELSE NULL END,
-       lease_until=CASE WHEN EXCLUDED.enabled THEN jerry_opportunity_monitor_schedules.lease_until ELSE NULL END,
-       updated_at=now()`,
-    [randomUUID(),input.ownerUid.trim(),input.enabled,JSON.stringify([...new Set(input.interests.map(v=>v.trim()))]),input.availableCapitalUsd,input.intervalSeconds],
-  );
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO jerry_opportunity_monitor_schedules
+        (id,user_id,enabled,interests_json,available_capital_usd,interval_seconds,next_run_at,lease_token,lease_until)
+       VALUES($1,(SELECT id FROM users WHERE uid=$2),$3,$4::jsonb,$5,$6,
+         CASE WHEN $3 THEN now() ELSE now()+make_interval(secs=>$6) END,NULL,NULL)
+       ON CONFLICT(user_id) DO UPDATE SET
+         enabled=EXCLUDED.enabled,
+         interests_json=EXCLUDED.interests_json,
+         available_capital_usd=EXCLUDED.available_capital_usd,
+         interval_seconds=EXCLUDED.interval_seconds,
+         next_run_at=CASE WHEN EXCLUDED.enabled THEN LEAST(jerry_opportunity_monitor_schedules.next_run_at,now()) ELSE now()+make_interval(secs=>EXCLUDED.interval_seconds) END,
+         lease_token=CASE WHEN EXCLUDED.enabled THEN jerry_opportunity_monitor_schedules.lease_token ELSE NULL END,
+         lease_until=CASE WHEN EXCLUDED.enabled THEN jerry_opportunity_monitor_schedules.lease_until ELSE NULL END,
+         updated_at=now()`,
+      [randomUUID(),input.ownerUid.trim(),input.enabled,JSON.stringify([...new Set(input.interests.map(v=>v.trim()))]),input.availableCapitalUsd,input.intervalSeconds],
+    );
+    if (!input.enabled) {
+      await client.query(
+        `UPDATE jerry_opportunity_monitor_runs
+            SET status='cancelled',finished_at=now(),error_code='OWNER_PAUSED',
+                error_summary='Owner paused scheduled opportunity monitoring.'
+          WHERE user_id=(SELECT id FROM users WHERE uid=$1)
+            AND status='running'`,
+        [input.ownerUid.trim()],
+      );
+    }
+  });
 }
 
 export async function getOpportunityMonitorStatus(ownerUid: string): Promise<OpportunityMonitorStatus | null> {
@@ -113,6 +125,13 @@ export async function claimDueOpportunityMonitorRun(leaseSeconds = 900): Promise
     );
     if (!due.rowCount) return null;
     const row = due.rows[0];
+    await client.query(
+      `UPDATE jerry_opportunity_monitor_runs
+          SET status='failed',finished_at=now(),error_code='WORKER_LEASE_EXPIRED',
+              error_summary='A prior worker lease expired before the run completed.'
+        WHERE schedule_id=$1::uuid AND status='running'`,
+      [row.id],
+    );
     const runId = randomUUID();
     const leaseToken = randomUUID();
     await client.query(
