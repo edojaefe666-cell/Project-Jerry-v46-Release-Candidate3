@@ -34,6 +34,9 @@ jobs:
   android:
     strategy:
       fail-fast: false
+      # Run API 29 and API 35 sequentially to avoid competing emulator
+      # instances on the same class of hosted runner.
+      max-parallel: 1
       matrix:
         api-level: [29, 35]
     runs-on: ubuntu-22.04
