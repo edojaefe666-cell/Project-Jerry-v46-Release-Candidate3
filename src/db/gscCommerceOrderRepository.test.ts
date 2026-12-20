@@ -29,7 +29,7 @@ class FakePool {
 
 test('customer creation HMAC-protects email and persists owner-scoped consent audit atomically', async () => {
   const pool = new FakePool();
-  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
   const result = await repo.createCustomer({
     displayName: 'Acme Finance', email: 'BILLING@EXAMPLE.COM',
     countryCode: 'US', consentReference: 'consent-record-123'
@@ -46,7 +46,7 @@ test('customer creation HMAC-protects email and persists owner-scoped consent au
 
 test('customer validation rejects malformed email and country before database access', async () => {
   const pool = new FakePool();
-  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
   await assert.rejects(() => repo.createCustomer({
     displayName: 'Customer', email: 'not-an-email', countryCode: 'US', consentReference: 'consent-1'
   }), /email is invalid/);
@@ -58,7 +58,7 @@ test('customer validation rejects malformed email and country before database ac
 
 test('draft order uses owner-approved offer, customer ownership and idempotency lock', async () => {
   const pool = new FakePool();
-  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
   const order = await repo.createDraftOrder({
     customerId: 'customer-1', offerId: 'offer-1', idempotencyKey: 'request-key-0001'
   });
@@ -73,7 +73,7 @@ test('draft order uses owner-approved offer, customer ownership and idempotency 
 test('draft order returns existing result for a repeated idempotency key', async () => {
   const pool = new FakePool();
   pool.priorOrder = [{ ...pool.orderRow, requestSha256: '958005ee9fdc9e9ba689f414e8870b112b3b81d4514536a762972aa3063d9c3e' }];
-  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
   const order = await repo.createDraftOrder({
     customerId: 'customer-1', offerId: 'offer-1', idempotencyKey: 'request-key-0001'
   });
@@ -83,14 +83,14 @@ test('draft order returns existing result for a repeated idempotency key', async
 
 test('repository rejects an invalid owner before any database call', () => {
   const pool = new FakePool();
-  assert.throws(() => new PostgresGscCommerceOrderRepository(pool, '  ', 'test-customer-email-hmac-secret'), /owner UID is invalid/);
+  assert.throws(() => new PostgresGscCommerceOrderRepository(pool, '  ', 'test-customer-email-hmac-secret-key'), /owner UID is invalid/);
   assert.equal(pool.calls.length, 0);
 });
 
 test('draft order rejects reuse of an idempotency key with different order parameters', async () => {
   const pool = new FakePool();
   pool.priorOrder = [{ ...pool.orderRow, requestSha256: '0'.repeat(64) }];
-  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
   await assert.rejects(() => repo.createDraftOrder({
     customerId: 'customer-1', offerId: 'offer-1', idempotencyKey: 'request-key-0001'
   }), /different order request/);
