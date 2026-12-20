@@ -2,6 +2,8 @@
 -- The application writes each event in the same transaction as the workspace
 -- decision and idempotency response. Per-owner advisory locks serialize the hash chain.
 
+CREATE UNIQUE INDEX IF NOT EXISTS users_id_uid_unique ON users(id, uid);
+
 CREATE TABLE IF NOT EXISTS task_approval_events (
   id serial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
@@ -19,6 +21,8 @@ CREATE TABLE IF NOT EXISTS task_approval_events (
     UNIQUE (user_id, approval_id),
   CONSTRAINT task_approval_events_owner_command_unique
     UNIQUE (user_id, command_key),
+  CONSTRAINT task_approval_events_owner_actor_fk
+    FOREIGN KEY (user_id, actor_uid) REFERENCES users(id, uid) ON DELETE RESTRICT,
   CONSTRAINT task_approval_events_previous_hash_format
     CHECK (previous_event_hash IS NULL OR previous_event_hash ~ '^[a-f0-9]{64}$')
 );
