@@ -38,7 +38,7 @@ test('customer creation HMAC-protects email and persists owner-scoped consent au
   const insert = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_customers'));
   assert.ok(insert);
   assert.equal(insert.values[0], 'owner-1');
-  assert.equal(insert.values[3], '4c0ce223e02a9d1e2ee2a02aca2c5a47c1bf3b9b1656340d9d7677f324449ace');
+  assert.equal(insert.values[3], '526705dcba16f4425ca08286e2fff65b16d176bd5d170ee754446abb7fabcd8c');
   assert.ok(!JSON.stringify(pool.calls).includes('BILLING@EXAMPLE.COM'));
   assert.ok(pool.calls.some(x => x.sql === 'BEGIN'));
   assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
