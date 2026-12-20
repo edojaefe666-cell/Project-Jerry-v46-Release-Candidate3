@@ -138,3 +138,160 @@ test('task approval audit binds actor to owner and preserves append-only hash-li
     try { await client.query('ROLLBACK'); } finally { client.release(); }
   }
 });
+
+
+test('idempotent workspace approval command writes one audit event and rolls back atomically', {
+  skip: !enabled ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(databaseName),
+    'A disposable PostgreSQL database is required.');
+
+  const { pool } = await import('./index.ts');
+  const { runIdempotentWorkspaceCommand } = await import('./users.ts');
+  const { INITIAL_JERRY_STATE } = await import('../lib/seedData.ts');
+  const client = await pool.connect();
+  const suffix = randomUUID();
+  const ownerUid = `approval-command-owner-${suffix}`;
+  const email = `${suffix}@approval-command.invalid`;
+  const firstApprovalId = `approval-first-${suffix}`;
+  const secondApprovalId = `approval-second-${suffix}`;
+  const firstTaskId = `task-first-${suffix}`;
+  const secondTaskId = `task-second-${suffix}`;
+  const key = `approval-command-key-${suffix}`;
+  const command = `approval-decision:${firstApprovalId}:approved`;
+
+  const firstApproval = {
+    id: firstApprovalId, kind: 'autonomous_task' as const, subjectId: firstTaskId,
+    title: 'First task', reason: 'Owner authorization', requestedAt: new Date().toISOString(),
+    decision: 'pending' as const,
+  };
+  const secondApproval = {
+    id: secondApprovalId, kind: 'autonomous_task' as const, subjectId: secondTaskId,
+    title: 'Second task', reason: 'Owner authorization', requestedAt: new Date().toISOString(),
+    decision: 'pending' as const,
+  };
+  const initialState = structuredClone(INITIAL_JERRY_STATE);
+  initialState.approvals = [firstApproval, secondApproval];
+
+  try {
+    await client.query('BEGIN');
+    const owner = await client.query(
+      'INSERT INTO users (uid,email) VALUES ($1,$2) RETURNING id',
+      [ownerUid, email],
+    );
+    await client.query(
+      'INSERT INTO workspaces (user_id,state_json,updated_at) VALUES ($1,$2::jsonb,now())',
+      [owner.rows[0].id, JSON.stringify(initialState)],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  const decideFirst = () => runIdempotentWorkspaceCommand(
+    ownerUid, email, key, command,
+    async (current) => {
+      const decidedAt = new Date().toISOString();
+      const approvals = (current.approvals ?? []).map((item) =>
+        item.id === firstApprovalId ? { ...item, decision: 'approved' as const, decidedAt } : item
+      );
+      const state = { ...current, approvals };
+      return { state, response: { approval: approvals.find((item) => item.id === firstApprovalId)! } };
+    },
+    (_state, response) => ({
+      approvalId: response.approval.id,
+      subjectId: response.approval.subjectId,
+      decision: response.approval.decision as 'approved' | 'rejected',
+      occurredAt: response.approval.decidedAt!,
+      detailsJson: { kind: response.approval.kind },
+    }),
+  );
+
+  const first = await decideFirst();
+  assert.equal(first.replayed, false);
+  assert.equal(first.response.approval.decision, 'approved');
+
+  const replay = await runIdempotentWorkspaceCommand(
+    ownerUid, email, key, command,
+    async () => { throw new Error('Idempotent replay must not run the updater.'); },
+    () => { throw new Error('Idempotent replay must not append another audit event.'); },
+  );
+  assert.equal(replay.replayed, true);
+  assert.deepEqual(replay.response, first.response);
+
+  await assert.rejects(
+    runIdempotentWorkspaceCommand(
+      ownerUid, email, key, `approval-decision:${firstApprovalId}:rejected`,
+      async (state) => ({ state, response: { ok: true } }),
+    ),
+    /Idempotency key is already bound to another command/,
+  );
+
+  await assert.rejects(
+    runIdempotentWorkspaceCommand(
+      ownerUid, email, `rollback-key-${suffix}`, `approval-decision:${secondApprovalId}:approved`,
+      async (current) => {
+        const decidedAt = new Date().toISOString();
+        const approvals = (current.approvals ?? []).map((item) =>
+          item.id === secondApprovalId ? { ...item, decision: 'approved' as const, decidedAt } : item
+        );
+        // The event is inserted before the workspace/ledger writes. This invalid
+        // ledger row forces a later statement to fail and must roll both back.
+        const invalidTransaction = {
+          id: `invalid-ledger-${suffix}`, timestamp: decidedAt, type: 'incoming',
+          asset: 'BTC', network: 'Bitcoin Mainnet', amount: null, fee: 0,
+          counterparty: 'integration-test', status: 'confirmed', note: 'rollback probe',
+        };
+        return {
+          state: { ...current, approvals, transactions: [invalidTransaction] } as typeof current,
+          response: { approval: approvals.find((item) => item.id === secondApprovalId)! },
+        };
+      },
+      (_state, response) => ({
+        approvalId: response.approval.id,
+        subjectId: response.approval.subjectId,
+        decision: response.approval.decision as 'approved' | 'rejected',
+        occurredAt: response.approval.decidedAt!,
+        detailsJson: { kind: response.approval.kind },
+      }),
+    ),
+    /not-null|amount/i,
+  );
+
+  const verify = await pool.connect();
+  try {
+    const workspace = await verify.query(
+      'SELECT state_json FROM workspaces w JOIN users u ON u.id=w.user_id WHERE u.uid=$1',
+      [ownerUid],
+    );
+    const state = workspace.rows[0].state_json;
+    assert.equal(state.approvals.find((item: { id: string }) => item.id === firstApprovalId).decision, 'approved');
+    assert.equal(state.approvals.find((item: { id: string }) => item.id === secondApprovalId).decision, 'pending');
+    const events = await verify.query(
+      'SELECT approval_id,decision FROM task_approval_events WHERE actor_uid=$1 ORDER BY id',
+      [ownerUid],
+    );
+    assert.deepEqual(events.rows, [{ approval_id: firstApprovalId, decision: 'approved' }]);
+  } finally {
+    verify.release();
+  }
+
+  const cleanup = await pool.connect();
+  try {
+    await cleanup.query('BEGIN');
+    await cleanup.query('DELETE FROM idempotency_keys WHERE user_id=(SELECT id FROM users WHERE uid=$1)', [ownerUid]);
+    await cleanup.query('DELETE FROM workspaces WHERE user_id=(SELECT id FROM users WHERE uid=$1)', [ownerUid]);
+    await cleanup.query('DELETE FROM task_approval_events WHERE actor_uid=$1', [ownerUid]);
+    await cleanup.query('DELETE FROM users WHERE uid=$1', [ownerUid]);
+    await cleanup.query('COMMIT');
+  } catch (error) {
+    await cleanup.query('ROLLBACK');
+    throw error;
+  } finally {
+    cleanup.release();
+  }
+});
