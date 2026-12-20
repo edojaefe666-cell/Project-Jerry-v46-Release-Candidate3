@@ -326,6 +326,39 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     }
   });
 
+  router.post('/commerce/orders/:orderId/fulfillment/start', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may start fulfillment.' }); return; }
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .startFulfillment(request.params.orderId, ownerUid);
+      response.json({ order, customerNotified: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Fulfillment could not be started.';
+      response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/fulfillment/deliver', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may record delivery.' }); return; }
+    const body = request.body as { deliverableReference?: unknown } | null;
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .markDelivered(request.params.orderId, ownerUid, typeof body?.deliverableReference === 'string' ? body.deliverableReference : '');
+      response.json({ order, customerNotified: false, customerAcceptanceRecorded: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Delivery could not be recorded.';
+      response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
   router.get('/commerce/orders', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
     const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
