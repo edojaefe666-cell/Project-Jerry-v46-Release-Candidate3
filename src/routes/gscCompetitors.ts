@@ -291,6 +291,41 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     }
   });
 
+  router.post('/commerce/orders/:orderId/approve-proposal', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may approve proposals.' }); return; }
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .approveProposal(request.params.orderId, ownerUid);
+      response.json({ order, customerContacted: false, paymentRequested: false, checkoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Proposal approval failed.';
+      response.status(/not found/i.test(message) ? 404 : /transition|approval reference/i.test(message) ? 409 : 400)
+        .json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/cancel', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may cancel draft orders.' }); return; }
+    const body = request.body as { reason?: unknown } | null;
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .cancelDraftOrder(request.params.orderId, ownerUid, typeof body?.reason === 'string' ? body.reason : '');
+      response.json({ order, paymentActionTaken: false, refundIssued: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Order cancellation failed.';
+      response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400)
+        .json({ error: message });
+    }
+  });
+
   router.get('/commerce/orders', async (request: Request, response: Response): Promise<void> => {
     const ownerUid = authenticatedOwnerUid(request);
     const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
