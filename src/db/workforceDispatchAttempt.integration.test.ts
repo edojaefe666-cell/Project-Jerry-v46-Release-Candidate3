@@ -62,7 +62,7 @@ test('workforce dispatch attempts enforce owner binding, idempotency and append-
     await ownerEvent(`INSERT INTO jerry_workforce_dispatch_events
       (owner_id,attempt_id,actor_uid,event_type,to_status,execution_epoch)
       VALUES($1,$2,$3,'prepared','prepared',1)`,
-      [ownerId, attemptId, otherUid], /foreign key constraint/i);
+      [otherId, attemptId, otherUid], /foreign key constraint/i);
     await ownerEvent('UPDATE jerry_workforce_dispatch_events SET to_status=$1 WHERE owner_id=$2 AND attempt_id=$3',
       ['succeeded', ownerId, attemptId], /append-only/i);
     await ownerEvent('DELETE FROM jerry_workforce_dispatch_events WHERE owner_id=$1 AND attempt_id=$2',
