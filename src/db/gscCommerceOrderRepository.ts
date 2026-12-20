@@ -213,6 +213,77 @@ export class PostgresGscCommerceOrderRepository {
     }
   }
 
+  /** Link an approved GSC proposal to the one canonical provider payment order. */
+  async linkPaymentOrder(orderIdInput: string, paymentOrderIdInput: string, actorUid: string): Promise<{
+    id: string; status: 'awaiting_payment'; paymentReference: string;
+  }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Commerce order ID');
+    const paymentOrderId = boundedText(paymentOrderIdInput, 1, 80, 'Canonical payment order ID');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{
+        status: GscOrderStatus; owner_approval_ref: string | null; payment_reference: string | null;
+        offer_id: string; amount_minor_units: string; currency: 'USD' | 'NGN'; terms_version: string;
+      }>(
+        `SELECT status,owner_approval_ref,payment_reference,offer_id,
+                amount_minor_units::text,currency,terms_version
+           FROM jerry_gsc_commerce_orders
+          WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE`,
+        [this.ownerUid, orderId]
+      );
+      const row = current.rows[0];
+      if (!row) throw new Error('Commerce order was not found in this owner account.');
+      if (row.status === 'awaiting_payment' && row.payment_reference === paymentOrderId) {
+        await client.query('COMMIT');
+        return { id: orderId, status: 'awaiting_payment', paymentReference: paymentOrderId };
+      }
+      if (row.status !== 'proposal_approved' || !row.owner_approval_ref) {
+        throw new Error('Only an owner-approved proposal can be linked to a payment order.');
+      }
+      const payment = await client.query(
+        `SELECT p.id
+           FROM payment_orders p JOIN users u ON u.id=p.user_id
+          WHERE u.uid=$1 AND p.id=$2 AND p.provider='flutterwave'
+            AND p.amount_minor_units::text=$3 AND p.currency=$4
+            AND p.deliverable_reference=$5
+            AND p.metadata_json->>'offerId'=$6
+            AND p.metadata_json->>'acceptedTermsVersion'=$7
+            AND p.environment IN ('test','live')`,
+        [this.ownerUid, paymentOrderId, row.amount_minor_units, row.currency,
+         'gsc-offer:' + row.offer_id, row.offer_id, row.terms_version]
+      );
+      if (!payment.rows[0]) {
+        throw new Error('Canonical payment order does not match the approved commerce offer, amount, currency and terms.');
+      }
+      validateGscOrderTransition(row.status, 'awaiting_payment', {
+        ownerUid: this.ownerUid, actorUid, ownerApprovalRef: row.owner_approval_ref
+      });
+      const updated = await client.query(
+        `UPDATE jerry_gsc_commerce_orders
+            SET status='awaiting_payment',payment_reference=$3,updated_at=now()
+          WHERE owner_uid=$1 AND order_id=$2 AND status='proposal_approved'
+          RETURNING order_id AS id,status,payment_reference AS "paymentReference"`,
+        [this.ownerUid, orderId, paymentOrderId]
+      );
+      if (!updated.rows[0]) throw new Error('Commerce order could not be linked to the canonical payment order.');
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,approval_reference,details)
+         VALUES ($1,$2,$3,'payment_linked',$4,$5,$6::jsonb)`,
+        [randomUUID(), this.ownerUid, orderId, actorUid, row.owner_approval_ref,
+         JSON.stringify({ paymentOrderId, amountMinorUnits: row.amount_minor_units, currency: row.currency })]
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async cancelDraftOrder(orderIdInput: string, actorUid: string, reasonInput: string): Promise<{ id: string; status: 'cancelled' }> {
     const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
     const reason = boundedText(reasonInput, 3, 240, 'Cancellation reason');
