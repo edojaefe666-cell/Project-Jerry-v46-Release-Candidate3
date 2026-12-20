@@ -72,6 +72,9 @@ export class PostgresGscProspectRepository {
     const allowedSources = new Set<GscProspectSource>(['public_web','inbound','referral','interview','partner','community']);
     if (!input || !allowedSources.has(input.sourceType)) throw new Error('Prospect source type is invalid.');
     const sourceReference = text(input.sourceReference, 1, 2048, 'Source reference');
+    if (/^http:\/\//i.test(sourceReference) || (/^https:\/\//i.test(sourceReference) && !/^https:\/\/[^\s]+$/i.test(sourceReference))) {
+      throw new Error('Source reference must be an HTTPS URL or a bounded non-URL evidence identifier.');
+    }
     const sourceObservedAt = isoDate(input.sourceObservedAt, 'Source observed at');
     const evidenceSummary = text(input.evidenceSummary, 12, 2000, 'Evidence summary');
     if (!Number.isInteger(input.confidenceScore) || input.confidenceScore < 0 || input.confidenceScore > 100) {
