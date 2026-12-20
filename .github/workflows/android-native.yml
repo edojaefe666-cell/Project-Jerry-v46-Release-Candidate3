@@ -34,9 +34,9 @@ jobs:
   android:
     strategy:
       fail-fast: false
-      # Keep the proven API 29 TCG job on Linux. Run API 35 on a macOS
-      # hosted runner so the emulator can use hardware virtualization rather
-      # than timing out Android system services under Linux TCG.
+      # Keep the proven API 29 TCG job on Linux. Run API 35 on a current Intel macOS
+      # hosted runner so the x86_64 emulator can use hardware virtualization
+      # rather than timing out Android system services under Linux TCG.
       max-parallel: 1
       matrix:
         include:
@@ -44,7 +44,7 @@ jobs:
             os: ubuntu-22.04
             arch: x86_64
           - api-level: 35
-            os: macos-14
+            os: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -164,8 +164,8 @@ jobs:
           target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           arch: ${{ matrix.arch }}
           profile: pixel_2
-          # API 35 runs with hardware virtualization on macOS; retain four guest
-          # cores instead of the slower, unstable Linux TCG configuration.
+          # API 35 runs with hardware virtualization on the supported Intel macOS runner;
+          # retain four guest cores instead of the slower Linux TCG configuration.
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
             -camera-back none -memory 4096 -cores 4 -wipe-data
