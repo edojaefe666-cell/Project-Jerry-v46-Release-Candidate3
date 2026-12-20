@@ -14,6 +14,7 @@ import { PostgresGscSeoCrawlApprovalStore } from '../db/gscSeoCrawlApprovalRepos
 import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
+import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -240,6 +241,80 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(503).json({ error: 'Global Sales offer approval could not be recorded.' });
     } finally {
       client.release();
+    }
+  });
+
+  // Prospect acquisition is part of GSC's existing customer funnel. These routes record evidence only;
+  // they do not send messages, publish campaigns, incur spend or make commitments.
+  router.post('/commerce/prospects', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage prospects.' }); return; }
+    if (Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) {
+      response.status(503).json({ error: 'Prospect identity protection is not configured.' }); return;
+    }
+    try {
+      const prospect = await new PostgresGscProspectRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
+        .create(request.body as Parameters<PostgresGscProspectRepository['create']>[0]);
+      response.status(201).json({ prospect, contactAttempted: false, spendAuthorized: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Prospect could not be stored.';
+      response.status(/duplicate key|unique constraint/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.get('/commerce/prospects', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view prospects.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const stage = typeof request.query.stage === 'string' ? request.query.stage : undefined;
+      const prospects = await new PostgresGscProspectRepository(dependencies.pool, ownerUid, customerEmailHmacSecret).list(stage, limit);
+      response.json({ prospects, outboundMessagingEnabled: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Prospect list is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/prospects/:prospectId/stage', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may update prospect stages.' }); return; }
+    const body = request.body as { stage?: unknown; evidenceReference?: unknown } | null;
+    try {
+      if (typeof body?.stage !== 'string') throw new Error('A prospect stage is required.');
+      const prospect = await new PostgresGscProspectRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
+        .advanceStage(request.params.prospectId, body.stage as Parameters<PostgresGscProspectRepository['advanceStage']>[1],
+          typeof body.evidenceReference === 'string' ? body.evidenceReference : undefined);
+      response.json({ prospect, contactAttempted: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Prospect stage could not be updated.';
+      response.status(/not found/i.test(message) ? 404 : /transition|suppressed/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.post('/commerce/prospects/:prospectId/suppress', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may suppress prospects.' }); return; }
+    const body = request.body as { evidenceReference?: unknown } | null;
+    try {
+      if (typeof body?.evidenceReference !== 'string') throw new Error('Suppression evidence reference is required.');
+      const prospect = await new PostgresGscProspectRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
+        .suppress(request.params.prospectId, body.evidenceReference);
+      response.json({ prospect, outboundContactBlocked: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Prospect could not be suppressed.';
+      response.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
     }
   });
 
