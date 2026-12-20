@@ -268,6 +268,11 @@
       "filename": "0059_stage2_owner_scoped_workforce_registry.sql",
       "sha256": "b064f3fdf5d76d8ca3621ae819db0aefccf92babac4405be2a7b6b9d25a2c257",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0060_stage2_durable_task_execution_audit.sql",
+      "sha256": "3e6dd03452df7134f0c0c6e6929d8afa9fced65e63f52347f19421e0db72e5fb",
+      "provenance": "repository_snapshot"
     }
   ]
 }
