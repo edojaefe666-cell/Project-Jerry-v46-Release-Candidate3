@@ -12,7 +12,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS task_executions_user_execution_unique
   ON task_executions(user_id, execution_id);
 
 CREATE TABLE IF NOT EXISTS task_execution_events (
-  id bigserial PRIMARY KEY,
+  id serial PRIMARY KEY,
   user_id integer NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   execution_id text NOT NULL,
   task_id text NOT NULL,
