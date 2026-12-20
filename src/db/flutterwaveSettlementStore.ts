@@ -3,6 +3,57 @@ import { createPool } from './index.ts';
 import { postJournalEntry } from './journal.ts';
 import { fetchFlutterwaveSettlement, validateFlutterwaveSettlementAllocation } from '../lib/flutterwaveSettlement.ts';
 import { flutterwaveModeLabel } from '../lib/flutterwaveModePolicy.ts';
+import { validateGscOrderTransition, type GscOrderStatus } from '../lib/gscCommerceOrderPolicy.ts';
+
+async function markLinkedCommerceOrderPaid(input: {
+  ownerUid: string; paymentOrderId: string; journalEntryId: string;
+}): Promise<void> {
+  const client = await createPool().connect();
+  try {
+    await client.query('BEGIN');
+    const linked = await client.query<{
+      order_id: string; status: GscOrderStatus; owner_approval_ref: string | null;
+    }>(
+      `SELECT order_id,status,owner_approval_ref
+         FROM jerry_gsc_commerce_orders
+        WHERE owner_uid=$1 AND payment_reference=$2
+        FOR UPDATE`,
+      [input.ownerUid, input.paymentOrderId],
+    );
+    const order = linked.rows[0];
+    if (!order) {
+      await client.query('COMMIT');
+      return; // Older standalone payment orders have no GSC commerce-order link.
+    }
+    if (order.status === 'paid') {
+      await client.query('COMMIT');
+      return;
+    }
+    validateGscOrderTransition(order.status, 'paid', {
+      ownerUid: input.ownerUid, actorUid: input.ownerUid,
+      paymentReference: input.paymentOrderId, paymentVerified: true,
+    });
+    await client.query(
+      `UPDATE jerry_gsc_commerce_orders SET status='paid',updated_at=now()
+        WHERE owner_uid=$1 AND order_id=$2 AND payment_reference=$3 AND status='awaiting_payment'`,
+      [input.ownerUid, order.order_id, input.paymentOrderId],
+    );
+    await client.query(
+      `INSERT INTO jerry_gsc_commerce_order_events
+        (event_id,owner_uid,order_id,event_type,actor_uid,approval_reference,details)
+       VALUES ($1,$2,$3,'payment_settled',$4,$5,$6::jsonb)`,
+      [randomUUID(), input.ownerUid, order.order_id, input.ownerUid,
+       order.owner_approval_ref,
+       JSON.stringify({ canonicalPaymentOrderId: input.paymentOrderId, journalEntryId: input.journalEntryId })],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 export async function reconcileFlutterwaveSettlementForOrder(input: {
   ownerUid: string;
@@ -106,6 +157,9 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   }
   if (stored.status === 'review') throw new Error('Settlement allocation is held for manual review.');
   if (stored.status === 'ledger_posted' && stored.journalEntryId) {
+    await markLinkedCommerceOrderPaid({
+      ownerUid: input.ownerUid, paymentOrderId: order.id, journalEntryId: stored.journalEntryId,
+    });
     return {
       allocationId: stored.id, journalEntryId: stored.journalEntryId, currency: stored.currency,
       grossMinorUnits: stored.grossMinorUnits, feeMinorUnits: stored.feeMinorUnits,
@@ -167,6 +221,9 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   } finally {
     client.release();
   }
+  await markLinkedCommerceOrderPaid({
+    ownerUid: input.ownerUid, paymentOrderId: order.id, journalEntryId: journal.id,
+  });
   return {
     allocationId: stored.id, journalEntryId: journal.id, currency: asset,
     grossMinorUnits: allocation.grossMinorUnits, feeMinorUnits: allocation.feeMinorUnits,
