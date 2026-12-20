@@ -1,0 +1,183 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
+
+type QueryResult<Row> = { rows: Row[] };
+type PgClient = {
+  query<Row = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<QueryResult<Row>>;
+  release(): void;
+};
+
+export interface GscCustomerInput {
+  displayName: string;
+  email: string;
+  countryCode: string;
+  consentReference: string;
+}
+
+export interface GscCustomerRecord {
+  id: string;
+  displayName: string;
+  countryCode: string;
+  createdAt: string;
+}
+
+export interface GscOrderInput {
+  customerId: string;
+  offerId: string;
+  idempotencyKey: string;
+}
+
+export interface GscOrderRecord {
+  id: string;
+  status: 'proposal_draft';
+  amountMinorUnits: string;
+  currency: 'USD' | 'NGN';
+  termsVersion: string;
+  createdAt: string;
+}
+
+function boundedText(value: unknown, min: number, max: number, field: string): string {
+  if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max) {
+    throw new Error(`${field} is invalid.`);
+  }
+  return value.trim();
+}
+
+function validateOwner(ownerUid: string): string {
+  return boundedText(ownerUid, 1, 256, 'Authenticated owner UID');
+}
+
+/** Owner-bound transactional persistence. Request bodies can never choose the owner UID. */
+export class PostgresGscCommerceOrderRepository {
+  private readonly ownerUid: string;
+
+  constructor(private readonly pool: GscPostgresPool, ownerUid: string) {
+    if (!pool || typeof pool.connect !== 'function') throw new Error('A PostgreSQL pool is required.');
+    this.ownerUid = validateOwner(ownerUid);
+  }
+
+  async createCustomer(input: GscCustomerInput): Promise<GscCustomerRecord> {
+    const displayName = boundedText(input?.displayName, 1, 160, 'Customer display name');
+    const email = boundedText(input?.email, 3, 254, 'Customer email').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Customer email is invalid.');
+    const countryCode = boundedText(input?.countryCode, 2, 2, 'Country code');
+    if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error('Country code must be ISO alpha-2 uppercase.');
+    const consentReference = boundedText(input?.consentReference, 1, 256, 'Consent reference');
+    const digest = createHash('sha256').update(email, 'utf8').digest('hex');
+    const customerId = randomUUID();
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<GscCustomerRecord>(
+        `INSERT INTO jerry_gsc_customers
+          (owner_uid, customer_id, display_name, contact_email_sha256, country_code, consent_reference)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         RETURNING customer_id AS id, display_name AS "displayName",
+                   country_code AS "countryCode", created_at AS "createdAt"`,
+        [this.ownerUid, customerId, displayName, digest, countryCode, consentReference]
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_customer_events
+          (event_id, owner_uid, customer_id, event_type, actor_uid, details)
+         VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
+        [randomUUID(), this.ownerUid, customerId, JSON.stringify({ countryCode, emailDigest: digest })]
+      );
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async createDraftOrder(input: GscOrderInput): Promise<GscOrderRecord> {
+    const customerId = boundedText(input?.customerId, 1, 80, 'Customer ID');
+    const offerId = boundedText(input?.offerId, 1, 80, 'Offer ID');
+    const idempotencyKey = boundedText(input?.idempotencyKey, 8, 128, 'Idempotency key');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const prior = await client.query<GscOrderRecord>(
+        `SELECT o.order_id AS id, o.status, o.amount_minor_units::text AS "amountMinorUnits",
+                o.currency, o.terms_version AS "termsVersion", o.created_at AS "createdAt"
+           FROM jerry_gsc_order_idempotency i
+           JOIN jerry_gsc_commerce_orders o
+             ON o.owner_uid=i.owner_uid AND o.order_id=i.order_id
+          WHERE i.owner_uid=$1 AND i.idempotency_key=$2 FOR UPDATE`,
+        [this.ownerUid, idempotencyKey]
+      );
+      if (prior.rows[0]) {
+        await client.query('COMMIT');
+        return prior.rows[0];
+      }
+      const offer = await client.query<{
+        amountMinorUnits: string; currency: 'USD' | 'NGN'; termsVersion: string;
+      }>(
+        `SELECT amount_minor_units::text AS "amountMinorUnits", currency,
+                terms_version AS "termsVersion"
+           FROM jerry_gsc_commerce_offers
+          WHERE owner_uid=$1 AND offer_id=$2 AND status='approved' FOR SHARE`,
+        [this.ownerUid, offerId]
+      );
+      if (!offer.rows[0]) throw new Error('An owner-approved offer is required before creating an order.');
+      const customer = await client.query(
+        'SELECT 1 FROM jerry_gsc_customers WHERE owner_uid=$1 AND customer_id=$2',
+        [this.ownerUid, customerId]
+      );
+      if (!customer.rows.length) throw new Error('Customer was not found in this owner account.');
+      const orderId = randomUUID();
+      const created = await client.query<GscOrderRecord>(
+        `INSERT INTO jerry_gsc_commerce_orders
+          (owner_uid, order_id, customer_id, offer_id, status, amount_minor_units, currency, terms_version)
+         VALUES ($1,$2,$3,$4,'proposal_draft',$5::bigint,$6,$7)
+         RETURNING order_id AS id, status, amount_minor_units::text AS "amountMinorUnits",
+                   currency, terms_version AS "termsVersion", created_at AS "createdAt"`,
+        [this.ownerUid, orderId, customerId, offerId, offer.rows[0].amountMinorUnits,
+         offer.rows[0].currency, offer.rows[0].termsVersion]
+      );
+      await client.query(
+        'INSERT INTO jerry_gsc_order_idempotency (owner_uid,idempotency_key,order_id) VALUES ($1,$2,$3)',
+        [this.ownerUid, idempotencyKey, orderId]
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,details)
+         VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
+        [randomUUID(), this.ownerUid, orderId, JSON.stringify({ customerId, offerId })]
+      );
+      await client.query('COMMIT');
+      return created.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listCustomers(limit = 100): Promise<GscCustomerRecord[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
+    const result = await this.pool.query<GscCustomerRecord>(
+      `SELECT customer_id AS id, display_name AS "displayName",
+              country_code AS "countryCode", created_at AS "createdAt"
+         FROM jerry_gsc_customers WHERE owner_uid=$1
+        ORDER BY created_at DESC, customer_id LIMIT $2`,
+      [this.ownerUid, limit]
+    );
+    return result.rows;
+  }
+
+  async listOrders(limit = 100): Promise<GscOrderRecord[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
+    const result = await this.pool.query<GscOrderRecord>(
+      `SELECT order_id AS id, status, amount_minor_units::text AS "amountMinorUnits",
+              currency, terms_version AS "termsVersion", created_at AS "createdAt"
+         FROM jerry_gsc_commerce_orders WHERE owner_uid=$1
+        ORDER BY created_at DESC, order_id LIMIT $2`,
+      [this.ownerUid, limit]
+    );
+    return result.rows;
+  }
+}
