@@ -301,7 +301,7 @@
     },
     {
       "filename": "0066_gsc_order_idempotency_customer_events.sql",
-      "sha256": "008502d21e22c7b2e9e96319e372a6f91413bd4cca79fe6c1637849e4d08a2de",
+      "sha256": "edd2b7d5e15b1e44aeade650c8fdb4b88cbec5252221ae6828105aa683e7384d",
       "provenance": "repository_snapshot"
     }
   ]
