@@ -82,6 +82,6 @@ test('GSC prospect repository rejects weak HMAC keys and malformed research evid
   assert.throws(()=>new PostgresGscProspectRepository(pool as never,'owner-a','short'),/at least 32 bytes/);
   const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
   await assert.rejects(repo.create({...base,confidenceScore:101}),/confidence score/i);
-  await assert.rejects(repo.create({...base,sourceReference:'http://insecure.example'}),/Source reference is invalid/i);
+  await assert.rejects(repo.create({...base,sourceReference:'http://insecure.example'}),/Source reference must be an HTTPS URL/i);
   assert.equal(pool.queries.length,0);
 });
