@@ -20,6 +20,8 @@ export interface WorkforceDispatchTransitionResult {
 }
 
 export interface WorkforceDispatchTransitionVerifiers {
+  /** Re-verify the server-signed capability record, including its HMAC. */
+  verifyCapability?: (input: { ownerUid: string; agentId: string; capabilityId: string; verificationId: string }) => Promise<boolean>;
   /** Must validate an independently trusted, server-side adapter registration. */
   verifyAdapter?: (input: {
     ownerUid: string;
@@ -80,7 +82,8 @@ export async function transitionWorkforceDispatchAttempt(
   }
   const rule = allowedEvents[input.outcome];
   const evidenceReference = requiredText(input.evidenceReference, 'independent evidence reference');
-  const reason = input.reason === undefined ? undefined : requiredText(input.reason, 'transition reason', 1000);\n  if (input.outcome === 'ambiguous' && !reason) throw new Error('A reason is required when an external outcome is ambiguous.');
+  const reason = input.reason === undefined ? undefined : requiredText(input.reason, 'transition reason', 1000);
+  if (input.outcome === 'ambiguous' && !reason) throw new Error('A reason is required when an external outcome is ambiguous.');
 
   return withSharedExecutionLease(async (lease) => {
     const { pool } = await import('./index.ts');
@@ -150,6 +153,12 @@ export async function transitionWorkforceDispatchAttempt(
             issuedAt > now || expiresAt <= now) {
           throw new Error('DISPATCH_ADMISSION_REVOKED: executable agent and current capability evidence are required.');
         }
+        if (!verifiers.verifyCapability) throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: signed capability verification is unavailable.');
+        const capabilityVerified = await verifiers.verifyCapability({
+          ownerUid, agentId: String(attempt.agent_id), capabilityId: String(agent.capability_id),
+          verificationId: String(attempt.capability_verification_id),
+        });
+        if (!capabilityVerified) throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: signed capability evidence failed verification.');
         const adapter = await verifiers.verifyAdapter({
           ownerUid, agentId: String(attempt.agent_id), capabilityId: String(agent.capability_id), evidenceReference,
         });
