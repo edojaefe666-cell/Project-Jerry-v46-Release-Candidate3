@@ -137,3 +137,29 @@ test('capability evidence from another owner cannot be accepted under the curren
   );
   assert.deepEqual([...keys], []);
 });
+
+test('expired or tampered capability evidence is excluded from verified results', async () => {
+  const db = makeDatabase();
+  await recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
+    verificationId: 'verification-expiry',
+    agentId: 'agent-1',
+    capabilityId: 'research_intelligence.01',
+    verifierVersion: 'v1',
+    evidenceDigest: 'd'.repeat(64),
+    outcome: 'passed',
+    issuedAt: new Date('2026-12-18T10:00:00.000Z'),
+    expiresAt: new Date('2026-12-19T10:00:00.000Z'),
+  }, SECRET);
+  const expired = await listVerifiedOwnerCapabilityKeys(
+    db.queryable, 'firebase-owner-A', SECRET, new Date('2026-12-20T12:00:00.000Z'),
+  );
+  assert.deepEqual([...expired], []);
+
+  const stored = db.getVerification();
+  assert.ok(stored);
+  stored.signature = '0'.repeat(64);
+  const tampered = await listVerifiedOwnerCapabilityKeys(
+    db.queryable, 'firebase-owner-A', SECRET, new Date('2026-12-18T12:00:00.000Z'),
+  );
+  assert.deepEqual([...tampered], []);
+});
