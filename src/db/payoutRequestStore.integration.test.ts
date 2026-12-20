@@ -111,7 +111,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   await assert.rejects(createPayoutRequest({
     ownerUid: uid, idempotencyKey: `overspend-${suffix}`, destinationTokenRef,
     amountMinorUnits: '4000', currency: 'USD',
-  }), /exceeds/);
+  }), /exceed reconciled ledger cash/);
 
   await assert.rejects(createPayoutRequest({
     ownerUid: uid, idempotencyKey: `wrong-currency-${suffix}`, destinationTokenRef,
