@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   Radar,
   Plus,
@@ -9,6 +9,17 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import {
+  createGscCommerceOffer,
+  decideGscCommerceOffer,
+  getGscCommerceOfferHistory,
+  getGscCheckoutReadiness,
+  listGscCommerceOffers,
+  type CreateGscOfferInput,
+  type GscCommerceOffer,
+  type GscOfferEvent,
+  type GscCheckoutReadiness,
+} from '../lib/gscCommerceOffersClient';
 import {
   BarChart,
   Bar,
@@ -75,7 +86,7 @@ export function BusinessLab({
   onAddVenture,
   onPromoteToGoal,
 }: BusinessLabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce'>('overview');
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
@@ -89,6 +100,97 @@ export function BusinessLab({
   const [ventureExp, setVentureExp] = useState('');
   const [ventureChannel, setVentureChannel] = useState('Direct B2B Outbound');
   const [chartMetric, setChartMetric] = useState<'roi' | 'profit'>('roi');
+
+  const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
+  const [commerceLoading, setCommerceLoading] = useState(false);
+  const [commerceSaving, setCommerceSaving] = useState(false);
+  const [commerceError, setCommerceError] = useState<string | null>(null);
+  const [commerceNotice, setCommerceNotice] = useState<string | null>(null);
+  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
+  const [offerHistory, setOfferHistory] = useState<GscOfferEvent[]>([]);
+  const [checkoutReadiness, setCheckoutReadiness] = useState<GscCheckoutReadiness | null>(null);
+  const [offerDraft, setOfferDraft] = useState<CreateGscOfferInput>({
+    brand: 'company',
+    offerType: 'software',
+    salesModel: 'direct_digital',
+    title: '',
+    amountMinorUnits: '',
+    currency: 'USD',
+    eligibleCountries: ['US'],
+    termsVersion: 'v1',
+  });
+
+  const refreshCommerceOffers = async () => {
+    setCommerceLoading(true);
+    setCommerceError(null);
+    try {
+      const [result, readiness] = await Promise.all([listGscCommerceOffers(), getGscCheckoutReadiness()]);
+      setCommerceOffers(result.offers);
+      setCheckoutReadiness(readiness);
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
+    } finally {
+      setCommerceLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeSubTab === 'commerce') void refreshCommerceOffers();
+  }, [activeSubTab]);
+
+  const handleCreateCommerceOffer = async (event: FormEvent) => {
+    event.preventDefault();
+    if (commerceSaving) return;
+    const countries = offerDraft.eligibleCountries;
+    if (!offerDraft.title.trim() || !/^[1-9][0-9]*$/.test(offerDraft.amountMinorUnits) ||
+        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country))) {
+      setCommerceError('Enter a title, positive minor-unit amount and valid ISO country codes.');
+      return;
+    }
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await createGscCommerceOffer({ ...offerDraft, title: offerDraft.title.trim() });
+      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '' }));
+      setCommerceNotice('Draft saved. It is not published and cannot be purchased until separately approved and checkout eligibility is verified.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to create draft offer.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleOfferDecision = async (offer: GscCommerceOffer, action: 'approve' | 'pause' | 'resume') => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await decideGscCommerceOffer(offer.id, action);
+      setCommerceNotice(`Offer ${action} action recorded.`);
+      await refreshCommerceOffers();
+      if (selectedOfferId === offer.id) {
+        const history = await getGscCommerceOfferHistory(offer.id);
+        setOfferHistory(history.events);
+      }
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Offer decision failed.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleOfferHistory = async (offerId: string) => {
+    setSelectedOfferId(offerId);
+    setCommerceError(null);
+    try {
+      const result = await getGscCommerceOfferHistory(offerId);
+      setOfferHistory(result.events);
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to load offer history.');
+    }
+  };
 
   const verifiedVentures = ventures.filter(
     (venture) => venture.financialEvidenceStatus === 'verified_from_ledger'
@@ -279,6 +381,7 @@ export function BusinessLab({
               { id: 'radar', label: `Opportunity Radar (${newAlertsCount})` },
               { id: 'research', label: 'Market Research' },
               { id: 'sales', label: 'Acquisition & Sales' },
+              { id: 'commerce', label: 'Global Sales Offers' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1223,6 +1326,123 @@ export function BusinessLab({
                 </tbody>
               </table>
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* Sub-Tab 5: Owner-managed Global Sales offer lifecycle */}
+      {activeSubTab === 'commerce' && (
+        <div className="space-y-6" data-testid="global-sales-offers-panel">
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Global Sales Offer Management</h2>
+                <p className="text-xs text-slate-500 mt-1">Owner-scoped catalog, explicit country eligibility, approval lifecycle and immutable audit history.</p>
+              </div>
+              <button type="button" onClick={() => void refreshCommerceOffers()} disabled={commerceLoading}
+                className="px-3 py-2 text-xs border border-slate-300 rounded-lg disabled:opacity-50">
+                {commerceLoading ? 'Refreshing…' : 'Refresh offers'}
+              </button>
+            </div>
+            {checkoutReadiness && (
+              <div className="rounded-lg border border-slate-200 p-3 space-y-2" data-testid="global-sales-checkout-readiness">
+                <p className="text-xs font-semibold text-slate-800">Checkout readiness · fail-closed</p>
+                <p className="text-xs text-slate-600">{checkoutReadiness.reason}</p>
+                <ul className="text-xs text-slate-600 space-y-1">
+                  <li>Provider-profile signing secret: {checkoutReadiness.countryEvidenceSources.verifiedProviderProfile ? 'configured' : 'not configured'}</li>
+                  <li>Billing-profile signing secret: {checkoutReadiness.countryEvidenceSources.verifiedBillingProfile ? 'configured' : 'not configured'}</li>
+                  <li>Customer country verification: required for every checkout</li>
+                  <li>Checkout authorization: disabled until independent policy checks pass</li>
+                </ul>
+              </div>
+            )}
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              Approval is not payment readiness. This screen does not start checkout. Flutterwave remains test-mode-only and requires fresh, independently verified customer-country evidence, accepted current terms and server-side merchant configuration.
+            </p>
+            {commerceError && <p role="alert" className="text-xs text-rose-700">{commerceError}</p>}
+            {commerceNotice && <p role="status" className="text-xs text-emerald-700">{commerceNotice}</p>}
+            <form onSubmit={handleCreateCommerceOffer} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 border-t border-slate-200 pt-4">
+              <label className="text-xs text-slate-600">Offer title
+                <input required maxLength={200} value={offerDraft.title} onChange={e => setOfferDraft(v => ({ ...v, title: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Product or software name" />
+              </label>
+              <label className="text-xs text-slate-600">Price in minor units
+                <input required inputMode="numeric" pattern="[1-9][0-9]*" value={offerDraft.amountMinorUnits} onChange={e => setOfferDraft(v => ({ ...v, amountMinorUnits: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="e.g. 1250 = $12.50" />
+              </label>
+              <label className="text-xs text-slate-600">Currency
+                <select value={offerDraft.currency} onChange={e => setOfferDraft(v => ({ ...v, currency: e.target.value as 'USD' | 'NGN' }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="USD">USD</option><option value="NGN">NGN</option>
+                </select>
+              </label>
+              <label className="text-xs text-slate-600">Eligible country codes
+                <input value={offerDraft.eligibleCountries.join(',')} onChange={e => setOfferDraft(v => ({ ...v, eligibleCountries: e.target.value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean) }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="US,NG" />
+              </label>
+              <label className="text-xs text-slate-600">Brand
+                <select value={offerDraft.brand} onChange={e => setOfferDraft(v => ({ ...v, brand: e.target.value as CreateGscOfferInput['brand'] }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="company">Company</option><option value="personal">Personal</option></select>
+              </label>
+              <label className="text-xs text-slate-600">Offer type
+                <select value={offerDraft.offerType} onChange={e => setOfferDraft(v => ({ ...v, offerType: e.target.value as CreateGscOfferInput['offerType'] }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="software">Software</option><option value="digital_product">Digital product</option></select>
+              </label>
+              <label className="text-xs text-slate-600">Sales model
+                <select value={offerDraft.salesModel} onChange={e => setOfferDraft(v => ({ ...v, salesModel: e.target.value as CreateGscOfferInput['salesModel'] }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="direct_digital">Direct digital</option><option value="affiliate">Affiliate</option><option value="reseller">Reseller</option><option value="dropshipping">Dropshipping</option>
+                </select>
+              </label>
+              <label className="text-xs text-slate-600">Terms version
+                <input required maxLength={80} value={offerDraft.termsVersion} onChange={e => setOfferDraft(v => ({ ...v, termsVersion: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="md:col-span-2 xl:col-span-4">
+                <button type="submit" disabled={commerceSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">
+                  {commerceSaving ? 'Saving…' : 'Save draft offer'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <h3 className="text-sm font-semibold text-slate-900">Owner offer catalog</h3>
+            {commerceLoading && <p className="text-xs text-slate-500">Loading owner-scoped offers…</p>}
+            {!commerceLoading && commerceOffers.length === 0 && <p className="text-xs text-slate-500">No offers found. Create a draft above.</p>}
+            <div className="space-y-3">
+              {commerceOffers.map(offer => (
+                <article key={offer.id} className="rounded-lg border border-slate-200 p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-semibold text-slate-900">{offer.title}</h4>
+                      <p className="text-xs text-slate-500 mt-1">{offer.brand} · {offer.offerType} · {offer.salesModel} · {offer.eligibleCountries.join(', ')}</p>
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{offer.status.replaceAll('_', ' ')}</span>
+                  </div>
+                  <p className="text-sm font-mono text-slate-800">{offer.currency} {(Number(offer.amountMinorUnits) / 100).toFixed(2)}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {(offer.status === 'draft' || offer.status === 'pending_owner_approval') && (
+                      <button type="button" disabled={commerceSaving} onClick={() => void handleOfferDecision(offer, 'approve')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve</button>
+                    )}
+                    {offer.status === 'approved' && (
+                      <button type="button" disabled={commerceSaving} onClick={() => void handleOfferDecision(offer, 'pause')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Pause</button>
+                    )}
+                    {offer.status === 'paused' && (
+                      <button type="button" disabled={commerceSaving} onClick={() => void handleOfferDecision(offer, 'resume')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Resume for re-approval</button>
+                    )}
+                    <button type="button" onClick={() => void handleOfferHistory(offer.id)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md">Audit history</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            {selectedOfferId && (
+              <div className="border-t border-slate-200 pt-4 space-y-2" data-testid="offer-audit-history">
+                <h4 className="text-xs font-semibold text-slate-800">Audit history · {selectedOfferId}</h4>
+                {offerHistory.length === 0 && <p className="text-xs text-slate-500">No lifecycle events returned.</p>}
+                {offerHistory.map(event => <p key={event.id} className="text-xs text-slate-600">{event.type} · {new Date(event.createdAt).toLocaleString()}</p>)}
+              </div>
+            )}
           </section>
         </div>
       )}

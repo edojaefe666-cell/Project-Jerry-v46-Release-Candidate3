@@ -3,7 +3,7 @@ import { getIdentityBoundIdToken } from './authIdentity';
 import { mergeRequestHeaders, resolveRequestForFetch } from './apiRequestHeaders';
 
 const API_BASE = (() => {
-  const configured = (import.meta.env.VITE_API_BASE_URL ?? '').trim();
+  const configured = (import.meta.env?.VITE_API_BASE_URL ?? '').trim();
   if (!configured) return '';
   const parsed = new URL(configured);
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||

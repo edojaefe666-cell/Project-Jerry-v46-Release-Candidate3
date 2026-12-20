@@ -202,6 +202,32 @@ async function reversePostedJournalEntryWithinLease(input: {
 }
 
 /**
+ * Post a journal entry inside a caller-owned PostgreSQL transaction.
+ * The caller must hold the shared execution lease for the full transaction.
+ * This is used when a business state transition and its journal posting must
+ * commit or roll back together.
+ */
+export async function postJournalEntryInTransaction(
+  client: PoolClient,
+  input: PostJournalInput & { userId: number },
+): Promise<PostedJournalEntry> {
+  if (!Number.isSafeInteger(input.userId) || input.userId <= 0) {
+    throw new Error('A valid tenant user ID is required for transactional journal posting.');
+  }
+  const idempotencyKey = input.idempotencyKey?.trim();
+  const description = input.description?.trim();
+  if (!idempotencyKey || idempotencyKey.length > 200) throw new Error('A valid journal idempotency key is required.');
+  if (!description || description.length > 500) throw new Error('A journal description of 1–500 characters is required.');
+  const lines = validateJournalLines(input.lines);
+  assertBoundedAmounts(lines);
+  const requestHash = journalRequestHash(description, lines);
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [String(input.userId), idempotencyKey]);
+  return writePostedEntry(client, {
+    userId: input.userId, idempotencyKey, description, lines, requestHash,
+  });
+}
+
+/**
  * Every posted journal mutation must hold the shared owner-stop lease for the
  * complete PostgreSQL transaction. This closes the gap between an HTTP
  * middleware stop check and the irreversible ledger commit.

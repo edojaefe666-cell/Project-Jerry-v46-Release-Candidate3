@@ -1,0 +1,612 @@
+import { Router, type Request, type Response, type RequestHandler } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { AuthRequest } from '../middleware/authCore.ts';
+import {
+  PostgresGscCompetitorObservationRepository,
+  type GscPostgresPool
+} from '../db/gscCompetitorObservationRepository.ts';
+import { ingestGscCompetitorObservations } from '../lib/gscCompetitorLedger.ts';
+import { buildGscDailyOpportunityFeed, type GscDailyCandidate } from '../lib/gscDailyOpportunityEngine.ts';
+import { auditGscSeoPage, type GscSeoPageSnapshot } from '../lib/gscSeoAuditEngine.ts';
+import { buildGscSocialContentPlan, type GscSocialContentRequest } from '../lib/gscSocialContentEngine.ts';
+import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
+import { PostgresGscSeoCrawlApprovalStore } from '../db/gscSeoCrawlApprovalRepository.ts';
+import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
+import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
+import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
+
+export interface GscCompetitorRouterDependencies {
+  /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
+  pool: GscPostgresPool;
+  /** Supply the application's Firebase requireAuth middleware. */
+  requireAuth: RequestHandler;
+  /** Exact Firebase UID configured for the single Jerry owner; absent means approval APIs fail closed. */
+  configuredOwnerUid?: string;
+  now?: () => number;
+}
+
+function authenticatedOwnerUid(request: Request): string | null {
+  const uid = (request as AuthRequest).user?.uid;
+  return typeof uid === 'string' && uid.trim().length > 0 && uid.length <= 256
+    ? uid.trim()
+    : null;
+}
+
+/**
+ * Authenticated competitor research endpoints.
+ * Owner identity is read exclusively from the verified Firebase principal attached by requireAuth.
+ * The request body is never trusted for tenant identity. These endpoints only record research;
+ * they cannot publish campaigns, contact customers, spend money or authorize execution.
+ */
+export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDependencies) {
+  if (!dependencies?.pool || !dependencies.requireAuth) {
+    throw new Error('A PostgreSQL pool and authentication middleware are required.');
+  }
+
+  const router = Router();
+
+  // Signed provider-to-server evidence ingestion; source-specific HMAC authenticates the upstream adapter.
+  router.post('/commerce/country-evidence/ingest', (request: Request, response: Response): void => {
+    const body = request.body as { envelope?: GscCountryEvidenceEnvelope; signature?: unknown } | null;
+    const envelope = body?.envelope;
+    const secret = envelope?.source === 'verified_provider_profile'
+      ? process.env.JERRY_GSC_PROVIDER_PROFILE_WEBHOOK_SECRET
+      : envelope?.source === 'verified_billing_profile'
+        ? process.env.JERRY_GSC_BILLING_PROFILE_WEBHOOK_SECRET : undefined;
+    try {
+      const evidence = validateGscCountryEvidence({
+        envelope: envelope as GscCountryEvidenceEnvelope,
+        signature: typeof body?.signature === 'string' ? body.signature : '',
+        secret: secret ?? '', now: dependencies.now?.() ?? Date.now(),
+      });
+      const ownerUid = dependencies.configuredOwnerUid?.trim();
+      if (!ownerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+      void dependencies.pool.query(
+        `INSERT INTO jerry_gsc_customer_country_evidence
+          (owner_uid,customer_email_sha256,country_code,source,evidence_reference,verified_at)
+         VALUES ($1,$2,$3,$4,$5,$6::timestamptz)
+         ON CONFLICT (owner_uid,customer_email_sha256,source) DO UPDATE
+           SET country_code=EXCLUDED.country_code, evidence_reference=EXCLUDED.evidence_reference,
+               verified_at=EXCLUDED.verified_at
+         WHERE jerry_gsc_customer_country_evidence.verified_at < EXCLUDED.verified_at`,
+        [ownerUid, evidence.customerEmailSha256, evidence.countryCode, evidence.source, evidence.evidenceReference, evidence.verifiedAt],
+      ).then(() => response.status(202).json({ accepted: true, source: evidence.source, countryCode: evidence.countryCode, customerIdentityMatched: true, checkoutEnabled: false }))
+       .catch(() => response.status(503).json({ error: 'Country evidence could not be persisted.' }));
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Country evidence is invalid.' });
+    }
+  });
+
+  router.use(dependencies.requireAuth);
+
+  router.get('/commerce/checkout-readiness', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may inspect checkout readiness.' }); return; }
+    const providerProfileConfigured = Boolean(process.env.JERRY_GSC_PROVIDER_PROFILE_WEBHOOK_SECRET?.trim());
+    const billingProfileConfigured = Boolean(process.env.JERRY_GSC_BILLING_PROFILE_WEBHOOK_SECRET?.trim());
+    try {
+      const result = await dependencies.pool.query(`SELECT status, count(*)::int AS total FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 GROUP BY status`, [ownerUid]);
+      response.json({ offers: result.rows, countryEvidenceSources: { verifiedProviderProfile: providerProfileConfigured, verifiedBillingProfile: billingProfileConfigured }, countryEvidenceIngestionConfigured: providerProfileConfigured || billingProfileConfigured, customerCountryStillRequiredAtCheckout: true, checkoutEnabled: false, reason: 'Offer approval alone never enables checkout. Each customer requires fresh signed country evidence and independent checkout authorization.' });
+    } catch { response.status(503).json({ error: 'Global Sales checkout readiness is unavailable.' }); }
+  });
+
+  // Owner-scoped Global Sales catalog. Creation never approves an offer or starts checkout.
+  router.get('/commerce/offers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured; commerce catalog is disabled.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage commerce offers.' }); return; }
+    try {
+      const result = await dependencies.pool.query(
+        `SELECT offer_id AS id, brand, offer_type AS "offerType",
+                sales_model AS "salesModel", title, status,
+                amount_minor_units::text AS "amountMinorUnits", currency,
+                eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
+                created_at AS "createdAt", updated_at AS "updatedAt"
+           FROM jerry_gsc_commerce_offers WHERE owner_uid=$1
+          ORDER BY updated_at DESC, offer_id LIMIT 200`,
+        [ownerUid]
+      );
+      response.json({ offers: result.rows, checkoutEnabled: false });
+    } catch {
+      response.status(503).json({ error: 'Global Sales offer catalog is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/offers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured; commerce catalog is disabled.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create commerce offers.' }); return; }
+    const body = request.body as {
+      brand?: unknown; offerType?: unknown; salesModel?: unknown; title?: unknown;
+      amountMinorUnits?: unknown; currency?: unknown; eligibleCountries?: unknown; termsVersion?: unknown;
+    } | null;
+    const brands = ['personal', 'company'];
+    const offerTypes = ['digital_product', 'software', 'productized_service'];
+    const salesModels = ['direct_digital', 'affiliate', 'reseller', 'dropshipping'];
+    if (!body || !brands.includes(String(body.brand)) || !offerTypes.includes(String(body.offerType)) ||
+        !salesModels.includes(String(body.salesModel)) || typeof body.title !== 'string' ||
+        !body.title.trim() || body.title.trim().length > 200 ||
+        typeof body.amountMinorUnits !== 'string' || !/^[1-9][0-9]*$/.test(body.amountMinorUnits) ||
+        !Number.isSafeInteger(Number(body.amountMinorUnits)) ||
+        (body.currency !== 'USD' && body.currency !== 'NGN') ||
+        !Array.isArray(body.eligibleCountries) || body.eligibleCountries.length < 1 ||
+        body.eligibleCountries.length > 100 ||
+        !body.eligibleCountries.every(country => typeof country === 'string' && /^[A-Z]{2}$/.test(country)) ||
+        new Set(body.eligibleCountries).size !== body.eligibleCountries.length ||
+        typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.length > 80) {
+      response.status(400).json({ error: 'Provide a valid brand, offer type, sales model, title, integer price, USD/NGN currency, explicit country allowlist and terms version.' });
+      return;
+    }
+    const offerId = randomUUID();
+    const client = await dependencies.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offers
+          (owner_uid,offer_id,brand,offer_type,sales_model,title,status,
+           amount_minor_units,currency,eligible_countries,terms_version)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)`,
+        [ownerUid, offerId, body.brand, body.offerType, body.salesModel,
+         body.title.trim(), body.amountMinorUnits, body.currency,
+         body.eligibleCountries, body.termsVersion.trim()]
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, details)
+         VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
+        [randomUUID(), ownerUid, offerId, JSON.stringify({
+          currency: body.currency,
+          eligibleCountries: body.eligibleCountries,
+          termsVersion: body.termsVersion.trim()
+        })]
+      );
+      await client.query('COMMIT');
+      response.status(201).json({
+        offer: {
+          id: offerId, brand: body.brand, offerType: body.offerType,
+          salesModel: body.salesModel, title: body.title.trim(), status: 'draft',
+          amountMinorUnits: body.amountMinorUnits, currency: body.currency,
+          eligibleCountries: body.eligibleCountries, termsVersion: body.termsVersion.trim()
+        },
+        checkoutEnabled: false
+      });
+    } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
+      response.status(503).json({ error: 'Global Sales offer could not be stored.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  // Legacy approve endpoint is retained for compatibility, but remains audited and never enables checkout.
+  router.post('/commerce/offers/:offerId/approve', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured; commerce approvals are disabled.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may approve commerce offers.' }); return; }
+    const offerId = request.params.offerId;
+    if (typeof offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(offerId)) {
+      response.status(400).json({ error: 'A valid offer ID is required.' }); return;
+    }
+    const client = await dependencies.pool.connect();
+    const approvalRef = randomUUID();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: string }>(
+        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+        [ownerUid, offerId]
+      );
+      if (current.rows[0]?.status !== 'draft') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Offer not found, not in draft state, or already approved.' });
+        return;
+      }
+      const result = await client.query(
+        `UPDATE jerry_gsc_commerce_offers
+            SET status='approved', owner_approval_ref=$3, approved_by_uid=$1,
+                approved_at=now(), updated_at=now()
+          WHERE owner_uid=$1 AND offer_id=$2 AND status='draft'
+          RETURNING offer_id AS "offerId", status, owner_approval_ref AS "ownerApprovalRef",
+                    approved_at AS "approvedAt"`,
+        [ownerUid, offerId, approvalRef]
+      );
+      if (result.rows.length !== 1) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Offer could not be approved from its current state.' });
+        return;
+      }
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, approval_reference, details)
+         VALUES ($1,$2,$3,'approved',$2,$4,$5::jsonb)`,
+        [randomUUID(), ownerUid, offerId, approvalRef, JSON.stringify({ previousStatus: 'draft', newStatus: 'approved' })]
+      );
+      await client.query('COMMIT');
+      response.json({ offer: result.rows[0], checkoutEnabled: false });
+    } catch {
+      await client.query('ROLLBACK').catch(() => undefined);
+      response.status(503).json({ error: 'Global Sales offer approval could not be recorded.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  // Customer and draft-order APIs: tenant identity is always derived from Firebase auth.
+  router.post('/commerce/customers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage customers.' }); return; }
+    try {
+      const customer = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .createCustomer(request.body as { displayName: string; email: string; countryCode: string; consentReference: string });
+      response.status(201).json({ customer });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Customer could not be stored.';
+      response.status(/duplicate key|unique constraint/i.test(message) ? 409 : 400)
+        .json({ error: /duplicate key|unique constraint/i.test(message) ? 'A customer with this contact already exists.' : message });
+    }
+  });
+
+  router.get('/commerce/customers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view customers.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const customers = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid).listCustomers(limit);
+      response.json({ customers });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Customer list is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/orders', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create orders.' }); return; }
+    const idempotencyKey = request.header('Idempotency-Key') ?? '';
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .createDraftOrder({ ...(request.body as { customerId: string; offerId: string }), idempotencyKey });
+      response.status(201).json({ order, paymentRequested: false, checkoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Order could not be created.';
+      response.status(/duplicate key|unique constraint/i.test(message) ? 409 : /not found|approved offer/i.test(message) ? 404 : 400)
+        .json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/approve-proposal', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may approve proposals.' }); return; }
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .approveProposal(request.params.orderId, ownerUid);
+      response.json({ order, customerContacted: false, paymentRequested: false, checkoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Proposal approval failed.';
+      response.status(/not found/i.test(message) ? 404 : /transition|approval reference/i.test(message) ? 409 : 400)
+        .json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/cancel', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may cancel draft orders.' }); return; }
+    const body = request.body as { reason?: unknown } | null;
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .cancelDraftOrder(request.params.orderId, ownerUid, typeof body?.reason === 'string' ? body.reason : '');
+      response.json({ order, paymentActionTaken: false, refundIssued: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Order cancellation failed.';
+      response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400)
+        .json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/fulfillment/start', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may start fulfillment.' }); return; }
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .startFulfillment(request.params.orderId, ownerUid);
+      response.json({ order, customerNotified: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Fulfillment could not be started.';
+      response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/fulfillment/deliver', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may record delivery.' }); return; }
+    const body = request.body as { deliverableReference?: unknown } | null;
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .markDelivered(request.params.orderId, ownerUid, typeof body?.deliverableReference === 'string' ? body.deliverableReference : '');
+      response.json({ order, customerNotified: false, customerAcceptanceRecorded: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Delivery could not be recorded.';
+      response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.get('/commerce/orders', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view orders.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const orders = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid).listOrders(limit);
+      response.json({ orders });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Order list is unavailable.' });
+    }
+  });
+
+  router.get('/seo/crawl-approvals', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!configuredOwnerUid) {
+      response.status(503).json({ error: 'Jerry owner identity is not configured; crawl approvals are disabled.' });
+      return;
+    }
+    if (ownerUid !== configuredOwnerUid) {
+      response.status(403).json({ error: 'Only the configured Jerry owner may manage crawl approvals.' });
+      return;
+    }
+    try {
+      const approvals = await new PostgresGscSeoCrawlApprovalStore(dependencies.pool, configuredOwnerUid).list();
+      response.json({ approvals, crawlStarted: false, executionAuthorized: false });
+    } catch {
+      response.status(500).json({ error: 'Crawl approvals could not be loaded.' });
+    }
+  });
+
+  router.post('/seo/crawl-approvals', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!configuredOwnerUid) {
+      response.status(503).json({ error: 'Jerry owner identity is not configured; crawl approvals are disabled.' });
+      return;
+    }
+    if (ownerUid !== configuredOwnerUid) {
+      response.status(403).json({ error: 'Only the configured Jerry owner may manage crawl approvals.' });
+      return;
+    }
+
+    const body = request.body as { approvalId?: unknown; url?: unknown; expiresAt?: unknown; maxRequests?: unknown } | null;
+    if (!body || typeof body.approvalId !== 'string' ||
+        typeof body.url !== 'string' || typeof body.expiresAt !== 'string' ||
+        !Number.isInteger(body.maxRequests) || (body.maxRequests as number) < 1 || (body.maxRequests as number) > 100) {
+      response.status(400).json({ error: 'Provide approvalId, canonical HTTPS url, ISO expiry, and a request quota from 1 to 100.' });
+      return;
+    }
+
+    try {
+      const target = validateGscSeoCrawlTarget(body.url);
+      if (target.href !== body.url || target.hash) {
+        response.status(400).json({ error: 'Crawl approval URL must be canonical HTTPS without a fragment.' });
+        return;
+      }
+      const now = dependencies.now?.() ?? Date.now();
+      const expiresAt = Date.parse(body.expiresAt);
+      if (!Number.isSafeInteger(now) || !Number.isFinite(expiresAt) ||
+          new Date(expiresAt).toISOString() !== body.expiresAt ||
+          expiresAt <= now || expiresAt - now > 30 * 24 * 60 * 60 * 1000) {
+        response.status(400).json({ error: 'Approval expiry must be a canonical ISO timestamp within the next 30 days.' });
+        return;
+      }
+      const store = new PostgresGscSeoCrawlApprovalStore(dependencies.pool, configuredOwnerUid);
+      await store.create({
+        approvalId: body.approvalId,
+        canonicalUrl: target.href,
+        approvedAt: now,
+        expiresAt,
+        maxRequests: body.maxRequests as number
+      });
+      response.status(201).json({
+        approval: { approvalId: body.approvalId, canonicalUrl: target.href, approvedAt: new Date(now).toISOString(), expiresAt: body.expiresAt, maxRequests: body.maxRequests },
+        crawlStarted: false,
+        executionAuthorized: false
+      });
+    } catch {
+      response.status(400).json({ error: 'Crawl approval failed validation or could not be stored.' });
+    }
+  });
+
+  router.post('/seo/crawl-approvals/:approvalId/revoke', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!configuredOwnerUid) {
+      response.status(503).json({ error: 'Jerry owner identity is not configured; crawl approvals are disabled.' });
+      return;
+    }
+    if (ownerUid !== configuredOwnerUid) {
+      response.status(403).json({ error: 'Only the configured Jerry owner may manage crawl approvals.' });
+      return;
+    }
+
+    try {
+      const store = new PostgresGscSeoCrawlApprovalStore(dependencies.pool, configuredOwnerUid);
+      const revoked = await store.revoke(request.params.approvalId, dependencies.now?.() ?? Date.now());
+      response.status(revoked ? 200 : 404).json({ revoked });
+    } catch {
+      response.status(400).json({ error: 'Crawl approval revocation failed validation.' });
+    }
+  });
+
+  router.post('/social/content-plan', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { contentRequest?: unknown } | null;
+    if (!body || !body.contentRequest || typeof body.contentRequest !== 'object' || Array.isArray(body.contentRequest)) {
+      response.status(400).json({ error: 'A social content request object is required.' });
+      return;
+    }
+
+    try {
+      const plan = buildGscSocialContentPlan(
+        body.contentRequest as GscSocialContentRequest,
+        dependencies.now?.() ?? Date.now()
+      );
+      response.json({ plan, publishingAuthorized: false });
+    } catch {
+      response.status(400).json({ error: 'Social content request failed validation.' });
+    }
+  });
+
+  router.post('/seo/audit', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { snapshot?: unknown } | null;
+    if (!body || !body.snapshot || typeof body.snapshot !== 'object' || Array.isArray(body.snapshot)) {
+      response.status(400).json({ error: 'A page snapshot object is required.' });
+      return;
+    }
+
+    try {
+      const audit = auditGscSeoPage(
+        body.snapshot as GscSeoPageSnapshot,
+        dependencies.now?.() ?? Date.now()
+      );
+      response.json({ audit, executionAuthorized: false });
+    } catch {
+      response.status(400).json({ error: 'SEO page snapshot failed validation.' });
+    }
+  });
+
+  router.post('/opportunities/preview', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { candidates?: unknown } | null;
+    if (!body || !Array.isArray(body.candidates) ||
+        body.candidates.length < 1 || body.candidates.length > 200) {
+      response.status(400).json({ error: 'Submit between 1 and 200 opportunity candidates.' });
+      return;
+    }
+
+    try {
+      const generatedAt = new Date(dependencies.now?.() ?? Date.now()).toISOString();
+      const feed = buildGscDailyOpportunityFeed(body.candidates as GscDailyCandidate[], generatedAt);
+      response.json({ feed, executionAuthorized: false });
+    } catch {
+      response.status(400).json({ error: 'Opportunity candidates failed validation.' });
+    }
+  });
+
+  router.get('/competitors', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const limitValue = typeof request.query.limit === 'string'
+      ? Number(request.query.limit)
+      : undefined;
+    if (limitValue !== undefined && (!Number.isInteger(limitValue) || limitValue < 1 || limitValue > 1000)) {
+      response.status(400).json({ error: 'History limit must be between 1 and 1000.' });
+      return;
+    }
+
+    const repository = new PostgresGscCompetitorObservationRepository(dependencies.pool, ownerUid);
+    try {
+      const observations = await repository.list({
+        countryCode: typeof request.query.countryCode === 'string'
+          ? request.query.countryCode
+          : undefined,
+        competitorName: typeof request.query.competitorName === 'string'
+          ? request.query.competitorName
+          : undefined,
+        limit: limitValue
+      });
+      response.json({ observations });
+    } catch {
+      response.status(500).json({ error: 'Competitor history could not be loaded.' });
+    }
+  });
+
+  router.post('/competitors/observations', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    if (!ownerUid) {
+      response.status(401).json({ error: 'Authenticated owner identity is required.' });
+      return;
+    }
+
+    const body = request.body as { observations?: unknown } | null;
+    if (!body || !Array.isArray(body.observations) ||
+        body.observations.length < 1 || body.observations.length > 100) {
+      response.status(400).json({ error: 'Submit between 1 and 100 competitor observations.' });
+      return;
+    }
+
+    const repository = new PostgresGscCompetitorObservationRepository(dependencies.pool, ownerUid);
+    try {
+      const result = await ingestGscCompetitorObservations(
+        repository,
+        body.observations as GscCompetitorOfferObservation[],
+        dependencies.now?.() ?? Date.now()
+      );
+      response.status(201).json(result);
+    } catch {
+      response.status(500).json({ error: 'Competitor observations could not be stored.' });
+    }
+  });
+
+  return router;
+}

@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "Jerry Android 10 WebView smoke suite: Chromium 74 target; 120-second cold-start UI assertion."
+echo "Jerry Android WebView smoke suite: Chromium 74 target; 120-second cold-start UI assertion."
+# Linux provides timeout; macOS provides gtimeout after Homebrew coreutils is installed.
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
+if [[ -z "$TIMEOUT_BIN" ]]; then
+  echo "Missing GNU timeout. Install coreutils (gtimeout) before running emulator smoke tests."
+  exit 127
+fi
+run_with_timeout() {
+  "$TIMEOUT_BIN" --foreground "$@"
+}
 # Bound every ADB invocation so a wedged API 29 emulator cannot hang CI
 # beyond the smoke-test step timeout while leaving no useful diagnostics.
 adb_safe() {
-  timeout --foreground 45s adb "$@"
+  run_with_timeout 45s adb "$@"
 }
 
-timeout --foreground 180s adb wait-for-device
+run_with_timeout 180s adb wait-for-device
 for attempt in $(seq 1 60); do
   boot_completed="$(adb_safe shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
   if [[ "$boot_completed" == "1" ]]; then
@@ -92,7 +101,7 @@ install_with_retry() {
     # Bound adb install itself: API 29 Package Installer can wedge even
     # after Package Manager briefly reports ready. Never let one install
     # consume the entire workflow's smoke-test budget.
-    if timeout --foreground 180s adb install -r "$apk"; then
+    if run_with_timeout 180s adb install -r "$apk"; then
       return 0
     fi
     echo "APK install attempt $attempt failed or timed out; collecting state and waiting for Package Manager."
@@ -116,14 +125,23 @@ run_instrumentation_test() {
   local output_file
   output_file="$(mktemp)"
   echo "Running Android instrumentation test: $selector (timeout ${timeout_seconds}s)"
-  if ! timeout --foreground "${timeout_seconds}s" adb shell am instrument -w -e class "$selector" \
+  if ! run_with_timeout "${timeout_seconds}s" adb shell am instrument -w -e class "$selector" \
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
     echo "Instrumentation test failed or timed out: $selector"
     echo "Focused device diagnostics:"
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
     adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
     adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore' | tail -n 300 || true
+    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore|lmkd|lowmemory|SIGKILL|tombstone|crash_dump|process.*killed|Killing' | tail -n 400 || true
+    echo "Full recent device log (including system buffers) for silent instrumentation exits:"
+    adb logcat -b all -d -t 4000 2>&1 | tail -n 1200 || true
+    echo "Application process exit reasons:"
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 120 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 120 || true
+    echo "Keystore service state:"
+    adb_safe shell dumpsys keystore2 2>&1 | tail -n 160 || true
+    echo "Recent tombstone inventory:"
+    adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 40 || true
     rm -f "$output_file"
     return 1
   fi
@@ -136,7 +154,18 @@ run_instrumentation_test() {
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
     rm -f "$normalized_output_file"
-    adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
+    echo "Instrumentation process and app process state:"
+    adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|androidx|keystore' | tail -n 120 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 160 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 160 || true
+    echo "Keystore service state after incomplete instrumentation:"
+    adb_safe shell dumpsys keystore2 2>&1 | tail -n 200 || true
+    echo "Recent tombstone inventory:"
+    adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 60 || true
+    echo "Relevant system events:"
+    adb logcat -b all -d -t 5000 2>&1 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|ANR in|lmkd|lowmemory|SIGKILL|SIGSEGV|SIGABRT|tombstone|crash_dump|process.*died|has died|Killing .*jerry|keystore2|KeyMint|KeyStore|watchdog|instrumentation' | tail -n 600 || true
+    echo "Full recent device log for silent instrumentation exits:"
+    adb logcat -b all -d -t 5000 2>&1 | tail -n 1600 || true
     rm -f "$output_file"
     return 1
   fi
@@ -184,8 +213,8 @@ launch_output="$(adb_safe shell am start -n com.projectjerry.android/.ui.MainAct
 printf '%s\n' "$launch_output"
 resumed=false
 for attempt in $(seq 1 45); do
-  activity_state="$(timeout --foreground 12s adb shell dumpsys activity activities 2>/dev/null || true)"
-  process_id="$(timeout --foreground 12s adb shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
+  activity_state="$(run_with_timeout 12s adb shell dumpsys activity activities 2>/dev/null || true)"
+  process_id="$(run_with_timeout 12s adb shell pidof com.projectjerry.android 2>/dev/null | tr -d '\r' || true)"
   if printf '%s\n' "$activity_state" | grep -Fq 'com.projectjerry.android/.ui.MainActivity' &&
      [[ -n "$process_id" ]]; then
     resumed=true

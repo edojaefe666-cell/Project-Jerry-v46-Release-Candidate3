@@ -106,7 +106,68 @@ The following fail-closed data-integrity changes are part of this candidate:
 
 These changes alter new-workspace defaults and UI aggregation rules. They do not silently rewrite existing persisted workspaces. If legacy sample amounts such as a `$1,450` reserve or historical venture figures were already persisted, preserve them until a separately reviewed, narrowly fingerprinted reconciliation determines whether each is demo data or owner data. Do not zero, delete or migrate a real owner's records by assumption.
 
-## 5. Stage 2 security and Android acceptance
+## 5. Stage 2 income-first delivery order (owner-approved sequence)
+
+The Stage 2 execution order is explicitly income-first. Do not spend the final Android emulator verification gate while the income-generating product is still incomplete.
+
+### Gate A — a sellable, deliverable offer
+### First productized-service candidate (proposal only; not yet owner-approved)
+
+- **Working title:** Invoice and Freight-Bill Variance Audit Pack.
+- **Buyer:** US or Nigerian small businesses, freight forwarders, importers or finance teams that already handle invoices and freight bills.
+- **Problem:** Manual comparison can miss duplicate charges, rate differences, quantity mismatches, unexplained fees and missing supporting documents.
+- **Proposed deliverable:** A structured comparison workbook/report, exception list, source-document references and a concise review summary.
+- **Input boundary:** Customer supplies only documents they are authorized to share. Redact unnecessary personal, banking and tax identifiers. No tax, legal, customs-brokerage or audit certification is implied.
+- **Human review:** Jerry may assist with extraction and comparison, but a human must verify material discrepancies and approve the deliverable before customer release.
+- **Pricing:** Not set. Establish USD/NGN price only after time/cost measurement and buyer validation; never invent a price or revenue forecast.
+- **Acceptance:** Customer agrees the scope and sample format before purchase; completion and customer acceptance are recorded before revenue is considered earned under the applicable accounting policy.
+
+This candidate is a hypothesis to validate, not evidence of market demand or a live service. Do not publish it, contact prospects, accept an order or charge a customer until the owner approves the final scope, price, terms, delivery capacity and lawful data-handling process.
+
+- Define a narrow initial B2B offer with a real buyer, problem, scope, price, currency, turnaround, acceptance criteria, data-handling terms, refund/cancellation terms and support boundary.
+- Prioritize productized services that can be delivered with current capabilities: document extraction/cleanup, invoice or freight-bill variance audit packs, and evidence-backed business growth research.
+- Distinguish a catalog draft from an approved offer, a lead from a customer, a proposal from an order, and an order from revenue.
+- Validate demand with actual prospect conversations and paid-pilot evidence. Do not fabricate customer demand or publish unsupported claims.
+
+### Gate B — prospect-to-customer workflow
+- Record prospect source, legitimate contact basis, segment, problem, qualification evidence, consent/preferences where applicable, next action and outcome.
+- Generate owner-reviewed proposals and scopes from approved templates.
+- Require explicit owner approval before outreach, proposal submission, contract acceptance, public claims or commitments.
+- Persist order, customer, deliverable, acceptance and support records with owner isolation and audit history.
+- Do not claim a CRM, email integration or autonomous outbound sales capability unless it is actually connected, implemented and tested.
+
+### Gate C — payment-to-settlement-to-ledger
+- Complete provider test-mode checkout, signed webhook verification, provider transaction lookup, amount/currency/order/account matching, replay protection and idempotent event processing.
+- Complete independent settlement evidence, fee/refund/chargeback accounting, immutable double-entry journal posting and reconciliation.
+- Separate projected pipeline, signed order, initiated checkout, provider-confirmed payment, settled funds, ledger-posted revenue and reconciled net profit.
+- Keep live transactions disabled until provider onboarding, legal/compliance checks, owner-controlled credentials and a separately approved production release are complete.
+
+### Gate D — fulfill, retain and measure
+- Deliver the paid service/software with customer-authorized data access and recorded acceptance evidence.
+- Track direct costs, provider/model usage, payment fees, refunds, taxes, support time and other operating expenses.
+- Calculate gross margin and net profit only from reconciled records.
+- Add repeatable subscription/retainer or metered-service workflows only after fulfillment, billing, cancellation and support behavior are implemented.
+- Treat sponsorship pledges as receivables until receipt, settlement and reconciliation; treat airdrops as digital assets only after independent on-chain verification, never as dependable daily cash income.
+
+### Gate E — sponsorship and airdrop pathways
+- Implement the full discovery, source verification, eligibility, owner review/approval, submission/claim, evidence, receipt and reconciliation lifecycles defined in `docs/STAGE2_SPONSORSHIP_AIRDROP.md`.
+- Add owner-scoped persistence, APIs, idempotency, audit trails and negative tests; a migration or specification alone is not a working feature.
+- Never submit sponsorship applications, accept agreements, sign wallet transactions, connect wallets to unverified sites or spend funds without explicit owner authorization.
+
+### Gate F — income evidence and commercial readiness
+- Demonstrate at least one real, independently verified paid customer transaction in an appropriately authorized environment before claiming first revenue.
+- Demonstrate repeatability across multiple completed transactions or billing periods before describing income as repeatable.
+- Report gross receipts, settled receipts, fees, direct costs, refunds, taxes, gross margin and net profit separately.
+- Keep the $100/day net-income objective as a business target, not a forecast or guarantee. Estimate it only from observed conversion, volume, pricing, fulfillment capacity, costs and reconciled results.
+
+### Final Stage 2 verification — platforms, then Android emulators
+- Complete code-level, API, database, security, financial, sponsorship, airdrop, fulfillment and regression testing before emulator verification.
+- Verify the required Android 15/API 35, iOS, Windows and macOS compatibility; API 29 remains the Android minimum-compatibility check.
+- Run Android API 29 and API 35 emulator suites as the final Stage 2 verification gate, after the income-generating product and all preceding checks are complete.
+- Produce the installable Android APK only after the final gate, with signing/version continuity checks and no claim that a debug artifact is a production upgrade.
+- If CI automatically queues an emulator workflow from an already-pushed commit, record it as an incidental run; do not use it to declare the final emulator gate complete or to reorder remaining implementation work.
+
+## 6. Stage 2 security and final Android acceptance
 
 Stage 2 remains open until all applicable gates pass on the exact candidate SHA:
 - owner-only authentication and owner-scoped device enrollment;
@@ -122,10 +183,10 @@ The Android API 29/API 35 smoke run for PR #209 is a separate candidate and must
 
 No production database change, Firebase mutation, deployment, payment, paid resource, credential change, phone-data change or Emergency STOP change is authorized by this plan.
 
-## 6. Overall eight-stage engineering roadmap
+## 7. Overall eight-stage engineering roadmap
 
 1. **Foundation & Private Storage** — merged baseline; preserve owner-scoped private storage and deletion protections.
-2. **Security & Android Verification** — current stage; finish owner/device/recovery/revocation gates and Android API 29/35 smoke.
+2. **Stage 2 income-first product completion** — complete the sellable offer, customer, payment, settlement, ledger, fulfillment, sponsorship and airdrop systems; finish platform compatibility and run Android API 29/35 emulators last.
 3. **Emergency STOP & Autonomous Execution Safety** — shared fail-closed stop/lease enforcement, execution approvals, real adapter evidence, recovery and audit.
 4. **Device & Account Management** — owner-approved device enrollment/revocation, recovery, account lifecycle and safe upgrade continuity.
 5. **Financial Systems** — payment-provider/bank integration, signed webhooks, settlement verification, immutable double-entry ledger, refunds/fees/taxes, reconciliation, P&L and available-funds policy.

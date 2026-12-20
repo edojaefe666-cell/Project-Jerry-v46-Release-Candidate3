@@ -1,13 +1,16 @@
 import { relations } from 'drizzle-orm';
 import {
   boolean,
+  bigint,
   doublePrecision,
   integer,
   index,
+  foreignKey,
   jsonb,
   pgTable,
   serial,
   uniqueIndex,
+  unique,
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
@@ -82,9 +85,85 @@ export const taskExecutions = pgTable('task_executions', {
   startedAt: timestamp('started_at').notNull(),
   completedAt: timestamp('completed_at'),
   updatedAt: timestamp('updated_at').notNull(),
+  requestHash: text('request_hash'),
 }, (table) => ({
   userTaskIdempotencyUnique: uniqueIndex('task_executions_user_task_idempotency_unique')
     .on(table.userId, table.taskId, table.idempotencyKey),
+  userExecutionUnique: uniqueIndex('task_executions_user_execution_unique')
+    .on(table.userId, table.executionId),
+}));
+
+export const taskExecutionEvents = pgTable('task_execution_events', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  executionId: text('execution_id').notNull(),
+  taskId: text('task_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  eventType: text('event_type').notNull(),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  detailsJson: jsonb('details_json').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const taskApprovalEvents = pgTable('task_approval_events', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  approvalId: text('approval_id').notNull(),
+  subjectId: text('subject_id').notNull(),
+  decision: text('decision').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  commandKey: text('command_key').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  previousEventHash: text('previous_event_hash'),
+  eventHash: text('event_hash').notNull(),
+  detailsJson: jsonb('details_json').notNull().default({}),
+}, (table) => ({
+  ownerApprovalUnique: uniqueIndex('task_approval_events_owner_approval_unique').on(table.userId, table.approvalId),
+  ownerCommandUnique: uniqueIndex('task_approval_events_owner_command_unique').on(table.userId, table.commandKey),
+  ownerOrderIndex: index('task_approval_events_owner_order_idx').on(table.userId, table.id),
+}));
+
+export const jerryWorkforceDispatchAttempts = pgTable('jerry_workforce_dispatch_attempts', {
+  id: serial('id').primaryKey(),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  attemptId: text('attempt_id').notNull(),
+  taskId: text('task_id').notNull(),
+  executionId: text('execution_id').notNull(),
+  agentId: text('agent_id').notNull(),
+  capabilityVerificationId: text('capability_verification_id').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  requestHash: text('request_hash').notNull(),
+  executionEpoch: bigint('execution_epoch', { mode: 'number' }).notNull(),
+  status: text('status').notNull().default('prepared'),
+  adapterIdentity: text('adapter_identity'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerAttemptUnique: unique('jerry_workforce_dispatch_attempt_owner_id_unique').on(table.ownerId, table.attemptId),
+  ownerTaskIdempotencyUnique: uniqueIndex('jerry_workforce_dispatch_attempt_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
+  ownerStatusIndex: index('jerry_workforce_dispatch_attempt_owner_status_idx').on(table.ownerId, table.status, table.updatedAt),
+}));
+
+export const jerryWorkforceDispatchEvents = pgTable('jerry_workforce_dispatch_events', {
+  id: serial('id').primaryKey(),
+  ownerId: integer('owner_id').notNull(),
+  attemptId: text('attempt_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  eventType: text('event_type').notNull(),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  executionEpoch: doublePrecision('execution_epoch').notNull(),
+  evidenceReference: text('evidence_reference'),
+  detailsJson: jsonb('details_json').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  attemptIndex: index('jerry_workforce_dispatch_events_attempt_idx').on(table.ownerId, table.attemptId, table.id),
+  attemptOwnerForeignKey: foreignKey({
+    name: 'jerry_workforce_dispatch_events_attempt_fk',
+    columns: [table.ownerId, table.attemptId],
+    foreignColumns: [jerryWorkforceDispatchAttempts.ownerId, jerryWorkforceDispatchAttempts.attemptId],
+  }),
 }));
 
 export const dailySummaryReports = pgTable('daily_summary_reports', {

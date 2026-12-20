@@ -2,10 +2,11 @@ import { eq, desc, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
-import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
+import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, taskExecutionEvents, taskApprovalEvents, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
 import crypto from 'node:crypto';
+import { withSharedExecutionLease } from './executionControl.ts';
 
 export async function getOrCreateUser(uid: string, email: string) {
   try {
@@ -283,6 +284,13 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
   key: string,
   command: string,
   updater: (state: JerryState) => { state: JerryState; response: T } | Promise<{ state: JerryState; response: T }>,
+  auditEventFactory?: (state: JerryState, response: T) => {
+    approvalId: string;
+    subjectId: string;
+    decision: 'approved' | 'rejected';
+    occurredAt: string;
+    detailsJson?: Record<string, unknown>;
+  } | null,
 ): Promise<{ replayed: boolean; response: T }> {
   if (!key || key.length > 200) throw new Error('A valid idempotency key is required.');
   return db.transaction(async (tx) => {
@@ -303,6 +311,42 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
     const current = rows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist; initialize it through the normal workspace bootstrap path.');
     const { state, response } = await updater(current);
+
+    const auditEvent = auditEventFactory?.(state, response) ?? null;
+    if (auditEvent) {
+      if (!auditEvent.approvalId.trim() || !auditEvent.subjectId.trim() ||
+          !Number.isFinite(Date.parse(auditEvent.occurredAt))) {
+        throw new Error('Task approval audit event is invalid.');
+      }
+      const previousRows = await tx.select({ eventHash: taskApprovalEvents.eventHash })
+        .from(taskApprovalEvents)
+        .where(eq(taskApprovalEvents.userId, user.id))
+        .orderBy(desc(taskApprovalEvents.id))
+        .limit(1);
+      const previousEventHash = previousRows[0]?.eventHash ?? null;
+      const occurredAt = new Date(auditEvent.occurredAt);
+      const eventPayload = {
+        userId: user.id,
+        approvalId: auditEvent.approvalId,
+        subjectId: auditEvent.subjectId,
+        decision: auditEvent.decision,
+        actorUid: uid,
+        commandKey: key,
+        occurredAt: occurredAt.toISOString(),
+        previousEventHash,
+        detailsJson: auditEvent.detailsJson ?? {},
+      };
+      const eventHash = crypto.createHash('sha256').update(JSON.stringify(eventPayload)).digest('hex');
+      await tx.execute(sql`INSERT INTO task_approval_events
+        (user_id, approval_id, subject_id, decision, actor_uid, command_key,
+         occurred_at, previous_event_hash, event_hash, details_json)
+        VALUES (
+          ${eventPayload.userId}, ${eventPayload.approvalId}, ${eventPayload.subjectId},
+          ${eventPayload.decision}, ${eventPayload.actorUid}, ${eventPayload.commandKey},
+          ${occurredAt}, ${previousEventHash}, ${eventHash},
+          ${JSON.stringify(eventPayload.detailsJson)}::jsonb
+        )`);
+    }
 
     await tx.insert(workspaces).values({ userId: user.id, stateJson: state, updatedAt: new Date() })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: state, updatedAt: new Date() } });
@@ -347,22 +391,51 @@ export async function startTaskExecution(
   idempotencyKey: string,
   approvalId?: string,
 ): Promise<{ replayed: boolean; executionId: string; status: string; result?: unknown; state: JerryState }> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
-    const userRows = await tx.insert(users).values({ uid, email })
+  const ownerUid = uid.trim();
+  const normalizedTaskId = taskId.trim();
+  const normalizedKey = idempotencyKey.trim();
+  if (!ownerUid || !normalizedTaskId || !normalizedKey || normalizedKey.length > 200) {
+    throw new Error('A valid owner, task ID and bounded idempotency key are required.');
+  }
+
+  // The shared database lease makes emergency STOP and task admission mutually exclusive.
+  return withSharedExecutionLease(async (lease) => db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${ownerUid}))`);
+    const userRows = await tx.insert(users).values({ uid: ownerUid, email })
       .onConflictDoUpdate({ target: users.uid, set: { email } }).returning();
     const user = userRows[0];
-    const existing = await tx.select().from(taskExecutions)
-      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.taskId} = ${taskId} AND ${taskExecutions.idempotencyKey} = ${idempotencyKey}`)
-      .limit(1);
     const workspaceRows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = workspaceRows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
+    const task = current.tasks.find((item) => item.id === normalizedTaskId);
+    if (!task) throw new Error('Task not found.');
+
+    // Hash only immutable task-command fields; lifecycle status and checkpoints change during execution.
+    const requestHash = crypto.createHash('sha256').update(JSON.stringify({
+      taskId: normalizedTaskId,
+      approvalId: approvalId ?? null,
+      task: {
+        goalId: task.goalId,
+        title: task.title,
+        description: task.description,
+        category: task.category,
+        requiresApproval: task.requiresApproval,
+        approvalReason: task.approvalReason ?? null,
+        financialImpactUsd: task.financialImpactUsd,
+        expectedRevenueUsd: task.expectedRevenueUsd ?? null,
+        backgroundEligible: task.backgroundEligible,
+      },
+    })).digest('hex');
+
+    const existing = await tx.select().from(taskExecutions)
+      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.taskId} = ${normalizedTaskId} AND ${taskExecutions.idempotencyKey} = ${normalizedKey}`)
+      .limit(1);
     if (existing[0]) {
+      if (!existing[0].requestHash || existing[0].requestHash !== requestHash) {
+        throw new Error('IDEMPOTENCY_CONFLICT: this task key was already used with a different or legacy-unverifiable command payload.');
+      }
       return { replayed: true, executionId: existing[0].executionId, status: existing[0].status, result: existing[0].resultJson, state: current };
     }
-    const task = current.tasks.find((item) => item.id === taskId);
-    if (!task) throw new Error('Task not found.');
     if (task.status === 'completed') throw new Error('Task is already completed.');
     if (task.status === 'running' || task.status === 'interrupted') {
       throw new Error('Task execution is already active or interrupted; reconcile the prior external operation before retrying.');
@@ -375,7 +448,7 @@ export async function startTaskExecution(
     const mustHaveApproval = task.requiresApproval || taskRevenue > 0 || task.financialImpactUsd > 0 || task.category === 'financial';
     let approvals = current.approvals ?? [];
     if (mustHaveApproval) {
-      const consumedApprovals = consumeAutonomousTaskApproval(approvals, taskId, approvalId);
+      const consumedApprovals = consumeAutonomousTaskApproval(approvals, normalizedTaskId, approvalId);
       if (!consumedApprovals) {
         throw new Error('A currently approved task authorization is required to start execution; it must be fresh and unused.');
       }
@@ -387,7 +460,7 @@ export async function startTaskExecution(
     const next: JerryState = {
       ...current,
       approvals,
-      tasks: current.tasks.map((item) => item.id === taskId ? {
+      tasks: current.tasks.map((item) => item.id === normalizedTaskId ? {
         ...item,
         status: 'running',
         attempts: item.attempts + 1,
@@ -399,16 +472,28 @@ export async function startTaskExecution(
       userId: user.id,
       executionId,
       taskId,
-      idempotencyKey,
+      idempotencyKey: normalizedKey,
+      requestHash,
       status: 'running',
       checkpoint: `Execution ${executionId} started under durable idempotency control.`,
       startedAt: now,
       updatedAt: now,
     });
+    await tx.insert(taskExecutionEvents).values({
+      userId: user.id,
+      executionId,
+      taskId: normalizedTaskId,
+      actorUid: ownerUid,
+      eventType: 'started',
+      fromStatus: null,
+      toStatus: 'running',
+      detailsJson: { requestHash, executionEpoch: lease.epoch, approvalRequired: mustHaveApproval },
+      createdAt: now,
+    });
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return { replayed: false, executionId, status: 'running', state: next };
-  });
+  }));
 }
 
 export async function completeTaskExecution(
@@ -417,6 +502,11 @@ export async function completeTaskExecution(
   executionId: string,
   result: { deliverableOutput: string; projectedRevenueUsd: number },
 ): Promise<JerryState> {
+  if (!executionId.trim() || typeof result.deliverableOutput !== 'string' ||
+      result.deliverableOutput.length > 100_000 ||
+      !Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0) {
+    throw new Error('Task completion result is invalid or exceeds its allowed bounds.');
+  }
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
     const userRows = await tx.insert(users).values({ uid, email })
@@ -430,9 +520,15 @@ export async function completeTaskExecution(
       const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
       return rows[0]?.stateJson as JerryState;
     }
+    if (execution.status !== 'running') {
+      throw new Error('Only a currently running task execution can be completed; interrupted or terminal work requires reconciliation.');
+    }
     const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = rows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
+    if (!current.tasks.some((item) => item.id === execution.taskId)) {
+      throw new Error('Task execution references a task that no longer exists in the owner workspace.');
+    }
     const now = new Date();
     const next: JerryState = {
       ...current,
@@ -453,6 +549,17 @@ export async function completeTaskExecution(
       completedAt: now,
       updatedAt: now,
     }).where(eq(taskExecutions.id, execution.id));
+    await tx.insert(taskExecutionEvents).values({
+      userId: user.id,
+      executionId,
+      taskId: execution.taskId,
+      actorUid: uid,
+      eventType: 'completed',
+      fromStatus: 'running',
+      toStatus: 'completed',
+      detailsJson: { projectedRevenueUsd: Math.round(result.projectedRevenueUsd * 100) / 100 },
+      createdAt: now,
+    });
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return next;
@@ -492,6 +599,17 @@ export async function recoverStaleTaskExecutions(
         checkpoint: 'Execution heartbeat expired; reconcile external operation before retry.',
         updatedAt: now,
       }).where(eq(taskExecutions.id, execution.id));
+      await tx.insert(taskExecutionEvents).values({
+        userId: user.id,
+        executionId: execution.executionId,
+        taskId: execution.taskId,
+        actorUid: uid,
+        eventType: 'interrupted',
+        fromStatus: 'running',
+        toStatus: 'interrupted',
+        detailsJson: { reason: 'heartbeat_expired', externalOperationRequiresReconciliation: true },
+        createdAt: now,
+      });
     }
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });

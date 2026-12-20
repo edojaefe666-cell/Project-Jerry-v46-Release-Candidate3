@@ -213,6 +213,96 @@
       "filename": "0048_stage2_opportunity_monitor_schedule.sql",
       "sha256": "6e47b2852b879f9f147073c8c935047f7010ede551470ffa8c940973ba64c27a",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0049_flutterwave_checkout_recovery_state.sql",
+      "sha256": "5fa094b96ce0afc50c028e417fb9d07b3dff82bc5af9dd0c7ac0d01a532f61b3",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0050_gsc_competitor_observations.sql",
+      "sha256": "a7007e8df3063b3ebbf97a81fd515df9a6a5c9fdd493a583d0c51d4147656edf",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0051_gsc_seo_crawl_approvals.sql",
+      "sha256": "bd7aec3c817c3085461342cff8a7464b63379008f03f2e2ea3cf0b92a1cded8f",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0052_gsc_commerce_offers.sql",
+      "sha256": "f3b244edc8c27996d4f7fe42461d793a3c25a82ede6b4d4baeab1a6bfec85b8c",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0053_gsc_customer_country_evidence.sql",
+      "sha256": "8d9383dee23f47aa6f749a7c133747cba283793f1261d057a193725a05bb0c6b",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0054_gsc_commerce_offer_events.sql",
+      "sha256": "d305a66172d1aeb08c12814d676eb104bdd0e91b9306bbe1dbcb689dca18fa35",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0055_flutterwave_settlement_allocations.sql",
+      "sha256": "7cd7c70400ba4248768745a4f995e3f9361d70aa057201d7fdcc85f3d65da7e1",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0056_stage2_payout_reservation_integrity.sql",
+      "sha256": "b330deade48fd75fa743d993b6bff6fb17b91a6734af57756787c6c0c4d876ef",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0057_stage2_payout_transfer_attempts.sql",
+      "sha256": "f316275ff92f086e81e871ae00f257ece14e93a6615daf2386be5ff88997b4a0",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0058_stage2_atomic_payout_ledger_posting.sql",
+      "sha256": "c97b54e168259854ca57f4aafa73d37d5097e90b19dfcdd9c04d5f216cf2fd26",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0059_stage2_owner_scoped_workforce_registry.sql",
+      "sha256": "b064f3fdf5d76d8ca3621ae819db0aefccf92babac4405be2a7b6b9d25a2c257",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0060_stage2_durable_task_execution_audit.sql",
+      "sha256": "3372c9002dea406ec20dce155c2930f749cb7844d778f3371a1a04a000284477",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0061_stage2_task_approval_audit.sql",
+      "sha256": "6a651b658aad1f258052e8c27302905c6702d8a797443f7b520391121115da5d",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0062_stage2_task_approval_hash_constraint.sql",
+      "sha256": "4faf41afeb03640fe7f5a1b6d6bb34911c2849b2f3e4b241f87685ad27694f1a",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0063_stage2_workforce_dispatch_attempts.sql",
+      "sha256": "50b1c76daba4801ea649947f0120ef882c71aebb66d1c16054bf3261eaa10a62",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0064_gsc_productized_service_offers.sql",
+      "sha256": "51c0415ad3249b4b095f3cc9e30ba800e197f0b53f277c0abeeff540f775dc79",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0065_gsc_customer_orders_pipeline.sql",
+      "sha256": "a84186a08ef42847c6c2ee8cd3e7c0c914a83263e1dc09b7b4a0b67744f17402",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0066_gsc_order_idempotency_customer_events.sql",
+      "sha256": "edd2b7d5e15b1e44aeade650c8fdb4b88cbec5252221ae6828105aa683e7384d",
+      "provenance": "repository_snapshot"
     }
   ]
 }

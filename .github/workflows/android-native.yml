@@ -34,13 +34,28 @@ jobs:
   android:
     strategy:
       fail-fast: false
+      # Keep the proven API 29 TCG job on Linux. Run API 35 on a current Intel macOS
+      # hosted runner so the x86_64 emulator can use hardware virtualization
+      # rather than timing out Android system services under Linux TCG.
+      max-parallel: 1
       matrix:
-        api-level: [29, 35]
-    runs-on: ubuntu-22.04
+        include:
+          - api-level: 29
+            os: ubuntu-22.04
+            arch: x86_64
+          - api-level: 35
+            os: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      # macOS ships shasum but not GNU timeout; coreutils supplies gtimeout.
+      - name: Install GNU core utilities on macOS
+        if: runner.os == 'macOS'
+        run: brew install coreutils
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -124,7 +139,11 @@ jobs:
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease
-          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          else
+            shasum -a 256 app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          fi
 
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
@@ -142,14 +161,23 @@ jobs:
       - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
+        # GitHub's ubuntu-22.04 hosted VM has no KVM accelerator. The
+        # emulator action therefore adds -accel off; current emulator builds
+        # require explicit TCG opt-in for software CPU emulation.
         env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+          # Only the Linux API 29 runner lacks hardware virtualization.
+          ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
-          arch: x86_64
+          # API 35 uses the lean AOSP image; API 29 retains its proven Google APIs image.
+          target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
+          arch: ${{ matrix.arch }}
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2 -wipe-data
+          # API 35 runs with hardware virtualization on the supported Intel macOS runner;
+          # retain four guest cores instead of the slower Linux TCG configuration.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -camera-back none -memory 4096 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh

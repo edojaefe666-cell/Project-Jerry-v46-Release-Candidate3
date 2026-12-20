@@ -17,6 +17,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   assert.notEqual(process.env.NODE_ENV, 'production', 'Tenant integration tests must never run in production.');
   assert.ok(databaseConfigured, 'Tenant integration was requested, but SQL_HOST, SQL_USER, or a safe SQL_DB_NAME containing test/tenant is missing.');
   const { createPool } = await import('./index.ts');
+  const { readSharedExecutionControl, transitionSharedExecutionControl, updateSharedExecutionControl } = await import('./executionControl.ts');
   const { saveMemoryEntryForUser, searchMemoryForUser } = await import('./memoryStore.ts');
   const { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser } = await import('./memoryRecoveryEnvelopeStore.ts');
   const {
@@ -30,6 +31,30 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     getRecentDailySummariesForUser,
   } = await import('./users.ts');
   const pool = createPool();
+  // This suite runs against a disposable shared PostgreSQL test database. Earlier
+  // integration suites may have intentionally left the global stop latch engaged.
+  // Resume only against the exact STOP epoch observed here, using the same
+  // compare-and-transition protocol as the owner-facing resume flow.
+  const control = await readSharedExecutionControl(pool);
+  if (control.stopped) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await transitionSharedExecutionControl(client, {
+        stopped: false,
+        actorUid: 'tenant-isolation-integration-test',
+        reason: 'Reset disposable tenant integration database to a deterministic test baseline.',
+        requireStoppedForResume: true,
+        expectedEpoch: control.epoch,
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
   const suffix = randomUUID();
   const userA = { uid: `tenant-test-A-${suffix}`, email: `tenant-a-${suffix}@example.invalid` };
   const userB = { uid: `tenant-test-B-${suffix}`, email: `tenant-b-${suffix}@example.invalid` };
@@ -152,6 +177,11 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
 
     await saveWorkspaceForUser(userA.uid, userA.email, makeState('Tenant A', [approval]));
     await saveWorkspaceForUser(userB.uid, userB.email, makeState('Tenant B', [approvalB]));
+    await updateSharedExecutionControl({
+      stopped: false,
+      actorUid: userA.uid,
+      reason: 'Enable controlled task lifecycle integration assertions.',
+    });
 
     const [stateA, stateB] = await Promise.all([
       getWorkspaceForUser(userA.uid, userA.email),
@@ -183,6 +213,37 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     ]);
     assert.notEqual(executionA.executionId, executionB.executionId,
       'Execution identities must be tenant-specific even for matching task/key values.');
+
+    const replayA = await startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId);
+    assert.equal(replayA.replayed, true, 'An identical task command must replay its original execution.');
+    assert.equal(replayA.executionId, executionA.executionId);
+
+    const changedPayloadState = {
+      ...executionA.state,
+      tasks: executionA.state.tasks.map((item) => item.id === taskId
+        ? { ...item, description: item.description + ' changed after initial admission' }
+        : item),
+    };
+    await saveWorkspaceForUser(userA.uid, userA.email, changedPayloadState);
+    await assert.rejects(
+      startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId),
+      /IDEMPOTENCY_CONFLICT/i,
+      'Reusing a task key with a changed immutable payload must be rejected.',
+    );
+    await saveWorkspaceForUser(userA.uid, userA.email, executionA.state);
+
+    const auditRows = await pool.query(
+      'SELECT user_id, execution_id, event_type FROM task_execution_events WHERE execution_id = ANY($1::text[]) ORDER BY execution_id',
+      [[executionA.executionId, executionB.executionId]],
+    );
+    assert.equal(auditRows.rows.length, 2, 'Each owner execution must have exactly one atomic started event.');
+    assert.equal(auditRows.rows.filter((row: { execution_id: string }) => row.execution_id === executionA.executionId).length, 1);
+    assert.equal(auditRows.rows.filter((row: { execution_id: string }) => row.execution_id === executionB.executionId).length, 1);
+    await assert.rejects(
+      pool.query('UPDATE task_execution_events SET details_json = \'{}\'::jsonb WHERE execution_id = $1', [executionA.executionId]),
+      /append-only/i,
+      'Task transition audit rows must reject mutation.',
+    );
 
     const commandA = await runIdempotentWorkspaceCommand(
       userA.uid, userA.email, idempotencyKey, 'tenant-test-command',
@@ -238,10 +299,22 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     assert.equal(afterB?.tasks[0].status, 'running',
       'User A recovery must not change User B task state.');
   } finally {
+    // Restore the global emergency stop before cleaning up disposable test rows.
+    let stopRestoreError: unknown;
+    try {
+      await updateSharedExecutionControl({
+        stopped: true,
+        actorUid: userA.uid,
+        reason: 'Restore fail-closed execution state after integration test.',
+      });
+    } catch (error) {
+      stopRestoreError = error;
+    }
     // Delete only the uniquely named test identities and their dependent rows.
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query('TRUNCATE TABLE task_execution_events');
       await client.query('DELETE FROM task_executions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM ledger_transactions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
@@ -250,11 +323,18 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
       await client.query('DELETE FROM workspaces WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[userA.uid, userB.uid]]);
       await client.query('COMMIT');
+      // Leave the disposable database in its normal test baseline for later suites.
+      await updateSharedExecutionControl({
+        stopped: false,
+        actorUid: 'tenant-isolation-integration-test',
+        reason: 'Restore disposable tenant integration database test baseline.',
+      });
     } catch (cleanupError) {
       await client.query('ROLLBACK');
       throw cleanupError;
     } finally {
       client.release();
     }
+    if (stopRestoreError) throw stopRestoreError;
   }
 });

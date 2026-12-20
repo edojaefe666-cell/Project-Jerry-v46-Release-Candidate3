@@ -1,4 +1,19 @@
 import express from 'express';
+import { inferBrainTask } from './src/lib/brainTaskRouter.ts';
+import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
+import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
+import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
+import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
+import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
+import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
+import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
+import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
+import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
+import { createPayoutRequest, approvePayoutRequest } from './src/db/payoutRequestStore.ts';
+import { FlutterwavePayoutClient, hashPayoutDestination } from './src/lib/flutterwavePayout.ts';
+import { persistVerifiedPayoutDestination } from './src/db/payoutDestinationStore.ts';
+import { classifyFlutterwaveTransferStatus, classifyPayoutSubmissionFailure } from './src/lib/payoutTransferOutcome.ts';
+import { preparePayoutTransfer, recordPayoutTransferOutcome, getPayoutTransferIntent } from './src/db/payoutTransferStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
@@ -29,7 +44,8 @@ import {
 } from './src/db/approvalStore.ts';
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
-import { db } from './src/db/index.ts';
+import { db, pool } from './src/db/index.ts';
+import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys } from './src/db/workforceRegistryStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -261,7 +277,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0044_owner_memory_recovery_envelopes.sql'
+        WHERE migration_name = '0061_stage2_task_approval_audit.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
@@ -289,6 +305,9 @@ async function startServer() {
     next();
   });
   app.use(express.json({ limit: '12mb', verify: (req, _res, buffer) => { (req as AuthRequest & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
+
+  // Authenticated Global Sales Command APIs share Jerry's singleton PostgreSQL pool and Firebase owner identity.
+  app.use('/api/gsc', gscCompetitorRouter);
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
@@ -409,6 +428,853 @@ async function startServer() {
   }, 250);
   executionControlPoller.unref();
   void synchronizeSharedExecutionControl();
+  // Owner-only Global Sales catalog management. These routes never contact customers,
+  // publish offers, spend funds, or initiate payment-provider operations.
+  const requireGscOwner = (req: AuthRequest, res: express.Response): boolean => {
+    const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+    if (!configuredOwnerUid || req.user?.uid !== configuredOwnerUid) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may manage Global Sales offers.' });
+      return false;
+    }
+    return true;
+  };
+
+  app.get('/api/gsc/commerce/offers', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    try {
+      const result = await pool.query(
+        `SELECT offer_id AS id, brand, offer_type AS "offerType",
+                sales_model AS "salesModel", title, status,
+                amount_minor_units::text AS "amountMinorUnits", currency,
+                eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
+                created_at AS "createdAt", updated_at AS "updatedAt"
+           FROM jerry_gsc_commerce_offers
+          WHERE owner_uid=$1 ORDER BY updated_at DESC, offer_id`,
+        [req.user!.uid],
+      );
+      res.status(200).json({ offers: result.rows });
+    } catch {
+      res.status(503).json({ error: 'Global Sales offer catalog is unavailable.' });
+    }
+  });
+
+  app.post('/api/gsc/commerce/offers', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const countries = body.eligibleCountries;
+    if (
+      typeof body.brand !== 'string' || !['personal', 'company'].includes(body.brand) ||
+      typeof body.offerType !== 'string' || !['digital_product', 'software'].includes(body.offerType) ||
+      typeof body.salesModel !== 'string' || !['direct_digital', 'affiliate', 'reseller', 'dropshipping'].includes(body.salesModel) ||
+      typeof body.title !== 'string' || !body.title.trim() || body.title.trim().length > 200 ||
+      typeof body.amountMinorUnits !== 'string' || !/^[1-9][0-9]*$/.test(body.amountMinorUnits) ||
+      !Number.isSafeInteger(Number(body.amountMinorUnits)) ||
+      (body.currency !== 'USD' && body.currency !== 'NGN') ||
+      !Array.isArray(countries) || countries.length < 1 || countries.length > 100 ||
+      countries.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) ||
+      new Set(countries).size !== countries.length ||
+      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80
+    ) {
+      res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist and terms version is required.' });
+      return;
+    }
+    const client = await pool.connect();
+    const offerId = randomUUID();
+    try {
+      await client.query('BEGIN');
+      const inserted = await client.query(
+        `INSERT INTO jerry_gsc_commerce_offers
+          (owner_uid, offer_id, brand, offer_type, sales_model, title, status,
+           amount_minor_units, currency, eligible_countries, terms_version)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)
+         RETURNING offer_id AS id, status, title, amount_minor_units::text AS "amountMinorUnits", currency`,
+        [req.user!.uid, offerId, body.brand, body.offerType, body.salesModel,
+         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim()],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, details)
+         VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
+        [randomUUID(), req.user!.uid, offerId, JSON.stringify({ currency: body.currency, eligibleCountries: countries })],
+      );
+      await client.query('COMMIT');
+      res.status(201).json({ offer: inserted.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      console.error('Global Sales draft offer creation failed:', error);
+      res.status(503).json({ error: 'Draft offer could not be saved.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.post('/api/gsc/commerce/offers/:offerId/decision', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const offerId = req.params.offerId;
+    const action = (req.body as { action?: unknown } | undefined)?.action;
+    if (!/^[0-9a-f-]{36}$/i.test(offerId) || !['approve', 'pause', 'resume'].includes(String(action))) {
+      res.status(400).json({ error: 'A valid offer ID and approve, pause or resume action are required.' });
+      return;
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: string }>(
+        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+        [req.user!.uid, offerId],
+      );
+      if (!current.rows[0]) {
+        await client.query('ROLLBACK');
+        res.status(404).json({ error: 'Offer not found.' });
+        return;
+      }
+      const prior = current.rows[0].status;
+      let next: string;
+      let event: string;
+      let approvalRef: string | null = null;
+      if (action === 'approve' && (prior === 'draft' || prior === 'pending_owner_approval' || prior === 'paused')) {
+        next = 'approved'; event = 'approved'; approvalRef = randomUUID();
+      } else if (action === 'pause' && prior === 'approved') {
+        next = 'paused'; event = 'paused';
+      } else if (action === 'resume' && prior === 'paused') {
+        next = 'pending_owner_approval'; event = 'resumed';
+      } else {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: 'This offer cannot make that lifecycle transition.' });
+        return;
+      }
+      await client.query(
+        `UPDATE jerry_gsc_commerce_offers
+            SET status=$3, owner_approval_ref=$4,
+                approved_by_uid=CASE WHEN $3='approved' THEN $1 ELSE NULL END,
+                approved_at=CASE WHEN $3='approved' THEN now() ELSE NULL END,
+                updated_at=now()
+          WHERE owner_uid=$1 AND offer_id=$2`,
+        [req.user!.uid, offerId, next, approvalRef],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_events
+          (event_id, owner_uid, offer_id, event_type, actor_uid, approval_reference, details)
+         VALUES ($1,$2,$3,$4,$2,$5,$6::jsonb)`,
+        [randomUUID(), req.user!.uid, offerId, event, approvalRef, JSON.stringify({ previousStatus: prior, newStatus: next })],
+      );
+      await client.query('COMMIT');
+      res.status(200).json({ offerId, status: next, approvalReference: approvalRef });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      console.error('Global Sales offer decision failed:', error);
+      res.status(503).json({ error: 'Offer decision could not be recorded.' });
+    } finally {
+      client.release();
+    }
+  });
+
+  app.get('/api/gsc/commerce/offers/:offerId/history', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.offerId)) {
+      res.status(400).json({ error: 'A valid offer ID is required.' });
+      return;
+    }
+    try {
+      const result = await pool.query(
+        `SELECT event_id AS id, event_type AS type, actor_uid AS "actorUid",
+                approval_reference AS "approvalReference", details, created_at AS "createdAt"
+           FROM jerry_gsc_commerce_offer_events
+          WHERE owner_uid=$1 AND offer_id=$2 ORDER BY created_at DESC, event_id DESC LIMIT 100`,
+        [req.user!.uid, req.params.offerId],
+      );
+      res.status(200).json({ events: result.rows });
+    } catch {
+      res.status(503).json({ error: 'Offer audit history is unavailable.' });
+    }
+  });
+
+  // Global Sales offer -> canonical payment order -> Flutterwave hosted checkout.
+  // The client supplies an offer ID, never a price, currency, owner, or country.
+  app.post('/api/payments/flutterwave/checkout', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    let orderId: string | undefined;
+    const ownerUid = req.user!.uid;
+    try {
+      const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+      if (!configuredOwnerUid || ownerUid !== configuredOwnerUid) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may initialize Global Sales checkout.' });
+        return;
+      }
+      const ownerEmail = req.user?.email?.trim();
+      if (!ownerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
+        res.status(403).json({ error: 'A verified Firebase owner email is required to create the canonical payment order.' });
+        return;
+      }
+      if (process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED !== '1' ||
+          process.env.FLUTTERWAVE_MODE !== 'test') {
+        res.status(503).json({ error: 'Flutterwave checkout is disabled until test-mode configuration is explicitly enabled.' });
+        return;
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
+      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; customerEmail?: unknown; acceptedTermsVersion?: unknown };
+      if (!secretKey || !redirectUrl ||
+          typeof body.idempotencyKey !== 'string' || body.idempotencyKey.trim().length < 8 ||
+          body.idempotencyKey.length > 128 ||
+          typeof body.offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.offerId) ||
+          typeof body.customerEmail !== 'string' ||
+          typeof body.acceptedTermsVersion !== 'string' || !body.acceptedTermsVersion.trim() || body.acceptedTermsVersion.length > 80 ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail.trim())) {
+        res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
+        return;
+      }
+      const customerEmail = body.customerEmail.trim().toLowerCase();
+      const emailHash = createHash('sha256').update(customerEmail, 'utf8').digest('hex');
+      const [offerResult, countryResult] = await Promise.all([
+        pool.query(
+          `SELECT offer_id AS id, brand, offer_type AS "offerType",
+                  sales_model AS "salesModel", title, status,
+                  amount_minor_units::text AS "amountMinorUnits", currency,
+                  eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                  owner_approval_ref AS "ownerApprovalRef"
+             FROM jerry_gsc_commerce_offers
+            WHERE owner_uid=$1 AND offer_id=$2 LIMIT 2`,
+          [ownerUid, body.offerId]
+        ),
+        pool.query(
+          `SELECT country_code AS "countryCode", source, verified_at AS "verifiedAt"
+             FROM jerry_gsc_customer_country_evidence
+            WHERE owner_uid=$1 AND customer_email_sha256=$2
+              AND verified_at <= now() AND verified_at >= now() - interval '30 days'
+            ORDER BY verified_at DESC`,
+          [ownerUid, emailHash]
+        )
+      ]);
+      if (countryResult.rows.length < 1) {
+        res.status(409).json({ error: 'Checkout is blocked: independently verified customer-country evidence is not available or is stale.' });
+        return;
+      }
+      const verifiedCountries = new Set(countryResult.rows.map(row => row.countryCode));
+      if (verifiedCountries.size !== 1) {
+        res.status(409).json({ error: 'Checkout is blocked: current verified provider and billing country evidence conflicts and requires review.' });
+        return;
+      }
+      const offer = resolveGscCheckoutOffer({
+        offers: offerResult.rows,
+        offerId: body.offerId,
+        verifiedCountry: {
+          countryCode: countryResult.rows[0].countryCode,
+          source: countryResult.rows[0].source,
+          verifiedAt: new Date(countryResult.rows[0].verifiedAt).toISOString(),
+        },
+      });
+      if (body.acceptedTermsVersion !== offer.termsVersion) {
+        res.status(409).json({ error: 'Checkout is blocked: the customer must accept the current version of the offer terms.' });
+        return;
+      }
+      const order = await createOrGetFlutterwavePaymentOrder({
+        ownerUid,
+        ownerEmail,
+        idempotencyKey: body.idempotencyKey.trim(),
+        offerId: offer.id,
+        acceptedTermsVersion: offer.termsVersion,
+        amountMinorUnits: offer.amountMinorUnits,
+        currency: offer.currency,
+        customerEmail,
+      });
+      orderId = order.id;
+      const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
+      if (claim.kind === 'existing') {
+        res.status(200).json({ orderId: order.id, checkoutUrl: claim.order.checkoutReference, status: 'checkout_pending', reused: true });
+        return;
+      }
+      try {
+        const checkout = await createFlutterwaveHostedCheckout({
+          secretKey,
+          order: {
+            ownerId: order.userId,
+            orderId: order.id,
+            idempotencyKey: order.idempotencyKey,
+            amountMinorUnits: order.amountMinorUnits,
+            currency: order.currency as 'USD' | 'NGN',
+            customerEmail,
+            redirectUrl,
+          },
+        });
+        await attachFlutterwaveCheckout({
+          ownerUid,
+          orderId: order.id,
+          providerPaymentRef: checkout.providerReference,
+          checkoutReference: checkout.checkoutUrl,
+        });
+        res.status(201).json({ orderId: order.id, offerId: offer.id, checkoutUrl: checkout.checkoutUrl, status: 'checkout_pending', reused: false });
+      } catch (providerError) {
+        await markFlutterwaveCheckoutNeedsReview({ ownerUid, orderId: order.id }).catch((stateError) => {
+          console.error('Flutterwave checkout recovery state could not be recorded:', stateError);
+        });
+        throw providerError;
+      }
+    } catch (error) {
+      console.error('Global Sales Flutterwave checkout was not confirmed:', error);
+      if (!res.headersSent) {
+        const message = error instanceof Error ? error.message : '';
+        const conflict = /idempotency|already in progress|reconciliation|different payment intent|not owner-approved|not enabled for the verified customer country|not found or is ambiguous/i.test(message);
+        res.status(conflict ? 409 : 503).json({
+          error: conflict
+            ? 'This offer or payment intent is not eligible, already exists, or requires reconciliation; no duplicate checkout was created.'
+            : 'Global Sales checkout could not be confirmed. Check the payment order before attempting another payment.',
+          ...(orderId ? { orderId } : {}),
+        });
+      }
+    }
+  });
+
+
+  // Public Flutterwave webhook: authenticate, persist the event, independently
+  // verify the transaction, then confirm only the canonical payment order.
+  // Settlement and ledger posting are deliberately separate later steps.
+  app.post('/api/payments/flutterwave/webhook', async (req: AuthRequest, res) => {
+    const secretHash = process.env.FLUTTERWAVE_SECRET_HASH;
+    if (!verifyFlutterwaveWebhookSecretHash(req.get('verif-hash') ?? undefined, secretHash)) {
+      res.status(401).end();
+      return;
+    }
+    const body = (req.body ?? {}) as {
+      event?: unknown;
+      data?: { id?: unknown; tx_ref?: unknown };
+    };
+    if (body.event !== 'charge.completed') {
+      res.status(200).end();
+      return;
+    }
+    const transactionId = typeof body.data?.id === 'number' && Number.isSafeInteger(body.data.id)
+      ? String(body.data.id)
+      : typeof body.data?.id === 'string' ? body.data.id : '';
+    const txRef = typeof body.data?.tx_ref === 'string' ? body.data.tx_ref : '';
+    const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+    const merchantAccountId = process.env.FLUTTERWAVE_ACCOUNT_ID?.trim();
+    const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+    const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+    if (!/^[1-9][0-9]*$/.test(transactionId) || !/^[0-9a-f-]{36}$/i.test(txRef) ||
+        !accountRef || !merchantAccountId || !secretKey || !ownerUid) {
+      res.status(503).json({ error: 'Flutterwave webhook verification is not configured.' });
+      return;
+    }
+
+    let eventId: string | undefined;
+    let paymentOrderId: string | undefined;
+    let userId: number | undefined;
+    try {
+      const matched = await pool.query<{
+        id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN'; status: string;
+      }>(
+        `SELECT id, user_id AS "userId", amount_minor_units::text AS "amountMinorUnits", currency, status
+           FROM payment_orders
+          WHERE provider='flutterwave' AND provider_account_ref=$1
+            AND provider_payment_ref=$2
+          LIMIT 2`,
+        [accountRef, txRef],
+      );
+      if (matched.rows.length > 1) throw new Error('Flutterwave transaction reference is ambiguous.');
+      const order = matched.rows[0];
+      paymentOrderId = order?.id;
+      userId = order?.userId;
+      if (!userId) {
+        const owner = await pool.query<{ id: number }>('SELECT id FROM users WHERE uid=$1 LIMIT 1', [ownerUid]);
+        userId = owner.rows[0]?.id;
+      }
+      if (!userId) {
+        res.status(503).json({ error: 'Webhook event owner could not be resolved.' });
+        return;
+      }
+
+      const rawBody = (req as AuthRequest & { rawBody?: Buffer }).rawBody;
+      const bodyHash = createHash('sha256')
+        .update(rawBody ?? Buffer.from(JSON.stringify(body), 'utf8'))
+        .digest('hex');
+      const inserted = await pool.query<{ id: string }>(
+        `INSERT INTO payment_provider_events
+          (user_id, provider, provider_account_ref, provider_event_id,
+           provider_payment_ref, payment_order_id, event_type, raw_body_sha256,
+           signature_verified, processing_status)
+         VALUES ($1,'flutterwave',$2,$3,$4,$5,'charge.completed',$6,true,'received')
+         ON CONFLICT (provider,provider_account_ref,provider_event_id) DO NOTHING
+         RETURNING id`,
+        [userId, accountRef, transactionId, txRef, paymentOrderId ?? null, bodyHash],
+      );
+      if (inserted.rows[0]) {
+        eventId = inserted.rows[0].id;
+      } else {
+        const prior = await pool.query<{ id: string; processingStatus: string; paymentOrderId: string | null }>(
+          `SELECT id, processing_status AS "processingStatus", payment_order_id AS "paymentOrderId"
+             FROM payment_provider_events
+            WHERE provider='flutterwave' AND provider_account_ref=$1 AND provider_event_id=$2
+            LIMIT 1`,
+          [accountRef, transactionId],
+        );
+        const existing = prior.rows[0];
+        if (!existing) throw new Error('Flutterwave webhook inbox event could not be recovered.');
+        if (existing.processingStatus !== 'received') {
+          res.status(200).end();
+          return;
+        }
+        eventId = existing.id;
+        if (paymentOrderId && !existing.paymentOrderId) {
+          await pool.query(
+            'UPDATE payment_provider_events SET payment_order_id=$2 WHERE id=$1 AND processing_status=\'received\'',
+            [eventId, paymentOrderId],
+          );
+        }
+      }
+
+      if (!paymentOrderId || !matched.rows[0]) {
+        await pool.query(
+          `UPDATE payment_provider_events SET processing_status='review',
+             rejection_reason='No matching canonical payment order', processed_at=now()
+           WHERE id=$1 AND processing_status='received'`,
+          [eventId],
+        );
+        res.status(200).end();
+        return;
+      }
+
+      let verified: FlutterwaveVerifiedTransaction;
+      try {
+        verified = await fetchFlutterwaveVerifiedTransaction({ secretKey, transactionId });
+      } catch (verificationError) {
+        console.error('Flutterwave transaction verification is temporarily unavailable:', verificationError);
+        res.status(503).json({ error: 'Provider verification is temporarily unavailable; the event remains safely queued.' });
+        return;
+      }
+
+      try {
+        validateFlutterwaveVerifiedTransaction({
+          expected: {
+            transactionId,
+            orderReference: txRef,
+            amountMinorUnits: matched.rows[0].amountMinorUnits,
+            currency: matched.rows[0].currency,
+            merchantAccountId,
+          },
+          transaction: verified,
+        });
+      } catch (validationError) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(
+            `UPDATE payment_orders SET status='checkout_review', updated_at=now()
+              WHERE id=$1 AND status IN ('checkout_pending','provider_confirmed')`,
+            [paymentOrderId],
+          );
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='review',
+               rejection_reason=$2, processed_at=now()
+             WHERE id=$1 AND processing_status='received'`,
+            [eventId, (validationError instanceof Error ? validationError.message : 'Provider transaction did not match canonical order').slice(0, 500)],
+          );
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK').catch(() => undefined);
+          throw error;
+        } finally {
+          client.release();
+        }
+        res.status(200).end();
+        return;
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const locked = await client.query<{ status: string }>(
+          'SELECT status FROM payment_orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
+          [paymentOrderId, userId],
+        );
+        const currentStatus = locked.rows[0]?.status;
+        if (currentStatus === 'checkout_pending') {
+          await client.query(
+            `UPDATE payment_orders SET status='provider_confirmed', updated_at=now()
+              WHERE id=$1 AND user_id=$2 AND status='checkout_pending'`,
+            [paymentOrderId, userId],
+          );
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='processed', processed_at=now(),
+               rejection_reason=NULL WHERE id=$1 AND processing_status='received'`,
+            [eventId],
+          );
+        } else if (currentStatus === 'provider_confirmed') {
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='processed', processed_at=now(),
+               rejection_reason=NULL WHERE id=$1 AND processing_status='received'`,
+            [eventId],
+          );
+        } else {
+          await client.query(
+            `UPDATE payment_provider_events SET processing_status='review',
+               rejection_reason='Canonical payment order is not awaiting provider confirmation',
+               processed_at=now() WHERE id=$1 AND processing_status='received'`,
+            [eventId],
+          );
+        }
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      res.status(200).end();
+    } catch (error) {
+      console.error('Flutterwave webhook processing failed safely:', error);
+      if (!res.headersSent) res.status(503).json({ error: 'Webhook event could not be safely processed; provider retry is permitted.' });
+    }
+  });
+
+  // Test-mode-only beneficiary creation followed by an independent provider fetch.
+  // Raw bank details are passed to Flutterwave but never persisted by Jerry.
+  app.post('/api/payments/flutterwave/payout-destinations/verify', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may register a payout destination.' }); return;
+    }
+    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+      res.status(503).json({ error: 'Beneficiary verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    }
+    const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+    const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+    if (!secretKey || !accountRef) {
+      res.status(503).json({ error: 'Flutterwave test credentials and merchant account reference are not configured.' }); return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof body.accountBank !== 'string' || typeof body.accountNumber !== 'string' ||
+        typeof body.beneficiaryName !== 'string' || (body.currency !== 'USD' && body.currency !== 'NGN')) {
+      res.status(400).json({ error: 'Bank code, account number, beneficiary name and supported currency are required.' }); return;
+    }
+    try {
+      const client = new FlutterwavePayoutClient({ secretKey });
+      const submitted: { accountBank: string; accountNumber: string; beneficiaryName: string; currency: 'USD' | 'NGN'; bankName?: string } = {
+        accountBank: body.accountBank, accountNumber: body.accountNumber,
+        beneficiaryName: body.beneficiaryName, currency: body.currency as 'USD' | 'NGN',
+        ...(typeof body.bankName === 'string' ? { bankName: body.bankName } : {}),
+      };
+      const created = await client.createBeneficiary(submitted);
+      const verified = await client.fetchBeneficiary(created.id, submitted);
+      const destinationDetailsSha256 = hashPayoutDestination({
+        accountNumber: submitted.accountNumber, bankCode: submitted.accountBank,
+        beneficiaryName: submitted.beneficiaryName,
+      });
+      const persisted = await persistVerifiedPayoutDestination({
+        ownerUid, providerAccountRef: accountRef, beneficiaryId: verified.id,
+        currency: submitted.currency, accountNumber: verified.account_number,
+        bankCode: verified.bank_code, beneficiaryName: verified.full_name,
+        bankName: verified.bank_name, destinationDetailsSha256,
+      });
+      res.status(201).json({
+        status: 'provider_beneficiary_verified',
+        destinationTokenRef: persisted.destinationTokenRef,
+        currency: submitted.currency,
+        evidenceSha256: persisted.verificationEvidenceSha256,
+        rawBankDetailsStored: false,
+        transferSubmitted: false,
+        livePayoutEnabled: false,
+      });
+    } catch (error) {
+      console.error('Flutterwave beneficiary verification failed:', error);
+      res.status(409).json({ error: 'Flutterwave could not independently verify the beneficiary details; no payout destination was enabled.' });
+    }
+  });
+
+  // Withdrawal requests reserve only posted, reconciled Flutterwave settlement cash.
+  // Owner approval is recorded separately; neither endpoint submits a transfer.
+  app.post('/api/payments/flutterwave/payout-requests', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may request a withdrawal.' }); return;
+    }
+    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+      res.status(503).json({ error: 'Withdrawal requests are disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    }
+    const body = (req.body ?? {}) as { idempotencyKey?: unknown; destinationTokenRef?: unknown; amountMinorUnits?: unknown; currency?: unknown };
+    if (typeof body.idempotencyKey !== 'string' || typeof body.destinationTokenRef !== 'string' ||
+        typeof body.amountMinorUnits !== 'string' || (body.currency !== 'USD' && body.currency !== 'NGN')) {
+      res.status(400).json({ error: 'A request idempotency key, verified destination token reference, positive minor-unit amount and supported currency are required.' }); return;
+    }
+    try {
+      const result = await createPayoutRequest({
+        ownerUid, idempotencyKey: body.idempotencyKey,
+        destinationTokenRef: body.destinationTokenRef,
+        amountMinorUnits: body.amountMinorUnits, currency: body.currency,
+      });
+      res.status(result.replayed ? 200 : 201).json({ ...result, transferSubmitted: false, livePayoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /exceeds|currency|verified destination|idempotency|manual review|positive|BIGINT|cross-currency/i.test(message);
+      res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Withdrawal request could not be safely reserved.' });
+    }
+  });
+
+  app.post('/api/payments/flutterwave/payout-requests/:payoutRequestId/approve', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const ownerUid = req.user!.uid;
+    if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+      res.status(403).json({ error: 'Only the configured Jerry owner may approve a withdrawal request.' }); return;
+    }
+    const body = (req.body ?? {}) as { approvalReference?: unknown };
+    if (typeof body.approvalReference !== 'string' || !body.approvalReference.trim()) {
+      res.status(400).json({ error: 'An explicit owner approval audit reference is required.' }); return;
+    }
+    try {
+      const result = await approvePayoutRequest({
+        ownerUid, payoutRequestId: req.params.payoutRequestId,
+        approvalReference: body.approvalReference,
+      });
+      res.status(200).json({ ...result, transferSubmitted: false, livePayoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /only a requested|not found|valid payout request/i.test(message);
+      res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Withdrawal approval could not be recorded.' });
+    }
+  });
+
+  // Explicit owner action submits a previously approved transfer in test mode only.
+  // A durable unique reference is committed before the network call; ambiguous calls are never resent.
+  app.post('/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-test-transfer',
+    requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+      const ownerUid = req.user!.uid;
+      if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may submit a test transfer.' }); return;
+      }
+      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+        res.status(503).json({ error: 'Transfer submission is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
+      let intent: Awaited<ReturnType<typeof preparePayoutTransfer>> | undefined;
+      let transferSubmissionMayHaveStarted = false;
+      let providerTransferIndependentlyVerified = false;
+      try {
+        intent = await preparePayoutTransfer({ ownerUid, payoutRequestId: req.params.payoutRequestId });
+        const client = new FlutterwavePayoutClient({ secretKey });
+        if (intent.providerAccountRef !== process.env.FLUTTERWAVE_ACCOUNT_REF?.trim()) {
+          throw new Error('Payout beneficiary is bound to a different Flutterwave merchant account.');
+        }
+        const beneficiary = await client.getBeneficiary(intent.beneficiaryId);
+        const currentDestinationFingerprint = hashPayoutDestination({
+          accountNumber: beneficiary.account_number,
+          bankCode: beneficiary.bank_code,
+          beneficiaryName: beneficiary.full_name,
+        });
+        if (currentDestinationFingerprint !== intent.destinationDetailsSha256) {
+          throw new Error('Flutterwave beneficiary details changed after initial verification; payout requires manual review.');
+        }
+        transferSubmissionMayHaveStarted = true;
+        const submittedTransfer = await client.createTransfer({
+          beneficiaryId: intent.beneficiaryId,
+          amountMinorUnits: intent.amountMinorUnits,
+          currency: intent.currency,
+          reference: intent.providerTransferRef,
+          narration: 'Jerry Stage 2 test payout',
+        });
+        // Never treat the create response as final evidence. Re-query the provider by
+        // its transfer ID and compare the canonical reference, amount and currency.
+        const transfer = await client.fetchTransfer(submittedTransfer.id, {
+          reference: intent.providerTransferRef, currency: intent.currency,
+          amountMinorUnits: intent.amountMinorUnits,
+        });
+        providerTransferIndependentlyVerified = true;
+        const outcome = classifyFlutterwaveTransferStatus(transfer.status);
+        const saved = await recordPayoutTransferOutcome({
+          ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+          transfer, outcome, message: transfer.completeMessage,
+        });
+        res.status(outcome === 'review' ? 202 : 200).json({
+          payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+          providerTransferId: transfer.id, providerStatus: transfer.status,
+          transferOutcome: saved.status,
+          payoutAccountingStatus: saved.journalEntryId ? 'ledger_posted' : 'not_paid',
+          payoutStatus: saved.journalEntryId ? 'paid' : saved.status,
+          journalEntryId: saved.journalEntryId,
+          livePayoutEnabled: false,
+        });
+      } catch (error) {
+        if (intent) {
+          if (providerTransferIndependentlyVerified) {
+            try {
+              await recordPayoutTransferOutcome({
+                ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+                outcome: 'review',
+                message: 'Provider transfer was independently verified, but atomic payout accounting could not complete; reservation held for review.',
+              });
+              res.status(202).json({
+                payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+                transferOutcome: 'review', payoutAccountingStatus: 'pending_manual_review',
+                retryAllowed: false, livePayoutEnabled: false,
+              });
+            } catch {
+              res.status(503).json({
+                error: 'Provider transfer was independently verified but payout accounting could not be committed; do not resubmit.',
+                retryAllowed: false, livePayoutEnabled: false,
+              });
+            }
+            return;
+          }
+          const failureOutcome = classifyPayoutSubmissionFailure({
+            submissionMayHaveStarted: transferSubmissionMayHaveStarted,
+          });
+          if (failureOutcome === 'review') {
+            await recordPayoutTransferOutcome({
+              ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+              outcome: 'review',
+              message: 'Beneficiary or merchant-account preflight could not be verified; no transfer submission was started.',
+            });
+            res.status(202).json({
+              payoutRequestId: intent.payoutRequestId,
+              providerTransferRef: intent.providerTransferRef,
+              transferOutcome: 'review',
+              retryAllowed: false,
+              message: 'Destination verification requires manual review. No transfer was submitted and the reservation remains held.',
+              livePayoutEnabled: false,
+            });
+            return;
+          }
+          // Once the transfer POST may have started, resolve by unique reference before
+          // classifying a timeout or network error. Never submit a second transfer.
+          try {
+            const client = new FlutterwavePayoutClient({ secretKey });
+            const found = await client.fetchTransferByReference({
+              reference: intent.providerTransferRef, currency: intent.currency,
+              amountMinorUnits: intent.amountMinorUnits,
+            });
+            if (found) {
+              providerTransferIndependentlyVerified = true;
+              const outcome = classifyFlutterwaveTransferStatus(found.status);
+              const saved = await recordPayoutTransferOutcome({
+                ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+                transfer: found, outcome, message: found.completeMessage,
+              });
+              res.status(202).json({
+                payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+                providerTransferId: found.id, providerStatus: found.status, transferOutcome: saved.status,
+                payoutAccountingStatus: saved.journalEntryId ? 'ledger_posted' : 'not_paid',
+                payoutStatus: saved.journalEntryId ? 'paid' : saved.status,
+                journalEntryId: saved.journalEntryId,
+                livePayoutEnabled: false,
+              });
+              return;
+            }
+          } catch {
+            if (providerTransferIndependentlyVerified) {
+              try {
+                await recordPayoutTransferOutcome({
+                  ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+                  outcome: 'review',
+                  message: 'Provider transfer was found, but atomic payout accounting could not complete; reservation held for review.',
+                });
+                res.status(202).json({
+                  payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+                  transferOutcome: 'review', payoutAccountingStatus: 'pending_manual_review',
+                  retryAllowed: false, livePayoutEnabled: false,
+                });
+              } catch {
+                res.status(503).json({
+                  error: 'Provider transfer was found but payout accounting could not be committed; do not resubmit.',
+                  retryAllowed: false, livePayoutEnabled: false,
+                });
+              }
+              return;
+            }
+          }
+          await recordPayoutTransferOutcome({
+            ownerUid, payoutRequestId: intent.payoutRequestId, attemptId: intent.attemptId,
+            outcome: 'ambiguous', message: 'Transfer submission outcome is ambiguous; unique reference lookup required.',
+          });
+          res.status(202).json({
+            payoutRequestId: intent.payoutRequestId, providerTransferRef: intent.providerTransferRef,
+            transferOutcome: 'ambiguous', retryAllowed: false,
+            message: 'No duplicate transfer was attempted. Reconcile the stored provider reference before any further action.',
+            livePayoutEnabled: false,
+          });
+          return;
+        }
+        const message = error instanceof Error ? error.message : '';
+        const conflict = /only an explicitly owner-approved|already exists|not found/i.test(message);
+        res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Test transfer could not be safely prepared.' });
+      }
+    });
+
+  app.get('/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-test-transfer',
+    requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+      const ownerUid = req.user!.uid;
+      if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may verify a test transfer.' }); return;
+      }
+      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+        res.status(503).json({ error: 'Transfer verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
+      try {
+        const intent = await getPayoutTransferIntent({ ownerUid, payoutRequestId: req.params.payoutRequestId });
+        if (!intent) { res.status(404).json({ error: 'No transfer intent exists for this payout request.' }); return; }
+        const client = new FlutterwavePayoutClient({ secretKey });
+        const expected = {
+          reference: intent.providerTransferRef, currency: intent.currency,
+          amountMinorUnits: intent.amountMinorUnits,
+        };
+        const transfer = intent.providerTransferId
+          ? await client.fetchTransfer(intent.providerTransferId, expected)
+          : await client.fetchTransferByReference(expected);
+        if (!transfer) {
+          res.status(202).json({ transferOutcome: 'ambiguous', retryAllowed: false, providerTransferRef: intent.providerTransferRef, livePayoutEnabled: false });
+          return;
+        }
+        const outcome = classifyFlutterwaveTransferStatus(transfer.status);
+        const saved = await recordPayoutTransferOutcome({
+          ownerUid, payoutRequestId: req.params.payoutRequestId, attemptId: intent.attemptId,
+          transfer, outcome, message: transfer.completeMessage,
+        });
+        res.status(outcome === 'review' ? 202 : 200).json({
+          providerTransferRef: transfer.reference, providerTransferId: transfer.id,
+          providerStatus: transfer.status, transferOutcome: saved.status,
+          payoutAccountingStatus: saved.journalEntryId ? 'ledger_posted' : 'not_paid',
+          payoutStatus: saved.journalEntryId ? 'paid' : saved.status,
+          journalEntryId: saved.journalEntryId,
+          livePayoutEnabled: false,
+        });
+      } catch (error) {
+        console.error('Flutterwave test payout verification requires review:', error);
+        res.status(503).json({ error: 'Transfer status could not be independently verified; the reservation remains protected.' });
+      }
+    });
+
+  // Owner-only reconciliation of one transaction allocation inside an independently fetched settlement.
+  // The settlement API payload is never accepted from the client; ledger posting follows exact fee/net checks.
+  app.post('/api/payments/flutterwave/orders/:orderId/settlements/:settlementId/reconcile',
+    requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+      const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+      if (!configuredOwnerUid || req.user?.uid !== configuredOwnerUid) {
+        res.status(403).json({ error: 'Only the configured Jerry owner may reconcile merchant settlements.' });
+        return;
+      }
+      if (!/^[0-9a-f-]{36}$/i.test(req.params.orderId) || !/^[1-9][0-9]*$/.test(req.params.settlementId)) {
+        res.status(400).json({ error: 'A valid payment order ID and Flutterwave settlement ID are required.' });
+        return;
+      }
+      try {
+        const result = await reconcileFlutterwaveSettlementForOrder({
+          ownerUid: req.user!.uid,
+          orderId: req.params.orderId,
+          settlementId: req.params.settlementId,
+        });
+        res.status(200).json({ status: 'ledger_posted', ...result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        const conflict = /not found|only an independently|processed, independently|different settlement|manual review|currency|does not match|not completed|not successful|exactly one|reconcile/i.test(message);
+        console.error('Flutterwave settlement reconciliation was not posted:', error);
+        res.status(conflict ? 409 : 503).json({
+          error: conflict
+            ? 'Settlement evidence does not match this confirmed payment or requires manual review.'
+            : 'Settlement evidence could not be independently retrieved or posted; retry after checking the canonical order.',
+        });
+      }
+    });
+
   // Private Neon object storage: owner-scoped keys, short-lived URLs and bounded uploads.
   // Permanent S3 credentials remain server-side; Android/web clients never receive them.
   const storageBucket = process.env.JERRY_STORAGE_BUCKET?.trim() || 'jerry-private-storage';
@@ -1753,6 +2619,16 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         const selfUpgrades = (current.selfUpgrades ?? []).map((upgrade) => target.kind === 'self_upgrade' && upgrade.id === target.subjectId ? { ...upgrade, approvalStatus: decision === 'approved' ? 'approved' as const : 'rejected' as const } : upgrade);
         const state = { ...current, approvals: updatedApprovals, transactions, tasks, selfUpgrades };
         return { state, response: { approval: state.approvals.find((item) => item.id === approvalId), state } };
+      }, (_state, response) => {
+        const approval = response.approval;
+        if (!approval || approval.kind !== 'autonomous_task' || !approval.decidedAt) return null;
+        return {
+          approvalId: approval.id,
+          subjectId: approval.subjectId,
+          decision: approval.decision as 'approved' | 'rejected',
+          occurredAt: approval.decidedAt,
+          detailsJson: { kind: approval.kind, title: approval.title },
+        };
       }));
       res.json({ ...result.response, replayed: result.replayed });
     } catch (error) {
@@ -2274,7 +3150,33 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     const formattedHistory = history
       .map((item) => `${item.role === 'user' ? 'Owner' : 'Jerry'}: ${item.content}`)
       .join('\n');
+    const workforceSpecialist = selectBrainSpecialist(message.trim(), inferBrainTask(message.trim()));
+    // Read-only workforce discovery is scoped to the Firebase UID established by requireAuth.
+    // Missing verifier configuration or any repository error fails closed to an empty shortlist.
+    let trustedWorkforceAgents: Awaited<ReturnType<typeof listAvailableOwnerWorkforceAgents>> = [];
+    let verifiedWorkforceCapabilities = new Set<string>();
+    const capabilityVerifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
+    if (capabilityVerifierSecret && Buffer.byteLength(capabilityVerifierSecret, 'utf8') >= 32) {
+      try {
+        [trustedWorkforceAgents, verifiedWorkforceCapabilities] = await Promise.all([
+          listAvailableOwnerWorkforceAgents(pool, req.user!.uid),
+          listVerifiedOwnerCapabilityKeys(pool, req.user!.uid, capabilityVerifierSecret),
+        ]);
+      } catch (error) {
+        console.error('Owner-scoped workforce discovery failed closed:', error);
+        trustedWorkforceAgents = [];
+        verifiedWorkforceCapabilities = new Set<string>();
+      }
+    }
+    const workforcePlan = resolveBrainWorkforcePlan(
+      message.trim(),
+      workforceSpecialist,
+      trustedWorkforceAgents,
+      verifiedWorkforceCapabilities,
+    );
+    const workforceInstruction = buildBrainWorkforceInstruction(workforcePlan);
     const systemInstruction =
+      workforceInstruction + '\n\n' +
       'You are Jerry, the owner’s private, commercially intelligent AI business and productivity partner. ' +
       'Be proactive, practical, analytical, and honest. Distinguish verified facts, assumptions, and estimates. ' +
       'Do not invent research, market facts, balances, revenue, completed work, or external actions. ' +
@@ -2306,6 +3208,13 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       await deliverWithSharedExecutionLease(execution, res, () => res.json({
         reply: result.text,
         modelUsed: `${result.provider}:${result.model}`,
+        workforce: {
+          specialistId: workforcePlan.specialistId,
+          status: workforcePlan.status,
+          candidates: workforcePlan.candidates,
+          eligibleAgentCount: workforcePlan.eligibleAgentCount,
+          dispatchAllowed: false,
+        },
       }));
     } catch (error) {
       if (execution.signal.aborted || isEmergencyStopActive()) {
@@ -3068,6 +3977,57 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         return;
       }
       res.status(502).json({ error: 'Isolated upgrade verification failed. No deployment was performed.' });
+    }
+  });
+
+  // Owner-authenticated task intake. This creates a durable queued/awaiting-
+  // approval record only; it does not start execution or accept client evidence.
+  app.post('/api/jerry/tasks', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const parsed = parseCreateTaskInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    const { idempotencyKey } = parsed.value;
+    const taskId = `task-${createHash('sha256').update(`${uid}:${idempotencyKey}`).digest('hex').slice(0, 32)}`;
+    try {
+      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+        uid,
+        email,
+        idempotencyKey,
+        `task-create:v1:${createHash('sha256').update(JSON.stringify(parsed.value)).digest('hex')}`,
+        async (current) => {
+          if (!current.goals.some((goal) => goal.id === parsed.value.goalId)) {
+            throw new Error('The referenced goal does not exist in this authenticated workspace.');
+          }
+          if (current.tasks.some((task) => task.id === taskId)) {
+            throw new Error('Task identifier already exists; use a new idempotency key.');
+          }
+          const task = buildQueuedTask(parsed.value, taskId);
+          const approval: ApprovalRequest | undefined = task.requiresApproval ? {
+            id: `approval-${randomUUID()}`,
+            kind: 'autonomous_task',
+            subjectId: task.id,
+            title: `Task approval: ${task.title}`,
+            reason: task.approvalReason ?? 'Owner approval is required before execution.',
+            requestedAt: new Date().toISOString(),
+            decision: 'pending',
+          } : undefined;
+          const state: JerryState = {
+            ...current,
+            tasks: [...current.tasks, task],
+            approvals: approval ? [approval, ...(current.approvals ?? [])] : current.approvals,
+          };
+          return { state, response: { task, approval } };
+        },
+      ));
+      res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task creation failed.';
+      const status = /does not exist|already exists|already bound/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task creation failed.' : message });
     }
   });
 

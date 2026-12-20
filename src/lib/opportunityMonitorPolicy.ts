@@ -18,5 +18,5 @@ export function validateOpportunityMonitorConfiguration(value: unknown):
 }
 export function opportunityMonitorRetryDelaySeconds(consecutiveFailures:number):number {
   if (!Number.isInteger(consecutiveFailures)||consecutiveFailures<1) throw new Error('Failure count must be a positive integer.');
-  return Math.min(86400,300*(2**Math.min(consecutiveFailures-1,8)));
+  return Math.min(86400,300*(2**Math.min(consecutiveFailures-1,9)));
 }
