@@ -21,7 +21,8 @@ test('monitor retry uses bounded exponential backoff',()=>{
  assert.equal(opportunityMonitorRetryDelaySeconds(1),300);
  assert.equal(opportunityMonitorRetryDelaySeconds(2),600);
  assert.equal(opportunityMonitorRetryDelaySeconds(8),38400);
- assert.equal(opportunityMonitorRetryDelaySeconds(9),86400);
+ assert.equal(opportunityMonitorRetryDelaySeconds(9),76800);
+ assert.equal(opportunityMonitorRetryDelaySeconds(10),86400);
  assert.equal(opportunityMonitorRetryDelaySeconds(20),86400);
  assert.throws(()=>opportunityMonitorRetryDelaySeconds(0));
 });
