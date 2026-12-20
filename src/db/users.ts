@@ -337,10 +337,15 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
         detailsJson: auditEvent.detailsJson ?? {},
       };
       const eventHash = crypto.createHash('sha256').update(JSON.stringify(eventPayload)).digest('hex');
-      await tx.insert(taskApprovalEvents).values({
-        ...eventPayload,
-        eventHash,
-      });
+      await tx.execute(sql`INSERT INTO task_approval_events
+        (user_id, approval_id, subject_id, decision, actor_uid, command_key,
+         occurred_at, previous_event_hash, event_hash, details_json)
+        VALUES (
+          ${eventPayload.userId}, ${eventPayload.approvalId}, ${eventPayload.subjectId},
+          ${eventPayload.decision}, ${eventPayload.actorUid}, ${eventPayload.commandKey},
+          ${occurredAt}, ${previousEventHash}, ${eventHash},
+          ${JSON.stringify(eventPayload.detailsJson)}::jsonb
+        )`);
     }
 
     await tx.insert(workspaces).values({ userId: user.id, stateJson: state, updatedAt: new Date() })
