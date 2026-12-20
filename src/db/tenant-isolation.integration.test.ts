@@ -184,6 +184,37 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     assert.notEqual(executionA.executionId, executionB.executionId,
       'Execution identities must be tenant-specific even for matching task/key values.');
 
+    const replayA = await startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId);
+    assert.equal(replayA.replayed, true, 'An identical task command must replay its original execution.');
+    assert.equal(replayA.executionId, executionA.executionId);
+
+    const changedPayloadState = {
+      ...executionA.state,
+      tasks: executionA.state.tasks.map((item) => item.id === taskId
+        ? { ...item, description: item.description + ' changed after initial admission' }
+        : item),
+    };
+    await saveWorkspaceForUser(userA.uid, userA.email, changedPayloadState);
+    await assert.rejects(
+      startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId),
+      /IDEMPOTENCY_CONFLICT/i,
+      'Reusing a task key with a changed immutable payload must be rejected.',
+    );
+    await saveWorkspaceForUser(userA.uid, userA.email, executionA.state);
+
+    const auditRows = await pool.query(
+      'SELECT user_id, execution_id, event_type FROM task_execution_events WHERE execution_id = ANY($1::text[]) ORDER BY execution_id',
+      [[executionA.executionId, executionB.executionId]],
+    );
+    assert.equal(auditRows.rows.length, 2, 'Each owner execution must have exactly one atomic started event.');
+    assert.equal(auditRows.rows.filter((row: { execution_id: string }) => row.execution_id === executionA.executionId).length, 1);
+    assert.equal(auditRows.rows.filter((row: { execution_id: string }) => row.execution_id === executionB.executionId).length, 1);
+    await assert.rejects(
+      pool.query('UPDATE task_execution_events SET details_json = \'{}\'::jsonb WHERE execution_id = $1', [executionA.executionId]),
+      /append-only/i,
+      'Task transition audit rows must reject mutation.',
+    );
+
     const commandA = await runIdempotentWorkspaceCommand(
       userA.uid, userA.email, idempotencyKey, 'tenant-test-command',
       (current) => ({ state: current, response: { owner: 'A', nonce: suffix } }),
@@ -242,6 +273,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query('DELETE FROM task_execution_events WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM task_executions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM ledger_transactions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
