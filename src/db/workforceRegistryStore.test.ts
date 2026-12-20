@@ -108,16 +108,10 @@ test('exact capability verification checks owner-bound HMAC, expiry, revocation 
   assert.equal(await verifyOwnerCapabilityVerification(
     db.queryable, 'firebase-owner-A', 'verification-exact', SECRET, now,
   ), false);
-  stored.signature = String((await recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
-    verificationId: 'verification-restored',
-    agentId: 'agent-1',
-    capabilityId: 'research_intelligence.01',
-    verifierVersion: 'v1',
-    evidenceDigest: 'f'.repeat(64),
-    outcome: 'passed',
-    issuedAt: new Date('2026-12-20T10:00:00.000Z'),
-    expiresAt: new Date('2026-12-21T10:00:00.000Z'),
-  }, SECRET)).signature);
+  assert.equal(await verifyOwnerCapabilityVerification(
+    db.queryable, 'firebase-owner-A', 'verification-exact', SECRET,
+    new Date('2026-12-22T12:00:00.000Z'),
+  ), false);
 });
 
 test('tampered, expired, untrusted and malformed evidence cannot be recorded or returned', async () => {
