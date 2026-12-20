@@ -260,9 +260,10 @@ export class PostgresGscCommerceOrderRepository {
     return this.transitionWithEvidence(orderIdInput, actorUid, 'delivered', { deliveryReference }, 'delivered');
   }
 
-  async acceptDelivery(orderIdInput: string, actorUid: string, acceptanceReferenceInput: string): Promise<{ id: string; status: 'accepted' }> {
-    const customerAcceptanceReference = boundedText(acceptanceReferenceInput, 8, 256, 'Customer acceptance reference');
-    return this.transitionWithEvidence(orderIdInput, actorUid, 'accepted', { customerAcceptanceReference }, 'accepted');
+  async acceptDelivery(_orderIdInput: string, _actorUid: string, _acceptanceReferenceInput: string): Promise<{ id: string; status: 'accepted' }> {
+    // Fail closed: a reference supplied by the owner is not proof of customer acceptance.
+    // Re-enable only with a verified customer identity, authenticated action and immutable artifact binding.
+    throw new Error('Customer-authenticated delivery acceptance is not available; the order remains delivered.');
   }
 
   private transitionWithEvidence(

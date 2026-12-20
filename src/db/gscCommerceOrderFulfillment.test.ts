@@ -62,3 +62,16 @@ test('delivery cannot be recorded before fulfillment starts', async () => {
   await assert.rejects(() => repository.markDelivered('order-1', 'owner-1', 'private-object-ref-123'), /transition is not permitted/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
 });
+
+
+test('owner-supplied acceptance reference cannot mark delivery accepted', async () => {
+  const pool = new FulfillmentPool();
+  pool.status = 'delivered';
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
+  await assert.rejects(
+    () => repository.acceptDelivery('order-1', 'owner-1', 'owner-entered-reference-123'),
+    /Customer-authenticated delivery acceptance is not available/
+  );
+  assert.equal(pool.calls.length, 0);
+  assert.equal(pool.status, 'delivered');
+});
