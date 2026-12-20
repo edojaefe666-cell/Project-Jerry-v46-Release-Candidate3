@@ -34,12 +34,19 @@ jobs:
   android:
     strategy:
       fail-fast: false
-      # Run API 29 and API 35 sequentially to avoid competing emulator
-      # instances on the same class of hosted runner.
+      # Keep the proven API 29 TCG job on Linux. Run API 35 on a macOS
+      # hosted runner so the emulator can use hardware virtualization rather
+      # than timing out Android system services under Linux TCG.
       max-parallel: 1
       matrix:
-        api-level: [29, 35]
-    runs-on: ubuntu-22.04
+        include:
+          - api-level: 29
+            os: ubuntu-22.04
+            arch: x86_64
+          - api-level: 35
+            os: macos-14
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
       - name: Check out source
@@ -149,21 +156,19 @@ jobs:
         # emulator action therefore adds -accel off; current emulator builds
         # require explicit TCG opt-in for software CPU emulation.
         env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+          # Only the Linux API 29 runner lacks hardware virtualization.
+          ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
         with:
           api-level: ${{ matrix.api-level }}
-          # API 35 uses the lean AOSP image: the Google APIs image repeatedly
-          # ANRs during first-boot system-service startup in CI, including GMS,
-          # telephony, and Jerry. API 29 retains its existing Google APIs image.
+          # API 35 uses the lean AOSP image; API 29 retains its proven Google APIs image.
           target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
-          arch: x86_64
+          arch: ${{ matrix.arch }}
           profile: pixel_2
-          # TCG software emulation on API 35 is CPU-bound; two guest cores reduce
-          # scheduling overhead on hosted runners. Keep API 29 at its proven four cores.
+          # API 35 runs with hardware virtualization on macOS; retain four guest
+          # cores instead of the slower, unstable Linux TCG configuration.
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-            -camera-back none -memory 4096
-            ${{ matrix.api-level == 35 && '-cores 2' || '-cores 4' }} -wipe-data
+            -camera-back none -memory 4096 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh
