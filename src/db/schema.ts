@@ -82,10 +82,26 @@ export const taskExecutions = pgTable('task_executions', {
   startedAt: timestamp('started_at').notNull(),
   completedAt: timestamp('completed_at'),
   updatedAt: timestamp('updated_at').notNull(),
+  requestHash: text('request_hash'),
 }, (table) => ({
   userTaskIdempotencyUnique: uniqueIndex('task_executions_user_task_idempotency_unique')
     .on(table.userId, table.taskId, table.idempotencyKey),
+  userExecutionUnique: uniqueIndex('task_executions_user_execution_unique')
+    .on(table.userId, table.executionId),
 }));
+
+export const taskExecutionEvents = pgTable('task_execution_events', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  executionId: text('execution_id').notNull(),
+  taskId: text('task_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  eventType: text('event_type').notNull(),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  detailsJson: jsonb('details_json').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const dailySummaryReports = pgTable('daily_summary_reports', {
   id: serial('id').primaryKey(),
