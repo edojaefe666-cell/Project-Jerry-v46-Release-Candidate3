@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   listVerifiedOwnerCapabilityKeys,
+  listAvailableOwnerWorkforceAgents,
   recordOwnerCapabilityVerification,
   registerOwnerScopedAgent,
   type WorkforceRegistryQueryable,
@@ -162,4 +163,50 @@ test('expired or tampered capability evidence is excluded from verified results'
     db.queryable, 'firebase-owner-A', SECRET, new Date('2026-12-18T12:00:00.000Z'),
   );
   assert.deepEqual([...tampered], []);
+});
+
+
+test('Brain agent discovery is restricted to the authenticated owner and advisory agents', async () => {
+  const db = makeDatabase(17);
+  let ownerQueryValues: unknown[] | undefined;
+  db.queryable.query = async (sql, values = []) => {
+    if (sql.includes('SELECT id FROM users')) return { rows: [{ id: 17 }] };
+    if (sql.includes('FROM jerry_agents')) {
+      ownerQueryValues = values;
+      assert.match(sql, /owner_id = \$1 AND status = 'available' AND execution_mode = 'advisory'/);
+      return { rows: [{
+        agent_id: 'agent-17', status: 'available',
+        capability_tags: ['research_intelligence'],
+      }] };
+    }
+    return { rows: [] };
+  };
+  const agents = await listAvailableOwnerWorkforceAgents(db.queryable, 'firebase-owner-17');
+  assert.deepEqual(ownerQueryValues, [17]);
+  assert.deepEqual(agents, [{
+    id: 'agent-17', status: 'available',
+    capabilityTags: ['research_intelligence'], executionMode: 'advisory',
+  }]);
+});
+
+test('Brain agent discovery returns no agents for an owner with no available records', async () => {
+  const db = makeDatabase(18);
+  db.queryable.query = async (sql) => {
+    if (sql.includes('SELECT id FROM users')) return { rows: [{ id: 18 }] };
+    if (sql.includes('FROM jerry_agents')) return { rows: [] };
+    return { rows: [] };
+  };
+  assert.deepEqual(await listAvailableOwnerWorkforceAgents(db.queryable, 'firebase-owner-18'), []);
+});
+
+test('Brain agent discovery fails closed when authenticated owner cannot be resolved', async () => {
+  const db = makeDatabase(18);
+  db.queryable.query = async (sql) => {
+    if (sql.includes('SELECT id FROM users')) return { rows: [] };
+    throw new Error('Unexpected query');
+  };
+  await assert.rejects(
+    listAvailableOwnerWorkforceAgents(db.queryable, 'unknown-owner'),
+    /does not resolve to exactly one/i,
+  );
 });
