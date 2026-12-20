@@ -277,7 +277,7 @@ async function startServer() {
       }
       const latestMigration = await db.execute(sql`
         SELECT 1 FROM app_sql_migrations
-        WHERE migration_name = '0058_stage2_atomic_payout_ledger_posting.sql'
+        WHERE migration_name = '0061_stage2_task_approval_audit.sql'
         LIMIT 1
       `);
       if (latestMigration.rows.length !== 1) {
