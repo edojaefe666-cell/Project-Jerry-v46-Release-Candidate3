@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { validateGscOrderTransition, type GscOrderStatus } from '../lib/gscCommerceOrderPolicy.ts';
 import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
 
 type QueryResult<Row> = { rows: Row[] };
@@ -150,6 +151,83 @@ export class PostgresGscCommerceOrderRepository {
       );
       await client.query('COMMIT');
       return created.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+
+  async approveProposal(orderIdInput: string, actorUid: string): Promise<{ id: string; status: 'proposal_approved'; ownerApprovalRef: string }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const ownerApprovalRef = randomUUID();
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: GscOrderStatus }>(
+        'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE',
+        [this.ownerUid, orderId]
+      );
+      if (!current.rows[0]) throw new Error('Order was not found in this owner account.');
+      validateGscOrderTransition(current.rows[0].status, 'proposal_approved', {
+        ownerUid: this.ownerUid, actorUid, ownerApprovalRef
+      });
+      const updated = await client.query<{ id: string; status: 'proposal_approved'; ownerApprovalRef: string }>(
+        `UPDATE jerry_gsc_commerce_orders
+            SET status='proposal_approved', owner_approval_ref=$3, updated_at=now()
+          WHERE owner_uid=$1 AND order_id=$2
+          RETURNING order_id AS id, status, owner_approval_ref AS "ownerApprovalRef"`,
+        [this.ownerUid, orderId, ownerApprovalRef]
+      );
+      if (!updated.rows[0]) throw new Error('Order approval could not be persisted.');
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,approval_reference,details)
+         VALUES ($1,$2,$3,'proposal_approved',$4,$5,$6::jsonb)`,
+        [randomUUID(), this.ownerUid, orderId, actorUid, ownerApprovalRef,
+          JSON.stringify({ previousStatus: current.rows[0].status, newStatus: 'proposal_approved' })]
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async cancelDraftOrder(orderIdInput: string, actorUid: string, reasonInput: string): Promise<{ id: string; status: 'cancelled' }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const reason = boundedText(reasonInput, 3, 240, 'Cancellation reason');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: GscOrderStatus }>(
+        'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE',
+        [this.ownerUid, orderId]
+      );
+      if (!current.rows[0]) throw new Error('Order was not found in this owner account.');
+      validateGscOrderTransition(current.rows[0].status, 'cancelled', {
+        ownerUid: this.ownerUid, actorUid
+      });
+      const updated = await client.query<{ id: string; status: 'cancelled' }>(
+        `UPDATE jerry_gsc_commerce_orders SET status='cancelled',updated_at=now()
+          WHERE owner_uid=$1 AND order_id=$2
+          RETURNING order_id AS id,status`,
+        [this.ownerUid, orderId]
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,details)
+         VALUES ($1,$2,$3,'cancelled',$4,$5::jsonb)`,
+        [randomUUID(), this.ownerUid, orderId, actorUid,
+          JSON.stringify({ previousStatus: current.rows[0].status, reason })]
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
