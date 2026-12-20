@@ -97,6 +97,8 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   });
   assert.equal(first.status, 'requested');
   assert.equal(first.availableMinorUnits, '3000');
+  const payoutEnvironment = await pool.query('SELECT environment FROM payout_requests WHERE user_id=$1 AND id=$2', [owner.id, first.id]);
+  assert.equal(payoutEnvironment.rows[0].environment, 'test');
   const replay = await createPayoutRequest({
     ownerUid: uid, idempotencyKey: `request-${suffix}`, destinationTokenRef,
     amountMinorUnits: '7000', currency: 'USD',
@@ -134,6 +136,8 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   assert.equal(transferIntent.providerTransferRef.startsWith('jerry-payout-'), true);
   assert.equal(transferIntent.destinationDetailsSha256.length, 64);
   assert.equal(transferIntent.providerAccountRef, process.env.FLUTTERWAVE_ACCOUNT_REF);
+  const transferEnvironment = await pool.query('SELECT environment FROM payout_transfer_attempts WHERE user_id=$1 AND payout_request_id=$2', [owner.id, first.id]);
+  assert.equal(transferEnvironment.rows[0].environment, 'test');
   await assert.rejects(
     preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }),
     /already exists/,
