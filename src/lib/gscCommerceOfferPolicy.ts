@@ -40,7 +40,7 @@ export function resolveGscCheckoutOffer(input: {
   if (matches.length !== 1) throw new Error('Offer was not found or is ambiguous in the server catalog.');
   const offer = matches[0];
   if (!['personal', 'company'].includes(offer.brand) ||
-      !['digital_product', 'software'].includes(offer.offerType) ||
+      !['digital_product', 'software', 'productized_service'].includes(offer.offerType) ||
       !['direct_digital', 'affiliate', 'reseller', 'dropshipping'].includes(offer.salesModel)) {
     throw new Error('Offer brand, type or sales model is unsupported.');
   }
