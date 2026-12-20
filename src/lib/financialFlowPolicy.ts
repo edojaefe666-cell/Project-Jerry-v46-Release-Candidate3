@@ -59,11 +59,11 @@ export interface PayoutRecord {
   paidEvidenceReference?: string;
 }
 
-function assertMoney(money: Money): void {
+function assertMoney(money: Money, allowZero = false): void {
   if (!money || !/^[A-Z]{3}$/.test(money.currency) ||
       typeof money.minorUnits !== 'string' ||
       !/^(0|[1-9][0-9]*)$/.test(money.minorUnits) ||
-      BigInt(money.minorUnits) <= 0n) {
+      (allowZero ? BigInt(money.minorUnits) < 0n : BigInt(money.minorUnits) <= 0n)) {
     throw new Error('Money must use an ISO currency code and a positive integer minor-unit amount.');
   }
 }
@@ -195,7 +195,7 @@ export function requestPayout(input: {
   available: Money;
 }): PayoutRecord {
   assertMoney(input.payout.amount);
-  assertMoney(input.available);
+  // A reconciled available balance of zero is valid state; it simply cannot fund a positive payout.\n  assertMoney(input.available, true);
   if (!input.payout.ownerUid || !input.payout.id || !input.payout.idempotencyKey) {
     throw new Error('Payout owner, ID and idempotency key are required.');
   }
