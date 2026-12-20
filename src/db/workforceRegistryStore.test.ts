@@ -5,6 +5,7 @@ import {
   listAvailableOwnerWorkforceAgents,
   recordOwnerCapabilityVerification,
   registerOwnerScopedAgent,
+  verifyOwnerCapabilityVerification,
   type WorkforceRegistryQueryable,
 } from './workforceRegistryStore.ts';
 
@@ -29,7 +30,7 @@ function makeDatabase(ownerId = 17) {
           verification_id: values[0], owner_id: values[1], agent_id: values[2],
           capability_id: values[3], verifier_version: values[4],
           evidence_digest: values[5], signature: values[6], outcome: values[7],
-          status: 'current', issued_at: values[8], expires_at: values[9],
+          status: 'current', issued_at: values[8], expires_at: values[9], revoked_at: null,
         };
         return { rows: [verification] };
       }
@@ -80,6 +81,43 @@ test('capability evidence is HMAC-signed and only valid owner-scoped evidence is
     db.queryable, 'firebase-owner-A', SECRET, new Date('2026-12-20T12:00:00.000Z'),
   );
   assert.deepEqual([...keys], ['agent-1:research_intelligence.01']);
+});
+
+test('exact capability verification checks owner-bound HMAC, expiry, revocation and record identity', async () => {
+  const db = makeDatabase();
+  await recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
+    verificationId: 'verification-exact',
+    agentId: 'agent-1',
+    capabilityId: 'research_intelligence.01',
+    verifierVersion: 'v1',
+    evidenceDigest: 'e'.repeat(64),
+    outcome: 'passed',
+    issuedAt: new Date('2026-12-20T10:00:00.000Z'),
+    expiresAt: new Date('2026-12-21T10:00:00.000Z'),
+  }, SECRET);
+  const now = new Date('2026-12-20T12:00:00.000Z');
+  assert.equal(await verifyOwnerCapabilityVerification(
+    db.queryable, 'firebase-owner-A', 'verification-exact', SECRET, now,
+  ), true);
+  assert.equal(await verifyOwnerCapabilityVerification(
+    db.queryable, 'firebase-owner-A', 'missing-verification', SECRET, now,
+  ), false);
+  const stored = db.getVerification();
+  assert.ok(stored);
+  stored.signature = '0'.repeat(64);
+  assert.equal(await verifyOwnerCapabilityVerification(
+    db.queryable, 'firebase-owner-A', 'verification-exact', SECRET, now,
+  ), false);
+  stored.signature = String((await recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
+    verificationId: 'verification-restored',
+    agentId: 'agent-1',
+    capabilityId: 'research_intelligence.01',
+    verifierVersion: 'v1',
+    evidenceDigest: 'f'.repeat(64),
+    outcome: 'passed',
+    issuedAt: new Date('2026-12-20T10:00:00.000Z'),
+    expiresAt: new Date('2026-12-21T10:00:00.000Z'),
+  }, SECRET)).signature);
 });
 
 test('tampered, expired, untrusted and malformed evidence cannot be recorded or returned', async () => {
