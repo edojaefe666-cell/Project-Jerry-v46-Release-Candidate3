@@ -111,6 +111,19 @@ These changes alter new-workspace defaults and UI aggregation rules. They do not
 The Stage 2 execution order is explicitly income-first. Do not spend the final Android emulator verification gate while the income-generating product is still incomplete.
 
 ### Gate A — a sellable, deliverable offer
+### First productized-service candidate (proposal only; not yet owner-approved)
+
+- **Working title:** Invoice and Freight-Bill Variance Audit Pack.
+- **Buyer:** US or Nigerian small businesses, freight forwarders, importers or finance teams that already handle invoices and freight bills.
+- **Problem:** Manual comparison can miss duplicate charges, rate differences, quantity mismatches, unexplained fees and missing supporting documents.
+- **Proposed deliverable:** A structured comparison workbook/report, exception list, source-document references and a concise review summary.
+- **Input boundary:** Customer supplies only documents they are authorized to share. Redact unnecessary personal, banking and tax identifiers. No tax, legal, customs-brokerage or audit certification is implied.
+- **Human review:** Jerry may assist with extraction and comparison, but a human must verify material discrepancies and approve the deliverable before customer release.
+- **Pricing:** Not set. Establish USD/NGN price only after time/cost measurement and buyer validation; never invent a price or revenue forecast.
+- **Acceptance:** Customer agrees the scope and sample format before purchase; completion and customer acceptance are recorded before revenue is considered earned under the applicable accounting policy.
+
+This candidate is a hypothesis to validate, not evidence of market demand or a live service. Do not publish it, contact prospects, accept an order or charge a customer until the owner approves the final scope, price, terms, delivery capacity and lawful data-handling process.
+
 - Define a narrow initial B2B offer with a real buyer, problem, scope, price, currency, turnaround, acceptance criteria, data-handling terms, refund/cancellation terms and support boundary.
 - Prioritize productized services that can be delivered with current capabilities: document extraction/cleanup, invoice or freight-bill variance audit packs, and evidence-backed business growth research.
 - Distinguish a catalog draft from an approved offer, a lead from a customer, a proposal from an order, and an order from revenue.
