@@ -58,7 +58,7 @@ const allowedEvents: Record<WorkforceDispatchOutcome, {
 function requiredText(value: unknown, label: string, max = 512): string {
   if (typeof value !== 'string') throw new Error(`A valid ${label} is required.`);
   const normalized = value.trim();
-  if (!normalized || normalized.length > max || /[\\u0000-\\u001f\\u007f]/.test(normalized)) {
+  if (!normalized || normalized.length > max || /[\u0000-\u001f\u007f]/.test(normalized)) {
     throw new Error(`A valid ${label} is required.`);
   }
   return normalized;
