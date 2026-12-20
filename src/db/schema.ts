@@ -103,6 +103,24 @@ export const taskExecutionEvents = pgTable('task_execution_events', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const taskApprovalEvents = pgTable('task_approval_events', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').references(() => users.id).notNull(),
+  approvalId: text('approval_id').notNull(),
+  subjectId: text('subject_id').notNull(),
+  decision: text('decision').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  commandKey: text('command_key').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  previousEventHash: text('previous_event_hash'),
+  eventHash: text('event_hash').notNull(),
+  detailsJson: jsonb('details_json').notNull().default({}),
+}, (table) => ({
+  ownerApprovalUnique: uniqueIndex('task_approval_events_owner_approval_unique').on(table.userId, table.approvalId),
+  ownerCommandUnique: uniqueIndex('task_approval_events_owner_command_unique').on(table.userId, table.commandKey),
+  ownerOrderIndex: index('task_approval_events_owner_order_idx').on(table.userId, table.id),
+}));
+
 export const dailySummaryReports = pgTable('daily_summary_reports', {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
