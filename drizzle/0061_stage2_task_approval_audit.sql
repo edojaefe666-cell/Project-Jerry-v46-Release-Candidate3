@@ -43,3 +43,24 @@ DROP TRIGGER IF EXISTS task_approval_events_append_only ON task_approval_events;
 CREATE TRIGGER task_approval_events_append_only
   BEFORE UPDATE OR DELETE ON task_approval_events
   FOR EACH ROW EXECUTE FUNCTION reject_task_approval_event_mutation();
+
+CREATE OR REPLACE FUNCTION enforce_task_approval_event_owner()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM users
+    WHERE id = NEW.user_id AND uid = NEW.actor_uid
+  ) THEN
+    RAISE EXCEPTION 'task approval actor must match the owning user'
+      USING ERRCODE = '23503';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_approval_events_owner_guard ON task_approval_events;
+CREATE TRIGGER task_approval_events_owner_guard
+  BEFORE INSERT ON task_approval_events
+  FOR EACH ROW EXECUTE FUNCTION enforce_task_approval_event_owner();
