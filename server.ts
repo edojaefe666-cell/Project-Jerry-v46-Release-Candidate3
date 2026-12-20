@@ -7,6 +7,7 @@ import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
+import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
@@ -17,7 +18,7 @@ import { classifyFlutterwaveTransferStatus, classifyPayoutSubmissionFailure } fr
 import { preparePayoutTransfer, recordPayoutTransferOutcome, getPayoutTransferIntent } from './src/db/payoutTransferStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
@@ -760,15 +761,16 @@ async function startServer() {
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
-      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; customerEmail?: unknown; acceptedTermsVersion?: unknown };
+      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; commerceOrderId?: unknown; customerEmail?: unknown; acceptedTermsVersion?: unknown };
       if (!secretKey || !redirectUrl ||
           typeof body.idempotencyKey !== 'string' || body.idempotencyKey.trim().length < 8 ||
           body.idempotencyKey.length > 128 ||
           typeof body.offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.offerId) ||
+          typeof body.commerceOrderId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.commerceOrderId) ||
           typeof body.customerEmail !== 'string' ||
           typeof body.acceptedTermsVersion !== 'string' || !body.acceptedTermsVersion.trim() || body.acceptedTermsVersion.length > 80 ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail.trim())) {
-        res.status(400).json({ error: 'A configured merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
+        res.status(400).json({ error: 'A configured merchant, idempotency key, approved offer ID, approved commerce order ID, accepted terms version and valid customer email are required.' });
         return;
       }
       const customerEmail = body.customerEmail.trim().toLowerCase();
@@ -815,6 +817,38 @@ async function startServer() {
         res.status(409).json({ error: 'Checkout is blocked: the customer must accept the current version of the offer terms.' });
         return;
       }
+      const customerEmailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      if (Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) {
+        res.status(503).json({ error: 'Secure GSC customer identity matching is not configured; checkout is disabled.' });
+        return;
+      }
+      const customerEmailHmac = createHmac('sha256', customerEmailHmacSecret).update(customerEmail, 'utf8').digest('hex');
+      const commerceOrder = await pool.query<{
+        status: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+        termsVersion: string; ownerApprovalRef: string | null; customerEmailHmac: string;
+      }>(
+        `SELECT o.status,o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
+                o.currency,o.terms_version AS "termsVersion",o.owner_approval_ref AS "ownerApprovalRef",
+                c.contact_email_hmac_sha256 AS "customerEmailHmac"
+           FROM jerry_gsc_commerce_orders o
+           JOIN jerry_gsc_customers c
+             ON c.owner_uid=o.owner_uid AND c.customer_id=o.customer_id
+          WHERE o.owner_uid=$1 AND o.order_id=$2
+          LIMIT 2`,
+        [ownerUid, body.commerceOrderId],
+      );
+      const approvedCommerceOrder = commerceOrder.rows[0];
+      if (commerceOrder.rows.length !== 1 || !approvedCommerceOrder ||
+          approvedCommerceOrder.status !== 'proposal_approved' ||
+          !approvedCommerceOrder.ownerApprovalRef ||
+          approvedCommerceOrder.customerEmailHmac !== customerEmailHmac ||
+          approvedCommerceOrder.offerId !== offer.id ||
+          approvedCommerceOrder.amountMinorUnits !== offer.amountMinorUnits ||
+          approvedCommerceOrder.currency !== offer.currency ||
+          approvedCommerceOrder.termsVersion !== offer.termsVersion) {
+        res.status(409).json({ error: 'Checkout is blocked: the approved GSC order, customer identity, offer price, currency and terms must match exactly.' });
+        return;
+      }
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid,
         ownerEmail,
@@ -826,6 +860,8 @@ async function startServer() {
         customerEmail,
       });
       orderId = order.id;
+      await new PostgresGscCommerceOrderRepository(pool, ownerUid, customerEmailHmacSecret)
+        .linkPaymentOrder(body.commerceOrderId, order.id, ownerUid);
       const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
       if (claim.kind === 'existing') {
         res.status(200).json({ orderId: order.id, checkoutUrl: claim.order.checkoutReference, status: 'checkout_pending', reused: true });
