@@ -247,7 +247,7 @@ test('idempotent workspace approval command writes one audit event and rolls bac
           counterparty: 'integration-test', status: 'confirmed', note: 'rollback probe',
         };
         return {
-          state: { ...current, approvals, transactions: [invalidTransaction] } as typeof current,
+          state: { ...current, approvals, transactions: [invalidTransaction] } as unknown as typeof current,
           response: { approval: approvals.find((item) => item.id === secondApprovalId)! },
         };
       },
@@ -285,8 +285,8 @@ test('idempotent workspace approval command writes one audit event and rolls bac
     await cleanup.query('BEGIN');
     await cleanup.query('DELETE FROM idempotency_keys WHERE user_id=(SELECT id FROM users WHERE uid=$1)', [ownerUid]);
     await cleanup.query('DELETE FROM workspaces WHERE user_id=(SELECT id FROM users WHERE uid=$1)', [ownerUid]);
-    await cleanup.query('DELETE FROM task_approval_events WHERE actor_uid=$1', [ownerUid]);
-    await cleanup.query('DELETE FROM users WHERE uid=$1', [ownerUid]);
+    // The owner row and its audit event are intentionally retained: approval
+    // evidence is append-only. This test requires a disposable database.
     await cleanup.query('COMMIT');
   } catch (error) {
     await cleanup.query('ROLLBACK');
