@@ -135,7 +135,20 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     /exactly match request amount and currency/,
   );
 
+  const liveDestinationTokenRef = `destination-live-${suffix}`;
+  await pool.query(
+    `INSERT INTO payout_destination_tokens
+      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256,environment)
+     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5,'live')`,
+    [owner.id, liveDestinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF, 'b'.repeat(64), hashPayoutDestination({
+      accountNumber: '9876543210', bankCode: '044', beneficiaryName: 'Live Test Beneficiary',
+    })],
+  );
   process.env.FLUTTERWAVE_MODE = 'live';
+  await assert.rejects(createPayoutRequest({
+    ownerUid: uid, idempotencyKey: `live-cannot-use-test-cash-${suffix}`,
+    destinationTokenRef: liveDestinationTokenRef, amountMinorUnits: '1', currency: 'USD',
+  }), /exceeds/);
   await assert.rejects(preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }), /environment differs/);
   process.env.FLUTTERWAVE_MODE = 'test';
   const transferIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id });
