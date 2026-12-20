@@ -34,6 +34,9 @@ function makeDatabase(ownerId = 17) {
         };
         return { rows: [verification] };
       }
+      if (sql.includes('FROM jerry_agent_capability_verifications v') && sql.includes('JOIN jerry_agents a')) {
+        return { rows: verification ? [verification] : [] };
+      }
       if (sql.includes('FROM jerry_agent_capability_verifications v')) {
         const requestedId = values[1];
         return { rows: verification && verification.verification_id === requestedId &&
