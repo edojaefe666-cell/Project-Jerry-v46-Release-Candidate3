@@ -171,6 +171,7 @@ export async function listVerifiedOwnerCapabilityKeys(
       expiresAt,
     };
     if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime())) continue;
+    if (issuedAt > now || expiresAt <= now) continue;
     if (signatureMatches(evidence, String(row.signature), secret)) {
       verified.add(`${evidence.agentId}:${evidence.capabilityId}`);
     }
