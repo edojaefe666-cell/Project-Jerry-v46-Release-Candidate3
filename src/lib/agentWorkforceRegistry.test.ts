@@ -8,7 +8,7 @@ import {
   searchWorkforceCapabilities,
   workforceRegistrySummary
 } from "./agentWorkforceRegistry.ts";
-import type { Agent } from "./orchestration/model.ts";
+import type { WorkforceAgentProjection } from "./agentWorkforceRegistry.ts";
 
 test("workforce registry contains all 190 catalogue capabilities across 15 domains", () => {
   const summary = workforceRegistrySummary();
@@ -37,11 +37,11 @@ test("only the first implemented research capability is pending verification; al
   const capability = getWorkforceCapability("business_intelligence.01");
   assert.ok(capability);
   const candidate = {
-    id: "00000000-0000-4000-8000-000000000001",
+    id: "registry-agent-01",
     status: "available",
     capabilityTags: ["business_intelligence"],
     executionMode: "preauthorized"
-  } as unknown as Agent;
+  } as WorkforceAgentProjection;
   assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate]), []);
 });
 
@@ -68,7 +68,7 @@ test("only a current verification record for the exact agent and capability enab
   const capability = getWorkforceCapability("research_intelligence.01");
   assert.ok(capability);
   const candidate = {
-    id: "00000000-0000-4000-8000-000000000010",
+    id: "registry-agent-research-01",
     status: "available",
     capabilityTags: ["research_intelligence"],
     executionMode: "advisory",
