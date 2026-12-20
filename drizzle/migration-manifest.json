@@ -308,6 +308,11 @@
       "filename": "0067_gsc_customer_email_hmac.sql",
       "sha256": "1dd20fdc45cbaf164e082b3c6eb1ccc0d74c24631577cb49e2d1ec01811a3927",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0068_stage2_financial_environment_provenance.sql",
+      "sha256": "90085cb08b879d8c21cea88ea36d5bacbc404b0456c700168acdccbf4b72d905",
+      "provenance": "repository_snapshot"
     }
   ]
 }
