@@ -123,7 +123,16 @@ run_instrumentation_test() {
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
     adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
     adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore' | tail -n 300 || true
+    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore|lmkd|lowmemory|SIGKILL|tombstone|crash_dump|process.*killed|Killing' | tail -n 400 || true
+    echo "Full recent device log (including system buffers) for silent instrumentation exits:"
+    adb logcat -b all -d -t 4000 2>&1 | tail -n 1200 || true
+    echo "Application process exit reasons:"
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 120 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 120 || true
+    echo "Keystore service state:"
+    adb_safe shell dumpsys keystore2 2>&1 | tail -n 160 || true
+    echo "Recent tombstone inventory:"
+    adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 40 || true
     rm -f "$output_file"
     return 1
   fi
