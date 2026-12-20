@@ -13,6 +13,7 @@ import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntellig
 import { PostgresGscSeoCrawlApprovalStore } from '../db/gscSeoCrawlApprovalRepository.ts';
 import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
+import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -236,6 +237,72 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(503).json({ error: 'Global Sales offer approval could not be recorded.' });
     } finally {
       client.release();
+    }
+  });
+
+  // Customer and draft-order APIs: tenant identity is always derived from Firebase auth.
+  router.post('/commerce/customers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage customers.' }); return; }
+    try {
+      const customer = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .createCustomer(request.body as { displayName: string; email: string; countryCode: string; consentReference: string });
+      response.status(201).json({ customer });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Customer could not be stored.';
+      response.status(/duplicate key|unique constraint/i.test(message) ? 409 : 400)
+        .json({ error: /duplicate key|unique constraint/i.test(message) ? 'A customer with this contact already exists.' : message });
+    }
+  });
+
+  router.get('/commerce/customers', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view customers.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const customers = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid).listCustomers(limit);
+      response.json({ customers });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Customer list is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/orders', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create orders.' }); return; }
+    const idempotencyKey = request.header('Idempotency-Key') ?? '';
+    try {
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+        .createDraftOrder({ ...(request.body as { customerId: string; offerId: string }), idempotencyKey });
+      response.status(201).json({ order, paymentRequested: false, checkoutEnabled: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Order could not be created.';
+      response.status(/duplicate key|unique constraint/i.test(message) ? 409 : /not found|approved offer/i.test(message) ? 404 : 400)
+        .json({ error: message });
+    }
+  });
+
+  router.get('/commerce/orders', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view orders.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const orders = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid).listOrders(limit);
+      response.json({ orders });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Order list is unavailable.' });
     }
   });
 
