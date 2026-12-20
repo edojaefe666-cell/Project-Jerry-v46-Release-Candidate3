@@ -22,7 +22,12 @@ test('captures both brands, both offer types and all four sales models', () => {
   assert.equal(GLOBAL_SALES_COMMAND_CONFIG.mobileFirst, true);
 });
 
-test('accepts a productized service as a first-class sellable offer type', () => {\n  const service = { ...opportunity, offerType: 'productized_service' as const };\n  assert.doesNotThrow(() => validateGscOpportunity(service));\n});\n\ntest('validates evidence-backed opportunities and ranks deterministically', () => {
+test('accepts a productized service as a first-class sellable offer type', () => {
+  const service = { ...opportunity, offerType: 'productized_service' as const };
+  assert.doesNotThrow(() => validateGscOpportunity(service));
+});
+
+test('validates evidence-backed opportunities and ranks deterministically', () => {
   validateGscOpportunity(opportunity);
   assert.equal(scoreGscOpportunity(opportunity, now), 60);
   assert.throws(() => validateGscOpportunity({...opportunity, evidence:[]}), /evidence/);
