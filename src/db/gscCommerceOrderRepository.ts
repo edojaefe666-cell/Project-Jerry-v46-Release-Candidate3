@@ -99,6 +99,7 @@ export class PostgresGscCommerceOrderRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [this.ownerUid + ':' + idempotencyKey]);
       const prior = await client.query<GscOrderRecord>(
         `SELECT o.order_id AS id, o.status, o.amount_minor_units::text AS "amountMinorUnits",
                 o.currency, o.terms_version AS "termsVersion", o.created_at AS "createdAt"
