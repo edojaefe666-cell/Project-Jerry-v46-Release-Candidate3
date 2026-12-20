@@ -135,6 +135,48 @@ export async function recordOwnerCapabilityVerification(
   return result.rows[0];
 }
 
+/** Verify one exact persisted capability record against its owner-bound HMAC. */
+export async function verifyOwnerCapabilityVerification(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+  verificationId: string,
+  secret: string,
+  now = new Date(),
+): Promise<boolean> {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  verifierSecret(secret);
+  const id = requiredText(verificationId, 'verification ID', 128);
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) return false;
+  const result = await queryable.query(
+    `SELECT verification_id, owner_id, agent_id, capability_id, verifier_version,
+            evidence_digest, outcome, status, issued_at, expires_at, revoked_at, signature
+       FROM jerry_agent_capability_verifications
+      WHERE owner_id = $1 AND verification_id = $2
+      LIMIT 2`,
+    [owner.userId, id],
+  );
+  if (result.rows.length !== 1) return false;
+  const row = result.rows[0];
+  if (Number(row.owner_id) !== owner.userId || row.status !== 'current' ||
+      row.outcome !== 'passed' || row.revoked_at !== null) return false;
+  const issuedAt = new Date(String(row.issued_at));
+  const expiresAt = new Date(String(row.expires_at));
+  if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime()) ||
+      issuedAt > now || expiresAt <= now || expiresAt <= issuedAt) return false;
+  const evidence: SignedEvidence = {
+    ownerId: owner.userId,
+    agentId: String(row.agent_id),
+    capabilityId: String(row.capability_id),
+    verifierVersion: String(row.verifier_version),
+    evidenceDigest: String(row.evidence_digest),
+    outcome: 'passed',
+    issuedAt,
+    expiresAt,
+  };
+  if (!/^[a-f0-9]{64}$/.test(evidence.evidenceDigest)) return false;
+  return signatureMatches(evidence, String(row.signature), secret);
+}
+
 /** Return only unexpired, owner-scoped, available-agent evidence with valid HMACs. */
 export async function listVerifiedOwnerCapabilityKeys(
   queryable: WorkforceRegistryQueryable,
