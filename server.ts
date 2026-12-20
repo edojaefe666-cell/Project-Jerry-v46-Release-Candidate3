@@ -605,23 +605,25 @@ async function startServer() {
       const userId = Number(owner.rows[0].id);
       const [orders, settlements, cash, costs, payouts, withdrawals] = await Promise.all([
         pool.query(
-          `SELECT status, currency, count(*)::text AS count,
+          `SELECT environment,status,currency,count(*)::text AS count,
                   COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
              FROM payment_orders WHERE user_id=$1
-            GROUP BY status,currency ORDER BY currency,status`,
+            GROUP BY environment,status,currency ORDER BY environment,currency,status`,
           [userId],
         ),
         pool.query(
-          `SELECT currency,status,count(*)::text AS count,
-                  COALESCE(sum(gross_minor_units),0)::text AS gross_minor_units,
-                  COALESCE(sum(fee_minor_units),0)::text AS fee_minor_units,
-                  COALESCE(sum(refund_minor_units),0)::text AS refund_minor_units,
-                  COALESCE(sum(chargeback_minor_units),0)::text AS chargeback_minor_units,
-                  COALESCE(sum(net_minor_units),0)::text AS net_minor_units,
-                  count(*) FILTER (WHERE journal_entry_id IS NOT NULL)::text AS journal_linked_count,
-                  count(*) FILTER (WHERE status='ledger_posted' AND journal_entry_id IS NOT NULL)::text AS reconciled_ledger_count
-             FROM payment_settlement_allocations WHERE user_id=$1
-            GROUP BY currency,status ORDER BY currency,status`,
+          `SELECT p.environment,a.currency,a.status,count(*)::text AS count,
+                  COALESCE(sum(a.gross_minor_units),0)::text AS gross_minor_units,
+                  COALESCE(sum(a.fee_minor_units),0)::text AS fee_minor_units,
+                  COALESCE(sum(a.refund_minor_units),0)::text AS refund_minor_units,
+                  COALESCE(sum(a.chargeback_minor_units),0)::text AS chargeback_minor_units,
+                  COALESCE(sum(a.net_minor_units),0)::text AS net_minor_units,
+                  count(*) FILTER (WHERE a.journal_entry_id IS NOT NULL)::text AS journal_linked_count,
+                  count(*) FILTER (WHERE a.status='ledger_posted' AND a.journal_entry_id IS NOT NULL)::text AS reconciled_ledger_count
+             FROM payment_settlement_allocations a
+             JOIN payment_orders p ON p.user_id=a.user_id AND p.id=a.payment_order_id
+            WHERE a.user_id=$1
+            GROUP BY p.environment,a.currency,a.status ORDER BY p.environment,a.currency,a.status`,
           [userId],
         ),
         pool.query(
@@ -647,32 +649,32 @@ async function startServer() {
           [userId],
         ),
         pool.query(
-          `SELECT currency,status,count(*)::text AS count,
+          `SELECT environment,currency,status,count(*)::text AS count,
                   COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
              FROM payout_requests WHERE user_id=$1
-            GROUP BY currency,status ORDER BY currency,status`,
+            GROUP BY environment,currency,status ORDER BY environment,currency,status`,
           [userId],
         ),
         pool.query(
-          `SELECT p.currency,count(*)::text AS count,
+          `SELECT p.environment,p.currency,count(*)::text AS count,
                   COALESCE(sum(p.amount_minor_units),0)::text AS amount_minor_units
              FROM payout_requests p
              JOIN payout_transfer_attempts t
                ON t.user_id=p.user_id AND t.payout_request_id=p.id
             WHERE p.user_id=$1 AND p.status='paid' AND t.status='successful'
               AND t.provider_evidence_sha256 IS NOT NULL AND t.journal_entry_id IS NOT NULL
-            GROUP BY p.currency ORDER BY p.currency`,
+            GROUP BY p.environment,p.currency ORDER BY p.environment,p.currency`,
           [userId],
         ),
       ]);
       const liveMode = process.env.FLUTTERWAVE_MODE === 'live';
       res.status(200).json({
         source: 'existing_global_sales_flutterwave_journal_and_payout_records',
-        environment: liveMode ? 'live_configured_but_not_independently_environment_tagged' : 'test_or_non_live',
+        environment: liveMode ? 'live_configured' : 'test_or_non_live',
         actualRevenue: {
           eligible: false,
-          status: 'blocked_until_each_payment_persists_and_proves_its_environment',
-          explanation: 'The existing canonical payment-order records do not yet persist an immutable test/live environment marker. Therefore this report refuses to classify any amount as production actual revenue.',
+          status: 'live_receipt_not_yet_enabled',
+          explanation: 'Canonical payment and payout intents now retain immutable test/live provenance. The current checkout and payout routes remain explicitly test-only, so no production revenue or live withdrawal can yet be claimed.',
           orders: orders.rows,
           settlementAllocations: settlements.rows,
         },
