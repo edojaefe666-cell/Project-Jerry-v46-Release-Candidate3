@@ -53,14 +53,16 @@ export async function preparePayoutTransfer(input: {
     );
     if (existing.rowCount) throw new Error('A transfer intent already exists; reconcile its unique reference instead of submitting another transfer.');
     if (row.status !== 'owner_approved') throw new Error('Only an explicitly owner-approved payout can be submitted.');
+    const environment = process.env.FLUTTERWAVE_MODE;
+    if (environment !== 'test' && environment !== 'live') throw new Error('Flutterwave environment must be explicitly configured as test or live.');
     const attemptId = randomUUID();
     const providerTransferRef = `jerry-payout-${randomUUID()}`;
     await client.query(
       `INSERT INTO payout_transfer_attempts
         (id,user_id,payout_request_id,provider,provider_account_ref,provider_transfer_ref,
-         amount_minor_units,currency,status)
-       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6::bigint,$7,'submission_started')`,
-      [attemptId, userId, row.id, row.provider_account_ref, providerTransferRef, row.amount_minor_units, row.currency],
+         amount_minor_units,currency,status,environment)
+       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6::bigint,$7,'submission_started',$8)`,
+      [attemptId, userId, row.id, row.provider_account_ref, providerTransferRef, row.amount_minor_units, row.currency, environment],
     );
     await client.query(
       `UPDATE payout_requests SET status='submitted',provider_payout_ref=$3,updated_at=now()
