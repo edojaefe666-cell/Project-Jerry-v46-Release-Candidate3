@@ -76,7 +76,7 @@ test('task approval audit binds actor to owner and preserves append-only hash-li
         (user_id,approval_id,subject_id,decision,actor_uid,command_key,occurred_at,event_hash)
        VALUES ($1,$2,$3,'approved',$4,$5,now(),$6)`,
       [userId, `forged-actor-${suffix}`, firstPayload.subjectId, otherOwnerUid, `forged-key-${suffix}`, 'd'.repeat(64)],
-      /foreign key constraint/i,
+      /task approval actor must match|foreign key constraint/i,
     );
     await expectRejected(
       'UPDATE task_approval_events SET decision=$1 WHERE user_id=$2 AND approval_id=$3',
