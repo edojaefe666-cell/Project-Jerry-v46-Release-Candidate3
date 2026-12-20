@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS jerry_opportunity_tasks (
  upfront_cost_usd numeric(18,2) CHECK(upfront_cost_usd IS NULL OR upfront_cost_usd>=0),
  requires_owner_approval boolean NOT NULL DEFAULT false,external_side_effect boolean NOT NULL DEFAULT false,
  created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
- UNIQUE(user_id,idempotency_key),CHECK(requires_owner_approval=false AND external_side_effect=false)
+ UNIQUE(user_id,id),UNIQUE(user_id,idempotency_key),CHECK(requires_owner_approval=false AND external_side_effect=false)
 );
 CREATE INDEX IF NOT EXISTS jerry_opportunity_tasks_owner_created_idx ON jerry_opportunity_tasks(user_id,created_at DESC);
 CREATE INDEX IF NOT EXISTS jerry_opportunity_tasks_owner_status_idx ON jerry_opportunity_tasks(user_id,status,created_at DESC);
