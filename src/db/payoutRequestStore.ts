@@ -37,6 +37,8 @@ export async function createPayoutRequest(input: {
   amountMinorUnits: string;
   currency: Currency;
 }): Promise<PayoutResult & { availableMinorUnits: string }> {
+  const environment = process.env.FLUTTERWAVE_MODE;
+  if (environment !== 'test' && environment !== 'live') throw new Error('Flutterwave environment must be explicitly configured as test or live.');
   const ownerUid = input.ownerUid?.trim();
   const idempotencyKey = input.idempotencyKey?.trim();
   const destinationTokenRef = input.destinationTokenRef?.trim();
@@ -57,14 +59,15 @@ export async function createPayoutRequest(input: {
 
     const prior = await client.query<{
       id: string; amount_minor_units: string; currency: Currency; status: string;
-      destination_token_ref: string; request_hash: string | null;
+      destination_token_ref: string; request_hash: string | null; environment: string;
     }>(
-      `SELECT id::text,amount_minor_units::text,currency,status,destination_token_ref,request_hash
+      `SELECT id::text,amount_minor_units::text,currency,status,destination_token_ref,request_hash,environment
          FROM payout_requests WHERE user_id=$1 AND idempotency_key=$2 FOR UPDATE`,
       [userId, idempotencyKey],
     );
     if (prior.rowCount) {
       const row = prior.rows[0];
+      if (row.environment !== environment) throw new Error('Payout idempotency key belongs to a different immutable provider environment.');
       if (row.request_hash !== hash) throw new Error('Payout idempotency key was already used for a different request.');
       const active = await client.query<{ amount: string }>(
         `SELECT COALESCE(sum(amount_minor_units),0)::text AS amount
@@ -130,10 +133,10 @@ export async function createPayoutRequest(input: {
     await client.query(
       `INSERT INTO payout_requests
         (id,user_id,idempotency_key,provider,provider_account_ref,destination_token_ref,
-         amount_minor_units,currency,status,request_hash)
-       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6::bigint,$7,'requested',$8)`,
+         amount_minor_units,currency,status,request_hash,environment)
+       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6::bigint,$7,'requested',$8,$9)`,
       [id, userId, idempotencyKey, process.env.FLUTTERWAVE_ACCOUNT_REF!.trim(),
-       destinationTokenRef, amountMinorUnits, input.currency, hash],
+       destinationTokenRef, amountMinorUnits, input.currency, hash, environment],
     );
     await client.query(
       `INSERT INTO payout_reservations
