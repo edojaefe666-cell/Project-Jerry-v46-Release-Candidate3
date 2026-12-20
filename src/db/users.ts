@@ -2,10 +2,11 @@ import { eq, desc, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
-import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, users, workspaces } from './schema.ts';
+import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, taskExecutionEvents, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
 import crypto from 'node:crypto';
+import { withSharedExecutionLease } from './executionControl.ts';
 
 export async function getOrCreateUser(uid: string, email: string) {
   try {
@@ -347,22 +348,51 @@ export async function startTaskExecution(
   idempotencyKey: string,
   approvalId?: string,
 ): Promise<{ replayed: boolean; executionId: string; status: string; result?: unknown; state: JerryState }> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
-    const userRows = await tx.insert(users).values({ uid, email })
+  const ownerUid = uid.trim();
+  const normalizedTaskId = taskId.trim();
+  const normalizedKey = idempotencyKey.trim();
+  if (!ownerUid || !normalizedTaskId || !normalizedKey || normalizedKey.length > 200) {
+    throw new Error('A valid owner, task ID and bounded idempotency key are required.');
+  }
+
+  // The shared database lease makes emergency STOP and task admission mutually exclusive.
+  return withSharedExecutionLease(async (lease) => db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${ownerUid}))`);
+    const userRows = await tx.insert(users).values({ uid: ownerUid, email })
       .onConflictDoUpdate({ target: users.uid, set: { email } }).returning();
     const user = userRows[0];
-    const existing = await tx.select().from(taskExecutions)
-      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.taskId} = ${taskId} AND ${taskExecutions.idempotencyKey} = ${idempotencyKey}`)
-      .limit(1);
     const workspaceRows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = workspaceRows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
+    const task = current.tasks.find((item) => item.id === normalizedTaskId);
+    if (!task) throw new Error('Task not found.');
+
+    // Hash only immutable task-command fields; lifecycle status and checkpoints change during execution.
+    const requestHash = crypto.createHash('sha256').update(JSON.stringify({
+      taskId: normalizedTaskId,
+      approvalId: approvalId ?? null,
+      task: {
+        goalId: task.goalId,
+        title: task.title,
+        description: task.description,
+        category: task.category,
+        requiresApproval: task.requiresApproval,
+        approvalReason: task.approvalReason ?? null,
+        financialImpactUsd: task.financialImpactUsd,
+        expectedRevenueUsd: task.expectedRevenueUsd ?? null,
+        backgroundEligible: task.backgroundEligible,
+      },
+    })).digest('hex');
+
+    const existing = await tx.select().from(taskExecutions)
+      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.taskId} = ${normalizedTaskId} AND ${taskExecutions.idempotencyKey} = ${normalizedKey}`)
+      .limit(1);
     if (existing[0]) {
+      if (!existing[0].requestHash || existing[0].requestHash !== requestHash) {
+        throw new Error('IDEMPOTENCY_CONFLICT: this task key was already used with a different or legacy-unverifiable command payload.');
+      }
       return { replayed: true, executionId: existing[0].executionId, status: existing[0].status, result: existing[0].resultJson, state: current };
     }
-    const task = current.tasks.find((item) => item.id === taskId);
-    if (!task) throw new Error('Task not found.');
     if (task.status === 'completed') throw new Error('Task is already completed.');
     if (task.status === 'running' || task.status === 'interrupted') {
       throw new Error('Task execution is already active or interrupted; reconcile the prior external operation before retrying.');
@@ -399,16 +429,28 @@ export async function startTaskExecution(
       userId: user.id,
       executionId,
       taskId,
-      idempotencyKey,
+      idempotencyKey: normalizedKey,
+      requestHash,
       status: 'running',
       checkpoint: `Execution ${executionId} started under durable idempotency control.`,
       startedAt: now,
       updatedAt: now,
     });
+    await tx.insert(taskExecutionEvents).values({
+      userId: user.id,
+      executionId,
+      taskId: normalizedTaskId,
+      actorUid: ownerUid,
+      eventType: 'started',
+      fromStatus: null,
+      toStatus: 'running',
+      detailsJson: { requestHash, executionEpoch: lease.epoch, approvalRequired: mustHaveApproval },
+      createdAt: now,
+    });
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return { replayed: false, executionId, status: 'running', state: next };
-  });
+  }));
 }
 
 export async function completeTaskExecution(
