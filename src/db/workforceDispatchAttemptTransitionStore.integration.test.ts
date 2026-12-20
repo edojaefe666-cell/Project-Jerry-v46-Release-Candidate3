@@ -114,6 +114,7 @@ test('dispatch outcomes require independent evidence and append atomic owner-sco
       ['ambiguous_reconciled', 'ambiguous', 'succeeded', uid],
     ]);
   } finally {
+    try { await setup.query('ROLLBACK'); } catch { /* setup transaction may already be committed */ }
     // Dispatch lifecycle events are append-only by design. Keep this uniquely
     // namespaced fixture in the disposable CI database; deleting audit rows
     // would violate the production immutability contract.
