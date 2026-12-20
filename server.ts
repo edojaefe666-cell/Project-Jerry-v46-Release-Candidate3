@@ -842,6 +842,7 @@ async function startServer() {
   // verify the transaction, then confirm only the canonical payment order.
   // Settlement and ledger posting are deliberately separate later steps.
   app.post('/api/payments/flutterwave/webhook', async (req: AuthRequest, res) => {
+    if (flutterwaveModeLabel() === 'disabled') { res.status(503).json({ error: 'Flutterwave webhook processing is disabled until the provider environment and required live-mode gate are configured.' }); return; }
     const secretHash = process.env.FLUTTERWAVE_SECRET_HASH;
     if (!verifyFlutterwaveWebhookSecretHash(req.get('verif-hash') ?? undefined, secretHash)) {
       res.status(401).end();
@@ -874,14 +875,14 @@ async function startServer() {
     let userId: number | undefined;
     try {
       const matched = await pool.query<{
-        id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN'; status: string;
+        id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN'; status: string; environment: string;
       }>(
-        `SELECT id, user_id AS "userId", amount_minor_units::text AS "amountMinorUnits", currency, status
+        `SELECT id, user_id AS "userId", amount_minor_units::text AS "amountMinorUnits", currency, status, environment
            FROM payment_orders
           WHERE provider='flutterwave' AND provider_account_ref=$1
-            AND provider_payment_ref=$2
+            AND provider_payment_ref=$2 AND environment=$3
           LIMIT 2`,
-        [accountRef, txRef],
+        [accountRef, txRef, process.env.FLUTTERWAVE_MODE],
       );
       if (matched.rows.length > 1) throw new Error('Flutterwave transaction reference is ambiguous.');
       const order = matched.rows[0];
@@ -995,12 +996,14 @@ async function startServer() {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const locked = await client.query<{ status: string }>(
-          'SELECT status FROM payment_orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
+        const locked = await client.query<{ status: string; environment: string }>(
+          'SELECT status,environment FROM payment_orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
           [paymentOrderId, userId],
         );
         const currentStatus = locked.rows[0]?.status;
-        if (currentStatus === 'checkout_pending') {
+        if (locked.rows[0]?.environment !== process.env.FLUTTERWAVE_MODE) {
+          await client.query(`UPDATE payment_provider_events SET processing_status='review', rejection_reason='Payment environment does not match active provider environment', processed_at=now() WHERE id=$1 AND processing_status='received'`, [eventId]);
+        } else if (currentStatus === 'checkout_pending') {
           await client.query(
             `UPDATE payment_orders SET status='provider_confirmed', updated_at=now()
               WHERE id=$1 AND user_id=$2 AND status='checkout_pending'`,
