@@ -291,11 +291,7 @@ class MainActivity : AppCompatActivity() {
                         pendingRecoveryDialogCancels.remove(requestId)
                         runCatching { replyProxy.postMessage(response.toString()) }
                     }
-                    pendingRecoveryDialogCancels.register(requestId) {
-                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
-                            .put("error", "Owner memory recovery setup was cancelled because the app closed."))
-                    }
-                    AlertDialog.Builder(this)
+                    val recoveryDialog = AlertDialog.Builder(this)
                         .setTitle("Create an offline Jerry recovery key?")
                         .setMessage(
                             "Jerry will create a random 256-bit recovery key for your encrypted memory. " +
@@ -324,7 +320,25 @@ class MainActivity : AppCompatActivity() {
                             replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                 .put("error", "Owner memory recovery setup was cancelled."))
                         }
-                        .show()
+                        .create()
+                    val registered = pendingRecoveryDialogCancels.register(requestId) {
+                        // Dismiss the actual window before completing the native request.
+                        if (recoveryDialog.isShowing) recoveryDialog.dismiss()
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "Owner memory recovery setup was cancelled because the app closed."))
+                    }
+                    if (!registered) {
+                        recoveryDialog.dismiss()
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "A recovery confirmation with this request ID is already pending."))
+                    } else if (!isFinishing && !isDestroyed) {
+                        recoveryDialog.show()
+                    } else {
+                        pendingRecoveryDialogCancels.remove(requestId)
+                        recoveryDialog.dismiss()
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "Owner memory recovery setup was cancelled because the app closed."))
+                    }
                     true
                 }
                 "restoreOwnerMemoryRecoveryEnvelope" -> {
@@ -358,11 +372,7 @@ class MainActivity : AppCompatActivity() {
                         pendingRecoveryDialogCancels.remove(requestId)
                         runCatching { replyProxy.postMessage(response.toString()) }
                     }
-                    pendingRecoveryDialogCancels.register(requestId) {
-                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
-                            .put("error", "Owner memory recovery was cancelled because the app closed."))
-                    }
-                    AlertDialog.Builder(this)
+                    val recoveryDialog = AlertDialog.Builder(this)
                         .setTitle("Restore Jerry's encrypted memory key?")
                         .setMessage(
                             "This uses your offline recovery key to restore encrypted memory for this owner account " +
@@ -391,7 +401,25 @@ class MainActivity : AppCompatActivity() {
                             replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
                                 .put("error", "Owner memory-key recovery was cancelled."))
                         }
-                        .show()
+                        .create()
+                    val registered = pendingRecoveryDialogCancels.register(requestId) {
+                        // Dismiss the actual window before completing the native request.
+                        if (recoveryDialog.isShowing) recoveryDialog.dismiss()
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "Owner memory recovery was cancelled because the app closed."))
+                    }
+                    if (!registered) {
+                        recoveryDialog.dismiss()
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "A recovery confirmation with this request ID is already pending."))
+                    } else if (!isFinishing && !isDestroyed) {
+                        recoveryDialog.show()
+                    } else {
+                        pendingRecoveryDialogCancels.remove(requestId)
+                        recoveryDialog.dismiss()
+                        replyOnce.send(JSONObject().put("ok", false).put("requestId", requestId)
+                            .put("error", "Owner memory recovery was cancelled because the app closed."))
+                    }
                     true
                 }
                 "encryptMemoryRecordPayload" -> {
