@@ -263,6 +263,11 @@
       "filename": "0058_stage2_atomic_payout_ledger_posting.sql",
       "sha256": "c97b54e168259854ca57f4aafa73d37d5097e90b19dfcdd9c04d5f216cf2fd26",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0059_stage2_owner_scoped_workforce_registry.sql",
+      "sha256": "382b81a5ae492aec943f4747c5edd6d029097747a73d5c62240fdcd2ede5895c",
+      "provenance": "repository_snapshot"
     }
   ]
 }
