@@ -17,7 +17,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   assert.notEqual(process.env.NODE_ENV, 'production', 'Tenant integration tests must never run in production.');
   assert.ok(databaseConfigured, 'Tenant integration was requested, but SQL_HOST, SQL_USER, or a safe SQL_DB_NAME containing test/tenant is missing.');
   const { createPool } = await import('./index.ts');
-  const { updateSharedExecutionControl } = await import('./executionControl.ts');
+  const { readSharedExecutionControl, transitionSharedExecutionControl } = await import('./executionControl.ts');
   const { saveMemoryEntryForUser, searchMemoryForUser } = await import('./memoryStore.ts');
   const { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser } = await import('./memoryRecoveryEnvelopeStore.ts');
   const {
@@ -32,14 +32,29 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   } = await import('./users.ts');
   const pool = createPool();
   // This suite runs against a disposable shared PostgreSQL test database. Earlier
-  // integration suites may have intentionally left the global stop latch engaged;
-  // establish a deterministic RUNNING baseline before testing owner isolation.
-  const { updateSharedExecutionControl } = await import('./executionControl.ts');
-  await updateSharedExecutionControl({
-    stopped: false,
-    actorUid: 'tenant-isolation-integration-test',
-    reason: 'Reset disposable tenant integration database to a deterministic test baseline.',
-  });
+  // integration suites may have intentionally left the global stop latch engaged.
+  // Resume only against the exact STOP epoch observed here, using the same
+  // compare-and-transition protocol as the owner-facing resume flow.
+  const control = await readSharedExecutionControl(pool);
+  if (control.stopped) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await transitionSharedExecutionControl(client, {
+        stopped: false,
+        actorUid: 'tenant-isolation-integration-test',
+        reason: 'Reset disposable tenant integration database to a deterministic test baseline.',
+        requireStoppedForResume: true,
+        expectedEpoch: control.epoch,
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
   const suffix = randomUUID();
   const userA = { uid: `tenant-test-A-${suffix}`, email: `tenant-a-${suffix}@example.invalid` };
   const userB = { uid: `tenant-test-B-${suffix}`, email: `tenant-b-${suffix}@example.invalid` };
