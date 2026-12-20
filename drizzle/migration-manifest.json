@@ -300,11 +300,6 @@
       "provenance": "repository_snapshot"
     },
     {
-      "filename": "0065_gsc_customer_orders_pipeline.sql",
-      "sha256": "8ce014d7a973a9f68dd49cedbe6c110d7b59fea39a9955a69947c18437f25ef2",
-      "provenance": "repository_snapshot"
-    },
-    {
       "filename": "0066_gsc_order_idempotency_customer_events.sql",
       "sha256": "008502d21e22c7b2e9e96319e372a6f91413bd4cca79fe6c1637849e4d08a2de",
       "provenance": "repository_snapshot"
