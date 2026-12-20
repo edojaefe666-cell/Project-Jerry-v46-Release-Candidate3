@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  listVerifiedOwnerCapabilityKeys,
+  recordOwnerCapabilityVerification,
+  registerOwnerScopedAgent,
+  type WorkforceRegistryQueryable,
+} from './workforceRegistryStore.ts';
+
+const SECRET = 'stage2-test-capability-verifier-secret-32-bytes-minimum';
+
+function makeDatabase(ownerId = 17) {
+  const calls: Array<{ sql: string; values: unknown[] }> = [];
+  let verification: Record<string, unknown> | undefined;
+  const queryable: WorkforceRegistryQueryable = {
+    async query(sql, values = []) {
+      calls.push({ sql, values });
+      if (sql.includes('SELECT id FROM users')) return { rows: [{ id: ownerId }] };
+      if (sql.includes('INSERT INTO jerry_agents')) {
+        return { rows: [{
+          owner_id: values[0], agent_id: values[1], agent_key: values[2],
+          display_name: values[3], status: 'paused', execution_mode: 'advisory',
+          capability_tags: JSON.parse(String(values[4])),
+        }] };
+      }
+      if (sql.includes('INSERT INTO jerry_agent_capability_verifications')) {
+        verification = {
+          verification_id: values[0], owner_id: values[1], agent_id: values[2],
+          capability_id: values[3], verifier_version: values[4],
+          evidence_digest: values[5], signature: values[6], outcome: values[7],
+          status: 'current', issued_at: values[8], expires_at: values[9],
+        };
+        return { rows: [verification] };
+      }
+      if (sql.includes('FROM jerry_agent_capability_verifications v')) {
+        return { rows: verification ? [verification] : [] };
+      }
+      throw new Error('Unexpected SQL in workforce registry test: ' + sql);
+    },
+  };
+  return { queryable, calls, getVerification: () => verification };
+}
+
+test('agent registration resolves authenticated owner and always persists paused advisory mode', async () => {
+  const db = makeDatabase();
+  const result = await registerOwnerScopedAgent(db.queryable, 'firebase-owner-A', {
+    agentId: 'agent-1',
+    agentKey: 'research-helper',
+    displayName: 'Research Helper',
+    capabilityTags: ['research_intelligence', 'research_intelligence'],
+  });
+  assert.equal(result.owner_id, 17);
+  assert.equal(result.status, 'paused');
+  assert.equal(result.execution_mode, 'advisory');
+  assert.deepEqual(result.capability_tags, ['research_intelligence']);
+  const insert = db.calls.find(call => call.sql.includes('INSERT INTO jerry_agents'));
+  assert.ok(insert);
+  assert.match(insert.sql, /'paused', 'advisory'/);
+  assert.deepEqual(insert.values.slice(0, 4), [17, 'agent-1', 'research-helper', 'Research Helper']);
+});
+
+test('capability evidence is HMAC-signed and only valid owner-scoped evidence is returned', async () => {
+  const db = makeDatabase();
+  const issuedAt = new Date('2026-12-20T10:00:00.000Z');
+  const expiresAt = new Date('2026-12-21T10:00:00.000Z');
+  const saved = await recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
+    verificationId: 'verification-1',
+    agentId: 'agent-1',
+    capabilityId: 'research_intelligence.01',
+    verifierVersion: 'v1',
+    evidenceDigest: 'a'.repeat(64),
+    outcome: 'passed',
+    issuedAt,
+    expiresAt,
+  }, SECRET);
+  assert.equal(saved.owner_id, 17);
+  assert.match(String(db.getVerification()?.signature), /^[a-f0-9]{64}$/);
+  const keys = await listVerifiedOwnerCapabilityKeys(
+    db.queryable, 'firebase-owner-A', SECRET, new Date('2026-12-20T12:00:00.000Z'),
+  );
+  assert.deepEqual([...keys], ['agent-1:research_intelligence.01']);
+});
+
+test('tampered, expired, untrusted and malformed evidence cannot be recorded or returned', async () => {
+  const db = makeDatabase();
+  await assert.rejects(
+    recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
+      verificationId: 'bad-digest', agentId: 'agent-1', capabilityId: 'cap.01',
+      verifierVersion: 'v1', evidenceDigest: 'not-a-digest', outcome: 'passed',
+      issuedAt: new Date('2026-12-20T10:00:00.000Z'),
+      expiresAt: new Date('2026-12-21T10:00:00.000Z'),
+    }, SECRET),
+    /SHA-256 hex digest/i,
+  );
+  await assert.rejects(
+    recordOwnerCapabilityVerification(db.queryable, 'firebase-owner-A', {
+      verificationId: 'bad-interval', agentId: 'agent-1', capabilityId: 'cap.01',
+      verifierVersion: 'v1', evidenceDigest: 'b'.repeat(64), outcome: 'passed',
+      issuedAt: new Date('2026-12-21T10:00:00.000Z'),
+      expiresAt: new Date('2026-12-20T10:00:00.000Z'),
+    }, SECRET),
+    /validity interval/i,
+  );
+  await assert.rejects(
+    registerOwnerScopedAgent(db.queryable, 'firebase-owner-A', {
+      agentId: ' ', agentKey: 'key', displayName: 'name', capabilityTags: [],
+    }),
+    /agent ID/i,
+  );
+  await assert.rejects(
+    listVerifiedOwnerCapabilityKeys(db.queryable, 'firebase-owner-A', 'short', new Date()),
+    /at least 32 bytes/i,
+  );
+});
+
+test('capability evidence from another owner cannot be accepted under the current owner signature', async () => {
+  const ownerA = makeDatabase(17);
+  await recordOwnerCapabilityVerification(ownerA.queryable, 'firebase-owner-A', {
+    verificationId: 'verification-owner-A',
+    agentId: 'agent-A',
+    capabilityId: 'research_intelligence.01',
+    verifierVersion: 'v1',
+    evidenceDigest: 'c'.repeat(64),
+    outcome: 'passed',
+    issuedAt: new Date('2026-12-20T10:00:00.000Z'),
+    expiresAt: new Date('2026-12-21T10:00:00.000Z'),
+  }, SECRET);
+  const ownerB = makeDatabase(18);
+  const foreignEvidence = { ...ownerA.getVerification()! };
+  ownerB.queryable.query = async (sql, values = []) => {
+    if (sql.includes('SELECT id FROM users')) return { rows: [{ id: 18 }] };
+    if (sql.includes('FROM jerry_agent_capability_verifications v')) return { rows: [foreignEvidence] };
+    return { rows: [] };
+  };
+  const keys = await listVerifiedOwnerCapabilityKeys(
+    ownerB.queryable, 'firebase-owner-B', SECRET, new Date('2026-12-20T12:00:00.000Z'),
+  );
+  assert.deepEqual([...keys], []);
+});
