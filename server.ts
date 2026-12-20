@@ -2619,6 +2619,16 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         const selfUpgrades = (current.selfUpgrades ?? []).map((upgrade) => target.kind === 'self_upgrade' && upgrade.id === target.subjectId ? { ...upgrade, approvalStatus: decision === 'approved' ? 'approved' as const : 'rejected' as const } : upgrade);
         const state = { ...current, approvals: updatedApprovals, transactions, tasks, selfUpgrades };
         return { state, response: { approval: state.approvals.find((item) => item.id === approvalId), state } };
+      }, (_state, response) => {
+        const approval = response.approval;
+        if (!approval || approval.kind !== 'autonomous_task' || !approval.decidedAt) return null;
+        return {
+          approvalId: approval.id,
+          subjectId: approval.subjectId,
+          decision: approval.decision as 'approved' | 'rejected',
+          occurredAt: approval.decidedAt,
+          detailsJson: { kind: approval.kind, title: approval.title },
+        };
       }));
       res.json({ ...result.response, replayed: result.replayed });
     } catch (error) {
