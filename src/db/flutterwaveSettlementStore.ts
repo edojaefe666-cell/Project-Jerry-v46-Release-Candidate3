@@ -178,7 +178,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
 
   const asset = allocation.currency;
   const lines = [
-    { accountCode: `asset:cash:flutterwave:settlement:${asset}`, asset, debitUnits: allocation.netMinorUnits },
+    { accountCode: `asset:cash:flutterwave:settlement:${process.env.FLUTTERWAVE_MODE}:${asset}`, asset, debitUnits: allocation.netMinorUnits },
     ...(BigInt(allocation.feeMinorUnits) > 0n ? [{ accountCode: `expense:payment-fees:flutterwave:${asset}`, asset, debitUnits: allocation.feeMinorUnits }] : []),
     ...(BigInt(allocation.chargebackMinorUnits) > 0n ? [{ accountCode: `expense:chargebacks:flutterwave:${asset}`, asset, debitUnits: allocation.chargebackMinorUnits }] : []),
     ...(BigInt(allocation.refundMinorUnits) > 0n ? [{ accountCode: `contra-revenue:refunds:flutterwave:${asset}`, asset, debitUnits: allocation.refundMinorUnits }] : []),
