@@ -145,8 +145,9 @@ jobs:
       - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+        # Preserve the runner's hardware-acceleration detection. Setting
+        # ANDROID_I_WANT_MY_TCG forces -accel off and makes API 35 boot
+        # prohibitively slow on hosted runners.
         with:
           api-level: ${{ matrix.api-level }}
           # API 35 uses the lean AOSP image: the Google APIs image repeatedly
