@@ -37,7 +37,7 @@ export async function persistVerifiedPayoutDestination(input: {
        VALUES ($1,$2,'flutterwave',$3,$4,'verified',$5,now(),$6,$7,now())
        ON CONFLICT (user_id,destination_token_ref) DO UPDATE SET
          provider_account_ref=EXCLUDED.provider_account_ref,
-         currency=EXCLUDED.currency,status='verified',
+         currency=EXCLUDED.currency,environment=EXCLUDED.environment,status='verified',
          verification_evidence_sha256=EXCLUDED.verification_evidence_sha256,
          verified_at=EXCLUDED.verified_at,
          destination_details_sha256=EXCLUDED.destination_details_sha256,
