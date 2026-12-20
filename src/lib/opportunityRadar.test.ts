@@ -22,6 +22,10 @@ const validModelOutput = JSON.stringify([{
   riskAnalysis: 'Customer demand and willingness to pay remain uncertain.',
   estimatedCapitalUsd: 900,
   sourceUrls: [source.url],
+  opportunityType: 'paid_work',
+  countryAvailability: [],
+  upfrontCostUsd: null,
+  eligibilityEvidence: 'not_verified',
   sourceSupportedObservations: ['The report describes a need for workflow tools.'],
   estimatesAndAssumptions: ['Pricing is an assumption.'],
   nextAction: 'Interview ten local SMEs.',
@@ -102,6 +106,9 @@ test('accepts source-matched findings and reports above-budget estimates without
   assert.equal(result.alerts.length, 1);
   assert.equal(result.alerts[0].capitalFit, 'above_budget');
   assert.equal(result.alerts[0].estimatedCapitalUsd, 900);
+  assert.equal(result.alerts[0].opportunityType, 'paid_work');
+  assert.equal(result.alerts[0].eligibilityStatus, 'not_verified');
+  assert.equal(result.alerts[0].executionReadiness, 'research_only');
   assert.deepEqual(result.alerts[0].verifiedSources, []);
   assert.equal(result.alerts[0].sourceReferences?.[0].uri, source.url);
   assert.equal(result.sources[0].uri, source.url);
