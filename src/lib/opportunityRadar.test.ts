@@ -81,7 +81,7 @@ test('rejects malformed model output as a gateway failure', async () => {
   );
 });
 
-test('accepts source-matched findings and reports above-budget estimates without clamping', async () => {
+test('prioritizes the United States before Nigeria and requires sourced country eligibility', async () => {\n  let prompt = '';\n  await runOpportunityRadar({\n    interests: ['AI services'], availableCapitalUsd: 1000, researchApiKey: 'test-key', configuration,\n    search: async options => { assert.match(options.query, /United States first, Nigeria second/); return { query: 'test', sources: [source] }; },\n    generate: async options => { prompt = options.prompt; return { text: validModelOutput, provider: 'google', model: 'test-model' }; },\n  });\n  assert.match(prompt, /countryAvailability/);\n  assert.match(prompt, /eligibilityEvidence/);\n  assert.match(prompt, /Do not infer eligibility/);\n});\n\ntest('accepts source-matched findings and reports above-budget estimates without clamping', async () => {
   const result = await runOpportunityRadar({
     interests: ['AI services'], availableCapitalUsd: 500, researchApiKey: 'test-key', configuration,
     search: async () => ({ query: 'test', sources: [source] }),
