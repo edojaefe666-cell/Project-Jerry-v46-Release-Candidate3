@@ -128,7 +128,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       amountMinorUnits?: unknown; currency?: unknown; eligibleCountries?: unknown; termsVersion?: unknown;
     } | null;
     const brands = ['personal', 'company'];
-    const offerTypes = ['digital_product', 'software'];
+    const offerTypes = ['digital_product', 'software', 'productized_service'];
     const salesModels = ['direct_digital', 'affiliate', 'reseller', 'dropshipping'];
     if (!body || !brands.includes(String(body.brand)) || !offerTypes.includes(String(body.offerType)) ||
         !salesModels.includes(String(body.salesModel)) || typeof body.title !== 'string' ||
