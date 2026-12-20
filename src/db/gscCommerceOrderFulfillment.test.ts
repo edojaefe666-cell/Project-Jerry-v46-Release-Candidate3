@@ -30,7 +30,7 @@ test('fulfillment starts only from a paid order and records an immutable event',
   const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
   const result = await repository.startFulfillment('order-1', 'owner-1');
   assert.equal(result.status, 'in_fulfillment');
-  const event = pool.calls.find(x => x.sql.includes("'fulfillment_started'"));
+  const event = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_order_events') && x.values[3] === 'fulfillment_started');
   assert.ok(event);
   assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
 });
@@ -51,7 +51,7 @@ test('delivery requires a durable reference and records it in the order event', 
   assert.equal(pool.calls.length, 0);
   const result = await repository.markDelivered('order-1', 'owner-1', 'private-object-ref-123');
   assert.equal(result.status, 'delivered');
-  const event = pool.calls.find(x => x.sql.includes("'delivered'"));
+  const event = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_order_events') && x.values[3] === 'delivered');
   assert.ok(event);
   assert.match(String(event.values[5]), /private-object-ref-123/);
 });
