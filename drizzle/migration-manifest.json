@@ -276,7 +276,7 @@
     },
     {
       "filename": "0061_stage2_task_approval_audit.sql",
-      "sha256": "07309503df2a20e1b2dd45f0408b22536b0dbbd0adb99a5b8ae25bb19b6bd1c3",
+      "sha256": "6a651b658aad1f258052e8c27302905c6702d8a797443f7b520391121115da5d",
       "provenance": "repository_snapshot"
     }
   ]
