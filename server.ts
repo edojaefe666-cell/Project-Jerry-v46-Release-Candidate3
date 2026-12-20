@@ -71,6 +71,8 @@ import { runOpportunityRadar, OpportunityRadarError } from './src/lib/opportunit
 import { parseOpportunityScanRequest } from './src/lib/opportunityScanRequest.ts';
 import { validateOpportunityMonitorConfiguration } from './src/lib/opportunityMonitorPolicy.ts';
 import { configureOpportunityMonitor, getOpportunityMonitorStatus, claimDueOpportunityMonitorRun, completeOpportunityMonitorRun, failOpportunityMonitorRun, listOpportunityMonitorRuns } from './src/db/opportunityMonitorStore.ts';
+import { buildOpportunityTaskPlan } from './src/lib/opportunityTaskAdapter.ts';
+import { listOpportunityTasks, persistOpportunityTaskPlan } from './src/db/opportunityTaskStore.ts';
 import { decodeMemoryPageCursor, encodeMemoryPageCursor } from './src/lib/memoryCursor.ts';
 import { applyLearningEnhancement, createOwnerLearningEntry } from './src/lib/learningMemory.ts';
 import { reconcileFinancialTruth, backfillHistoricalWalletJournal, getAuthoritativeWalletBtcSatoshis } from './src/db/financialReconciliation.ts';
@@ -2577,6 +2579,21 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     finally{res.removeListener('close',cancelOnDisconnect);execution.release();}
   });
 
+  // Owner-scoped persisted preparation tasks from scheduled opportunity discovery.
+  app.get('/api/jerry/opportunity-tasks', requireAuth, opportunityRateLimit, async (req: AuthRequest, res) => {
+    const limit = Number(req.query.limit ?? 50);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      res.status(400).json({ error: 'Task history limit must be an integer from 1 to 100.' });
+      return;
+    }
+    try {
+      const tasks = await listOpportunityTasks(req.user!.uid, limit);
+      res.json({ tasks, count: tasks.length, executionEnabled: false });
+    } catch {
+      res.status(503).json({ error: 'Opportunity task history is temporarily unavailable.' });
+    }
+  });
+
   // Owner-controlled continuous discovery. Disabled until the authenticated owner opts in.
   app.get('/api/jerry/opportunity-monitor', requireAuth, opportunityRateLimit, async (req: AuthRequest, res) => {
     try {
@@ -3669,9 +3686,31 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
           await failOpportunityMonitorRun({ claim, code: 'EXECUTION_STOPPED', summary: 'Emergency stop prevented scan results from being accepted.' });
           return;
         }
+        // Convert every finding into deterministic owner-scoped preparation tasks.
+        // Persist before marking the monitor run complete: a retry after a crash is
+        // safe because task keys are idempotent. These records never dispatch work.
+        const taskPlan = result.alerts.flatMap(alert =>
+          buildOpportunityTaskPlan({ ownerUid: claim!.ownerUid, alert }),
+        );
+        const persistedTasks = taskPlan.length
+          ? await persistOpportunityTaskPlan(claim.ownerUid, taskPlan)
+          : { created: 0, deduplicated: 0, taskIds: [] as string[] };
+        if (execution.signal.aborted || await sharedStopBlocksAcceptance()) {
+          await failOpportunityMonitorRun({ claim, code: 'EXECUTION_STOPPED', summary: 'Emergency stop prevented persisted task plans from being accepted.' });
+          return;
+        }
         const completed = await completeOpportunityMonitorRun({
           claim,
-          result: { alerts: result.alerts, modelUsed: result.modelUsed, sources: result.sources },
+          result: {
+            alerts: result.alerts,
+            modelUsed: result.modelUsed,
+            sources: result.sources,
+            taskPlans: {
+              planned: taskPlan.length,
+              created: persistedTasks.created,
+              deduplicated: persistedTasks.deduplicated,
+            },
+          },
           sourceCount: result.sources.length,
           opportunityCount: result.alerts.length,
         });
