@@ -250,6 +250,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
     if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage customers.' }); return; }
+    if (Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) { response.status(503).json({ error: 'Customer email HMAC secret is not configured; customer creation is disabled.' }); return; }
     try {
       const customer = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .createCustomer(request.body as { displayName: string; email: string; countryCode: string; consentReference: string });

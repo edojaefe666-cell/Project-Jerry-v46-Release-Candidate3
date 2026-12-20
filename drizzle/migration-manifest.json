@@ -303,6 +303,11 @@
       "filename": "0066_gsc_order_idempotency_customer_events.sql",
       "sha256": "edd2b7d5e15b1e44aeade650c8fdb4b88cbec5252221ae6828105aa683e7384d",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0067_gsc_customer_email_hmac.sql",
+      "sha256": "7e795228a46fd68ed3beb7f031f0390a7eaa3831297591411861ed89b8bb3cdc",
+      "provenance": "repository_snapshot"
     }
   ]
 }
