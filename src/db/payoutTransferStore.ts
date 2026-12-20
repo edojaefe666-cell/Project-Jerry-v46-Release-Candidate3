@@ -175,7 +175,7 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
 
       // Serialize against other payout ledger debits and ensure all remaining
       // reservations are still covered by posted cash in this exact currency.
-      const cashCode = `asset:cash:flutterwave:settlement:${attempt.currency}`;
+      const cashCode = `asset:cash:flutterwave:settlement:${attempt.environment}:${attempt.currency}`;
       const cashAccount = await client.query(
         `SELECT id FROM journal_accounts WHERE user_id=$1 AND account_code=$2 AND asset=$3 FOR UPDATE`,
         [userId, cashCode, attempt.currency],
