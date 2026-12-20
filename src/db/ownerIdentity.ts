@@ -1,5 +1,5 @@
 export interface OwnerIdentityQueryResult {
-  rows: Array<{ id: number | string }>;
+  rows: Array<Record<string, unknown>>;
 }
 
 export interface OwnerIdentityQueryable {
