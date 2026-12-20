@@ -273,7 +273,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('DELETE FROM task_execution_events WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
+      await client.query('TRUNCATE TABLE task_execution_events');
       await client.query('DELETE FROM task_executions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM idempotency_keys WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM ledger_transactions WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
