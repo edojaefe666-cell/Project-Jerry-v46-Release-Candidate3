@@ -323,6 +323,11 @@
       "filename": "0070_payout_destination_environment_provenance.sql",
       "sha256": "892cf82a5c442ee5845e06b6954ca0f48d0318be713c26445261aacdf28d6c9c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0071_gsc_productized_service_offers.sql",
+      "sha256": "cd49af39d3183f164a5dcfa9e4b5194dc0147b70c5efc02e97e2e0ce52b9994c",
+      "provenance": "repository_snapshot"
     }
   ]
 }
