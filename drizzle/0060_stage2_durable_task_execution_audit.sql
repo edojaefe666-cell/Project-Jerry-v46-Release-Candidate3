@@ -32,6 +32,17 @@ CREATE TABLE IF NOT EXISTS task_execution_events (
 CREATE INDEX IF NOT EXISTS task_execution_events_owner_execution_idx
   ON task_execution_events(user_id, execution_id, id);
 
+-- Reassert the composite owner/execution FK even when this table was
+-- provisioned by an earlier partial schema snapshot. CREATE TABLE IF NOT EXISTS
+-- does not reconcile constraints on an already-existing table.
+ALTER TABLE task_execution_events
+  DROP CONSTRAINT IF EXISTS task_execution_events_owner_execution_fk;
+ALTER TABLE task_execution_events
+  ADD CONSTRAINT task_execution_events_owner_execution_fk
+  FOREIGN KEY (user_id, execution_id)
+  REFERENCES task_executions(user_id, execution_id) ON DELETE RESTRICT;
+
+
 CREATE OR REPLACE FUNCTION reject_task_execution_event_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
