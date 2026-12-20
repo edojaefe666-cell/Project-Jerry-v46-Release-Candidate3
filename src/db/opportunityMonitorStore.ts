@@ -202,7 +202,7 @@ export async function failOpportunityMonitorRun(input: {
     );
     if (!locked.rowCount) return false;
     const failures = Number(locked.rows[0].consecutive_failures) + 1;
-    const retrySeconds = Math.min(86_400, 300 * (2 ** Math.min(failures - 1, 8)));
+    const retrySeconds = Math.min(86_400, 300 * (2 ** Math.min(failures - 1, 9)));
     await client.query(
       `UPDATE jerry_opportunity_monitor_runs
           SET status='failed',finished_at=now(),error_code=$3,error_summary=$4
