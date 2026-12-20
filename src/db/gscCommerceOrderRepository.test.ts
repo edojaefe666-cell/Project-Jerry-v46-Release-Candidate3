@@ -38,7 +38,7 @@ test('customer creation hashes email and persists owner-scoped consent audit ato
   const insert = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_customers'));
   assert.ok(insert);
   assert.equal(insert.values[0], 'owner-1');
-  assert.equal(insert.values[3], '9b1f6f3f4f0d8f0f6b1d1c0d2e5c2e6a');
+  assert.equal(insert.values[3], '1e32b53db8a32630f99ad097360287790b3ecfdc3cc472e4263624ced516e3a9');
   assert.ok(!JSON.stringify(pool.calls).includes('BILLING@EXAMPLE.COM'));
   assert.ok(pool.calls.some(x => x.sql === 'BEGIN'));
   assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
