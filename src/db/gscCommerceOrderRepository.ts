@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { validateGscOrderTransition, type GscOrderStatus } from '../lib/gscCommerceOrderPolicy.ts';
 import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
 
@@ -52,9 +52,16 @@ function validateOwner(ownerUid: string): string {
 export class PostgresGscCommerceOrderRepository {
   private readonly ownerUid: string;
 
-  constructor(private readonly pool: GscPostgresPool, ownerUid: string) {
+  constructor(
+    private readonly pool: GscPostgresPool,
+    ownerUid: string,
+    private readonly customerEmailHmacSecret: string
+  ) {
     if (!pool || typeof pool.connect !== 'function') throw new Error('A PostgreSQL pool is required.');
     this.ownerUid = validateOwner(ownerUid);
+    if (typeof customerEmailHmacSecret !== 'string' || Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) {
+      throw new Error('A customer email HMAC secret of at least 32 bytes is required.');
+    }
   }
 
   async createCustomer(input: GscCustomerInput): Promise<GscCustomerRecord> {
@@ -66,14 +73,14 @@ export class PostgresGscCommerceOrderRepository {
       throw new Error('Country code must be ISO alpha-2 uppercase.');
     }
     const consentReference = boundedText(input?.consentReference, 1, 256, 'Consent reference');
-    const digest = createHash('sha256').update(email, 'utf8').digest('hex');
+    const digest = createHmac('sha256', this.customerEmailHmacSecret).update(email, 'utf8').digest('hex');
     const customerId = randomUUID();
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       const result = await client.query<GscCustomerRecord>(
         `INSERT INTO jerry_gsc_customers
-          (owner_uid, customer_id, display_name, contact_email_sha256, country_code, consent_reference)
+          (owner_uid, customer_id, display_name, contact_email_hmac_sha256, country_code, consent_reference)
          VALUES ($1,$2,$3,$4,$5,$6)
          RETURNING customer_id AS id, display_name AS "displayName",
                    country_code AS "countryCode", created_at AS "createdAt"`,
@@ -83,7 +90,7 @@ export class PostgresGscCommerceOrderRepository {
         `INSERT INTO jerry_gsc_customer_events
           (event_id, owner_uid, customer_id, event_type, actor_uid, details)
          VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
-        [randomUUID(), this.ownerUid, customerId, JSON.stringify({ countryCode, emailDigest: digest })]
+        [randomUUID(), this.ownerUid, customerId, JSON.stringify({ countryCode, emailHmac: digest })]
       );
       await client.query('COMMIT');
       return result.rows[0];

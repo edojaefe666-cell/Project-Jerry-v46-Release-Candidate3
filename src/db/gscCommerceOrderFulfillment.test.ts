@@ -27,7 +27,7 @@ class FulfillmentPool {
 
 test('fulfillment starts only from a paid order and records an immutable event', async () => {
   const pool = new FulfillmentPool();
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   const result = await repository.startFulfillment('order-1', 'owner-1');
   assert.equal(result.status, 'in_fulfillment');
   const event = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_order_events') && x.values[3] === 'fulfillment_started');
@@ -38,7 +38,7 @@ test('fulfillment starts only from a paid order and records an immutable event',
 test('fulfillment cannot start for an unpaid order', async () => {
   const pool = new FulfillmentPool();
   pool.status = 'proposal_approved';
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   await assert.rejects(() => repository.startFulfillment('order-1', 'owner-1'), /transition is not permitted/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
 });
@@ -46,7 +46,7 @@ test('fulfillment cannot start for an unpaid order', async () => {
 test('delivery requires a durable reference and records it in the order event', async () => {
   const pool = new FulfillmentPool();
   pool.status = 'in_fulfillment';
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   await assert.rejects(() => repository.markDelivered('order-1', 'owner-1', 'short'), /Deliverable reference is invalid/);
   assert.equal(pool.calls.length, 0);
   const result = await repository.markDelivered('order-1', 'owner-1', 'private-object-ref-123');
@@ -58,7 +58,7 @@ test('delivery requires a durable reference and records it in the order event', 
 
 test('delivery cannot be recorded before fulfillment starts', async () => {
   const pool = new FulfillmentPool();
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   await assert.rejects(() => repository.markDelivered('order-1', 'owner-1', 'private-object-ref-123'), /transition is not permitted/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
 });

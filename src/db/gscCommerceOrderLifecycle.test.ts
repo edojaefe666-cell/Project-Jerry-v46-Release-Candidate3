@@ -28,7 +28,7 @@ class LifecyclePool {
 
 test('proposal approval locks order, applies owner policy and writes append-only evidence atomically', async () => {
   const pool = new LifecyclePool();
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   const result = await repository.approveProposal('order-1', 'owner-1');
   assert.equal(result.status, 'proposal_approved');
   assert.ok(result.ownerApprovalRef);
@@ -42,7 +42,7 @@ test('proposal approval locks order, applies owner policy and writes append-only
 
 test('proposal approval cannot be performed by a different actor', async () => {
   const pool = new LifecyclePool();
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   await assert.rejects(() => repository.approveProposal('order-1', 'other-user'), /authenticated configured owner/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
   assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
@@ -51,14 +51,14 @@ test('proposal approval cannot be performed by a different actor', async () => {
 test('proposal approval rejects a paid order and never bypasses lifecycle rules', async () => {
   const pool = new LifecyclePool();
   pool.status = 'paid';
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   await assert.rejects(() => repository.approveProposal('order-1', 'owner-1'), /transition is not permitted/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
 });
 
 test('draft cancellation records reason and terminal status in one transaction', async () => {
   const pool = new LifecyclePool();
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   const result = await repository.cancelDraftOrder('order-1', 'owner-1', 'Customer withdrew request');
   assert.equal(result.status, 'cancelled');
   const event = pool.calls.find(x => x.sql.includes("VALUES ($1,$2,$3,'cancelled'"));
@@ -70,7 +70,7 @@ test('draft cancellation records reason and terminal status in one transaction',
 test('paid orders cannot be cancelled through the draft cancellation operation', async () => {
   const pool = new LifecyclePool();
   pool.status = 'paid';
-  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  const repository = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret');
   await assert.rejects(() => repository.cancelDraftOrder('order-1', 'owner-1', 'Cancel request'), /transition is not permitted/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
 });

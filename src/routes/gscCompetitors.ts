@@ -22,6 +22,8 @@ export interface GscCompetitorRouterDependencies {
   requireAuth: RequestHandler;
   /** Exact Firebase UID configured for the single Jerry owner; absent means approval APIs fail closed. */
   configuredOwnerUid?: string;
+  /** Server-only HMAC key for customer email identifiers; must be at least 32 bytes. */
+  customerEmailHmacSecret?: string;
   now?: () => number;
 }
 
@@ -44,6 +46,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
   }
 
   const router = Router();
+  const customerEmailHmacSecret = dependencies.customerEmailHmacSecret ?? process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
 
   // Signed provider-to-server evidence ingestion; source-specific HMAC authenticates the upstream adapter.
   router.post('/commerce/country-evidence/ingest', (request: Request, response: Response): void => {
@@ -248,7 +251,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may manage customers.' }); return; }
     try {
-      const customer = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+      const customer = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .createCustomer(request.body as { displayName: string; email: string; countryCode: string; consentReference: string });
       response.status(201).json({ customer });
     } catch (error) {
@@ -266,7 +269,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view customers.' }); return; }
     try {
       const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
-      const customers = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid).listCustomers(limit);
+      const customers = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret).listCustomers(limit);
       response.json({ customers });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Customer list is unavailable.' });
@@ -281,7 +284,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create orders.' }); return; }
     const idempotencyKey = request.header('Idempotency-Key') ?? '';
     try {
-      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .createDraftOrder({ ...(request.body as { customerId: string; offerId: string }), idempotencyKey });
       response.status(201).json({ order, paymentRequested: false, checkoutEnabled: false });
     } catch (error) {
@@ -298,7 +301,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may approve proposals.' }); return; }
     try {
-      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .approveProposal(request.params.orderId, ownerUid);
       response.json({ order, customerContacted: false, paymentRequested: false, checkoutEnabled: false });
     } catch (error) {
@@ -316,7 +319,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may cancel draft orders.' }); return; }
     const body = request.body as { reason?: unknown } | null;
     try {
-      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .cancelDraftOrder(request.params.orderId, ownerUid, typeof body?.reason === 'string' ? body.reason : '');
       response.json({ order, paymentActionTaken: false, refundIssued: false });
     } catch (error) {
@@ -333,7 +336,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may start fulfillment.' }); return; }
     try {
-      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .startFulfillment(request.params.orderId, ownerUid);
       response.json({ order, customerNotified: false });
     } catch (error) {
@@ -350,7 +353,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may record delivery.' }); return; }
     const body = request.body as { deliverableReference?: unknown } | null;
     try {
-      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid)
+      const order = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret)
         .markDelivered(request.params.orderId, ownerUid, typeof body?.deliverableReference === 'string' ? body.deliverableReference : '');
       response.json({ order, customerNotified: false, customerAcceptanceRecorded: false });
     } catch (error) {
@@ -367,7 +370,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view orders.' }); return; }
     try {
       const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
-      const orders = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid).listOrders(limit);
+      const orders = await new PostgresGscCommerceOrderRepository(dependencies.pool, ownerUid, customerEmailHmacSecret).listOrders(limit);
       response.json({ orders });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Order list is unavailable.' });

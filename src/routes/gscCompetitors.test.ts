@@ -45,6 +45,7 @@ async function withApi(
     pool,
     requireAuth: auth,
     configuredOwnerUid: configuredOwnerUid ?? undefined,
+    customerEmailHmacSecret: 'test-customer-email-hmac-secret',
     now: () => Date.parse('2026-12-01T12:00:00.000Z')
   }));
   const server = createServer(app);
