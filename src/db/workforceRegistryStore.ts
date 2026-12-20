@@ -1,0 +1,179 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { resolveOwnerIdentity, type OwnerIdentityQueryable } from './ownerIdentity.ts';
+
+export interface WorkforceRegistryQueryable extends OwnerIdentityQueryable {}
+
+export interface RegisterOwnerAgentInput {
+  agentId: string;
+  agentKey: string;
+  displayName: string;
+  capabilityTags: string[];
+}
+
+export interface CapabilityVerificationInput {
+  verificationId: string;
+  agentId: string;
+  capabilityId: string;
+  verifierVersion: string;
+  evidenceDigest: string;
+  outcome: 'passed' | 'failed' | 'inconclusive';
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+type SignedEvidence = Omit<CapabilityVerificationInput, 'verificationId'> & {
+  ownerId: number;
+};
+
+function requiredText(value: string, label: string, max = 200): string {
+  const normalized = value.trim();
+  if (!normalized || normalized.length > max || /[\u0000-\u001f\u007f]/.test(normalized)) {
+    throw new Error(`Invalid ${label}.`);
+  }
+  return normalized;
+}
+
+function verifierSecret(secret: string): Buffer {
+  if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) {
+    throw new Error('Capability verifier secret must contain at least 32 bytes.');
+  }
+  return Buffer.from(secret, 'utf8');
+}
+
+function canonicalEvidence(evidence: SignedEvidence): string {
+  return [
+    evidence.ownerId,
+    evidence.agentId,
+    evidence.capabilityId,
+    evidence.verifierVersion,
+    evidence.evidenceDigest,
+    evidence.outcome,
+    evidence.issuedAt.toISOString(),
+    evidence.expiresAt.toISOString(),
+  ].join('\n');
+}
+
+function signEvidence(evidence: SignedEvidence, secret: string): string {
+  return createHmac('sha256', verifierSecret(secret))
+    .update(canonicalEvidence(evidence), 'utf8')
+    .digest('hex');
+}
+
+function signatureMatches(evidence: SignedEvidence, signature: string, secret: string): boolean {
+  if (!/^[a-f0-9]{64}$/.test(signature)) return false;
+  const expected = Buffer.from(signEvidence(evidence, secret), 'hex');
+  const supplied = Buffer.from(signature, 'hex');
+  return expected.length === supplied.length && timingSafeEqual(expected, supplied);
+}
+
+/** Register an agent in a permanently non-executable initial state. */
+export async function registerOwnerScopedAgent(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+  input: RegisterOwnerAgentInput,
+) {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  const agentId = requiredText(input.agentId, 'agent ID', 128);
+  const agentKey = requiredText(input.agentKey, 'agent key', 128);
+  const displayName = requiredText(input.displayName, 'agent display name', 160);
+  if (!Array.isArray(input.capabilityTags) || input.capabilityTags.length > 32) {
+    throw new Error('Agent capability tags must be an array of at most 32 entries.');
+  }
+  const tags = [...new Set(input.capabilityTags.map(tag => requiredText(tag, 'capability tag', 80)))];
+  const result = await queryable.query(
+    `INSERT INTO jerry_agents
+       (owner_id, agent_id, agent_key, display_name, status, execution_mode, capability_tags)
+     VALUES ($1, $2, $3, $4, 'paused', 'advisory', $5::jsonb)
+     RETURNING owner_id, agent_id, agent_key, display_name, status, execution_mode, capability_tags`,
+    [owner.userId, agentId, agentKey, displayName, JSON.stringify(tags)],
+  );
+  if (result.rows.length !== 1) throw new Error('Agent registration did not create exactly one record.');
+  return result.rows[0];
+}
+
+/**
+ * Store signed evidence from a trusted server-side verifier. This is not an
+ * owner-facing endpoint and must never accept a verifier secret from a client.
+ */
+export async function recordOwnerCapabilityVerification(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+  input: CapabilityVerificationInput,
+  secret: string,
+) {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  const evidence: SignedEvidence = {
+    ownerId: owner.userId,
+    agentId: requiredText(input.agentId, 'agent ID', 128),
+    capabilityId: requiredText(input.capabilityId, 'capability ID', 160),
+    verifierVersion: requiredText(input.verifierVersion, 'verifier version', 80),
+    evidenceDigest: requiredText(input.evidenceDigest, 'evidence digest', 64),
+    outcome: input.outcome,
+    issuedAt: input.issuedAt,
+    expiresAt: input.expiresAt,
+  };
+  requiredText(input.verificationId, 'verification ID', 128);
+  if (!/^[a-f0-9]{64}$/.test(evidence.evidenceDigest)) throw new Error('Evidence digest must be a SHA-256 hex digest.');
+  if (!['passed', 'failed', 'inconclusive'].includes(evidence.outcome)) throw new Error('Invalid verification outcome.');
+  if (!(evidence.issuedAt instanceof Date) || !(evidence.expiresAt instanceof Date) ||
+      !Number.isFinite(evidence.issuedAt.getTime()) || !Number.isFinite(evidence.expiresAt.getTime()) ||
+      evidence.expiresAt <= evidence.issuedAt) {
+    throw new Error('Capability verification validity interval is invalid.');
+  }
+  const signature = signEvidence(evidence, secret);
+  const result = await queryable.query(
+    `INSERT INTO jerry_agent_capability_verifications
+       (verification_id, owner_id, agent_id, capability_id, verifier_version,
+        evidence_digest, signature, outcome, status, issued_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'current', $9, $10)
+     RETURNING verification_id, owner_id, agent_id, capability_id, outcome, status, issued_at, expires_at`,
+    [input.verificationId, owner.userId, evidence.agentId, evidence.capabilityId,
+     evidence.verifierVersion, evidence.evidenceDigest, signature, evidence.outcome,
+     evidence.issuedAt, evidence.expiresAt],
+  );
+  if (result.rows.length !== 1) throw new Error('Capability verification did not create exactly one record.');
+  return result.rows[0];
+}
+
+/** Return only unexpired, owner-scoped, available-agent evidence with valid HMACs. */
+export async function listVerifiedOwnerCapabilityKeys(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+  secret: string,
+  now = new Date(),
+): Promise<Set<string>> {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  verifierSecret(secret);
+  const result = await queryable.query(
+    `SELECT v.agent_id, v.capability_id, v.verifier_version, v.evidence_digest,
+            v.outcome, v.issued_at, v.expires_at, v.signature
+       FROM jerry_agent_capability_verifications v
+       JOIN jerry_agents a
+         ON a.owner_id = v.owner_id AND a.agent_id = v.agent_id
+      WHERE v.owner_id = $1 AND a.status = 'available'
+        AND v.status = 'current' AND v.outcome = 'passed'
+        AND v.issued_at <= $2 AND v.expires_at > $2
+        AND v.revoked_at IS NULL`,
+    [owner.userId, now],
+  );
+  const verified = new Set<string>();
+  for (const row of result.rows as Array<Record<string, unknown>>) {
+    const issuedAt = new Date(String(row.issued_at));
+    const expiresAt = new Date(String(row.expires_at));
+    const evidence: SignedEvidence = {
+      ownerId: owner.userId,
+      agentId: String(row.agent_id),
+      capabilityId: String(row.capability_id),
+      verifierVersion: String(row.verifier_version),
+      evidenceDigest: String(row.evidence_digest),
+      outcome: 'passed',
+      issuedAt,
+      expiresAt,
+    };
+    if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime())) continue;
+    if (signatureMatches(evidence, String(row.signature), secret)) {
+      verified.add(`${evidence.agentId}:${evidence.capabilityId}`);
+    }
+  }
+  return verified;
+}
