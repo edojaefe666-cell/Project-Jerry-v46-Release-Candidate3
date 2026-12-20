@@ -55,7 +55,7 @@ export async function createPayoutRequest(input: {
     const user = await client.query<{ id: number }>('SELECT id FROM users WHERE uid=$1', [ownerUid]);
     if (!user.rowCount) throw new Error('Payout owner account does not exist.');
     const userId = Number(user.rows[0].id);
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [String(userId), `payout:${input.currency}`]);
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', [String(userId), `payout:${environment}:${input.currency}`]);
 
     const prior = await client.query<{
       id: string; amount_minor_units: string; currency: Currency; status: string;
@@ -70,9 +70,11 @@ export async function createPayoutRequest(input: {
       if (row.environment !== environment) throw new Error('Payout idempotency key belongs to a different immutable provider environment.');
       if (row.request_hash !== hash) throw new Error('Payout idempotency key was already used for a different request.');
       const active = await client.query<{ amount: string }>(
-        `SELECT COALESCE(sum(amount_minor_units),0)::text AS amount
-           FROM payout_reservations WHERE user_id=$1 AND currency=$2 AND status='reserved'`,
-        [userId, input.currency],
+        `SELECT COALESCE(sum(r.amount_minor_units),0)::text AS amount
+           FROM payout_reservations r
+           JOIN payout_requests p ON p.user_id=r.user_id AND p.id=r.payout_request_id
+          WHERE r.user_id=$1 AND r.currency=$2 AND r.status='reserved' AND p.environment=$3`,
+        [userId, input.currency, environment],
       );
       const cash = await client.query<{ balance: string }>(
         `SELECT (COALESCE(sum(l.debit_units),0)-COALESCE(sum(l.credit_units),0))::text AS balance
@@ -113,9 +115,11 @@ export async function createPayoutRequest(input: {
       [userId, `asset:cash:flutterwave:settlement:${environment}:${input.currency}`, input.currency],
     );
     const reservations = await client.query<{ amount: string }>(
-      `SELECT COALESCE(sum(amount_minor_units),0)::text AS amount
-         FROM payout_reservations WHERE user_id=$1 AND currency=$2 AND status='reserved'`,
-      [userId, input.currency],
+      `SELECT COALESCE(sum(r.amount_minor_units),0)::text AS amount
+         FROM payout_reservations r
+         JOIN payout_requests p ON p.user_id=r.user_id AND p.id=r.payout_request_id
+        WHERE r.user_id=$1 AND r.currency=$2 AND r.status='reserved' AND p.environment=$3`,
+      [userId, input.currency, environment],
     );
     const available = calculateWithdrawableBalance({
       ledgerCash: { currency: input.currency, minorUnits: cash.rows[0]?.balance ?? '0' },
