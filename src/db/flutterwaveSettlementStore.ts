@@ -16,15 +16,15 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
   const accountId = process.env.FLUTTERWAVE_ACCOUNT_ID?.trim();
   const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
-  if (!accountRef || !accountId || !secretKey) throw new Error('Flutterwave test merchant account identity and secret are required.');
+  if (!accountRef || !accountId || !secretKey) throw new Error('Flutterwave merchant account identity and server secret are required.');
 
   const pool = createPool();
   const orderResult = await pool.query<{
     id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN';
-    status: string; providerPaymentRef: string | null;
+    status: string; providerPaymentRef: string | null; environment: string;
   }>(
     `SELECT p.id, p.user_id AS "userId", p.amount_minor_units::text AS "amountMinorUnits",
-            p.currency, p.status, p.provider_payment_ref AS "providerPaymentRef"
+            p.currency, p.status, p.provider_payment_ref AS "providerPaymentRef", p.environment
        FROM payment_orders p JOIN users u ON u.id=p.user_id
       WHERE p.id=$1 AND u.uid=$2 AND p.provider='flutterwave'
         AND p.provider_account_ref=$3
@@ -33,6 +33,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   );
   const order = orderResult.rows[0];
   if (!order) throw new Error('Flutterwave payment order was not found for this owner and merchant account.');
+  if (order.environment !== process.env.FLUTTERWAVE_MODE) throw new Error('Payment order environment differs from the active Flutterwave environment; settlement reconciliation is blocked.');
   if (!['provider_confirmed','settled','ledger_posted'].includes(order.status) || !order.providerPaymentRef) {
     throw new Error('Only an independently provider-confirmed payment can enter settlement reconciliation.');
   }
