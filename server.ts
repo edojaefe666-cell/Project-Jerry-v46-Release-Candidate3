@@ -629,13 +629,13 @@ async function startServer() {
           [userId],
         ),
         pool.query(
-          `SELECT a.asset AS currency,
+          `SELECT a.asset AS currency,a.account_code,
                   (COALESCE(sum(l.debit_units),0)-COALESCE(sum(l.credit_units),0))::text AS settled_cash_minor_units
              FROM journal_accounts a
              JOIN journal_lines l ON l.user_id=a.user_id AND l.account_id=a.id
              JOIN journal_entries e ON e.user_id=l.user_id AND e.id=l.journal_entry_id AND e.status='posted'
             WHERE a.user_id=$1 AND a.account_code LIKE 'asset:cash:flutterwave:settlement:%'
-            GROUP BY a.asset ORDER BY a.asset`,
+            GROUP BY a.asset,a.account_code ORDER BY a.asset,a.account_code`,
           [userId],
         ),
         pool.query(
