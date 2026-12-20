@@ -45,6 +45,9 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   assert.equal(replay.status, 'created');
   const persistedEnvironment = await pool.query('SELECT environment FROM payment_orders WHERE user_id=$1 AND id=$2', [owner.id, first.id]);
   assert.equal(persistedEnvironment.rows[0].environment, 'test');
+  process.env.FLUTTERWAVE_MODE = 'live';
+  await assert.rejects(createOrGetFlutterwavePaymentOrder(input), /different payment provider or provider account/);
+  process.env.FLUTTERWAVE_MODE = 'test';
   process.env.FLUTTERWAVE_ACCOUNT_REF = `different-account-${suffix}`;
   await assert.rejects(
     createOrGetFlutterwavePaymentOrder(input),
