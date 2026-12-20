@@ -405,7 +405,7 @@ export async function startTaskExecution(
     const mustHaveApproval = task.requiresApproval || taskRevenue > 0 || task.financialImpactUsd > 0 || task.category === 'financial';
     let approvals = current.approvals ?? [];
     if (mustHaveApproval) {
-      const consumedApprovals = consumeAutonomousTaskApproval(approvals, taskId, approvalId);
+      const consumedApprovals = consumeAutonomousTaskApproval(approvals, normalizedTaskId, approvalId);
       if (!consumedApprovals) {
         throw new Error('A currently approved task authorization is required to start execution; it must be fresh and unused.');
       }
@@ -417,7 +417,7 @@ export async function startTaskExecution(
     const next: JerryState = {
       ...current,
       approvals,
-      tasks: current.tasks.map((item) => item.id === taskId ? {
+      tasks: current.tasks.map((item) => item.id === normalizedTaskId ? {
         ...item,
         status: 'running',
         attempts: item.attempts + 1,
@@ -483,6 +483,9 @@ export async function completeTaskExecution(
     const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = rows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
+    if (!current.tasks.some((item) => item.id === execution.taskId)) {
+      throw new Error('Task execution references a task that no longer exists in the owner workspace.');
+    }
     const now = new Date();
     const next: JerryState = {
       ...current,
