@@ -158,7 +158,12 @@ jobs:
           target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 4 -wipe-data
+          # TCG software emulation on API 35 is CPU-bound; two guest cores reduce
+          # scheduling overhead on hosted runners. Keep API 29 at its proven four cores.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -camera-back none -memory 4096
+            ${{ matrix.api-level == 35 && '-cores 2' || '-cores 4' }} -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
           script: bash scripts/android-emulator-smoke.sh
