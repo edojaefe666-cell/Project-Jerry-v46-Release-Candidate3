@@ -213,6 +213,11 @@
       "filename": "0048_stage2_opportunity_monitor_schedule.sql",
       "sha256": "6e47b2852b879f9f147073c8c935047f7010ede551470ffa8c940973ba64c27a",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0049_stage2_opportunity_task_plans.sql",
+      "sha256": "30cee62ae1da25c995782d742cd5f4c6fffed24c4eaf47a97c9db37585f239a9",
+      "provenance": "repository_snapshot"
     }
   ]
 }
