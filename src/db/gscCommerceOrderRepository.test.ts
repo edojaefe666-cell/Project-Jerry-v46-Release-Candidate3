@@ -7,6 +7,8 @@ class FakePool {
   customerRow = { id: 'customer-1', displayName: 'Acme Finance', countryCode: 'US', createdAt: '2026-12-20T00:00:00.000Z' };
   orderRow = { id: 'order-1', status: 'proposal_draft', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1', createdAt: '2026-12-20T00:00:00.000Z' };
   priorOrder: Record<string, unknown>[] = [];
+  linkOrderRow?: Record<string, unknown>;
+  paymentRow?: Record<string, unknown>;
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []) {
     this.calls.push({ sql, values });
     return { rows: [] as Row[] };
@@ -16,6 +18,11 @@ class FakePool {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []) => {
         this.calls.push({ sql, values });
         if (sql.includes('INSERT INTO jerry_gsc_customers')) return { rows: [this.customerRow] as Row[] };
+        if (sql.includes('FROM jerry_gsc_commerce_orders') && this.linkOrderRow) return { rows: [this.linkOrderRow] as Row[] };
+        if (sql.includes('FROM payment_orders p JOIN users') && this.paymentRow) return { rows: [this.paymentRow] as Row[] };
+        if (sql.includes('UPDATE jerry_gsc_commerce_orders') && this.linkOrderRow) return { rows: [{
+          id: 'order-1', status: 'awaiting_payment', paymentReference: 'payment-1'
+        }] as Row[] };
         if (sql.includes('FROM jerry_gsc_order_idempotency')) return { rows: this.priorOrder as Row[] };
         if (sql.includes('FROM jerry_gsc_commerce_offers')) return { rows: [{ amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1' }] as Row[] };
         if (sql.includes('SELECT 1 FROM jerry_gsc_customers')) return { rows: [{ '?column?': 1 }] as Row[] };
@@ -42,6 +49,35 @@ test('customer creation HMAC-protects email and persists owner-scoped consent au
   assert.ok(!JSON.stringify(pool.calls).includes('BILLING@EXAMPLE.COM'));
   assert.ok(pool.calls.some(x => x.sql === 'BEGIN'));
   assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
+});
+
+test('approved commerce order links only to a matching canonical payment order', async () => {
+  const pool = new FakePool();
+  pool.linkOrderRow = {
+    status: 'proposal_approved', owner_approval_ref: 'owner-approval-1',
+    payment_reference: null, offer_id: 'offer-1', amount_minor_units: '2500',
+    currency: 'USD', terms_version: 'v1'
+  };
+  pool.paymentRow = { id: 'payment-1' };
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  const linked = await repo.linkPaymentOrder('order-1', 'payment-1', 'owner-1');
+  assert.deepEqual(linked, { id: 'order-1', status: 'awaiting_payment', paymentReference: 'payment-1' });
+  assert.ok(pool.calls.some(x => x.sql.includes("status='proposal_approved'")));
+  assert.ok(pool.calls.some(x => x.sql.includes("event_type,actor_uid,approval_reference,details")));
+  assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
+});
+
+test('commerce order cannot link to a canonical payment with a mismatched amount or offer', async () => {
+  const pool = new FakePool();
+  pool.linkOrderRow = {
+    status: 'proposal_approved', owner_approval_ref: 'owner-approval-1',
+    payment_reference: null, offer_id: 'offer-1', amount_minor_units: '2500',
+    currency: 'USD', terms_version: 'v1'
+  };
+  pool.paymentRow = undefined;
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(() => repo.linkPaymentOrder('order-1', 'payment-1', 'owner-1'), /does not match/);
+  assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
 });
 
 test('customer validation rejects malformed email and country before database access', async () => {
