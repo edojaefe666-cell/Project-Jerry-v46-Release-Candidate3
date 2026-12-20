@@ -604,7 +604,7 @@ async function startServer() {
         return;
       }
       const userId = Number(owner.rows[0].id);
-      const [orders, settlements, cash, costs, payouts, withdrawals] = await Promise.all([
+      const [orders, settlements, cash, costs, payouts, withdrawals, commercePipeline, sponsorships, airdrops] = await Promise.all([
         pool.query(
           `SELECT environment,status,currency,count(*)::text AS count,
                   COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
@@ -667,6 +667,38 @@ async function startServer() {
             GROUP BY p.environment,p.currency ORDER BY p.environment,p.currency`,
           [userId],
         ),
+        pool.query(
+          `SELECT 'customers' AS entity,'registered' AS status,count(*)::text AS count
+             FROM jerry_gsc_customers WHERE owner_uid=$1
+           UNION ALL
+           SELECT 'offers',status,count(*)::text
+             FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 GROUP BY status
+           UNION ALL
+           SELECT 'orders',status,count(*)::text
+             FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 GROUP BY status
+           ORDER BY entity,status`,
+          [ownerUid],
+        ),
+        pool.query(
+          `SELECT status,currency,count(*)::text AS count,
+                  COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units,
+                  count(*) FILTER (WHERE receipt_evidence_sha256 IS NOT NULL)::text AS receipt_evidence_count,
+                  count(*) FILTER (WHERE settlement_evidence_sha256 IS NOT NULL AND journal_entry_ref IS NOT NULL)::text AS settled_and_journal_linked_count
+             FROM sponsorship_opportunities WHERE user_id=$1
+            GROUP BY status,currency ORDER BY currency,status`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT c.status AS campaign_status,cl.status AS claim_status,count(*)::text AS count,
+                  COALESCE(sum(cl.token_amount_numeric),0)::text AS token_atomic_units,
+                  count(*) FILTER (WHERE cl.token_evidence_sha256 IS NOT NULL AND cl.finality_verified_at IS NOT NULL)::text AS independently_verified_claims,
+                  count(*) FILTER (WHERE cl.journal_entry_ref IS NOT NULL)::text AS journal_linked_claims
+             FROM airdrop_claims cl
+             JOIN airdrop_campaigns c ON c.user_id=cl.user_id AND c.id=cl.campaign_id
+            WHERE cl.user_id=$1
+            GROUP BY c.status,cl.status ORDER BY c.status,cl.status`,
+          [userId],
+        ),
       ]);
       const liveMode = process.env.FLUTTERWAVE_MODE === 'live';
       res.status(200).json({
@@ -683,6 +715,9 @@ async function startServer() {
         recordedCostsAndContraRevenue: costs.rows,
         payoutsByStatus: payouts.rows,
         ownerWithdrawalsWithProviderAndLedgerEvidence: withdrawals.rows,
+        customerAcquisitionAndSalesPipeline: commercePipeline.rows,
+        sponsorshipAndGrantPipeline: sponsorships.rows,
+        airdropPipeline: { claims: airdrops.rows, countedAsCashRevenue: false, explanation: 'Token-denominated claims remain separate from USD/NGN cash revenue; valuation is not a realized cash receipt.' },
         profitability: {
           status: 'not_proven',
           netProfitMinorUnits: null,
