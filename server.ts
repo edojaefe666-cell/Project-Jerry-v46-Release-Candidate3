@@ -733,7 +733,7 @@ async function startServer() {
           typeof body.customerEmail !== 'string' ||
           typeof body.acceptedTermsVersion !== 'string' || !body.acceptedTermsVersion.trim() || body.acceptedTermsVersion.length > 80 ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail.trim())) {
-        res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
+        res.status(400).json({ error: 'A configured merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
         return;
       }
       const customerEmail = body.customerEmail.trim().toLowerCase();
@@ -1039,7 +1039,7 @@ async function startServer() {
     }
   });
 
-  // Test-mode-only beneficiary creation followed by an independent provider fetch.
+  // Beneficiary creation followed by an independent provider fetch; live mode has a separate owner-controlled gate.
   // Raw bank details are passed to Flutterwave but never persisted by Jerry.
   app.post('/api/payments/flutterwave/payout-destinations/verify', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     const ownerUid = req.user!.uid;
@@ -1144,19 +1144,19 @@ async function startServer() {
     }
   });
 
-  // Explicit owner action submits a previously approved transfer in test mode only.
+  // Explicit owner action submits a previously approved transfer; live mode has a separate owner-controlled gate.
   // A durable unique reference is committed before the network call; ambiguous calls are never resent.
-  app.post('/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-test-transfer',
+  app.post(['/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-test-transfer', '/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-transfer'],
     requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
       const ownerUid = req.user!.uid;
       if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
-        res.status(403).json({ error: 'Only the configured Jerry owner may submit a test transfer.' }); return;
+        res.status(403).json({ error: 'Only the configured Jerry owner may submit a transfer.' }); return;
       }
-      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
         res.status(503).json({ error: 'Transfer submission is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
-      if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
+      if (!secretKey) { res.status(503).json({ error: 'Flutterwave server secret is not configured.' }); return; }
       let intent: Awaited<ReturnType<typeof preparePayoutTransfer>> | undefined;
       let transferSubmissionMayHaveStarted = false;
       let providerTransferIndependentlyVerified = false;
@@ -1306,15 +1306,15 @@ async function startServer() {
         }
         const message = error instanceof Error ? error.message : '';
         const conflict = /only an explicitly owner-approved|already exists|not found/i.test(message);
-        res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Test transfer could not be safely prepared.' });
+        res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Transfer could not be safely prepared.' });
       }
     });
 
-  app.get('/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-test-transfer',
+  app.get(['/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-test-transfer', '/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-transfer'],
     requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
       const ownerUid = req.user!.uid;
       if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
-        res.status(403).json({ error: 'Only the configured Jerry owner may verify a test transfer.' }); return;
+        res.status(403).json({ error: 'Only the configured Jerry owner may verify a transfer.' }); return;
       }
       if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
         res.status(503).json({ error: 'Transfer verification is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
