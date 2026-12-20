@@ -628,3 +628,29 @@ test('Global Sales offer approval requires the configured owner and records an e
   assert.equal(update.values[0], 'firebase-owner-123');
   assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_commerce_offer_events')));
 });
+
+test('GSC prospect acquisition routes deny non-owner access before persistence', async () => {
+  const pool = new FakePool();
+  const otherOwner: RequestHandler = (request, _response, next) => {
+    (request as AuthRequest).user = { uid: 'firebase-other-user' } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  await withApi(pool, otherOwner, async baseUrl => {
+    const create = await fetch(`${baseUrl}/api/gsc/commerce/prospects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sourceType: 'public_web' })
+    });
+    assert.equal(create.status, 403);
+    const list = await fetch(`${baseUrl}/api/gsc/commerce/prospects`);
+    assert.equal(list.status, 403);
+    const suppress = await fetch(`${baseUrl}/api/gsc/commerce/prospects/prospect-1/suppress`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ evidenceReference: 'unsubscribe-evidence-1' })
+    });
+    assert.equal(suppress.status, 403);
+  });
+  assert.equal(pool.queries.length, 0);
+  assert.equal(pool.transactionQueries.length, 0);
+});
