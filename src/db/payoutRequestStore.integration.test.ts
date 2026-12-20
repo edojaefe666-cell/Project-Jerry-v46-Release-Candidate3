@@ -49,8 +49,8 @@ test('payout requests reserve only posted cash and require a verified owner-boun
 
   await pool.query(
     `INSERT INTO payout_destination_tokens
-      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256)
-     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5)`,
+      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256,environment)
+     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5,'test')`,
     [owner.id, destinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF, 'a'.repeat(64), hashPayoutDestination({
       accountNumber: '0123456789', bankCode: '044', beneficiaryName: 'Test Beneficiary',
     })],
@@ -90,6 +90,9 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     await pool.query('ROLLBACK');
     throw error;
   }
+
+  const destinationEnvironment = await pool.query('SELECT environment FROM payout_destination_tokens WHERE user_id=$1 AND destination_token_ref=$2', [owner.id, destinationTokenRef]);
+  assert.equal(destinationEnvironment.rows[0].environment, 'test');
 
   const first = await createPayoutRequest({
     ownerUid: uid, idempotencyKey: `request-${suffix}`, destinationTokenRef,
