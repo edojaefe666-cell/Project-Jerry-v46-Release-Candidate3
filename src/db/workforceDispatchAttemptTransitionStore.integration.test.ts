@@ -114,25 +114,9 @@ test('dispatch outcomes require independent evidence and append atomic owner-sco
       ['ambiguous_reconciled', 'ambiguous', 'succeeded', uid],
     ]);
   } finally {
-    try { await setup.query('ROLLBACK'); } catch { /* setup transaction may already be committed */ }
-    if (ownerId !== undefined) {
-      await setup.query('BEGIN');
-      try {
-        await setup.query('DELETE FROM jerry_workforce_dispatch_events WHERE owner_id=$1', [ownerId]);
-        await setup.query('DELETE FROM jerry_workforce_dispatch_attempts WHERE owner_id=$1', [ownerId]);
-        await setup.query('DELETE FROM task_execution_events WHERE user_id=$1', [ownerId]);
-        await setup.query('DELETE FROM task_executions WHERE user_id=$1', [ownerId]);
-        await setup.query('DELETE FROM workspaces WHERE user_id=$1', [ownerId]);
-        await setup.query('DELETE FROM jerry_agent_capability_verifications WHERE owner_id=$1', [ownerId]);
-        await setup.query('DELETE FROM jerry_agents WHERE owner_id=$1', [ownerId]);
-        await setup.query('DELETE FROM users WHERE id=$1', [ownerId]);
-        await setup.query('DELETE FROM users WHERE uid=$1', [otherUid]);
-        await setup.query('COMMIT');
-      } catch (error) {
-        await setup.query('ROLLBACK');
-        throw error;
-      }
-    }
+    // Dispatch lifecycle events are append-only by design. Keep this uniquely
+    // namespaced fixture in the disposable CI database; deleting audit rows
+    // would violate the production immutability contract.
     setup.release();
   }
 });
