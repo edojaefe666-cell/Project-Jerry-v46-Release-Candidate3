@@ -4,12 +4,14 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -259,7 +261,13 @@ class MainActivitySmokeTest {
                 awaitDuplicateReplyCount(scenario, 1)
             )
 
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            // Use a real UI-level tap on the visible Cancel button. Instrumentation's
+            // synthetic BACK key can be consumed by ActivityScenario's host activity
+            // on API 35, leaving the app dialog untouched.
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            val cancelButton = device.wait(Until.findObject(By.text("Cancel")), 10_000L)
+            assertNotNull("Owner recovery confirmation must display its Cancel button", cancelButton)
+            cancelButton.click()
             assertTrue(
                 "Cancelling the recreated recovery dialog must deliver a terminal native reply",
                 awaitRecoveryCancellationReply(scenario)
