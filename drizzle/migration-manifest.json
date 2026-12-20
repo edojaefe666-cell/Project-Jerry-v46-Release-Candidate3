@@ -278,6 +278,11 @@
       "filename": "0061_stage2_task_approval_audit.sql",
       "sha256": "6a651b658aad1f258052e8c27302905c6702d8a797443f7b520391121115da5d",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0062_stage2_task_approval_hash_constraint.sql",
+      "sha256": "4faf41afeb03640fe7f5a1b6d6bb34911c2849b2f3e4b241f87685ad27694f1a",
+      "provenance": "repository_snapshot"
     }
   ]
 }
