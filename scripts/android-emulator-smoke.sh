@@ -145,7 +145,18 @@ run_instrumentation_test() {
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
     rm -f "$normalized_output_file"
-    adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
+    echo "Instrumentation process and app process state:"
+    adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|androidx|keystore' | tail -n 120 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 160 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 160 || true
+    echo "Keystore service state after incomplete instrumentation:"
+    adb_safe shell dumpsys keystore2 2>&1 | tail -n 200 || true
+    echo "Recent tombstone inventory:"
+    adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 60 || true
+    echo "Relevant system events:"
+    adb logcat -b all -d -t 5000 2>&1 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|ANR in|lmkd|lowmemory|SIGKILL|SIGSEGV|SIGABRT|tombstone|crash_dump|process.*died|has died|Killing .*jerry|keystore2|KeyMint|KeyStore|watchdog|instrumentation' | tail -n 600 || true
+    echo "Full recent device log for silent instrumentation exits:"
+    adb logcat -b all -d -t 5000 2>&1 | tail -n 1600 || true
     rm -f "$output_file"
     return 1
   fi
