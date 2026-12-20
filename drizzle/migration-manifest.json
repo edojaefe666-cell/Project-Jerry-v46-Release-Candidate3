@@ -318,6 +318,11 @@
       "filename": "0069_gsc_payment_settlement_event.sql",
       "sha256": "63b7e22790c678cb5952ce520d01d35842347f2184d032e970c35f310b7be245",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0070_payout_destination_environment_provenance.sql",
+      "sha256": "892cf82a5c442ee5845e06b6954ca0f48d0318be713c26445261aacdf28d6c9c",
+      "provenance": "repository_snapshot"
     }
   ]
 }
