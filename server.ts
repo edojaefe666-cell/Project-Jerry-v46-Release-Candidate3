@@ -2,6 +2,7 @@ import express from 'express';
 import { inferBrainTask } from './src/lib/brainTaskRouter.ts';
 import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
 import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
+import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
@@ -3966,6 +3967,57 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         return;
       }
       res.status(502).json({ error: 'Isolated upgrade verification failed. No deployment was performed.' });
+    }
+  });
+
+  // Owner-authenticated task intake. This creates a durable queued/awaiting-
+  // approval record only; it does not start execution or accept client evidence.
+  app.post('/api/jerry/tasks', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const parsed = parseCreateTaskInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const uid = req.user!.uid;
+    const email = req.user!.email ?? 'owner@jerry.workspace';
+    const { idempotencyKey } = parsed.value;
+    const taskId = `task-${createHash('sha256').update(`${uid}:${idempotencyKey}`).digest('hex').slice(0, 32)}`;
+    try {
+      const result = await withSharedExecutionLease(() => runIdempotentWorkspaceCommand(
+        uid,
+        email,
+        idempotencyKey,
+        `task-create:v1:${createHash('sha256').update(JSON.stringify(parsed.value)).digest('hex')}`,
+        async (current) => {
+          if (!current.goals.some((goal) => goal.id === parsed.value.goalId)) {
+            throw new Error('The referenced goal does not exist in this authenticated workspace.');
+          }
+          if (current.tasks.some((task) => task.id === taskId)) {
+            throw new Error('Task identifier already exists; use a new idempotency key.');
+          }
+          const task = buildQueuedTask(parsed.value, taskId);
+          const approval: ApprovalRequest | undefined = task.requiresApproval ? {
+            id: `approval-${randomUUID()}`,
+            kind: 'autonomous_task',
+            subjectId: task.id,
+            title: `Task approval: ${task.title}`,
+            reason: task.approvalReason ?? 'Owner approval is required before execution.',
+            requestedAt: new Date().toISOString(),
+            decision: 'pending',
+          } : undefined;
+          const state: JerryState = {
+            ...current,
+            tasks: [...current.tasks, task],
+            approvals: approval ? [approval, ...(current.approvals ?? [])] : current.approvals,
+          };
+          return { state, response: { task, approval } };
+        },
+      ));
+      res.status(result.replayed ? 200 : 201).json({ ...result.response, replayed: result.replayed });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task creation failed.';
+      const status = /does not exist|already exists|already bound/i.test(message) ? 409 : 500;
+      res.status(status).json({ error: status === 500 ? 'Task creation failed.' : message });
     }
   });
 
