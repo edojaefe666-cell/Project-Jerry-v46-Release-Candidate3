@@ -590,6 +590,116 @@ async function startServer() {
     }
   });
 
+  // Read-only commercial evidence view. It reuses Global Sales orders, canonical
+  // Flutterwave settlement allocations, the existing double-entry journal and
+  // payout records. It deliberately does not create a second ledger or infer profit.
+  app.get('/api/gsc/commerce/financial-evidence', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    try {
+      const ownerUid = req.user!.uid;
+      const owner = await pool.query<{ id: number }>('SELECT id FROM users WHERE uid=$1', [ownerUid]);
+      if (!owner.rows[0]) {
+        res.status(404).json({ error: 'Configured Jerry owner ledger was not found.' });
+        return;
+      }
+      const userId = Number(owner.rows[0].id);
+      const [orders, settlements, cash, costs, payouts, withdrawals] = await Promise.all([
+        pool.query(
+          `SELECT status, currency, count(*)::text AS count,
+                  COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
+             FROM payment_orders WHERE user_id=$1
+            GROUP BY status,currency ORDER BY currency,status`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT currency,status,count(*)::text AS count,
+                  COALESCE(sum(gross_minor_units),0)::text AS gross_minor_units,
+                  COALESCE(sum(fee_minor_units),0)::text AS fee_minor_units,
+                  COALESCE(sum(refund_minor_units),0)::text AS refund_minor_units,
+                  COALESCE(sum(chargeback_minor_units),0)::text AS chargeback_minor_units,
+                  COALESCE(sum(net_minor_units),0)::text AS net_minor_units,
+                  count(*) FILTER (WHERE journal_entry_id IS NOT NULL)::text AS journal_linked_count,
+                  count(*) FILTER (WHERE status='ledger_posted' AND journal_entry_id IS NOT NULL)::text AS reconciled_ledger_count
+             FROM payment_settlement_allocations WHERE user_id=$1
+            GROUP BY currency,status ORDER BY currency,status`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT a.asset AS currency,
+                  (COALESCE(sum(l.debit_units),0)-COALESCE(sum(l.credit_units),0))::text AS settled_cash_minor_units
+             FROM journal_accounts a
+             JOIN journal_lines l ON l.user_id=a.user_id AND l.account_id=a.id
+             JOIN journal_entries e ON e.user_id=l.user_id AND e.id=l.journal_entry_id AND e.status='posted'
+            WHERE a.user_id=$1 AND a.account_code LIKE 'asset:cash:flutterwave:settlement:%'
+            GROUP BY a.asset ORDER BY a.asset`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT a.asset AS currency,a.account_code,
+                  (COALESCE(sum(l.debit_units),0)-COALESCE(sum(l.credit_units),0))::text AS recorded_minor_units
+             FROM journal_accounts a
+             JOIN journal_lines l ON l.user_id=a.user_id AND l.account_id=a.id
+             JOIN journal_entries e ON e.user_id=l.user_id AND e.id=l.journal_entry_id AND e.status='posted'
+            WHERE a.user_id=$1
+              AND (a.account_code LIKE 'expense:%' OR a.account_code LIKE 'cost:%'
+                   OR a.account_code LIKE 'contra-revenue:%')
+            GROUP BY a.asset,a.account_code ORDER BY a.asset,a.account_code`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT currency,status,count(*)::text AS count,
+                  COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
+             FROM payout_requests WHERE user_id=$1
+            GROUP BY currency,status ORDER BY currency,status`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT p.currency,count(*)::text AS count,
+                  COALESCE(sum(p.amount_minor_units),0)::text AS amount_minor_units
+             FROM payout_requests p
+             JOIN payout_transfer_attempts t
+               ON t.user_id=p.user_id AND t.payout_request_id=p.id
+            WHERE p.user_id=$1 AND p.status='paid' AND t.status='successful'
+              AND t.provider_evidence_sha256 IS NOT NULL AND t.journal_entry_id IS NOT NULL
+            GROUP BY p.currency ORDER BY p.currency`,
+          [userId],
+        ),
+      ]);
+      const liveMode = process.env.FLUTTERWAVE_MODE === 'live';
+      res.status(200).json({
+        source: 'existing_global_sales_flutterwave_journal_and_payout_records',
+        environment: liveMode ? 'live_configured_but_not_independently_environment_tagged' : 'test_or_non_live',
+        actualRevenue: {
+          eligible: false,
+          status: 'blocked_until_each_payment_persists_and_proves_its_environment',
+          explanation: 'The existing canonical payment-order records do not yet persist an immutable test/live environment marker. Therefore this report refuses to classify any amount as production actual revenue.',
+          orders: orders.rows,
+          settlementAllocations: settlements.rows,
+        },
+        settledCashByCurrency: cash.rows,
+        recordedCostsAndContraRevenue: costs.rows,
+        payoutsByStatus: payouts.rows,
+        ownerWithdrawalsWithProviderAndLedgerEvidence: withdrawals.rows,
+        profitability: {
+          status: 'not_proven',
+          netProfitMinorUnits: null,
+          reason: 'The current journal can show recorded expenses, but Jerry has not yet proved that every operating cost, tax, reserve, refund, chargeback and liability has been captured for the reporting period.',
+        },
+        launchReadiness: {
+          commercialViabilityProven: false,
+          livePaymentEvidenceProven: false,
+          completeCostCaptureProven: false,
+          repeatableCustomerDemandProven: false,
+          ownerWithdrawalEvidenceProven: withdrawals.rows.length > 0,
+        },
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Global Sales financial evidence report failed:', error);
+      res.status(503).json({ error: 'Financial evidence is temporarily unavailable; no financial result has been inferred.' });
+    }
+  });
+
   // Global Sales offer -> canonical payment order -> Flutterwave hosted checkout.
   // The client supplies an offer ID, never a price, currency, owner, or country.
   app.post('/api/payments/flutterwave/checkout', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
