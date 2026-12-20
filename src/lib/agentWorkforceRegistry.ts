@@ -1,6 +1,15 @@
 import type { Agent } from "./orchestration/model.ts";
 type ExecutionMode = Agent["executionMode"];
 
+/** Minimal trusted registry projection; database agent IDs are opaque strings,
+ * not necessarily branded orchestration UUIDs. */
+export interface WorkforceAgentProjection {
+  id: string;
+  status: Agent["status"];
+  capabilityTags: string[];
+  executionMode: ExecutionMode;
+}
+
 /**
  * Machine-readable index for Jerry's AI Agent Workforce.
  * This is a capability discovery/eligibility registry, not an execution runtime.
@@ -129,10 +138,10 @@ export function searchWorkforceCapabilities(query: string): WorkforceCapability[
 
 export function agentsForWorkforceCapability(
   capabilityId: string,
-  agents: readonly Pick<Agent, "id" | "status" | "capabilityTags" | "executionMode">[],
+  agents: readonly WorkforceAgentProjection[],
   minimumMode: ExecutionMode = "advisory",
   verifiedAgentCapabilities: ReadonlySet<string> = new Set(),
-): Array<Pick<Agent, "id" | "status" | "capabilityTags" | "executionMode">> {
+): WorkforceAgentProjection[] {
   const capability = getWorkforceCapability(capabilityId);
   if (!capability || !["implemented_pending_verification", "implemented_verified"].includes(capability.status)) return [];
   const rank: Record<ExecutionMode, number> = { advisory: 0, prepare: 1, preauthorized: 2 };
