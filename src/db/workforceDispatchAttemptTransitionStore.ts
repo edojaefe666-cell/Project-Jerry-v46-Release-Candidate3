@@ -107,6 +107,24 @@ export async function transitionWorkforceDispatchAttempt(
       if (!rule.from.includes(previousStatus)) {
         throw new Error(`DISPATCH_INVALID_TRANSITION: ${previousStatus} cannot transition to ${input.outcome}.`);
       }
+      const execution = await client.query(
+        `SELECT status FROM task_executions
+          WHERE user_id = $1 AND execution_id = $2 AND task_id = $3
+          FOR UPDATE`,
+        [owner.userId, attempt.execution_id, attempt.task_id],
+      );
+      if (execution.rows.length !== 1 || execution.rows[0].status !== 'running') {
+        throw new Error('DISPATCH_EXECUTION_NOT_RUNNING: canonical task execution must remain running for a lifecycle transition.');
+      }
+      const workspaceResult = await client.query(
+        'SELECT state_json FROM workspaces WHERE user_id = $1 FOR UPDATE',
+        [owner.userId],
+      );
+      const workspace = workspaceResult.rows[0]?.state_json as { tasks?: Array<Record<string, unknown>> } | undefined;
+      const task = workspace?.tasks?.find((candidate) => candidate.id === String(attempt.task_id));
+      if (!task || task.status !== 'running') {
+        throw new Error('DISPATCH_TASK_NOT_RUNNING: canonical workspace task is no longer running.');
+      }
 
       let adapterIdentity: string | null = null;
       if (input.outcome === 'dispatched') {
