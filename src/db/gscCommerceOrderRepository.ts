@@ -30,7 +30,7 @@ export interface GscOrderInput {
 
 export interface GscOrderRecord {
   id: string;
-  status: 'proposal_draft';
+  status: GscOrderStatus;
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   termsVersion: string;
