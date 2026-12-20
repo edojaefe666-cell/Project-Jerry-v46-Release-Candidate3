@@ -61,8 +61,10 @@ export class PostgresGscCommerceOrderRepository {
     const displayName = boundedText(input?.displayName, 1, 160, 'Customer display name');
     const email = boundedText(input?.email, 3, 254, 'Customer email').toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Customer email is invalid.');
-    const countryCode = boundedText(input?.countryCode, 2, 2, 'Country code');
-    if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error('Country code must be ISO alpha-2 uppercase.');
+    const countryCode = typeof input?.countryCode === 'string' ? input.countryCode.trim() : '';
+    if (!/^[A-Z]{2}$/.test(countryCode)) {
+      throw new Error('Country code must be ISO alpha-2 uppercase.');
+    }
     const consentReference = boundedText(input?.consentReference, 1, 256, 'Consent reference');
     const digest = createHash('sha256').update(email, 'utf8').digest('hex');
     const customerId = randomUUID();
