@@ -265,8 +265,19 @@ class MainActivitySmokeTest {
             // synthetic BACK key can be consumed by ActivityScenario's host activity
             // on API 35, leaving the app dialog untouched.
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            val cancelButton = device.wait(Until.findObject(By.text("Cancel")), 10_000L)
-            assertNotNull("Owner recovery confirmation must display its Cancel button", cancelButton)
+            val recoveryDialogTitle = device.wait(
+                Until.findObject(By.text("Create an offline Jerry recovery key?")),
+                10_000L
+            )
+            assertNotNull(
+                "The recreated Activity must show the owner recovery confirmation before cancellation",
+                recoveryDialogTitle
+            )
+            // AlertDialog's negative action is the framework button2 view. Targeting
+            // its stable resource ID avoids text/accessibility matching differences
+            // across Android API levels and emulator locale configurations.
+            val cancelButton = device.wait(Until.findObject(By.res("android", "button2")), 5_000L)
+            assertNotNull("Owner recovery confirmation must expose its negative Cancel action", cancelButton)
             cancelButton.click()
             assertTrue(
                 "Cancelling the recreated recovery dialog must deliver a terminal native reply",
