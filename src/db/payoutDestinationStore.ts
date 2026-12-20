@@ -16,8 +16,10 @@ export async function persistVerifiedPayoutDestination(input: {
       !/^[a-f0-9]{64}$/.test(input.destinationDetailsSha256)) {
     throw new Error('Verified beneficiary identity or destination fingerprint is invalid.');
   }
+  const environment = process.env.FLUTTERWAVE_MODE;
+  if (environment !== 'test' && environment !== 'live') throw new Error('Flutterwave environment must be explicitly configured as test or live.');
   const evidence = createHash('sha256').update(JSON.stringify({
-    provider: 'flutterwave', providerAccountRef: input.providerAccountRef,
+    provider: 'flutterwave', environment, providerAccountRef: input.providerAccountRef,
     beneficiaryId: input.beneficiaryId, accountNumber: input.accountNumber,
     bankCode: input.bankCode, beneficiaryName: input.beneficiaryName,
     bankName: input.bankName ?? null, currency: input.currency,
@@ -31,8 +33,8 @@ export async function persistVerifiedPayoutDestination(input: {
     await client.query(
       `INSERT INTO payout_destination_tokens
         (user_id,destination_token_ref,provider,provider_account_ref,currency,status,
-         verification_evidence_sha256,verified_at,destination_details_sha256,updated_at)
-       VALUES ($1,$2,'flutterwave',$3,$4,'verified',$5,now(),$6,now())
+         verification_evidence_sha256,verified_at,destination_details_sha256,environment,updated_at)
+       VALUES ($1,$2,'flutterwave',$3,$4,'verified',$5,now(),$6,$7,now())
        ON CONFLICT (user_id,destination_token_ref) DO UPDATE SET
          provider_account_ref=EXCLUDED.provider_account_ref,
          currency=EXCLUDED.currency,status='verified',
@@ -40,7 +42,7 @@ export async function persistVerifiedPayoutDestination(input: {
          verified_at=EXCLUDED.verified_at,
          destination_details_sha256=EXCLUDED.destination_details_sha256,
          updated_at=now()`,
-      [userId, input.beneficiaryId, input.providerAccountRef, input.currency, evidence, input.destinationDetailsSha256],
+      [userId, input.beneficiaryId, input.providerAccountRef, input.currency, evidence, input.destinationDetailsSha256, environment],
     );
     await client.query('COMMIT');
     return { destinationTokenRef: input.beneficiaryId, verificationEvidenceSha256: evidence };
