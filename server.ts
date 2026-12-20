@@ -701,10 +701,10 @@ async function startServer() {
           [userId],
         ),
       ]);
-      const liveMode = process.env.FLUTTERWAVE_MODE === 'live';
+      const liveMode = flutterwaveModeLabel() === 'live';
       res.status(200).json({
         source: 'existing_global_sales_flutterwave_journal_and_payout_records',
-        environment: liveMode ? 'live_configured' : 'test_or_non_live',
+        environment: flutterwaveModeLabel(),
         actualRevenue: {
           eligible: false,
           status: 'live_receipt_not_yet_enabled',
@@ -719,6 +719,11 @@ async function startServer() {
         customerAcquisitionAndSalesPipeline: commercePipeline.rows,
         sponsorshipAndGrantPipeline: sponsorships.rows,
         airdropPipeline: { claims: airdrops.rows, countedAsCashRevenue: false, explanation: 'Token-denominated claims remain separate from USD/NGN cash revenue; valuation is not a realized cash receipt.' },
+        dailyNetIncomeTarget: {
+          currency: 'USD', amountMinorUnits: '10000', period: 'per_calendar_day',
+          status: 'not_proven', actualNetIncomeMinorUnits: null,
+          explanation: 'The $100/day target is measured only against verified net profit after all captured costs, refunds, chargebacks, taxes, reserves and liabilities.'
+        },
         profitability: {
           status: 'not_proven',
           netProfitMinorUnits: null,
@@ -1159,7 +1164,7 @@ async function startServer() {
         evidenceSha256: persisted.verificationEvidenceSha256,
         rawBankDetailsStored: false,
         transferSubmitted: false,
-        livePayoutEnabled: false,
+        livePayoutEnabled: flutterwaveModeLabel() === 'live',
       });
     } catch (error) {
       console.error('Flutterwave beneficiary verification failed:', error);
@@ -1398,6 +1403,7 @@ async function startServer() {
       try {
         const intent = await getPayoutTransferIntent({ ownerUid, payoutRequestId: req.params.payoutRequestId });
         if (!intent) { res.status(404).json({ error: 'No transfer intent exists for this payout request.' }); return; }
+        if (intent.environment !== process.env.FLUTTERWAVE_MODE) { res.status(409).json({ error: 'Transfer verification environment differs from the immutable payout intent.' }); return; }
         const client = new FlutterwavePayoutClient({ secretKey });
         const expected = {
           reference: intent.providerTransferRef, currency: intent.currency,
