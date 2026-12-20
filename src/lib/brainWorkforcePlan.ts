@@ -51,7 +51,7 @@ const normalizeWords = (value: string): string[] =>
 export function resolveBrainWorkforcePlan(
   message: string,
   specialist: BrainSpecialist,
-  trustedAgents: readonly Agent[] = [],
+  trustedAgents: readonly Pick<Agent, "id" | "status" | "capabilityTags" | "executionMode">[] = [],
   verifiedAgentCapabilities: ReadonlySet<string> = new Set(),
 ): BrainWorkforcePlan {
   const domainId = DOMAIN_BY_SPECIALIST[specialist.id];
