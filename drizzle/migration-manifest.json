@@ -306,7 +306,7 @@
     },
     {
       "filename": "0067_gsc_customer_email_hmac.sql",
-      "sha256": "7e795228a46fd68ed3beb7f031f0390a7eaa3831297591411861ed89b8bb3cdc",
+      "sha256": "1dd20fdc45cbaf164e082b3c6eb1ccc0d74c24631577cb49e2d1ec01811a3927",
       "provenance": "repository_snapshot"
     }
   ]
