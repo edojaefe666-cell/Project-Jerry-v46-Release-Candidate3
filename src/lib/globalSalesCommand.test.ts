@@ -16,13 +16,13 @@ const opportunity = {
 
 test('captures both brands, both offer types and all four sales models', () => {
   assert.deepEqual(GLOBAL_SALES_COMMAND_CONFIG.brands, ['personal','company']);
-  assert.deepEqual(GLOBAL_SALES_COMMAND_CONFIG.offerTypes, ['digital_product','software']);
+  assert.deepEqual(GLOBAL_SALES_COMMAND_CONFIG.offerTypes, ['digital_product','software','productized_service']);
   assert.deepEqual(GLOBAL_SALES_COMMAND_CONFIG.salesModels, ['direct_digital','affiliate','reseller','dropshipping']);
   assert.equal(GLOBAL_SALES_COMMAND_CONFIG.market, 'worldwide');
   assert.equal(GLOBAL_SALES_COMMAND_CONFIG.mobileFirst, true);
 });
 
-test('validates evidence-backed opportunities and ranks deterministically', () => {
+test('accepts a productized service as a first-class sellable offer type', () => {\n  const service = { ...opportunity, offerType: 'productized_service' as const };\n  assert.doesNotThrow(() => validateGscOpportunity(service));\n});\n\ntest('validates evidence-backed opportunities and ranks deterministically', () => {
   validateGscOpportunity(opportunity);
   assert.equal(scoreGscOpportunity(opportunity, now), 60);
   assert.throws(() => validateGscOpportunity({...opportunity, evidence:[]}), /evidence/);
