@@ -283,6 +283,11 @@
       "filename": "0062_stage2_task_approval_hash_constraint.sql",
       "sha256": "4faf41afeb03640fe7f5a1b6d6bb34911c2849b2f3e4b241f87685ad27694f1a",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0063_stage2_workforce_dispatch_attempts.sql",
+      "sha256": "50b1c76daba4801ea649947f0120ef882c71aebb66d1c16054bf3261eaa10a62",
+      "provenance": "repository_snapshot"
     }
   ]
 }
