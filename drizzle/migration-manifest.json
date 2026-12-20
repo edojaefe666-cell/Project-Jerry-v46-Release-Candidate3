@@ -271,7 +271,7 @@
     },
     {
       "filename": "0060_stage2_durable_task_execution_audit.sql",
-      "sha256": "3e6dd03452df7134f0c0c6e6929d8afa9fced65e63f52347f19421e0db72e5fb",
+      "sha256": "59a15499836e249ec441ab4822f6ee5c482104838667e56aafd4e7027b68d35c",
       "provenance": "repository_snapshot"
     }
   ]
