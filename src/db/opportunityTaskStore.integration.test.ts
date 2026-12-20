@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { OpportunityAlert } from '../lib/types.ts';
 
 const optedIn = process.env.JERRY_OPPORTUNITY_TASK_TEST_DATABASE === '1';
 const dbName = process.env.SQL_DB_NAME ?? '';
@@ -23,7 +24,7 @@ test('opportunity task persistence is owner-scoped, idempotent and collision-saf
   const userA = await getOrCreateUser(ownerA, ownerA + '@example.invalid');
   await getOrCreateUser(ownerB, ownerB + '@example.invalid');
 
-  const alert = {
+  const alert: OpportunityAlert = {
     id: 'opportunity-' + suffix,
     interestTopic: 'software services',
     title: 'Test paid service opportunity',
