@@ -124,10 +124,12 @@ export async function transitionWorkforceDispatchAttempt(
         );
         const agent = agentResult.rows[0];
         const now = Date.now();
+        const issuedAt = new Date(String(agent?.issued_at)).getTime();
+        const expiresAt = new Date(String(agent?.expires_at)).getTime();
         if (!agent || agent.status !== 'available' || agent.execution_mode !== 'execution' ||
             agent.verification_status !== 'current' || agent.outcome !== 'passed' ||
-            agent.revoked_at !== null || new Date(String(agent.issued_at)).getTime() > now ||
-            new Date(String(agent.expires_at)).getTime() <= now) {
+            agent.revoked_at !== null || !Number.isFinite(issuedAt) || !Number.isFinite(expiresAt) ||
+            issuedAt > now || expiresAt <= now) {
           throw new Error('DISPATCH_ADMISSION_REVOKED: executable agent and current capability evidence are required.');
         }
         const adapter = await verifiers.verifyAdapter({
