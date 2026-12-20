@@ -459,6 +459,11 @@ export async function completeTaskExecution(
   executionId: string,
   result: { deliverableOutput: string; projectedRevenueUsd: number },
 ): Promise<JerryState> {
+  if (!executionId.trim() || typeof result.deliverableOutput !== 'string' ||
+      result.deliverableOutput.length > 100_000 ||
+      !Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0) {
+    throw new Error('Task completion result is invalid or exceeds its allowed bounds.');
+  }
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
     const userRows = await tx.insert(users).values({ uid, email })
@@ -471,6 +476,9 @@ export async function completeTaskExecution(
     if (execution.status === 'completed') {
       const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
       return rows[0]?.stateJson as JerryState;
+    }
+    if (execution.status !== 'running') {
+      throw new Error('Only a currently running task execution can be completed; interrupted or terminal work requires reconciliation.');
     }
     const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
     const current = rows[0]?.stateJson as JerryState | undefined;
@@ -495,6 +503,17 @@ export async function completeTaskExecution(
       completedAt: now,
       updatedAt: now,
     }).where(eq(taskExecutions.id, execution.id));
+    await tx.insert(taskExecutionEvents).values({
+      userId: user.id,
+      executionId,
+      taskId: execution.taskId,
+      actorUid: uid,
+      eventType: 'completed',
+      fromStatus: 'running',
+      toStatus: 'completed',
+      detailsJson: { projectedRevenueUsd: Math.round(result.projectedRevenueUsd * 100) / 100 },
+      createdAt: now,
+    });
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return next;
@@ -534,6 +553,17 @@ export async function recoverStaleTaskExecutions(
         checkpoint: 'Execution heartbeat expired; reconcile external operation before retry.',
         updatedAt: now,
       }).where(eq(taskExecutions.id, execution.id));
+      await tx.insert(taskExecutionEvents).values({
+        userId: user.id,
+        executionId: execution.executionId,
+        taskId: execution.taskId,
+        actorUid: uid,
+        eventType: 'interrupted',
+        fromStatus: 'running',
+        toStatus: 'interrupted',
+        detailsJson: { reason: 'heartbeat_expired', externalOperationRequiresReconciliation: true },
+        createdAt: now,
+      });
     }
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
