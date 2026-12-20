@@ -33,7 +33,58 @@ CREATE TABLE IF NOT EXISTS jerry_agent_capability_verifications (
   capability_id text NOT NULL,
   verifier_version text NOT NULL,
   evidence_digest text NOT NULL
-    CHECK (evidence_digest ~ '^[a-f0-9]{64}$'),
+    CHECK (evidence_digest ~ '^[a-f0-9]{64}
+  outcome text NOT NULL CHECK (outcome IN ('passed', 'failed', 'inconclusive')),
+  status text NOT NULL DEFAULT 'current'
+    CHECK (status IN ('current', 'revoked')),
+  issued_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT jerry_agent_capability_verifications_agent_owner_fk
+    FOREIGN KEY (owner_id, agent_id)
+    REFERENCES jerry_agents(owner_id, agent_id) ON DELETE CASCADE,
+  CONSTRAINT jerry_agent_capability_verifications_expiry
+    CHECK (expires_at > issued_at),
+  CONSTRAINT jerry_agent_capability_verifications_revocation
+    CHECK ((status = 'current' AND revoked_at IS NULL) OR
+           (status = 'revoked' AND revoked_at IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS jerry_agent_capability_verifications_current_idx
+  ON jerry_agent_capability_verifications(owner_id, agent_id, capability_id, expires_at DESC)
+  WHERE status = 'current' AND outcome = 'passed';
+
+-- Prevent duplicate evidence submissions for the same verification identity.
+CREATE UNIQUE INDEX IF NOT EXISTS jerry_agent_capability_verifications_digest_unique
+  ON jerry_agent_capability_verifications(owner_id, agent_id, capability_id, evidence_digest);
+),
+  signature text NOT NULL CHECK (signature ~ '^[a-f0-9]{64}
+  outcome text NOT NULL CHECK (outcome IN ('passed', 'failed', 'inconclusive')),
+  status text NOT NULL DEFAULT 'current'
+    CHECK (status IN ('current', 'revoked')),
+  issued_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT jerry_agent_capability_verifications_agent_owner_fk
+    FOREIGN KEY (owner_id, agent_id)
+    REFERENCES jerry_agents(owner_id, agent_id) ON DELETE CASCADE,
+  CONSTRAINT jerry_agent_capability_verifications_expiry
+    CHECK (expires_at > issued_at),
+  CONSTRAINT jerry_agent_capability_verifications_revocation
+    CHECK ((status = 'current' AND revoked_at IS NULL) OR
+           (status = 'revoked' AND revoked_at IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS jerry_agent_capability_verifications_current_idx
+  ON jerry_agent_capability_verifications(owner_id, agent_id, capability_id, expires_at DESC)
+  WHERE status = 'current' AND outcome = 'passed';
+
+-- Prevent duplicate evidence submissions for the same verification identity.
+CREATE UNIQUE INDEX IF NOT EXISTS jerry_agent_capability_verifications_digest_unique
+  ON jerry_agent_capability_verifications(owner_id, agent_id, capability_id, evidence_digest);
+),
   outcome text NOT NULL CHECK (outcome IN ('passed', 'failed', 'inconclusive')),
   status text NOT NULL DEFAULT 'current'
     CHECK (status IN ('current', 'revoked')),
