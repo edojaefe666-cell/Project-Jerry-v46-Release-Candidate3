@@ -17,7 +17,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   assert.notEqual(process.env.NODE_ENV, 'production', 'Tenant integration tests must never run in production.');
   assert.ok(databaseConfigured, 'Tenant integration was requested, but SQL_HOST, SQL_USER, or a safe SQL_DB_NAME containing test/tenant is missing.');
   const { createPool } = await import('./index.ts');
-  const { readSharedExecutionControl, transitionSharedExecutionControl } = await import('./executionControl.ts');
+  const { readSharedExecutionControl, transitionSharedExecutionControl, updateSharedExecutionControl } = await import('./executionControl.ts');
   const { saveMemoryEntryForUser, searchMemoryForUser } = await import('./memoryStore.ts');
   const { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser } = await import('./memoryRecoveryEnvelopeStore.ts');
   const {
