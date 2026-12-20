@@ -288,6 +288,11 @@
       "filename": "0063_stage2_workforce_dispatch_attempts.sql",
       "sha256": "50b1c76daba4801ea649947f0120ef882c71aebb66d1c16054bf3261eaa10a62",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0064_gsc_productized_service_offers.sql",
+      "sha256": "51c0415ad3249b4b095f3cc9e30ba800e197f0b53f277c0abeeff540f775dc79",
+      "provenance": "repository_snapshot"
     }
   ]
 }
