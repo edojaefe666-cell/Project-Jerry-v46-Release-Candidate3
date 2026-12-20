@@ -150,7 +150,7 @@ export async function verifyOwnerCapabilityVerification(
   const result = await queryable.query(
     `SELECT verification_id, owner_id, agent_id, capability_id, verifier_version,
             evidence_digest, outcome, status, issued_at, expires_at, revoked_at, signature
-       FROM jerry_agent_capability_verifications
+       FROM jerry_agent_capability_verifications v
       WHERE owner_id = $1 AND verification_id = $2
       LIMIT 2`,
     [owner.userId, id],
