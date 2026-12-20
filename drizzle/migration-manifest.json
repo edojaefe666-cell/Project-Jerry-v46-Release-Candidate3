@@ -273,6 +273,11 @@
       "filename": "0060_stage2_durable_task_execution_audit.sql",
       "sha256": "3372c9002dea406ec20dce155c2930f749cb7844d778f3371a1a04a000284477",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0061_stage2_task_approval_audit.sql",
+      "sha256": "afc55fb308d24692df4572b1de5fb96a04e1374eb03a3b71d96813a654ee4755",
+      "provenance": "repository_snapshot"
     }
   ]
 }
