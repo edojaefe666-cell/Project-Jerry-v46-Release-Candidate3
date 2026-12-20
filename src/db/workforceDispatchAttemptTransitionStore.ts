@@ -165,6 +165,9 @@ export async function transitionWorkforceDispatchAttempt(
         if (!adapter.verified) throw new Error('DISPATCH_ADAPTER_UNVERIFIED: trusted adapter verification failed.');
         adapterIdentity = requiredText(adapter.adapterIdentity, 'verified adapter identity', 160);
       } else if (previousStatus === 'ambiguous') {
+        if (input.outcome !== 'succeeded' && input.outcome !== 'failed') {
+          throw new Error('DISPATCH_INVALID_TRANSITION: ambiguous attempts can only be reconciled to a verified terminal outcome.');
+        }
         if (!verifiers.verifyReconciliation) throw new Error('DISPATCH_RECONCILIATION_UNVERIFIED: independent reconciliation is unavailable.');
         const verified = await verifiers.verifyReconciliation({ ownerUid, attemptId, outcome: input.outcome, evidenceReference });
         if (!verified.verified) throw new Error('DISPATCH_RECONCILIATION_UNVERIFIED: evidence did not resolve the ambiguous outcome.');
