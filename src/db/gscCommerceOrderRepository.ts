@@ -241,6 +241,67 @@ export class PostgresGscCommerceOrderRepository {
     }
   }
 
+
+  async startFulfillment(orderIdInput: string, actorUid: string): Promise<{ id: string; status: 'in_fulfillment' }> {
+    return this.transitionWithEvidence(orderIdInput, actorUid, 'in_fulfillment', {}, 'fulfillment_started');
+  }
+
+  async markDelivered(orderIdInput: string, actorUid: string, deliveryReferenceInput: string): Promise<{ id: string; status: 'delivered' }> {
+    const deliveryReference = boundedText(deliveryReferenceInput, 8, 256, 'Deliverable reference');
+    return this.transitionWithEvidence(orderIdInput, actorUid, 'delivered', { deliveryReference }, 'delivered');
+  }
+
+  async acceptDelivery(orderIdInput: string, actorUid: string, acceptanceReferenceInput: string): Promise<{ id: string; status: 'accepted' }> {
+    const customerAcceptanceReference = boundedText(acceptanceReferenceInput, 8, 256, 'Customer acceptance reference');
+    return this.transitionWithEvidence(orderIdInput, actorUid, 'accepted', { customerAcceptanceReference }, 'accepted');
+  }
+
+  private async transitionWithEvidence(
+    orderIdInput: string,
+    actorUid: string,
+    next: 'in_fulfillment' | 'delivered' | 'accepted',
+    evidence: { deliveryReference?: string; customerAcceptanceReference?: string },
+    eventType: 'fulfillment_started' | 'delivered' | 'accepted'
+  ): Promise<{ id: string; status: 'in_fulfillment' | 'delivered' | 'accepted' }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: GscOrderStatus }>(
+        'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE',
+        [this.ownerUid, orderId]
+      );
+      if (!current.rows[0]) throw new Error('Order was not found in this owner account.');
+      validateGscOrderTransition(current.rows[0].status, next, {
+        ownerUid: this.ownerUid,
+        actorUid,
+        deliveryReference: evidence.deliveryReference,
+        customerAcceptanceReference: evidence.customerAcceptanceReference
+      });
+      const updated = await client.query<{ id: string; status: 'in_fulfillment' | 'delivered' | 'accepted' }>(
+        `UPDATE jerry_gsc_commerce_orders SET status=$3,updated_at=now()
+          WHERE owner_uid=$1 AND order_id=$2 RETURNING order_id AS id,status`,
+        [this.ownerUid, orderId, next]
+      );
+      if (!updated.rows[0]) throw new Error('Order lifecycle update could not be persisted.');
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,details)
+         VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
+        [randomUUID(), this.ownerUid, orderId, eventType, actorUid, JSON.stringify({
+          previousStatus: current.rows[0].status, newStatus: next, ...evidence
+        })]
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async listCustomers(limit = 100): Promise<GscCustomerRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
     const result = await this.pool.query<GscCustomerRecord>(
