@@ -52,3 +52,16 @@ For Stage 2, use the existing internal `users.id` as the ownership boundary for 
 ## Verification required before dispatch
 
 Dispatch remains disabled until tests prove that only an authenticated owner can access their own persisted agents; only current signed capability evidence can qualify; approvals are enforced for gated actions; the shared emergency stop blocks dispatch; stale execution epochs are fenced; provider operations are allow-listed, budgeted, and idempotent; and failures are recoverable without duplicate external actions.
+
+## Implemented persistence foundation (Stage 2)
+
+The owner resolver and first owner-scoped workforce persistence migration are now present in this branch:
+
+- `src/db/ownerIdentity.ts` resolves only a verified server-side Firebase UID to exactly one `users.id`; missing, malformed, unknown, ambiguous, and invalid internal IDs fail closed.
+- `drizzle/0059_stage2_owner_scoped_workforce_registry.sql` creates `jerry_agents` and `jerry_agent_capability_verifications`, both scoped to `users.id` with composite owner/agent foreign-key enforcement.
+- New agents are persisted as `paused` and `advisory`; the schema rejects non-advisory execution mode.
+- Capability verification rows bind owner, agent, capability, verifier version, evidence digest, outcome, issue time, expiry, revocation and an HMAC signature.
+- `src/db/workforceRegistryStore.ts` exposes owner-resolved registration, trusted-server verification persistence, and read-only retrieval of unexpired, correctly signed evidence for available agents.
+- Unit tests cover owner mapping, default-paused registration, HMAC evidence, invalid inputs and cross-owner signature rejection.
+
+This is persistence groundwork only. There is no agent activation endpoint, no worker, no task dispatch, and no Android workforce control surface. The resolver/store functions are not yet wired into authenticated Brain routes. The migration is inventoried in the repository manifest; its database application is not asserted until the migration workflow verifies it.
