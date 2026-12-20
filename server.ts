@@ -702,13 +702,21 @@ async function startServer() {
         ),
       ]);
       const liveMode = flutterwaveModeLabel() === 'live';
+      const verifiedLiveSettlements = settlements.rows.filter((row: {
+        environment: string; status: string; count: string;
+        journal_linked_count: string; reconciled_ledger_count: string;
+      }) => row.environment === 'live' && row.status === 'ledger_posted' &&
+        Number(row.count) > 0 && Number(row.count) === Number(row.journal_linked_count) &&
+        Number(row.count) === Number(row.reconciled_ledger_count));
+      const actualRevenueEligible = liveMode && verifiedLiveSettlements.length > 0;
       res.status(200).json({
         source: 'existing_global_sales_flutterwave_journal_and_payout_records',
         environment: flutterwaveModeLabel(),
         actualRevenue: {
-          eligible: false,
-          status: 'live_receipt_not_yet_enabled',
-          explanation: 'Canonical payment and payout intents now retain immutable test/live provenance. The current checkout and payout routes remain explicitly test-only, so no production revenue or live withdrawal can yet be claimed.',
+          eligible: actualRevenueEligible,
+          status: actualRevenueEligible ? 'live_settled_receipts_reconciled' : 'no_verified_live_settled_receipts',
+          explanation: 'Only live-environment settlement allocations with a ledger-posted status and complete journal links qualify as verified actual receipts. This is collected revenue evidence, not proof of net profit.',
+          verifiedLiveSettlements,
           orders: orders.rows,
           settlementAllocations: settlements.rows,
         },
