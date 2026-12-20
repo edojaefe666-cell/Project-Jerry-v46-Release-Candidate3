@@ -1,5 +1,5 @@
 export type GscSalesModel = 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping';
-export type GscOfferType = 'digital_product' | 'software';
+export type GscOfferType = 'digital_product' | 'software' | 'productized_service';
 export type GscBrand = 'personal' | 'company';
 export type GscApprovalStatus = 'draft' | 'pending_owner_approval' | 'approved' | 'rejected' | 'paused';
 
@@ -43,7 +43,7 @@ export interface GscExecutionScope {
 /** Initial owner-selected business configuration; it grants no execution permissions. */
 export const GLOBAL_SALES_COMMAND_CONFIG: GscBusinessConfig = Object.freeze({
   brands: ['personal', 'company'] as const,
-  offerTypes: ['digital_product', 'software'] as const,
+  offerTypes: ['digital_product', 'software', 'productized_service'] as const,
   salesModels: ['direct_digital', 'affiliate', 'reseller', 'dropshipping'] as const,
   market: 'worldwide',
   mobileFirst: true
