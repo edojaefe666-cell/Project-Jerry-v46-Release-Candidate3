@@ -2,7 +2,7 @@ import { eq, desc, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { enqueueWalletJournalEvent } from './walletJournalOutbox.ts';
 import { isEligibleWalletJournalEvent } from '../lib/walletJournalPolicy.ts';
-import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, taskExecutionEvents, users, workspaces } from './schema.ts';
+import { dailySummaryReports, idempotencyKeys, ledgerTransactions, taskExecutions, taskExecutionEvents, taskApprovalEvents, users, workspaces } from './schema.ts';
 import type { DailySummaryReport, JerryState, WalletTransaction } from '../lib/types.ts';
 import { consumeAutonomousTaskApproval } from '../lib/taskApproval.ts';
 import crypto from 'node:crypto';
@@ -284,6 +284,13 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
   key: string,
   command: string,
   updater: (state: JerryState) => { state: JerryState; response: T } | Promise<{ state: JerryState; response: T }>,
+  auditEventFactory?: (state: JerryState, response: T) => {
+    approvalId: string;
+    subjectId: string;
+    decision: 'approved' | 'rejected';
+    occurredAt: string;
+    detailsJson?: Record<string, unknown>;
+  } | null,
 ): Promise<{ replayed: boolean; response: T }> {
   if (!key || key.length > 200) throw new Error('A valid idempotency key is required.');
   return db.transaction(async (tx) => {
@@ -304,6 +311,37 @@ export async function runIdempotentWorkspaceCommand<T extends object>(
     const current = rows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist; initialize it through the normal workspace bootstrap path.');
     const { state, response } = await updater(current);
+
+    const auditEvent = auditEventFactory?.(state, response) ?? null;
+    if (auditEvent) {
+      if (!auditEvent.approvalId.trim() || !auditEvent.subjectId.trim() ||
+          !Number.isFinite(Date.parse(auditEvent.occurredAt))) {
+        throw new Error('Task approval audit event is invalid.');
+      }
+      const previousRows = await tx.select({ eventHash: taskApprovalEvents.eventHash })
+        .from(taskApprovalEvents)
+        .where(eq(taskApprovalEvents.userId, user.id))
+        .orderBy(desc(taskApprovalEvents.id))
+        .limit(1);
+      const previousEventHash = previousRows[0]?.eventHash ?? null;
+      const occurredAt = new Date(auditEvent.occurredAt);
+      const eventPayload = {
+        userId: user.id,
+        approvalId: auditEvent.approvalId,
+        subjectId: auditEvent.subjectId,
+        decision: auditEvent.decision,
+        actorUid: uid,
+        commandKey: key,
+        occurredAt: occurredAt.toISOString(),
+        previousEventHash,
+        detailsJson: auditEvent.detailsJson ?? {},
+      };
+      const eventHash = crypto.createHash('sha256').update(JSON.stringify(eventPayload)).digest('hex');
+      await tx.insert(taskApprovalEvents).values({
+        ...eventPayload,
+        eventHash,
+      });
+    }
 
     await tx.insert(workspaces).values({ userId: user.id, stateJson: state, updatedAt: new Date() })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: state, updatedAt: new Date() } });
