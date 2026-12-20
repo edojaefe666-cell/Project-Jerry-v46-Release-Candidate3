@@ -48,7 +48,7 @@ test('rejects unsupported brand, offer type and sales model values at runtime', 
   assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), salesModel: 'unapproved' as never }], offerId: 'ebook-us-001', verifiedCountry, now }), /brand, type or sales model/);
 });
 
-test('rejects malformed catalog price, currency and empty worldwide-style eligibility', () => {
+test('accepts an owner-approved productized service for a verified eligible market', () => {\n  const service = { ...offer(), offerType: 'productized_service' as const, title: 'Invoice and freight-bill variance audit pack' };\n  const result = resolveGscCheckoutOffer({ offers: [service], offerId: service.id, verifiedCountry, now });\n  assert.equal(result.offerType, 'productized_service');\n});\n\ntest('rejects malformed catalog price, currency and empty worldwide-style eligibility', () => {
   assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), amountMinorUnits: '12.50' }], offerId: 'ebook-us-001', verifiedCountry, now }), /positive safe integer/);
   assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), currency: 'BTC' as never }], offerId: 'ebook-us-001', verifiedCountry, now }), /USD or NGN/);
   assert.throws(() => resolveGscCheckoutOffer({ offers: [{ ...offer(), eligibleCountries: [] }], offerId: 'ebook-us-001', verifiedCountry, now }), /explicit country eligibility/);
