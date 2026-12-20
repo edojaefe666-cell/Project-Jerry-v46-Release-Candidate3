@@ -40,7 +40,7 @@ export async function preparePayoutTransfer(input: {
          JOIN payout_destination_tokens d
            ON d.user_id=p.user_id AND d.destination_token_ref=p.destination_token_ref
           AND d.provider=p.provider AND d.provider_account_ref=p.provider_account_ref
-          AND d.currency=p.currency AND d.status='verified'
+          AND d.currency=p.currency AND d.status='verified' AND d.environment=p.environment
         WHERE p.user_id=$1 AND p.id=$2 AND d.destination_details_sha256 IS NOT NULL
         FOR UPDATE OF p,d`,
       [userId, input.payoutRequestId],
