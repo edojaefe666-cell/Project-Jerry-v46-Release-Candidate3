@@ -83,7 +83,7 @@ test('draft order returns existing result for a repeated idempotency key', async
 
 test('repository rejects an invalid owner before any database call', () => {
   const pool = new FakePool();
-  assert.throws(() => new PostgresGscCommerceOrderRepository(pool, '  '), /owner UID is invalid/);
+  assert.throws(() => new PostgresGscCommerceOrderRepository(pool, '  ', 'test-customer-email-hmac-secret'), /owner UID is invalid/);
   assert.equal(pool.calls.length, 0);
 });
 
