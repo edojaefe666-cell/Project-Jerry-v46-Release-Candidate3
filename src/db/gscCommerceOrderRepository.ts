@@ -259,7 +259,7 @@ export class PostgresGscCommerceOrderRepository {
       validateGscOrderTransition(row.status, 'awaiting_payment', {
         ownerUid: this.ownerUid, actorUid, ownerApprovalRef: row.owner_approval_ref
       });
-      const updated = await client.query(
+      const updated = await client.query<{ id: string; status: 'awaiting_payment'; paymentReference: string }>(
         `UPDATE jerry_gsc_commerce_orders
             SET status='awaiting_payment',payment_reference=$3,updated_at=now()
           WHERE owner_uid=$1 AND order_id=$2 AND status='proposal_approved'
