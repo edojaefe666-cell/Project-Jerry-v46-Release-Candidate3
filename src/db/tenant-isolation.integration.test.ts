@@ -17,6 +17,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   assert.notEqual(process.env.NODE_ENV, 'production', 'Tenant integration tests must never run in production.');
   assert.ok(databaseConfigured, 'Tenant integration was requested, but SQL_HOST, SQL_USER, or a safe SQL_DB_NAME containing test/tenant is missing.');
   const { createPool } = await import('./index.ts');
+  const { updateSharedExecutionControl } = await import('./executionControl.ts');
   const { saveMemoryEntryForUser, searchMemoryForUser } = await import('./memoryStore.ts');
   const { createOwnerMemoryRecoveryEnvelopeForUser, getOwnerMemoryRecoveryEnvelopeForUser } = await import('./memoryRecoveryEnvelopeStore.ts');
   const {
@@ -152,6 +153,11 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
 
     await saveWorkspaceForUser(userA.uid, userA.email, makeState('Tenant A', [approval]));
     await saveWorkspaceForUser(userB.uid, userB.email, makeState('Tenant B', [approvalB]));
+    await updateSharedExecutionControl({
+      stopped: false,
+      actorUid: userA.uid,
+      reason: 'Enable controlled task lifecycle integration assertions.',
+    });
 
     const [stateA, stateB] = await Promise.all([
       getWorkspaceForUser(userA.uid, userA.email),
@@ -269,6 +275,17 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     assert.equal(afterB?.tasks[0].status, 'running',
       'User A recovery must not change User B task state.');
   } finally {
+    // Restore the global emergency stop before cleaning up disposable test rows.
+    let stopRestoreError: unknown;
+    try {
+      await updateSharedExecutionControl({
+        stopped: true,
+        actorUid: userA.uid,
+        reason: 'Restore fail-closed execution state after integration test.',
+      });
+    } catch (error) {
+      stopRestoreError = error;
+    }
     // Delete only the uniquely named test identities and their dependent rows.
     const client = await pool.connect();
     try {
@@ -288,5 +305,6 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     } finally {
       client.release();
     }
+    if (stopRestoreError) throw stopRestoreError;
   }
 });
