@@ -132,6 +132,9 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     /exactly match request amount and currency/,
   );
 
+  process.env.FLUTTERWAVE_MODE = 'live';
+  await assert.rejects(preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }), /environment differs/);
+  process.env.FLUTTERWAVE_MODE = 'test';
   const transferIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id });
   assert.equal(transferIntent.providerTransferRef.startsWith('jerry-payout-'), true);
   assert.equal(transferIntent.destinationDetailsSha256.length, 64);
