@@ -52,6 +52,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      # macOS ships shasum but not GNU timeout; coreutils supplies gtimeout.
+      - name: Install GNU core utilities on macOS
+        if: runner.os == 'macOS'
+        run: brew install coreutils
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -134,7 +139,11 @@ jobs:
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease
-          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          else
+            shasum -a 256 app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          fi
 
       # Publish compiled candidates even if the emulator smoke test fails, so
       # a device-installable diagnostic build is not lost with the test result.
