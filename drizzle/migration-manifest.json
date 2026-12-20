@@ -293,6 +293,11 @@
       "filename": "0064_gsc_productized_service_offers.sql",
       "sha256": "51c0415ad3249b4b095f3cc9e30ba800e197f0b53f277c0abeeff540f775dc79",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0065_gsc_customer_orders_pipeline.sql",
+      "sha256": "a84186a08ef42847c6c2ee8cd3e7c0c914a83263e1dc09b7b4a0b67744f17402",
+      "provenance": "repository_snapshot"
     }
   ]
 }
