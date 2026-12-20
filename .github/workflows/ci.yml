@@ -84,6 +84,7 @@ jobs:
           JERRY_PROVIDER_LEDGER_TEST_DATABASE: "1"
           JERRY_PAYOUT_REQUEST_TEST_DATABASE: "1"
           JERRY_TASK_EXECUTION_TEST_DATABASE: "1"
+          JERRY_WORKFORCE_DISPATCH_TEST_DATABASE: "1"
           SQL_HOST: 127.0.0.1
           SQL_USER: jerry_test
           SQL_PASSWORD: jerry_test
