@@ -206,8 +206,8 @@ export function BusinessLab({
     }
   };
 
-  const handleCreateOrder = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleCreateOrder = async (event?: FormEvent) => {
+    event?.preventDefault();
     if (commerceSaving || !orderDraft.customerId || !orderDraft.offerId) return;
     setCommerceSaving(true);
     setCommerceError(null);
@@ -1516,7 +1516,7 @@ export function BusinessLab({
                   {commerceOffers.filter(offer => offer.status === 'approved').map(offer => <option key={offer.id} value={offer.id}>{offer.title} · {offer.currency} {(Number(offer.amountMinorUnits) / 100).toFixed(2)}</option>)}
                 </select>
               </label>
-              <div className="flex items-end"><button type="button" onClick={() => void handleCreateOrder({ preventDefault: () => undefined } as FormEvent)} disabled={commerceSaving || !orderDraft.customerId || !orderDraft.offerId} className="w-full px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">Create draft proposal</button></div>
+              <div className="flex items-end"><button type="button" onClick={() => void handleCreateOrder()} disabled={commerceSaving || !orderDraft.customerId || !orderDraft.offerId} className="w-full px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">Create draft proposal</button></div>
             </div>
             <div className="space-y-2">
               <h4 className="text-xs font-semibold text-slate-800">Orders and fulfilment</h4>
