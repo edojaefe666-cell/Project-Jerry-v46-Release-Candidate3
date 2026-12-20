@@ -65,3 +65,16 @@ The owner resolver and first owner-scoped workforce persistence migration are no
 - Unit tests cover owner mapping, default-paused registration, HMAC evidence, invalid inputs and cross-owner signature rejection.
 
 This is persistence groundwork only. There is no agent activation endpoint, no worker, no task dispatch, and no Android workforce control surface. The resolver/store functions are not yet wired into authenticated Brain routes. The migration is inventoried in the repository manifest; its database application is not asserted until the migration workflow verifies it.
+
+## Brain read-only registry connection
+
+Jerry Brain now performs an owner-scoped, read-only registry lookup on the authenticated `/api/jerry/chat` route:
+
+- The owner key comes only from `req.user.uid`, populated by the existing `requireAuth` middleware.
+- The repository resolves that UID to exactly one canonical `users.id`.
+- Agent discovery selects only that owner's `available`, `advisory` records and is capped at 100 rows.
+- Capability evidence is independently loaded for the same authenticated owner and accepted only when current, unexpired, unrevoked, passed, and HMAC-valid.
+- If the verifier secret is absent/too short or any lookup fails, Brain receives an empty agent/evidence set. It does not fall back to client-supplied agents.
+- The planner remains advisory and returns `dispatchAllowed: false`. This read path does not activate agents or create tasks.
+
+The repository's owner-scoped lookup and failure-closed behavior have focused unit tests. Full CI and Android verification remain required before this integration is considered validated.
