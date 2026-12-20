@@ -44,6 +44,7 @@ import {
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db, pool } from './src/db/index.ts';
+import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys } from './src/db/workforceRegistryStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -3139,9 +3140,29 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       .map((item) => `${item.role === 'user' ? 'Owner' : 'Jerry'}: ${item.content}`)
       .join('\n');
     const workforceSpecialist = selectBrainSpecialist(message.trim(), inferBrainTask(message.trim()));
-    // No persisted, tenant-scoped agent repository is wired into this Stage 2 slice yet.
-    // An empty trusted-agent set deliberately makes this advisory planning only.
-    const workforcePlan = resolveBrainWorkforcePlan(message.trim(), workforceSpecialist);
+    // Read-only workforce discovery is scoped to the Firebase UID established by requireAuth.
+    // Missing verifier configuration or any repository error fails closed to an empty shortlist.
+    let trustedWorkforceAgents: Awaited<ReturnType<typeof listAvailableOwnerWorkforceAgents>> = [];
+    let verifiedWorkforceCapabilities = new Set<string>();
+    const capabilityVerifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
+    if (capabilityVerifierSecret && Buffer.byteLength(capabilityVerifierSecret, 'utf8') >= 32) {
+      try {
+        [trustedWorkforceAgents, verifiedWorkforceCapabilities] = await Promise.all([
+          listAvailableOwnerWorkforceAgents(pool, req.user!.uid),
+          listVerifiedOwnerCapabilityKeys(pool, req.user!.uid, capabilityVerifierSecret),
+        ]);
+      } catch (error) {
+        console.error('Owner-scoped workforce discovery failed closed:', error);
+        trustedWorkforceAgents = [];
+        verifiedWorkforceCapabilities = new Set<string>();
+      }
+    }
+    const workforcePlan = resolveBrainWorkforcePlan(
+      message.trim(),
+      workforceSpecialist,
+      trustedWorkforceAgents,
+      verifiedWorkforceCapabilities,
+    );
     const workforceInstruction = buildBrainWorkforceInstruction(workforcePlan);
     const systemInstruction =
       workforceInstruction + '\n\n' +
