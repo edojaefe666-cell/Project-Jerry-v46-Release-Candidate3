@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { postJournalEntry } from './journal.ts';
 import { fetchFlutterwaveSettlement, validateFlutterwaveSettlementAllocation } from '../lib/flutterwaveSettlement.ts';
+import { flutterwaveModeLabel } from '../lib/flutterwaveModePolicy.ts';
 
 export async function reconcileFlutterwaveSettlementForOrder(input: {
   ownerUid: string;
   orderId: string;
   settlementId: string;
 }): Promise<{ allocationId: string; journalEntryId: string; currency: 'USD' | 'NGN'; grossMinorUnits: string; feeMinorUnits: string; netMinorUnits: string; replayed: boolean }> {
-  if (process.env.FLUTTERWAVE_MODE !== 'test') throw new Error('Settlement reconciliation is restricted to Flutterwave test mode.');
+  if (flutterwaveModeLabel() === 'disabled') throw new Error('Settlement reconciliation requires an explicitly configured test mode or the separately owner-enabled live mode.');
   if (!/^[0-9a-f-]{36}$/i.test(input.orderId) || !/^[1-9][0-9]*$/.test(input.settlementId)) {
     throw new Error('A valid canonical payment order and Flutterwave settlement ID are required.');
   }
