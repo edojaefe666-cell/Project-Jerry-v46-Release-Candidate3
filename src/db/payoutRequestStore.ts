@@ -98,9 +98,9 @@ export async function createPayoutRequest(input: {
       `SELECT 1 FROM payout_destination_tokens
         WHERE user_id=$1 AND destination_token_ref=$2 AND provider='flutterwave'
           AND provider_account_ref=$3 AND currency=$4 AND status='verified'
-          AND verification_evidence_sha256 IS NOT NULL AND verified_at <= now()
+          AND verification_evidence_sha256 IS NOT NULL AND verified_at <= now() AND environment=$5
         FOR SHARE`,
-      [userId, destinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF?.trim() ?? '', input.currency],
+      [userId, destinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF?.trim() ?? '', input.currency, environment],
     );
     if (!destination.rowCount) throw new Error('A provider-verified destination for this owner, merchant account and currency is required.');
 
