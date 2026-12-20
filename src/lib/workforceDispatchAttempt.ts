@@ -16,6 +16,7 @@ export function transitionDispatchAttempt(current: DispatchAttemptState, event: 
   if (!Number.isFinite(Date.parse(event.occurredAt))) return { accepted: false, code: 'invalid_timestamp' };
   if ('evidenceReference' in event && !event.evidenceReference.trim()) return { accepted: false, code: 'invalid_evidence' };
   if ('reason' in event && !event.reason.trim()) return { accepted: false, code: 'invalid_reason' };
+  if (['succeeded', 'failed', 'cancelled'].includes(current.status)) return { accepted: false, code: 'duplicate_terminal_event' };
   let nextStatus: DispatchAttemptStatus;
   switch (event.type) {
     case 'dispatch_started':
@@ -37,6 +38,5 @@ export function transitionDispatchAttempt(current: DispatchAttemptState, event: 
       if (current.status !== 'ambiguous') return { accepted: false, code: 'illegal_transition' };
       nextStatus = event.outcome; break;
   }
-  if (['succeeded', 'failed', 'cancelled'].includes(current.status)) return { accepted: false, code: 'duplicate_terminal_event' };
   return { accepted: true, state: { status: nextStatus, events: [...current.events, event] } };
 }
