@@ -31,6 +31,15 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     getRecentDailySummariesForUser,
   } = await import('./users.ts');
   const pool = createPool();
+  // This suite runs against a disposable shared PostgreSQL test database. Earlier
+  // integration suites may have intentionally left the global stop latch engaged;
+  // establish a deterministic RUNNING baseline before testing owner isolation.
+  const { updateSharedExecutionControl } = await import('./executionControl.ts');
+  await updateSharedExecutionControl({
+    stopped: false,
+    actorUid: 'tenant-isolation-integration-test',
+    reason: 'Reset disposable tenant integration database to a deterministic test baseline.',
+  });
   const suffix = randomUUID();
   const userA = { uid: `tenant-test-A-${suffix}`, email: `tenant-a-${suffix}@example.invalid` };
   const userB = { uid: `tenant-test-B-${suffix}`, email: `tenant-b-${suffix}@example.invalid` };
@@ -299,6 +308,12 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
       await client.query('DELETE FROM workspaces WHERE user_id IN (SELECT id FROM users WHERE uid = ANY($1::text[]))', [[userA.uid, userB.uid]]);
       await client.query('DELETE FROM users WHERE uid = ANY($1::text[])', [[userA.uid, userB.uid]]);
       await client.query('COMMIT');
+      // Leave the disposable database in its normal test baseline for later suites.
+      await updateSharedExecutionControl({
+        stopped: false,
+        actorUid: 'tenant-isolation-integration-test',
+        reason: 'Restore disposable tenant integration database test baseline.',
+      });
     } catch (cleanupError) {
       await client.query('ROLLBACK');
       throw cleanupError;
