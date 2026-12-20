@@ -32,9 +32,9 @@ export async function preparePayoutTransfer(input: {
     const userId = Number(owner.rows[0].id);
     const request = await client.query<{
       id: string; status: string; destination_token_ref: string; amount_minor_units: string; currency: Currency;
-      provider_account_ref: string; destination_details_sha256: string;
+      provider_account_ref: string; destination_details_sha256: string; environment: string;
     }>(
-      `SELECT p.id::text,p.status,p.destination_token_ref,p.amount_minor_units::text,p.currency,p.provider_account_ref,
+      `SELECT p.id::text,p.status,p.destination_token_ref,p.amount_minor_units::text,p.currency,p.provider_account_ref,p.environment,
               d.destination_details_sha256
          FROM payout_requests p
          JOIN payout_destination_tokens d
@@ -55,6 +55,7 @@ export async function preparePayoutTransfer(input: {
     if (row.status !== 'owner_approved') throw new Error('Only an explicitly owner-approved payout can be submitted.');
     const environment = process.env.FLUTTERWAVE_MODE;
     if (environment !== 'test' && environment !== 'live') throw new Error('Flutterwave environment must be explicitly configured as test or live.');
+    if (row.environment !== environment) throw new Error('Payout request environment differs from the active Flutterwave environment; transfer is blocked.');
     const attemptId = randomUUID();
     const providerTransferRef = `jerry-payout-${randomUUID()}`;
     await client.query(
