@@ -97,13 +97,15 @@ export class PostgresGscCommerceOrderRepository {
     const customerId = boundedText(input?.customerId, 1, 80, 'Customer ID');
     const offerId = boundedText(input?.offerId, 1, 80, 'Offer ID');
     const idempotencyKey = boundedText(input?.idempotencyKey, 8, 128, 'Idempotency key');
+    const requestSha256 = createHash('sha256').update(JSON.stringify({ customerId, offerId }), 'utf8').digest('hex');
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [this.ownerUid + ':' + idempotencyKey]);
       const prior = await client.query<GscOrderRecord>(
         `SELECT o.order_id AS id, o.status, o.amount_minor_units::text AS "amountMinorUnits",
-                o.currency, o.terms_version AS "termsVersion", o.created_at AS "createdAt"
+                o.currency, o.terms_version AS "termsVersion", o.created_at AS "createdAt",
+                i.request_sha256 AS "requestSha256"
            FROM jerry_gsc_order_idempotency i
            JOIN jerry_gsc_commerce_orders o
              ON o.owner_uid=i.owner_uid AND o.order_id=i.order_id
@@ -111,6 +113,9 @@ export class PostgresGscCommerceOrderRepository {
         [this.ownerUid, idempotencyKey]
       );
       if (prior.rows[0]) {
+        if ((prior.rows[0] as GscOrderRecord & { requestSha256?: string }).requestSha256 !== requestSha256) {
+          throw new Error('Idempotency key was already used for a different order request.');
+        }
         await client.query('COMMIT');
         return prior.rows[0];
       }
@@ -140,8 +145,8 @@ export class PostgresGscCommerceOrderRepository {
          offer.rows[0].currency, offer.rows[0].termsVersion]
       );
       await client.query(
-        'INSERT INTO jerry_gsc_order_idempotency (owner_uid,idempotency_key,order_id) VALUES ($1,$2,$3)',
-        [this.ownerUid, idempotencyKey, orderId]
+        'INSERT INTO jerry_gsc_order_idempotency (owner_uid,idempotency_key,request_sha256,order_id) VALUES ($1,$2,$3,$4)',
+        [this.ownerUid, idempotencyKey, requestSha256, orderId]
       );
       await client.query(
         `INSERT INTO jerry_gsc_commerce_order_events
