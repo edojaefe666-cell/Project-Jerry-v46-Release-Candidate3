@@ -121,9 +121,14 @@ export async function createPayoutRequest(input: {
         WHERE r.user_id=$1 AND r.currency=$2 AND r.status='reserved' AND p.environment=$3`,
       [userId, input.currency, environment],
     );
+    const reconciledCashMinorUnits = BigInt(cash.rows[0]?.balance ?? '0');
+    const activeReservationsMinorUnits = BigInt(reservations.rows[0]?.amount ?? '0');
+    if (reconciledCashMinorUnits - activeReservationsMinorUnits < BigInt(amountMinorUnits)) {
+      throw new Error('Payout amount exceeds reconciled ledger cash available after active reservations.');
+    }
     const available = calculateWithdrawableBalance({
-      ledgerCash: { currency: input.currency, minorUnits: cash.rows[0]?.balance ?? '0' },
-      activeReservations: [{ currency: input.currency, minorUnits: reservations.rows[0]?.amount ?? '0' }],
+      ledgerCash: { currency: input.currency, minorUnits: reconciledCashMinorUnits.toString() },
+      activeReservations: [{ currency: input.currency, minorUnits: activeReservationsMinorUnits.toString() }],
     });
     requestPayout({
       payout: {
