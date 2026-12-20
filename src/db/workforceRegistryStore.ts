@@ -178,3 +178,46 @@ export async function listVerifiedOwnerCapabilityKeys(
   }
   return verified;
 }
+
+
+export interface OwnerWorkforceAgentProjection {
+  id: string;
+  status: 'available';
+  capabilityTags: string[];
+  executionMode: 'advisory';
+}
+
+/** Read only the authenticated owner's available, advisory-mode agents. */
+export async function listAvailableOwnerWorkforceAgents(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+): Promise<OwnerWorkforceAgentProjection[]> {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  const result = await queryable.query(
+    `SELECT agent_id, status, capability_tags
+       FROM jerry_agents
+      WHERE owner_id = $1 AND status = 'available' AND execution_mode = 'advisory'
+      ORDER BY updated_at DESC, agent_id
+      LIMIT 100`,
+    [owner.userId],
+  );
+  return result.rows.map(row => {
+    const tags = row.capability_tags;
+    const capabilityTags = Array.isArray(tags)
+      ? tags.filter((tag): tag is string => typeof tag === 'string')
+      : typeof tags === 'string'
+        ? (() => {
+            try {
+              const parsed: unknown = JSON.parse(tags);
+              return Array.isArray(parsed) ? parsed.filter((tag): tag is string => typeof tag === 'string') : [];
+            } catch { return []; }
+          })()
+        : [];
+    return {
+      id: String(row.agent_id),
+      status: 'available' as const,
+      capabilityTags,
+      executionMode: 'advisory' as const,
+    };
+  });
+}
