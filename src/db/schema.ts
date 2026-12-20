@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import {
   boolean,
+  bigint,
   doublePrecision,
   integer,
   index,
@@ -131,7 +132,7 @@ export const jerryWorkforceDispatchAttempts = pgTable('jerry_workforce_dispatch_
   capabilityVerificationId: text('capability_verification_id').notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   requestHash: text('request_hash').notNull(),
-  executionEpoch: doublePrecision('execution_epoch').notNull(),
+  executionEpoch: bigint('execution_epoch', { mode: 'number' }).notNull(),
   status: text('status').notNull().default('prepared'),
   adapterIdentity: text('adapter_identity'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
