@@ -35,7 +35,9 @@ function makeDatabase(ownerId = 17) {
         return { rows: [verification] };
       }
       if (sql.includes('FROM jerry_agent_capability_verifications v')) {
-        return { rows: verification ? [verification] : [] };
+        const requestedId = values[1];
+        return { rows: verification && verification.verification_id === requestedId &&
+          Number(verification.owner_id) === Number(values[0]) ? [verification] : [] };
       }
       throw new Error('Unexpected SQL in workforce registry test: ' + sql);
     },
