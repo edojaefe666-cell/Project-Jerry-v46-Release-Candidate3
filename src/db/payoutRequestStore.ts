@@ -110,7 +110,7 @@ export async function createPayoutRequest(input: {
          JOIN journal_lines l ON l.user_id=a.user_id AND l.account_id=a.id
          JOIN journal_entries e ON e.user_id=l.user_id AND e.id=l.journal_entry_id AND e.status='posted'
         WHERE a.user_id=$1 AND a.account_code=$2 AND a.asset=$3`,
-      [userId, `asset:cash:flutterwave:settlement:${input.currency}`, input.currency],
+      [userId, `asset:cash:flutterwave:settlement:${environment}:${input.currency}`, input.currency],
     );
     const reservations = await client.query<{ amount: string }>(
       `SELECT COALESCE(sum(amount_minor_units),0)::text AS amount
