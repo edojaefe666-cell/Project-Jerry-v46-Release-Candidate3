@@ -256,6 +256,27 @@ export class PostgresGscCommerceOrderRepository {
     return this.transitionWithEvidence(orderIdInput, actorUid, 'accepted', { customerAcceptanceReference }, 'accepted');
   }
 
+  private transitionWithEvidence(
+    orderIdInput: string,
+    actorUid: string,
+    next: 'in_fulfillment',
+    evidence: {},
+    eventType: 'fulfillment_started'
+  ): Promise<{ id: string; status: 'in_fulfillment' }>;
+  private transitionWithEvidence(
+    orderIdInput: string,
+    actorUid: string,
+    next: 'delivered',
+    evidence: { deliveryReference: string },
+    eventType: 'delivered'
+  ): Promise<{ id: string; status: 'delivered' }>;
+  private transitionWithEvidence(
+    orderIdInput: string,
+    actorUid: string,
+    next: 'accepted',
+    evidence: { customerAcceptanceReference: string },
+    eventType: 'accepted'
+  ): Promise<{ id: string; status: 'accepted' }>;
   private async transitionWithEvidence(
     orderIdInput: string,
     actorUid: string,
