@@ -10,6 +10,7 @@ import {
   pgTable,
   serial,
   uniqueIndex,
+  unique,
   text,
   timestamp,
 } from 'drizzle-orm/pg-core';
@@ -139,7 +140,7 @@ export const jerryWorkforceDispatchAttempts = pgTable('jerry_workforce_dispatch_
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
-  ownerAttemptUnique: uniqueIndex('jerry_workforce_dispatch_attempt_owner_id_unique').on(table.ownerId, table.attemptId),
+  ownerAttemptUnique: unique('jerry_workforce_dispatch_attempt_owner_id_unique').on(table.ownerId, table.attemptId),
   ownerTaskIdempotencyUnique: uniqueIndex('jerry_workforce_dispatch_attempt_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
   ownerStatusIndex: index('jerry_workforce_dispatch_attempt_owner_status_idx').on(table.ownerId, table.status, table.updatedAt),
 }));
