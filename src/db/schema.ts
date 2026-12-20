@@ -5,6 +5,7 @@ import {
   doublePrecision,
   integer,
   index,
+  foreignKey,
   jsonb,
   pgTable,
   serial,
@@ -157,6 +158,11 @@ export const jerryWorkforceDispatchEvents = pgTable('jerry_workforce_dispatch_ev
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   attemptIndex: index('jerry_workforce_dispatch_events_attempt_idx').on(table.ownerId, table.attemptId, table.id),
+  attemptOwnerForeignKey: foreignKey({
+    name: 'jerry_workforce_dispatch_events_attempt_fk',
+    columns: [table.ownerId, table.attemptId],
+    foreignColumns: [jerryWorkforceDispatchAttempts.ownerId, jerryWorkforceDispatchAttempts.attemptId],
+  }),
 }));
 
 export const dailySummaryReports = pgTable('daily_summary_reports', {
