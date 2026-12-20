@@ -62,7 +62,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   try {
     const cashAccount = await pool.query(
       `INSERT INTO journal_accounts (user_id,account_code,asset)
-       VALUES ($1,'asset:cash:flutterwave:settlement:USD','USD')
+       VALUES ($1,'asset:cash:flutterwave:settlement:test:USD','USD')
        ON CONFLICT (user_id,account_code,asset) DO UPDATE SET account_code=EXCLUDED.account_code
        RETURNING id`,
       [owner.id],
@@ -179,7 +179,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     [owner.id, successState.rows[0].journal_entry_id],
   );
   assert.deepEqual(payoutJournal.rows, [
-    { account_code: 'asset:cash:flutterwave:settlement:USD', debit_units: '0', credit_units: '7000' },
+    { account_code: 'asset:cash:flutterwave:settlement:test:USD', debit_units: '0', credit_units: '7000' },
     { account_code: 'equity:owner-distributions:flutterwave:USD', debit_units: '7000', credit_units: '0' },
   ]);
   const replayedSuccess = await recordOutcome({
@@ -297,7 +297,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   try {
     const cashAccount = await pool.query(
       `SELECT id FROM journal_accounts
-        WHERE user_id=$1 AND account_code='asset:cash:flutterwave:settlement:USD' AND asset='USD'`,
+        WHERE user_id=$1 AND account_code='asset:cash:flutterwave:settlement:test:USD' AND asset='USD'`,
       [owner.id],
     );
     const expenseAccount = await pool.query(
