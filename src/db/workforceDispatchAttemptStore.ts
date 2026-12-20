@@ -64,6 +64,36 @@ export async function prepareWorkforceDispatchAttempt(
       if (!execution || execution.status !== 'running') {
         throw new Error('A running canonical task execution owned by this user is required before dispatch admission.');
       }
+      const workspaceResult = await client.query(
+        'SELECT state_json FROM workspaces WHERE user_id = $1 FOR UPDATE',
+        [owner.userId],
+      );
+      const workspace = workspaceResult.rows[0]?.state_json as {
+        tasks?: Array<Record<string, unknown>>;
+        approvals?: Array<Record<string, unknown>>;
+      } | undefined;
+      const task = workspace?.tasks?.find((candidate) => candidate.id === taskId);
+      if (!task || task.status !== 'running') {
+        throw new Error('DISPATCH_TASK_NOT_RUNNING: the canonical owner workspace task must still be running.');
+      }
+      const taskRevenue = Math.max(0, Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) || 0);
+      const approvalRequired = Boolean(task.requiresApproval) || taskRevenue > 0 ||
+        Number(task.financialImpactUsd ?? 0) > 0 || task.category === 'financial';
+      if (approvalRequired && !(workspace?.approvals ?? []).some((approval) =>
+        approval.kind === 'autonomous_task' && approval.subjectId === taskId &&
+        approval.decision === 'approved' && typeof approval.consumedAt === 'string' && approval.consumedAt.length > 0
+      )) {
+        throw new Error('DISPATCH_APPROVAL_NOT_CONSUMED: required owner approval must already be consumed by canonical task execution admission.');
+      }
+      const startEvent = await client.query(
+        `SELECT details_json FROM task_execution_events
+          WHERE user_id = $1 AND execution_id = $2 AND event_type = 'started'
+          ORDER BY id ASC LIMIT 1`,
+        [owner.userId, executionId],
+      );
+      if (startEvent.rows.length !== 1) {
+        throw new Error('DISPATCH_EXECUTION_AUDIT_MISSING: canonical task start audit is required.');
+      }
 
       const requestHash = createHash('sha256').update(JSON.stringify({
         ownerId: owner.userId, taskId, executionId, agentId, capabilityId,
