@@ -47,6 +47,15 @@ jobs:
           SQL_ADMIN_USER: jerry_test
           SQL_ADMIN_PASSWORD: jerry_test
         run: bun run db:test:push
+      - name: Dedicated PostgreSQL opportunity-task persistence gate
+        env:
+          NODE_ENV: test
+          JERRY_OPPORTUNITY_TASK_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test
+          SQL_DB_NAME: jerry_tenant_test
+        run: node --import tsx --test src/db/opportunityTaskStore.integration.test.ts
       - name: Dedicated PostgreSQL double-entry journal gate
         env:
           NODE_ENV: test

@@ -22,6 +22,10 @@ const validModelOutput = JSON.stringify([{
   riskAnalysis: 'Customer demand and willingness to pay remain uncertain.',
   estimatedCapitalUsd: 900,
   sourceUrls: [source.url],
+  opportunityType: 'paid_work',
+  countryAvailability: [],
+  upfrontCostUsd: null,
+  eligibilityEvidence: 'not_verified',
   sourceSupportedObservations: ['The report describes a need for workflow tools.'],
   estimatesAndAssumptions: ['Pricing is an assumption.'],
   nextAction: 'Interview ten local SMEs.',
@@ -81,6 +85,18 @@ test('rejects malformed model output as a gateway failure', async () => {
   );
 });
 
+test('prioritizes the United States before Nigeria and requires sourced country eligibility', async () => {
+  let prompt = '';
+  await runOpportunityRadar({
+    interests: ['AI services'], availableCapitalUsd: 1000, researchApiKey: 'test-key', configuration,
+    search: async options => { assert.match(options.query, /United States first, Nigeria second/); return { query: 'test', sources: [source] }; },
+    generate: async options => { prompt = options.prompt; return { text: validModelOutput, provider: 'google', model: 'test-model' }; },
+  });
+  assert.match(prompt, /countryAvailability/);
+  assert.match(prompt, /eligibilityEvidence/);
+  assert.match(prompt, /Do not infer eligibility/);
+});
+
 test('accepts source-matched findings and reports above-budget estimates without clamping', async () => {
   const result = await runOpportunityRadar({
     interests: ['AI services'], availableCapitalUsd: 500, researchApiKey: 'test-key', configuration,
@@ -90,6 +106,9 @@ test('accepts source-matched findings and reports above-budget estimates without
   assert.equal(result.alerts.length, 1);
   assert.equal(result.alerts[0].capitalFit, 'above_budget');
   assert.equal(result.alerts[0].estimatedCapitalUsd, 900);
+  assert.equal(result.alerts[0].opportunityType, 'paid_work');
+  assert.equal(result.alerts[0].eligibilityStatus, 'not_verified');
+  assert.equal(result.alerts[0].executionReadiness, 'research_only');
   assert.deepEqual(result.alerts[0].verifiedSources, []);
   assert.equal(result.alerts[0].sourceReferences?.[0].uri, source.url);
   assert.equal(result.sources[0].uri, source.url);
