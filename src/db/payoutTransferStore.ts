@@ -190,9 +190,11 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
           [userId, cashAccount.rows[0].id],
         ),
         client.query<{ amount: string }>(
-          `SELECT COALESCE(sum(amount_minor_units),0)::text AS amount
-             FROM payout_reservations WHERE user_id=$1 AND currency=$2 AND status='reserved'`,
-          [userId, attempt.currency],
+          `SELECT COALESCE(sum(r.amount_minor_units),0)::text AS amount
+             FROM payout_reservations r
+             JOIN payout_requests p ON p.user_id=r.user_id AND p.id=r.payout_request_id
+            WHERE r.user_id=$1 AND r.currency=$2 AND r.status='reserved' AND p.environment=$3`,
+          [userId, attempt.currency, attempt.environment],
         ),
       ]);
       calculateWithdrawableBalance({
