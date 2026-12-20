@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 
-const enabled = process.env.JERRY_TASK_APPROVAL_AUDIT_TEST_DATABASE === '1';
+const enabled = process.env.JERRY_TASK_EXECUTION_TEST_DATABASE === '1';
 const databaseName = process.env.SQL_DB_NAME ?? '';
 
 test('task approval audit binds actor to owner and preserves append-only hash-linked history', {
-  skip: !enabled ? 'Set JERRY_TASK_APPROVAL_AUDIT_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+  skip: !enabled ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
 }, async () => {
   assert.notEqual(process.env.NODE_ENV, 'production');
   assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(databaseName),
