@@ -59,7 +59,7 @@ test("unknown capabilities never produce agent assignments", () => {
     status: "available",
     capabilityTags: ["business_intelligence"],
     executionMode: "advisory"
-  } as unknown as Agent;
+  } as WorkforceAgentProjection;
   assert.deepEqual(agentsForWorkforceCapability("unknown.99", [candidate]), []);
 });
 
@@ -72,7 +72,7 @@ test("only a current verification record for the exact agent and capability enab
     status: "available",
     capabilityTags: ["research_intelligence"],
     executionMode: "advisory",
-  } as unknown as Agent;
+  } as WorkforceAgentProjection;
   const verified = new Set([`${candidate.id}:research_intelligence.01`]);
   assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate]), []);
   assert.deepEqual(agentsForWorkforceCapability(capability.id, [candidate], "advisory", verified), [candidate]);
