@@ -80,7 +80,7 @@ export async function transitionWorkforceDispatchAttempt(
   }
   const rule = allowedEvents[input.outcome];
   const evidenceReference = requiredText(input.evidenceReference, 'independent evidence reference');
-  const reason = input.reason === undefined ? undefined : requiredText(input.reason, 'transition reason', 1000);
+  const reason = input.reason === undefined ? undefined : requiredText(input.reason, 'transition reason', 1000);\n  if (input.outcome === 'ambiguous' && !reason) throw new Error('A reason is required when an external outcome is ambiguous.');
 
   return withSharedExecutionLease(async (lease) => {
     const { pool } = await import('./index.ts');
