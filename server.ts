@@ -1316,7 +1316,7 @@ async function startServer() {
       if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
         res.status(403).json({ error: 'Only the configured Jerry owner may verify a transfer.' }); return;
       }
-      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
         res.status(503).json({ error: 'Transfer verification is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
