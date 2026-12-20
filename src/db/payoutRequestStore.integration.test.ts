@@ -148,7 +148,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   await assert.rejects(createPayoutRequest({
     ownerUid: uid, idempotencyKey: `live-cannot-use-test-cash-${suffix}`,
     destinationTokenRef: liveDestinationTokenRef, amountMinorUnits: '1', currency: 'USD',
-  }), /exceed reconciled ledger cash/);
+  }), /exceeds the reconciled available balance/);
   await assert.rejects(preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }), /environment differs/);
   process.env.FLUTTERWAVE_MODE = 'test';
   const transferIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id });
