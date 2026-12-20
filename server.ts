@@ -5,6 +5,7 @@ import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src
 import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
+import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
@@ -718,9 +719,8 @@ async function startServer() {
         res.status(403).json({ error: 'A verified Firebase owner email is required to create the canonical payment order.' });
         return;
       }
-      if (process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED !== '1' ||
-          process.env.FLUTTERWAVE_MODE !== 'test') {
-        res.status(503).json({ error: 'Flutterwave checkout is disabled until test-mode configuration is explicitly enabled.' });
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED)) {
+        res.status(503).json({ error: 'Flutterwave checkout is disabled. Configure the operation flag and, for live mode, the separate owner-controlled live gate.' });
         return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
@@ -1046,8 +1046,8 @@ async function startServer() {
     if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
       res.status(403).json({ error: 'Only the configured Jerry owner may register a payout destination.' }); return;
     }
-    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-      res.status(503).json({ error: 'Beneficiary verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
+      res.status(503).json({ error: 'Beneficiary verification is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
     }
     const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
     const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
@@ -1100,8 +1100,8 @@ async function startServer() {
     if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
       res.status(403).json({ error: 'Only the configured Jerry owner may request a withdrawal.' }); return;
     }
-    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-      res.status(503).json({ error: 'Withdrawal requests are disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
+      res.status(503).json({ error: 'Withdrawal requests are disabled until the operation flag and any required live-mode gate are enabled.' }); return;
     }
     const body = (req.body ?? {}) as { idempotencyKey?: unknown; destinationTokenRef?: unknown; amountMinorUnits?: unknown; currency?: unknown };
     if (typeof body.idempotencyKey !== 'string' || typeof body.destinationTokenRef !== 'string' ||
@@ -1114,7 +1114,7 @@ async function startServer() {
         destinationTokenRef: body.destinationTokenRef,
         amountMinorUnits: body.amountMinorUnits, currency: body.currency,
       });
-      res.status(result.replayed ? 200 : 201).json({ ...result, transferSubmitted: false, livePayoutEnabled: false });
+      res.status(result.replayed ? 200 : 201).json({ ...result, transferSubmitted: false, livePayoutEnabled: flutterwaveModeLabel() === 'live' });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       const conflict = /exceeds|currency|verified destination|idempotency|manual review|positive|BIGINT|cross-currency/i.test(message);
@@ -1153,7 +1153,7 @@ async function startServer() {
         res.status(403).json({ error: 'Only the configured Jerry owner may submit a test transfer.' }); return;
       }
       if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-        res.status(503).json({ error: 'Transfer submission is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+        res.status(503).json({ error: 'Transfer submission is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
@@ -1317,7 +1317,7 @@ async function startServer() {
         res.status(403).json({ error: 'Only the configured Jerry owner may verify a test transfer.' }); return;
       }
       if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-        res.status(503).json({ error: 'Transfer verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+        res.status(503).json({ error: 'Transfer verification is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
