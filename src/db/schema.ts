@@ -121,6 +121,43 @@ export const taskApprovalEvents = pgTable('task_approval_events', {
   ownerOrderIndex: index('task_approval_events_owner_order_idx').on(table.userId, table.id),
 }));
 
+export const jerryWorkforceDispatchAttempts = pgTable('jerry_workforce_dispatch_attempts', {
+  id: serial('id').primaryKey(),
+  ownerId: integer('owner_id').references(() => users.id).notNull(),
+  attemptId: text('attempt_id').notNull(),
+  taskId: text('task_id').notNull(),
+  executionId: text('execution_id').notNull(),
+  agentId: text('agent_id').notNull(),
+  capabilityVerificationId: text('capability_verification_id').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  requestHash: text('request_hash').notNull(),
+  executionEpoch: doublePrecision('execution_epoch').notNull(),
+  status: text('status').notNull().default('prepared'),
+  adapterIdentity: text('adapter_identity'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerAttemptUnique: uniqueIndex('jerry_workforce_dispatch_attempt_owner_id_unique').on(table.ownerId, table.attemptId),
+  ownerTaskIdempotencyUnique: uniqueIndex('jerry_workforce_dispatch_attempt_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
+  ownerStatusIndex: index('jerry_workforce_dispatch_attempt_owner_status_idx').on(table.ownerId, table.status, table.updatedAt),
+}));
+
+export const jerryWorkforceDispatchEvents = pgTable('jerry_workforce_dispatch_events', {
+  id: serial('id').primaryKey(),
+  ownerId: integer('owner_id').notNull(),
+  attemptId: text('attempt_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  eventType: text('event_type').notNull(),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  executionEpoch: doublePrecision('execution_epoch').notNull(),
+  evidenceReference: text('evidence_reference'),
+  detailsJson: jsonb('details_json').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  attemptIndex: index('jerry_workforce_dispatch_events_attempt_idx').on(table.ownerId, table.attemptId, table.id),
+}));
+
 export const dailySummaryReports = pgTable('daily_summary_reports', {
   id: serial('id').primaryKey(),
   userId: integer('user_id')
