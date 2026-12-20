@@ -72,7 +72,7 @@ test('draft order uses owner-approved offer, customer ownership and idempotency 
 
 test('draft order returns existing result for a repeated idempotency key', async () => {
   const pool = new FakePool();
-  pool.priorOrder = [pool.orderRow];
+  pool.priorOrder = [{ ...pool.orderRow, requestSha256: '958005ee9fdc9e9ba689f414e8870b112b3b81d4514536a762972aa3063d9c3e' }];
   const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
   const order = await repo.createDraftOrder({
     customerId: 'customer-1', offerId: 'offer-1', idempotencyKey: 'request-key-0001'
@@ -85,4 +85,14 @@ test('repository rejects an invalid owner before any database call', () => {
   const pool = new FakePool();
   assert.throws(() => new PostgresGscCommerceOrderRepository(pool, '  '), /owner UID is invalid/);
   assert.equal(pool.calls.length, 0);
+});
+
+test('draft order rejects reuse of an idempotency key with different order parameters', async () => {
+  const pool = new FakePool();
+  pool.priorOrder = [{ ...pool.orderRow, requestSha256: '0'.repeat(64) }];
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1');
+  await assert.rejects(() => repo.createDraftOrder({
+    customerId: 'customer-1', offerId: 'offer-1', idempotencyKey: 'request-key-0001'
+  }), /different order request/);
+  assert.equal(pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_orders')), false);
 });
