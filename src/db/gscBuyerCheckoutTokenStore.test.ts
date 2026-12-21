@@ -8,6 +8,7 @@ class FakePool {
   issueOrderRows: unknown[] = [{ status: 'proposal_approved', ownerApprovalRef: 'owner-approval-1', offerStatus: 'approved' }];
   priorTokenRows: unknown[] = [];
   claimRows: unknown[] = [];
+  countryRows: unknown[] = [{ countryCode: 'US' }];
   transitionRowCount = 1;
   tokenOwnerRows: unknown[] = [{ ownerUid: 'owner-1', orderId: 'order-1' }];
 
@@ -28,6 +29,9 @@ class FakePool {
         }
         if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens t')) {
           return { rows: this.claimRows as Row[] };
+        }
+        if (sql.includes('FROM jerry_gsc_customer_country_evidence')) {
+          return { rows: this.countryRows as Row[] };
         }
         if (sql.startsWith('UPDATE jerry_gsc_buyer_checkout_tokens')) {
           return { rows: [] as Row[], rowCount: this.transitionRowCount };
@@ -90,15 +94,16 @@ test('claims a buyer token once and binds it to the exact customer email HMAC', 
     expiresAt: '2026-12-30T12:00:00.000Z', paymentOrderId: null,
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'owner-approval-1',
-    offerStatus: 'approved', customerEmailHmac: hmac,
+    offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
   }];
-  const result = await store(pool).claim({ token, customerEmailHmac: hmac, now: Date.parse('2026-12-21T12:00:00Z') });
+  const result = await store(pool).claim({ token, customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1', now: Date.parse('2026-12-21T12:00:00Z') });
   assert.equal(result.kind, 'initialize');
   assert.equal(result.ownerUid, 'owner-1');
   assert.equal(result.orderId, 'order-1');
   assert.equal(result.offerId, 'offer-1');
   assert.equal(result.amountMinorUnits, '2500');
   assert.equal(result.customerEmailHmac, hmac);
+  assert.equal(result.verifiedCountry, 'US');
   assert.ok(pool.queries.some(query => query.sql.includes("SET status='initializing'")));
   assert.equal(pool.queries.some(query => query.values.includes(token)), false);
 });
@@ -110,16 +115,16 @@ test('rejects a wrong customer identity, expired token and unsafe token replay s
     paymentOrderId: null, orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval', offerStatus: 'approved', customerEmailHmac: hmac,
   }];
-  await assert.rejects(store(wrong).claim({ token: 'A'.repeat(43), customerEmailHmac: 'c'.repeat(64) }), /identity does not match/i);
+  await assert.rejects(store(wrong).claim({ token: 'A'.repeat(43), customerEmailHmac: 'c'.repeat(64), customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /identity does not match/i);
   assert.equal(wrong.queries.some(query => query.sql.includes("SET status='initializing'")), false);
 
   const expired = new FakePool();
   expired.claimRows = [{ ...wrong.claimRows[0], expiresAt: '2020-01-01T00:00:00Z' }];
-  await assert.rejects(store(expired).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac }), /invalid, revoked or expired/i);
+  await assert.rejects(store(expired).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /invalid, revoked or expired/i);
 
   const pending = new FakePool();
   pending.claimRows = [{ ...wrong.claimRows[0], tokenStatus: 'needs_review' }];
-  await assert.rejects(store(pending).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac }), /already in progress or requires reconciliation/i);
+  await assert.rejects(store(pending).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /already in progress or requires reconciliation/i);
 });
 
 test('replays of a ready token return the existing payment order without claiming another provider attempt', async () => {
@@ -129,9 +134,9 @@ test('replays of a ready token return the existing payment order without claimin
     expiresAt: '2026-12-30T12:00:00Z', paymentOrderId: 'payment-1',
     orderStatus: 'awaiting_payment', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval',
-    offerStatus: 'approved', customerEmailHmac: hmac,
+    offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
   }];
-  const result = await store(pool).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac });
+  const result = await store(pool).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' });
   assert.equal(result.kind, 'existing');
   assert.equal(result.paymentOrderId, 'payment-1');
   assert.equal(pool.queries.some(query => query.sql.includes("SET status='initializing'")), false);
