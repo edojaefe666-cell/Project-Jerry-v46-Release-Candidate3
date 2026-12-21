@@ -594,6 +594,13 @@ export async function failClaimedWorkspaceAuditTask(
   }));
 }
 
+function isRetryableBrainAnalysisFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/^No model provider is configured for this task\\./i.test(message) ||
+      /^JERRY_DAILY_PROVIDER_TOKEN_LIMIT must be configured/i.test(message)) return false;
+  return true;
+}
+
 export async function runNextWorkspaceAuditTask(
   workerId: string,
   options: { generateBrainAnalysis?: BrainAnalysisGenerator; signal?: AbortSignal } = {},
@@ -631,7 +638,10 @@ export async function runNextWorkspaceAuditTask(
       await completeClaimedWorkspaceAuditTask(item,result,verification);
     }
   } catch(error) {
-    await failClaimedWorkspaceAuditTask(item,error,true);
+    const retryable = item.executionKind === 'brain_analysis'
+      ? isRetryableBrainAnalysisFailure(error)
+      : true;
+    await failClaimedWorkspaceAuditTask(item,error,retryable);
   }
   return true;
 }
