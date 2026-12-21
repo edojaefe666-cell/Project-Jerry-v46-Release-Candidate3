@@ -14,7 +14,7 @@ test('rejects non-HTTPS, credentials, nonstandard ports and IP-literal hosts', a
   }
 });
 test('rejects private and special-use DNS answers, including mixed answer sets', async () => {
-  for (const ip of ['127.0.0.1','10.0.0.1','169.254.1.1','192.168.1.1','100.64.0.1','198.51.100.1','2001:db8::1','::1']) {
+  for (const ip of ['127.0.0.1','10.0.0.1','169.254.1.1','192.168.1.1','100.64.0.1','198.51.100.1','2001:db8::1','2001:10::1','2001:20::1','3fff::1','::1']) {
     assert.equal(isPublicResolvedAddress(ip), false, ip);
   }
   await assert.rejects(() => fetchPrimarySource({
