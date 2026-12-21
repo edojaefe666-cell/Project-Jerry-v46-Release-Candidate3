@@ -149,3 +149,43 @@ export async function listSponsorshipOpportunities(uid: string): Promise<Array<R
   );
   return result.rows;
 }
+
+export async function createSponsorshipOpportunity(input: {
+  uid: string;
+  sponsorName: string;
+  programName: string;
+  sourceUrl: string;
+  geography?: string | null;
+  deadlineAt?: string | null;
+}): Promise<{ id: string }> {
+  if (!input.uid.trim()) throw new Error('Authenticated owner is required.');
+  const sponsorName = input.sponsorName.trim();
+  const programName = input.programName.trim();
+  if (!sponsorName || sponsorName.length > 200) throw new Error('Sponsor name must contain 1–200 characters.');
+  if (!programName || programName.length > 240) throw new Error('Programme name must contain 1–240 characters.');
+  let source: URL;
+  try { source = new URL(input.sourceUrl); } catch { throw new Error('An official HTTPS programme source is required.'); }
+  if (source.protocol !== 'https:' || source.username || source.password || input.sourceUrl.length > 2048) {
+    throw new Error('An official HTTPS programme source is required.');
+  }
+  const geography = input.geography?.trim() || null;
+  if (geography && geography.length > 160) throw new Error('Geography must be 160 characters or fewer.');
+  let deadline: string | null = null;
+  if (input.deadlineAt) {
+    const parsed = new Date(input.deadlineAt);
+    if (!Number.isFinite(parsed.getTime())) throw new Error('Deadline must be a valid date.');
+    deadline = parsed.toISOString();
+  }
+  const id = randomUUID();
+  await transaction(async client => {
+    const owner = await client.query('SELECT id FROM users WHERE uid=$1', [input.uid.trim()]);
+    if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    await client.query(
+      `INSERT INTO sponsorship_opportunities
+        (id,user_id,idempotency_key,sponsor_name,program_name,source_url,geography,deadline_at,eligibility_status,status)
+       VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8::timestamptz,'unknown','discovered')`,
+      [id,owner.rows[0].id,randomUUID(),sponsorName,programName,source.toString(),geography,deadline],
+    );
+  });
+  return { id };
+}
