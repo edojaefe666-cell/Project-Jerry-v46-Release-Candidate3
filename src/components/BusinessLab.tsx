@@ -134,10 +134,11 @@ export function BusinessLab({
   const [orderDraft, setOrderDraft] = useState({ customerId: '', offerId: '' });
   const [deliverableReference, setDeliverableReference] = useState('');
   const [commerceProspects, setCommerceProspects] = useState<GscCommerceProspect[]>([]);
+  const [prospectEvidenceReferences, setProspectEvidenceReferences] = useState<Record<string, string>>({});
   const [prospectDraft, setProspectDraft] = useState({
     sourceType: 'public_web' as GscProspectSource,
     sourceReference: '',
-    sourceObservedAt: new Date().toISOString(),
+    sourceObservedAt: new Date().toISOString().slice(0, 16),
     evidenceSummary: '',
     confidenceScore: 70,
     countryCode: 'US',
@@ -218,6 +219,7 @@ export function BusinessLab({
     try {
       await createGscCommerceProspect({
         ...prospectDraft,
+        sourceObservedAt: new Date(prospectDraft.sourceObservedAt).toISOString(),
         sourceReference: prospectDraft.sourceReference.trim(),
         evidenceSummary: prospectDraft.evidenceSummary.trim(),
         countryCode: prospectDraft.countryCode.trim().toUpperCase(),
@@ -244,11 +246,11 @@ export function BusinessLab({
     }
   };
 
-  const handleProspectStage = async (prospect: GscCommerceProspect, stage: GscProspectStage) => {
+  const handleProspectStage = async (prospect: GscCommerceProspect, stage: GscProspectStage, evidenceReference: string) => {
     setCommerceSaving(true);
     setCommerceError(null);
     try {
-      await advanceGscCommerceProspect(prospect.id, stage, `owner-reviewed-stage-change:${new Date().toISOString()}`);
+      await advanceGscCommerceProspect(prospect.id, stage, evidenceReference.trim());
       setCommerceNotice(`Prospect moved to ${stage}. This does not contact the prospect.`);
       await refreshCommerceOffers();
     } catch (error) {
@@ -258,11 +260,11 @@ export function BusinessLab({
     }
   };
 
-  const handleSuppressProspect = async (prospect: GscCommerceProspect) => {
+  const handleSuppressProspect = async (prospect: GscCommerceProspect, evidenceReference: string) => {
     setCommerceSaving(true);
     setCommerceError(null);
     try {
-      await suppressGscCommerceProspect(prospect.id, `owner-suppression:${new Date().toISOString()}`);
+      await suppressGscCommerceProspect(prospect.id, evidenceReference.trim());
       setCommerceNotice('Prospect suppressed. Future outbound contact is blocked.');
       await refreshCommerceOffers();
     } catch (error) {
@@ -1516,6 +1518,9 @@ export function BusinessLab({
               <label className="text-xs text-slate-600">Official/source URL or evidence ID
                 <input required value={prospectDraft.sourceReference} onChange={e => setProspectDraft(v => ({ ...v, sourceReference: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="https://…" />
               </label>
+              <label className="text-xs text-slate-600">Evidence observed at (local time; converted to UTC)
+                <input required type="datetime-local" value={prospectDraft.sourceObservedAt} onChange={e => setProspectDraft(v => ({ ...v, sourceObservedAt: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
               <label className="text-xs text-slate-600">Customer country (ISO code)
                 <input required maxLength={2} value={prospectDraft.countryCode} onChange={e => setProspectDraft(v => ({ ...v, countryCode: e.target.value.toUpperCase() }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
               </label>
@@ -1565,15 +1570,16 @@ export function BusinessLab({
                     <td className="px-3 py-3"><p>{prospect.confidenceScore}/100</p><p className="text-slate-500 mt-1">{prospect.evidenceSummary}</p></td>
                     <td className="px-3 py-3">{prospect.stage}</td>
                     <td className="px-3 py-3">{prospect.suppressed ? 'Suppressed' : prospect.contactPermissionStatus}</td>
-                    <td className="py-3 pl-3"><div className="flex flex-col gap-1">
-                      {!prospect.suppressed && prospect.stage !== 'disqualified' && <select aria-label={`Advance ${prospect.customerSegment}`} disabled={commerceSaving} value="" onChange={e => { if (e.target.value) void handleProspectStage(prospect, e.target.value as GscProspectStage); }} className="rounded border border-slate-300 px-2 py-1">
+                    <td className="py-3 pl-3"><div className="flex flex-col gap-1 min-w-36">
+                      {!prospect.suppressed && <input aria-label={`Evidence reference for ${prospect.customerSegment}`} value={prospectEvidenceReferences[prospect.id] ?? ''} onChange={e => setProspectEvidenceReferences(v => ({ ...v, [prospect.id]: e.target.value }))} placeholder="Evidence reference" className="rounded border border-slate-300 px-2 py-1" />}
+                      {!prospect.suppressed && prospect.stage !== 'disqualified' && <select aria-label={`Advance ${prospect.customerSegment}`} disabled={commerceSaving || !(prospectEvidenceReferences[prospect.id] ?? '').trim()} value="" onChange={e => { if (e.target.value) void handleProspectStage(prospect, e.target.value as GscProspectStage, prospectEvidenceReferences[prospect.id] ?? ''); }} className="rounded border border-slate-300 px-2 py-1">
                         <option value="">Advance stage…</option>
                         {prospect.stage === 'researched' && <option value="qualified">Qualified</option>}
                         {prospect.stage === 'qualified' && <option value="engaged">Engaged</option>}
                         {prospect.stage === 'engaged' && <option value="opportunity">Opportunity</option>}
                         {['researched','qualified','engaged','opportunity'].includes(prospect.stage) && <option value="disqualified">Disqualify</option>}
                       </select>}
-                      {!prospect.suppressed && <button type="button" disabled={commerceSaving} onClick={() => void handleSuppressProspect(prospect)} className="text-left text-rose-700 underline">Suppress / opt out</button>}
+                      {!prospect.suppressed && <button type="button" disabled={commerceSaving || !(prospectEvidenceReferences[prospect.id] ?? '').trim()} onClick={() => void handleSuppressProspect(prospect, prospectEvidenceReferences[prospect.id] ?? '')} className="text-left text-rose-700 underline">Suppress / opt out</button>}
                     </div></td>
                   </tr>)}
                   {commerceProspects.length === 0 && <tr><td colSpan={6} className="py-5 text-center text-slate-500">No prospects recorded yet. Start with evidence from a real customer problem.</td></tr>}
