@@ -37,6 +37,17 @@ test('sponsorship review endpoints reject non-owner identities before storage ac
   });
 });
 
+test('official sponsorship source verification is owner-only before database access', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/verify-source`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(response.status, 403);
+  });
+});
+
 test('sponsorship review endpoints reject malformed opportunity identifiers', async () => {
   await withApi(ownerAuth, async url => {
     const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/not-a-uuid/history`);
