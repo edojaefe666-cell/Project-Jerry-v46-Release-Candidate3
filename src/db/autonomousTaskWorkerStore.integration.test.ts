@@ -11,6 +11,7 @@ import {
   getOwnerTaskExecutionStatus,
   readWorkspaceForClaimedTask,
   runNextWorkspaceAuditTask,
+  readOwnerGscCommercialPipelineSnapshot,
   verifyWorkspaceAudit,
 } from './autonomousTaskWorkerStore.ts';
 
@@ -46,6 +47,15 @@ test('durable task queue claims atomically, retries safely, verifies independent
       tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed)],
     };
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',[ownerId,JSON.stringify(state)]);
+    await pool.query(
+      `INSERT INTO jerry_gsc_prospects
+        (owner_uid,prospect_id,source_type,source_reference,source_observed_at,evidence_summary,
+         confidence_score,country_code,customer_segment,buyer_problem,stage)
+       VALUES
+        ($1,$2,'public_web','https://example.invalid/prospect-a',now(),'Public evidence indicates a recurring workflow problem.',80,'US','Small agencies','Manual reporting creates recurring delivery delays.','researched'),
+        ($1,$3,'referral','referral:worker-fixture',now(),'Referral evidence confirms a recurring operations problem.',90,'NG','Small businesses','Manual customer follow-up causes missed renewals.','qualified')`,
+      [ownerUid,`prospect-a-${suffix}`,`prospect-b-${suffix}`],
+    );
 
     const start=async(taskId:string,key:string)=>startTaskExecution(ownerUid,email,taskId,key);
     const started=await start(ids.success,`exec-key-success-${suffix}`);
@@ -76,6 +86,10 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const ownerStatus=await getOwnerTaskExecutionStatus(ownerUid,started.executionId);
     assert.equal(ownerStatus?.queue_status,'completed');
     assert.equal((ownerStatus?.verification_json as Record<string,unknown>)?.status,'passed');
+    const commercial=(ownerStatus?.result_json as {commercialPipeline?:{prospects?:{total:number;researched:number;qualified:number};customers?:{total:number};orders?:{total:number}}})?.commercialPipeline;
+    assert.deepEqual(commercial?.prospects,{total:2,researched:1,qualified:1,engaged:0,opportunity:0,converted:0,disqualified:0,suppressed:0,permissionUnknown:2});
+    assert.equal(commercial?.customers?.total,0);
+    assert.equal(commercial?.orders?.total,0);
     assert.deepEqual((ownerStatus?.events as Array<{event_type:string}>)?.map(x=>x.event_type),
       ['enqueued','claimed','heartbeat','heartbeat','verified','completed']);
     assert.equal(await getOwnerTaskExecutionStatus(`not-${ownerUid}`,started.executionId),null);
@@ -118,6 +132,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.equal(reclaimed?.attemptCount,2);
     const snapshot=await readWorkspaceForClaimedTask(reclaimed!);
     const result=executeWorkspaceAudit(snapshot,reclaimed!.taskId,reclaimed!.executionId);
+    result.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(ownerUid);
     const verification=verifyWorkspaceAudit(snapshot,result,reclaimed!.taskId,reclaimed!.executionId);
     assert.ok(verification);
     await completeClaimedWorkspaceAuditTask(reclaimed!,result,verification!);
@@ -128,6 +143,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.equal(changedClaim?.executionId,changedStarted.executionId);
     const oldSnapshot=await readWorkspaceForClaimedTask(changedClaim!);
     const oldResult=executeWorkspaceAudit(oldSnapshot,changedClaim!.taskId,changedClaim!.executionId);
+    oldResult.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(ownerUid);
     const oldVerification=verifyWorkspaceAudit(oldSnapshot,oldResult,changedClaim!.taskId,changedClaim!.executionId);
     assert.ok(oldVerification);
     await pool.query(
