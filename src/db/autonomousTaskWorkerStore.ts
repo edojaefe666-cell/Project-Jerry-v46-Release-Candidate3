@@ -37,7 +37,14 @@ export interface WorkspaceAuditResult {
   goalCount: number;
   pendingApprovalCount: number;
   findingCodes: string[];
+  commercialPipeline?: GscCommercialPipelineSnapshot;
   completedAt: string;
+}
+
+export interface GscCommercialPipelineSnapshot {
+  prospects: { total: number; researched: number; qualified: number; engaged: number; opportunity: number; converted: number; disqualified: number; suppressed: number; permissionUnknown: number };
+  customers: { total: number };
+  orders: { total: number; proposalDraft: number; proposalApproved: number; awaitingPayment: number; paid: number; inFulfillment: number; delivered: number; accepted: number; cancelled: number; refunded: number };
 }
 
 export interface WorkspaceAuditVerification {
@@ -86,6 +93,66 @@ function findings(state: Record<string, unknown>): string[] {
   if (tasks.some(x => x.status === 'interrupted')) result.push('interrupted_task_requires_reconciliation');
   if (tasks.some(x => Number(x.realizedRevenueUsd ?? 0) > 0)) result.push('revenue_claim_requires_independent_financial_evidence');
   return result;
+}
+
+/** Read-only counts from the canonical GSC pipeline; no contact details or payment credentials are read. */
+async function readGscCommercialPipelineSnapshot(client: PoolClient, ownerUid: string): Promise<GscCommercialPipelineSnapshot> {
+  const prospects = await client.query(
+    `SELECT count(*)::int AS total,
+       count(*) FILTER (WHERE stage='researched')::int AS researched,
+       count(*) FILTER (WHERE stage='qualified')::int AS qualified,
+       count(*) FILTER (WHERE stage='engaged')::int AS engaged,
+       count(*) FILTER (WHERE stage='opportunity')::int AS opportunity,
+       count(*) FILTER (WHERE stage='converted')::int AS converted,
+       count(*) FILTER (WHERE stage='disqualified')::int AS disqualified,
+       count(*) FILTER (WHERE suppressed=true)::int AS suppressed,
+       count(*) FILTER (WHERE contact_permission_status='unknown')::int AS "permissionUnknown"
+       FROM jerry_gsc_prospects WHERE owner_uid=$1`, [ownerUid],
+  );
+  const customers = await client.query(
+    'SELECT count(*)::int AS total FROM jerry_gsc_customers WHERE owner_uid=$1', [ownerUid],
+  );
+  const orders = await client.query(
+    `SELECT count(*)::int AS total,
+       count(*) FILTER (WHERE status='proposal_draft')::int AS "proposalDraft",
+       count(*) FILTER (WHERE status='proposal_approved')::int AS "proposalApproved",
+       count(*) FILTER (WHERE status='awaiting_payment')::int AS "awaitingPayment",
+       count(*) FILTER (WHERE status='paid')::int AS paid,
+       count(*) FILTER (WHERE status='in_fulfillment')::int AS "inFulfillment",
+       count(*) FILTER (WHERE status='delivered')::int AS delivered,
+       count(*) FILTER (WHERE status='accepted')::int AS accepted,
+       count(*) FILTER (WHERE status='cancelled')::int AS cancelled,
+       count(*) FILTER (WHERE status='refunded')::int AS refunded
+       FROM jerry_gsc_commerce_orders WHERE owner_uid=$1`, [ownerUid],
+  );
+  const numeric = (row: Record<string, unknown>, key: string) => Number(row[key] ?? 0);
+  const p=prospects.rows[0] as Record<string,unknown>;
+  const o=orders.rows[0] as Record<string,unknown>;
+  return {
+    prospects: { total:numeric(p,'total'), researched:numeric(p,'researched'), qualified:numeric(p,'qualified'),
+      engaged:numeric(p,'engaged'), opportunity:numeric(p,'opportunity'), converted:numeric(p,'converted'),
+      disqualified:numeric(p,'disqualified'), suppressed:numeric(p,'suppressed'), permissionUnknown:numeric(p,'permissionUnknown') },
+    customers: { total:numeric(customers.rows[0] as Record<string,unknown>,'total') },
+    orders: { total:numeric(o,'total'), proposalDraft:numeric(o,'proposalDraft'), proposalApproved:numeric(o,'proposalApproved'),
+      awaitingPayment:numeric(o,'awaitingPayment'), paid:numeric(o,'paid'), inFulfillment:numeric(o,'inFulfillment'),
+      delivered:numeric(o,'delivered'), accepted:numeric(o,'accepted'), cancelled:numeric(o,'cancelled'), refunded:numeric(o,'refunded') },
+  };
+}
+
+export async function readOwnerGscCommercialPipelineSnapshot(ownerUidInput: string): Promise<GscCommercialPipelineSnapshot> {
+  const ownerUid=requiredText(ownerUidInput,'owner UID',256);
+  const client=await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const snapshot=await readGscCommercialPipelineSnapshot(client,ownerUid);
+    await client.query('COMMIT');
+    return snapshot;
+  } catch(error) {
+    await client.query('ROLLBACK').catch(()=>undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /** Read-only, deterministic work. It never contacts a provider or changes an external system. */
@@ -149,11 +216,12 @@ export function verifyWorkspaceAudit(
     { criterion: 'task_state_counts_recomputed_independently', passed: true as const },
     { criterion: 'goal_and_pending_approval_counts_recomputed', passed: true as const },
     { criterion: 'read_only_zero_spend_executor', passed: true as const },
+    ...(result.commercialPipeline ? [{ criterion: 'owner_scoped_gsc_pipeline_counts_captured', passed: true as const }] : []),
   ];
   return {
     status: 'passed', verifierId: 'workspace-audit-verifier-v1',
     verifiedAt: new Date().toISOString(),
-    evidenceDigest: digest({ executionId, taskId, workspaceDigest: result.workspaceDigest, criteriaResults }),
+    evidenceDigest: digest({ executionId, taskId, workspaceDigest: result.workspaceDigest, commercialPipeline: result.commercialPipeline ?? null, criteriaResults }),
     criteriaResults,
   };
 }
@@ -368,6 +436,10 @@ export async function completeClaimedWorkspaceAuditTask(
     );
     if(workspace.rows.length!==1) throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
     const verifiedNow=verifyWorkspaceAudit(workspace.rows[0].state_json,result,item.taskId,item.executionId);
+    const currentCommercialPipeline=await readGscCommercialPipelineSnapshot(client,item.ownerUid);
+    if(!result.commercialPipeline || JSON.stringify(currentCommercialPipeline)!==JSON.stringify(result.commercialPipeline)) {
+      throw new Error('WORKER_COMMERCIAL_EVIDENCE_STALE: GSC prospect, customer or order counts changed before completion.');
+    }
     if(!verifiedNow || verifiedNow.evidenceDigest!==verification.evidenceDigest ||
        verification.verifierId!=='workspace-audit-verifier-v1' ||
        JSON.stringify(verifiedNow.criteriaResults)!==JSON.stringify(verification.criteriaResults)) {
@@ -458,6 +530,7 @@ export async function runNextWorkspaceAuditTask(workerId: string): Promise<boole
     }
     const snapshot=await readWorkspaceForClaimedTask(item);
     const result=executeWorkspaceAudit(snapshot,item.taskId,item.executionId);
+    result.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(item.ownerUid);
     const verification=verifyWorkspaceAudit(snapshot,result,item.taskId,item.executionId);
     if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: independent workspace audit verification failed.');
     if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
