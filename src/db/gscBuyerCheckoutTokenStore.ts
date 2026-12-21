@@ -142,6 +142,8 @@ export class PostgresGscBuyerCheckoutTokenStore {
                 o.amount_minor_units::text AS "amountMinorUnits",o.currency,o.terms_version AS "termsVersion",
                 o.owner_approval_ref AS "ownerApprovalRef",f.status AS "offerStatus",
                 f.eligible_countries AS "eligibleCountries",
+                f.amount_minor_units::text AS "offerAmountMinorUnits",f.currency AS "offerCurrency",
+                f.terms_version AS "offerTermsVersion",f.owner_approval_ref AS "offerOwnerApprovalRef",
                 c.contact_email_hmac_sha256 AS "customerEmailHmac"
            FROM jerry_gsc_buyer_checkout_tokens t
            JOIN jerry_gsc_commerce_orders o ON o.owner_uid=t.owner_uid AND o.order_id=t.order_id
@@ -156,8 +158,10 @@ export class PostgresGscBuyerCheckoutTokenStore {
         throw new Error('Buyer checkout link is invalid, revoked or expired.');
       }
       if (row.customerEmailHmac !== customerEmailHmac) throw new Error('Customer identity does not match this buyer checkout link.');
-      if (!row.ownerApprovalRef || row.offerStatus !== 'approved') {
-        throw new Error('The approved order or offer is no longer eligible for checkout.');
+      if (!row.ownerApprovalRef || row.offerStatus !== 'approved' || !row.offerOwnerApprovalRef ||
+          row.offerAmountMinorUnits !== row.amountMinorUnits || row.offerCurrency !== row.currency ||
+          row.offerTermsVersion !== row.termsVersion) {
+        throw new Error('The approved order and current owner-approved offer price, currency and terms must match exactly.');
       }
       if (row.termsVersion !== acceptedTermsVersion) throw new Error('The customer must accept the current offer terms version.');
       if (row.tokenStatus === 'checkout_ready' && row.orderStatus === 'awaiting_payment' && row.paymentOrderId) {
@@ -169,16 +173,21 @@ export class PostgresGscBuyerCheckoutTokenStore {
       if (row.orderStatus !== 'proposal_approved' || row.tokenStatus !== 'issued') {
         throw new Error('Buyer checkout initialization is already in progress or requires reconciliation.');
       }
-      const countryRows = await client.query<{ countryCode: string }>(
-        `SELECT DISTINCT country_code AS "countryCode"
+      const countryRows = await client.query<{ countryCode: string; source: string; verifiedAt: string }>(
+        `SELECT country_code AS "countryCode",source,verified_at AS "verifiedAt"
            FROM jerry_gsc_customer_country_evidence
           WHERE owner_uid=$1 AND customer_email_sha256=$2
+            AND source IN ('verified_provider_profile','verified_billing_profile')
             AND verified_at <= to_timestamp($3 / 1000.0)
-            AND verified_at >= to_timestamp($3 / 1000.0) - interval '30 days'`,
+            AND verified_at >= to_timestamp($3 / 1000.0) - interval '30 days'
+          ORDER BY verified_at DESC`,
         [row.ownerUid, input.customerEmailSha256, now],
       );
       const verifiedCountries = [...new Set(countryRows.rows.map(item => item.countryCode))];
-      if (verifiedCountries.length !== 1 || !row.eligibleCountries.includes(verifiedCountries[0])) {
+      const verifiedAt = countryRows.rows[0]?.verifiedAt;
+      if (verifiedCountries.length !== 1 || !verifiedAt || !Number.isFinite(Date.parse(verifiedAt)) ||
+          Date.parse(verifiedAt) > now || now - Date.parse(verifiedAt) > 30 * 24 * 60 * 60 * 1000 ||
+          !row.eligibleCountries.includes(verifiedCountries[0])) {
         throw new Error('Verified buyer-country evidence is missing, conflicting, stale or outside the offer allowlist.');
       }
       await client.query(
