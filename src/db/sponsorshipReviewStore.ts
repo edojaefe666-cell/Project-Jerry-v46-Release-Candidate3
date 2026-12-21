@@ -922,7 +922,7 @@ export async function recordVerifiedSponsorshipBankReconciliation(input:{
       `INSERT INTO jerry_sponsorship_review_events
         (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
        VALUES($1::uuid,$2,$3::uuid,'settlement_reconciled',$4,$5,$6::jsonb)
-       ON CONFLICT(user_id,opportunity_id,(details_json->>'settlementEventId'),(details_json->>'evidenceFingerprintSha256'))
+       ON CONFLICT(user_id,opportunity_id,(details_json->>'settlementEventId'))
          WHERE event_type='settlement_reconciled'
        DO NOTHING RETURNING event_id::text`,
       [eventId,owner.rows[0].id,input.opportunityId,uid,verified.evidenceFingerprintSha256,JSON.stringify(details)],
