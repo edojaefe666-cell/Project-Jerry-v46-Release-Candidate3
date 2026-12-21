@@ -23,3 +23,15 @@ This change adds a one-time, customer-held acceptance credential to Jerry's exis
 ## Stage 2 gate remaining after this slice
 
 The rest of the evidence engine still needs trusted live settlement aggregation, complete source-backed cost coverage, independent transaction reconciliation, repeated real customer transactions and actual net-profit evidence. CI, migration and emulator checks must run against the final stacked head. Android API 29 and 35 are the final Stage 2 verification gate; iOS, Windows and macOS need separate platform verification.
+
+## Commercial evidence aggregation
+
+The daily net-profit report is a read-only owner-scoped aggregation over all posted journal lines in the selected UTC day and currency. It now includes separately posted delivery, acquisition, operating and tax-reserve categories rather than scanning only the customer settlement journal. Customer revenue is recognized only when the canonical Flutterwave payment is ledger-posted, the settlement allocation is independently verified and ledger-posted, the GSC order is accepted, and the append-only order event is backed by a consumed, unrevoked customer acceptance token bound to the matching delivered artifact.
+
+The report deliberately returns `NOT_PROVEN` while full external-source coverage remains unverified. The presence or absence of journal rows is not proof that all bank, provider, invoice, refund, chargeback, acquisition, operating or tax sources have been supplied. No missing category is converted to zero. This keeps the $100/day target blocked until complete independent source reconciliation exists.
+
+A PostgreSQL integration fixture exercises the customer → accepted delivery → provider settlement allocation → posted journal path and separately posted delivery, acquisition, operating and tax-reserve journal lines. It is a synthetic test fixture, not a real customer transaction or live earnings claim. The test asserts that the receipt is recognized only through the complete evidence chain while net profit remains `NOT_PROVEN` because source completeness is not yet established.
+
+## Combined verification boundary
+
+The code-level integration test does not simulate or claim a live provider settlement, real customer acceptance, or withdrawable funds. Production evidence must still be collected from genuine customer orders, actual delivery and acceptance, provider-confirmed live settlement, bank/merchant reconciliation, complete cost source coverage and repeated positive net earnings. iOS, Windows and macOS remain separate platform verification obligations.
