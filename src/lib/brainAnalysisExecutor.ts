@@ -18,6 +18,7 @@ export interface BrainAnalysisResult {
   executionId: string;
   taskId: string;
   objectiveTitle: string;
+  objectiveDescription: string;
   deliverableOutput: string;
   provider: ModelGenerationResult['provider'];
   model: string;
@@ -92,6 +93,7 @@ export async function executeBrainAnalysis(
     executionId: input.executionId,
     taskId: input.taskId,
     objectiveTitle: title,
+    objectiveDescription: description,
     deliverableOutput: generated.text,
     provider: generated.provider,
     model: generated.model,
@@ -114,6 +116,7 @@ export function verifyBrainAnalysis(
     (item as Record<string, unknown>).id === taskId);
   if (!task || task.status !== 'running' || result.taskId !== taskId ||
       result.executionId !== executionId || result.objectiveTitle !== task.title ||
+      result.objectiveDescription !== task.description ||
       typeof result.deliverableOutput !== 'string' ||
       result.deliverableOutput.trim().length < 300 ||
       result.deliverableOutput.length > 20_000 ||
@@ -139,7 +142,7 @@ export function verifyBrainAnalysis(
     verifierId: 'brain-analysis-contract-verifier-v1',
     verifiedAt: new Date().toISOString(),
     evidenceDigest: digest({
-      executionId, taskId, objectiveTitle: result.objectiveTitle,
+      executionId, taskId, objectiveTitle: result.objectiveTitle, objectiveDescription: result.objectiveDescription,
       deliverableOutput: result.deliverableOutput, provider: result.provider, model: result.model,
       criteriaResults,
     }),
