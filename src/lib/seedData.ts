@@ -183,8 +183,8 @@ export const INITIAL_JERRY_STATE: JerryState = {
         requiredSkills: 'Enterprise B2B sales, recurring SaaS fulfillment, margin & CAC discipline',
         weeklyHoursRequired: 12,
         technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
-        marketDemandSummary: 'Commercial hypothesis: retainers, metered API seats and high-ticket deliverables could contribute toward the $3,000/month target; willingness to pay, conversion and costs remain unvalidated.',
-        profitabilityPotential: 'Target only: average $100/day net contribution (about $3,000/month); margins and demand must be demonstrated with accepted sales and reconciled costs.',
+        marketDemandSummary: 'Commercial hypothesis: retainers, metered API seats and high-ticket deliverables could contribute toward the $43,200/month target; willingness to pay, conversion and costs remain unvalidated.',
+        profitabilityPotential: 'Target only: average $1,440/day net contribution (about $43,200/month); margins and demand must be demonstrated with accepted sales and reconciled costs.',
       },
       phases: [
         {
@@ -436,7 +436,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       id: 'goal-daily-1k-profit',
       title: 'Reach and Sustain the $100/Day Net-Profit Run-Rate Target',
       strategy:
-        'Validate recurring B2B automation retainers and API services toward the $100/day net-profit run-rate target. Count only accepted delivery, settled receipts and reconciled costs; no earnings are guaranteed.',
+        'Validate recurring B2B automation retainers and API services toward the $1,440/day net-profit run-rate target. Count only accepted delivery, settled receipts and reconciled costs; no earnings are guaranteed.',
       category: 'Revenue',
       status: 'proposed',
       origin: 'collaborative',
@@ -586,7 +586,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
       category: 'goal',
       title: 'Top Priority Mandate: $100/Day Average Net-Profit Target — Evidence-Gated',
       content:
-        'Owner-designated target: average $100/day net contribution (approximately $3,000 per 30-day month). No target is guaranteed; count only accepted customer work, settled receipts and reconciled costs.',
+        'Owner-designated target: average $1,440/day net contribution (approximately $43,200 per 30-day month). No target is guaranteed; count only accepted customer work, settled receipts and reconciled costs.',
       outcome: 'insight',
       tags: ['top-priority', 'monthly-profit', 'weekly-profit', 'portfolio'],
       createdAt: '2026-11-12T18:15:00Z',
