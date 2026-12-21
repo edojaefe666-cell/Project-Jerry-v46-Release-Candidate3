@@ -145,6 +145,8 @@ export class PostgresGscBuyerCheckoutTokenStore {
         ownerUid: string; orderId: string; tokenStatus: string; expiresAt: string; paymentOrderId: string | null;
         orderStatus: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
         termsVersion: string; ownerApprovalRef: string | null; offerStatus: string; customerEmailHmac: string;
+        eligibleCountries: string[]; offerAmountMinorUnits: string; offerCurrency: 'USD' | 'NGN';
+        offerTermsVersion: string; offerOwnerApprovalRef: string | null;
       }>(
         `SELECT t.owner_uid AS "ownerUid",t.order_id AS "orderId",t.status AS "tokenStatus",
                 t.expires_at AS "expiresAt",t.payment_order_id AS "paymentOrderId",
