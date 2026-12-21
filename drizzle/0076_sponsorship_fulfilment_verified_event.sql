@@ -14,5 +14,5 @@ ALTER TABLE jerry_sponsorship_review_events
 -- including concurrent retries.
 CREATE UNIQUE INDEX IF NOT EXISTS jerry_sponsorship_fulfilment_evidence_once_idx
   ON jerry_sponsorship_review_events
-    (user_id, opportunity_id, (details_json->'fulfilmentEvidence'->>'evidenceSha256'))
+    (user_id, opportunity_id, (details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'))
   WHERE event_type = 'fulfilment_verified';
