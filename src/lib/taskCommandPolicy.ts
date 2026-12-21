@@ -9,6 +9,7 @@ export interface CreateTaskInput {
   financialImpactUsd: number;
   requiresApproval: boolean;
   idempotencyKey: string;
+  executionKind?: 'workspace_audit';
 }
 
 export type CreateTaskParseResult =
@@ -63,6 +64,15 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
     input.category === 'financial' ||
     expectedRevenueUsd > 0 ||
     financialImpactUsd > 0;
+  const executionKind = input.executionKind === undefined ? undefined
+    : input.executionKind === 'workspace_audit' ? 'workspace_audit' : null;
+  if (executionKind === null) {
+    return { ok: false, error: 'executionKind must be a supported built-in worker kind.' };
+  }
+  if (executionKind === 'workspace_audit' &&
+      (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0)) {
+    return { ok: false, error: 'workspace_audit is read-only and requires operations category, zero financial impact and no approval requirement.' };
+  }
   return {
     ok: true,
     value: {
@@ -72,6 +82,7 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
       financialImpactUsd,
       requiresApproval,
       idempotencyKey,
+      ...(executionKind ? { executionKind } : {}),
     },
   };
 }
@@ -91,7 +102,8 @@ export function buildQueuedTask(input: CreateTaskInput, id: string, now = new Da
     ...(input.requiresApproval ? { approvalReason: 'Owner approval is required before execution.' } : {}),
     financialImpactUsd: input.financialImpactUsd,
     ...(input.expectedRevenueUsd > 0 ? { expectedRevenueUsd: input.expectedRevenueUsd } : {}),
-    backgroundEligible: false,
+    ...(input.executionKind ? { executionKind: input.executionKind } : {}),
+    backgroundEligible: input.executionKind === 'workspace_audit',
     updatedAt: now.toISOString(),
   };
 }
