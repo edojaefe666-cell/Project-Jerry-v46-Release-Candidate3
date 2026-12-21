@@ -616,8 +616,10 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
        DO NOTHING
        RETURNING event_id::text`,
       [eventId,owner.rows[0].id,input.opportunityId,uid,evidence.fulfilmentFingerprintSha256,
-       JSON.stringify({ fulfilmentEvidence:evidence, evidenceTrustBoundary:'trusted_server_adapter_contract',
-         agreementVerification:'not_performed', revenueRecognitionAuthorized:false,
+       JSON.stringify({ fulfilmentEvidence:evidence,
+         agreementFingerprintSha256:agreementEvidence.agreementFingerprintSha256,
+         evidenceTrustBoundary:'trusted_server_adapter_contract',
+         agreementVerification:'verified_and_bound', revenueRecognitionAuthorized:false,
          journalPostingAuthorized:false })],
     );
     if (inserted.rowCount) return { eventId, evidence, replayed:false };
@@ -728,8 +730,9 @@ export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(inp
          FROM jerry_sponsorship_review_events
         WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
           AND details_json->'fulfilmentEvidence'->>'agreementReference'=$3
+          AND details_json->>'agreementFingerprintSha256'=$4
         ORDER BY created_at,event_id FOR SHARE`,
-      [owner.rows[0].id,input.opportunityId,agreementReference],
+      [owner.rows[0].id,input.opportunityId,agreementReference,String(agreementEvidence?.agreementFingerprintSha256 ?? '')],
     );
     const receiptResult=await client.query(
       `SELECT currency,COALESCE(SUM(amount_minor_units),0)::text AS deferred_balance_minor_units,
