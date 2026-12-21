@@ -172,14 +172,24 @@ export class PostgresGscSeoProspectRefreshQueue {
 
   /** Evidence is committed only after a separate repository read verifies the persisted prospect. */
   async complete(item: ClaimedGscSeoRefreshJob, evidence: GscSeoRetrievalEvidence, verified: VerifiedGscProspect): Promise<void> {
+    let retrievedUrl: URL | null = null;
+    try { retrievedUrl = new URL(evidence.retrievedUrl); } catch { /* invalid URL fails closed below */ }
+    const requestedUrl = new URL(item.canonicalUrl);
+    const observedAt = typeof evidence.observedAt === 'string' && Number.isFinite(Date.parse(evidence.observedAt))
+      ? new Date(evidence.observedAt).toISOString() : '';
     if (item.ownerUid !== this.ownerUid || verified.id !== item.prospectId ||
         verified.sourceType !== 'public_web' || verified.sourceReference !== item.canonicalUrl ||
         verified.stage !== 'researched' || verified.suppressed ||
         !evidence || evidence.requestedUrl !== item.canonicalUrl || evidence.httpStatus !== 200 ||
-        !/^[a-f0-9]{64}$/.test(evidence.contentSha256) || evidence.bytesReceived < 1 ||
-        evidence.bytesReceived > 1_048_576 || evidence.redirectsFollowed < 0 || evidence.redirectsFollowed > 3 ||
-        evidence.extractedSummary.trim().length < 12 || evidence.extractedSummary.length > 1800 ||
-        !Number.isFinite(Date.parse(evidence.observedAt)) ||
+        !retrievedUrl || retrievedUrl.protocol !== 'https:' || retrievedUrl.username || retrievedUrl.password ||
+        retrievedUrl.hash || retrievedUrl.hostname !== requestedUrl.hostname ||
+        (retrievedUrl.port && retrievedUrl.port !== '443') || retrievedUrl.href !== evidence.retrievedUrl ||
+        !/^[a-f0-9]{64}$/.test(evidence.contentSha256) ||
+        !Number.isSafeInteger(evidence.bytesReceived) || evidence.bytesReceived < 1 ||
+        evidence.bytesReceived > 1_048_576 ||
+        !Number.isSafeInteger(evidence.redirectsFollowed) || evidence.redirectsFollowed < 0 || evidence.redirectsFollowed > 3 ||
+        typeof evidence.extractedSummary !== 'string' || evidence.extractedSummary.trim().length < 12 || evidence.extractedSummary.length > 1800 ||
+        !observedAt || observedAt !== evidence.observedAt ||
         new Date(verified.sourceObservedAt).toISOString() !== evidence.observedAt ||
         !verified.evidenceSummary.includes(evidence.contentSha256) ||
         !verified.evidenceSummary.includes(evidence.extractedSummary)) {
