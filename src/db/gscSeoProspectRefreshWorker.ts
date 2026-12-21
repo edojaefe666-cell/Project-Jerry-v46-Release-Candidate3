@@ -43,7 +43,7 @@ export async function runNextGscSeoProspectRefresh(
       dependencies.authenticatedOwnerUid !== dependencies.configuredOwnerUid) {
     throw new Error('Prospect refresh worker requires the authenticated configured owner.');
   }
-  const item=await dependencies.queue.claimNext(dependencies.workerId);
+  const item=await dependencies.queue.claimNext(dependencies.workerId,120_000);
   if (!item) return {status:'idle'};
   if (item.ownerUid !== dependencies.configuredOwnerUid) {
     await dependencies.queue.block(item,'Claimed job owner does not match configured owner.');
@@ -89,6 +89,10 @@ export async function runNextGscSeoProspectRefresh(
       extractedSummary:refreshed.extractedSummary,
       redirectsFollowed:refreshed.redirectsFollowed
     };
+    const completionStop=await dependencies.emergencyStop.acquire(dependencies.configuredOwnerUid);
+    if (!completionStop || completionStop.engaged || completionStop.signal.aborted) {
+      throw new Error('Jerry emergency stop was activated before retrieval completion.');
+    }
     await dependencies.queue.complete(item,evidence,verified);
     return {status:'completed',jobId:item.jobId,prospectId:item.prospectId,contentSha256:refreshed.contentSha256};
   } catch(error) {
