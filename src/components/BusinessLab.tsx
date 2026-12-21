@@ -2137,6 +2137,17 @@ export function BusinessLab({
 
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
+          {commerceWorkspaceState && (
+            <section className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" data-testid="shared-commerce-workspace-status" aria-live="polite">
+              <p className="text-xs font-semibold text-slate-800">
+                Shared workspace: {commerceWorkspaceState === 'ready' ? 'All sections loaded' : commerceWorkspaceState === 'partial' ? 'Partially available' : 'Unavailable'}
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                Offers, prospects, customers and orders use Jerry's shared authenticated service. {commerceFailedSections.length > 0 ? `Unavailable sections: ${commerceFailedSections.join(', ')}.` : 'No platform-specific customer or order store is used.'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">Outbound messaging, checkout, payment actions and withdrawals remain disabled by this workspace view.</p>
+            </section>
+          )}
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4" data-testid="global-sales-prospect-pipeline">
             <div className="flex items-center justify-between gap-3">
               <div>
