@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { postJournalEntryInTransaction } from './journal.ts';
 import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettlementCapture.ts';
 import type { SponsorshipSettlementExpectation, SponsorshipSettlementSource } from '../lib/receiptEvidenceVerification.ts';
 
@@ -190,6 +191,64 @@ export async function createSponsorshipOpportunity(input: {
     );
   });
   return { id };
+}
+
+
+/**
+ * Post a provider-verified sponsorship receipt to the existing double-entry
+ * journal. Cash is debited to a clearing asset and credited to deferred
+ * sponsorship income: receipt alone is not evidence that performance
+ * obligations are complete or revenue is earned. Reconciliation is separate.
+ */
+export async function postVerifiedSponsorshipReceiptToJournal(input: {
+  uid: string;
+  opportunityId: string;
+  receiptEventId: string;
+}): Promise<{ journalEntryId: string; replayed: boolean }> {
+  const uid = input.uid?.trim();
+  if (!uid) throw new Error('Authenticated owner is required.');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.opportunityId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.receiptEventId)) {
+    throw new Error('Valid opportunity and receipt event IDs are required.');
+  }
+  return transaction(async client => {
+    const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
+    if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const receipt = await client.query(
+      `SELECT e.event_id::text,e.details_json,e.evidence_reference
+         FROM jerry_sponsorship_review_events e
+        WHERE e.user_id=$1 AND e.opportunity_id=$2::uuid
+          AND e.event_id=$3::uuid AND e.event_type='funds_received'
+        FOR UPDATE`,
+      [owner.rows[0].id,input.opportunityId,input.receiptEventId],
+    );
+    if (!receipt.rowCount) throw new Error('Verified sponsorship receipt was not found for this owner.');
+    const evidence = receipt.rows[0].details_json?.financialEvidence;
+    if (!evidence || evidence.ownerUid !== uid || evidence.settlementStatus !== 'settled' ||
+        evidence.ledgerStatus !== 'not_posted' || evidence.journalStatus !== 'not_posted' ||
+        evidence.reconciliationStatus !== 'not_reconciled' ||
+        !/^[a-f0-9]{64}$/.test(evidence.evidenceSha256 ?? '') ||
+        receipt.rows[0].evidence_reference !== evidence.evidenceSha256 ||
+        !/^(0|[1-9][0-9]*)$/.test(evidence.amountMinorUnits ?? '') ||
+        BigInt(evidence.amountMinorUnits) <= 0n ||
+        !/^[A-Z]{3}$/.test(evidence.currency ?? '') ||
+        !evidence.settlementReference || !evidence.providerAccountRef ||
+        !evidence.providerEvidenceReference) {
+      throw new Error('Receipt evidence is incomplete, already posted, or does not match its immutable evidence reference.');
+    }
+    const amount = BigInt(evidence.amountMinorUnits);
+    if (amount > 9_223_372_036_854_775_807n) throw new Error('Receipt amount exceeds journal BIGINT capacity.');
+    const result = await postJournalEntryInTransaction(client, {
+      uid, userId: Number(owner.rows[0].id),
+      idempotencyKey: `sponsorship-receipt:${input.receiptEventId}:${evidence.evidenceSha256}`,
+      description: `Verified sponsorship receipt ${input.receiptEventId} (deferred income)`,
+      lines: [
+        { accountCode: 'SPONSORSHIP_CASH_CLEARING', asset: evidence.currency, debitUnits: amount.toString(), creditUnits: '0' },
+        { accountCode: 'SPONSORSHIP_DEFERRED_INCOME', asset: evidence.currency, debitUnits: '0', creditUnits: amount.toString() },
+      ],
+    });
+    return { journalEntryId: result.id, replayed: result.replayed };
+  });
 }
 
 
