@@ -142,3 +142,18 @@ test('non-owner cannot submit a sponsorship claim review decision', async () => 
     assert.equal(response.status, 403);
   });
 });
+
+test('generic owner review endpoint cannot forge structured sponsorship claim-review evidence', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/review-events`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        eventType: 'eligibility_reviewed',
+        evidenceReference: 'a'.repeat(64),
+        details: { claimReview: { decision: 'confirmed_by_owner', automatedVerification: 'not_verified' } },
+      }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
