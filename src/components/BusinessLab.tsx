@@ -9,6 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import { loadCommerceWorkspace } from '../lib/commerceWorkspace';
+import { gscCommerceWorkspaceApi } from '../lib/gscCommerceWorkspaceAdapter';
 import {
   appendSponsorshipReviewEvent,
   createSponsorshipOpportunity,
@@ -29,7 +31,6 @@ import {
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
   getGscCheckoutReadiness,
-  listGscCommerceOffers,
   type CreateGscOfferInput,
   type GscCommerceOffer,
   type GscOfferEvent,
@@ -39,14 +40,11 @@ import {
   approveGscCommerceProposal,
   createGscCommerceCustomer,
   createGscCommerceOrder,
-  listGscCommerceCustomers,
-  listGscCommerceOrders,
   type GscCommerceCustomer,
   type GscCommerceOrder,
 } from '../lib/gscCommerceSalesClient';
 import {
   createGscCommerceProspect,
-  listGscCommerceProspects,
   advanceGscCommerceProspect,
   suppressGscCommerceProspect,
   type GscCommerceProspect,
@@ -181,6 +179,8 @@ export function BusinessLab({
   const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
   const [sponsorshipNotice, setSponsorshipNotice] = useState<string | null>(null);
   const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
+  const [commerceWorkspaceState, setCommerceWorkspaceState] = useState<'ready' | 'partial' | 'unavailable' | null>(null);
+  const [commerceFailedSections, setCommerceFailedSections] = useState<string[]>([]);
   const [commerceLoading, setCommerceLoading] = useState(false);
   const [commerceSaving, setCommerceSaving] = useState(false);
   const [commerceError, setCommerceError] = useState<string | null>(null);
@@ -226,17 +226,31 @@ export function BusinessLab({
     setCommerceLoading(true);
     setCommerceError(null);
     try {
-      const [result, readiness, customersResult, ordersResult, prospectsResult] = await Promise.all([
-        listGscCommerceOffers(), getGscCheckoutReadiness(),
-        listGscCommerceCustomers(), listGscCommerceOrders(), listGscCommerceProspects(),
+      const [snapshot, readinessResult] = await Promise.all([
+        loadCommerceWorkspace(gscCommerceWorkspaceApi),
+        getGscCheckoutReadiness().then(value => ({ value, error: null as string | null }))
+          .catch(error => ({ value: null, error: error instanceof Error ? error.message : 'Checkout readiness unavailable.' })),
       ]);
-      setCommerceOffers(result.offers);
-      setCheckoutReadiness(readiness);
-      setCommerceCustomers(customersResult.customers);
-      setCommerceOrders(ordersResult.orders);
-      setCommerceProspects(prospectsResult.prospects);
+      setCommerceWorkspaceState(snapshot.state);
+      setCommerceFailedSections(snapshot.failedSections);
+      setCommerceOffers(snapshot.offers);
+      setCommerceCustomers(snapshot.customers);
+      setCommerceOrders(snapshot.orders);
+      setCommerceProspects(snapshot.prospects);
+      setCheckoutReadiness(readinessResult.value);
+      if (snapshot.state !== 'ready') {
+        setCommerceError(
+          snapshot.state === 'unavailable'
+            ? 'The shared commerce workspace is unavailable. No empty-data success is assumed.'
+            : `Some workspace sections could not be loaded: ${snapshot.failedSections.join(', ')}.`,
+        );
+      } else if (readinessResult.error) {
+        setCommerceError(readinessResult.error);
+      }
     } catch (error) {
-      setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
+      setCommerceWorkspaceState('unavailable');
+      setCommerceFailedSections(['offers', 'prospects', 'customers', 'orders']);
+      setCommerceError(error instanceof Error ? error.message : 'Unable to load the shared commerce workspace.');
     } finally {
       setCommerceLoading(false);
     }
@@ -2119,6 +2133,17 @@ export function BusinessLab({
 
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
+          {commerceWorkspaceState && (
+            <section className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" data-testid="shared-commerce-workspace-status" aria-live="polite">
+              <p className="text-xs font-semibold text-slate-800">
+                Shared workspace: {commerceWorkspaceState === 'ready' ? 'All sections loaded' : commerceWorkspaceState === 'partial' ? 'Partially available' : 'Unavailable'}
+              </p>
+              <p className="mt-1 text-xs text-slate-600">
+                Offers, prospects, customers and orders use Jerry's shared authenticated service. {commerceFailedSections.length > 0 ? `Unavailable sections: ${commerceFailedSections.join(', ')}.` : 'No platform-specific customer or order store is used.'}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">Outbound messaging, checkout, payment actions and withdrawals remain disabled by this workspace view.</p>
+            </section>
+          )}
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4" data-testid="global-sales-prospect-pipeline">
             <div className="flex items-center justify-between gap-3">
               <div>

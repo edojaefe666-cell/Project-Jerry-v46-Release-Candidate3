@@ -378,6 +378,11 @@
       "filename": "0081_sponsorship_reconciliation_single_match.sql",
       "sha256": "748c83eba1aabe06cd38a4af3edf52bda3b495c9261fe07973421c50f92f304e",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0082_stage2_explicit_agent_execution_mode.sql",
+      "sha256": "911ff304893b3ae4335084ee23b27d4571955d9479defdf52770f4b7dce0dd46",
+      "provenance": "repository_snapshot"
     }
   ]
 }
