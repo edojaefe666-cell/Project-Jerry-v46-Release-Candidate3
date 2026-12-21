@@ -57,8 +57,81 @@ export async function getGscDailyNetProfitReport(input: {
          AND p.status = 'ledger_posted'
          AND s.status = 'ledger_posted'
          AND s.independently_verified_at IS NOT NULL
-         AND s.evidence_sha256 ~ '^[a-f0-9]{64}$'
-         AND e.status = 'posted') AS "revenueRecognized"
+         AND s.evidence_sha256 ~ '^[a-f0-9]{64}
+     FROM users u
+     JOIN journal_entries e ON e.user_id=u.id AND e.status='posted'
+     JOIN journal_lines l ON l.user_id=e.user_id AND l.journal_entry_id=e.id
+     JOIN journal_accounts a ON a.user_id=l.user_id AND a.id=l.account_id AND a.asset=l.asset
+     LEFT JOIN payment_settlement_allocations s
+       ON s.user_id=e.user_id AND s.journal_entry_id=e.id AND s.status='ledger_posted'
+     LEFT JOIN payment_orders p ON p.id=s.payment_order_id AND p.user_id=s.user_id
+       AND p.provider='flutterwave'
+     LEFT JOIN jerry_gsc_commerce_orders o ON o.owner_uid=u.uid
+       AND o.payment_reference=p.id::text
+     WHERE u.uid=$1 AND l.asset=$2 AND e.created_at >= $3::timestamptz AND e.created_at < $4::timestamptz
+       AND (a.account_code LIKE 'income:global-sales:%'
+         OR a.account_code LIKE 'contra-revenue:refunds:%'
+         OR a.account_code LIKE 'expense:payment-fees:%'
+         OR a.account_code LIKE 'expense:chargebacks:%'
+         OR a.account_code LIKE 'expense:delivery:%'
+         OR a.account_code LIKE 'expense:acquisition:%'
+         OR a.account_code LIKE 'expense:operating:%'
+         OR a.account_code LIKE 'liability:tax-reserve:%'
+         OR a.account_code LIKE 'expense:tax-reserve:%')
+     ORDER BY e.created_at, e.id, l.id`,
+    [input.ownerUid, input.currency, start, end],
+  );
+  const entries: GscProfitEvidenceEntry[] = result.rows.filter(row => row.kind !== null).map(row => ({
+    id: row.entryId,
+    kind: row.kind as GscProfitEvidenceEntry['kind'],
+    amountMinorUnits: row.amountMinorUnits,
+    currency: row.currency,
+    occurredAt: new Date(row.occurredAt).toISOString(),
+    settlementReference: row.settlementReference,
+    reconciliationReference: row.reconciliationReference,
+    journalEntryReference: row.journalEntryReference,
+    ...(row.kind === 'settled_customer_receipt' ? { revenueRecognized: row.revenueRecognized } : {}),
+  }));
+  return evaluateGscDailyNetProfit({
+    dayStart: start, dayEnd: end, currency: input.currency,
+    targetMinorUnits: input.targetMinorUnits ?? (input.currency === 'USD' ? '10000' : '15000000'),
+    entries,
+    // The ledger can prove observed postings, but not that every external bank,
+    // provider, invoice, refund and reserve source has been supplied. Do not infer
+    // completeness from a successful query or an empty result set.
+    coverage: {
+      settledReceipts: false,
+      refundsAndChargebacks: false,
+      providerFees: false,
+      directDeliveryCosts: false,
+      acquisitionCosts: false,
+      operatingCosts: false,
+      taxAndRequiredReserves: false,
+    },
+  });
+}
+
+         AND e.status = 'posted'
+         AND EXISTS (
+           SELECT 1
+             FROM jerry_gsc_commerce_order_events accepted_event
+             JOIN jerry_gsc_customer_acceptance_tokens acceptance_token
+               ON acceptance_token.owner_uid=accepted_event.owner_uid
+              AND acceptance_token.order_id=accepted_event.order_id
+              AND acceptance_token.token_id::text=substring(accepted_event.actor_uid from length('customer_acceptance:') + 1)
+             JOIN jerry_gsc_commerce_order_events delivered_event
+               ON delivered_event.owner_uid=acceptance_token.owner_uid
+              AND delivered_event.order_id=acceptance_token.order_id
+              AND delivered_event.event_type='delivered'
+              AND delivered_event.details->>'deliveryReference'=acceptance_token.delivery_reference
+            WHERE accepted_event.owner_uid=o.owner_uid AND accepted_event.order_id=o.order_id
+              AND accepted_event.event_type='accepted'
+              AND accepted_event.actor_uid LIKE 'customer_acceptance:%'
+              AND acceptance_token.consumed_at IS NOT NULL
+              AND acceptance_token.revoked_at IS NULL
+              AND accepted_event.details->>'customerAcceptanceReference'='customer-acceptance:' || acceptance_token.token_id::text
+              AND accepted_event.details->>'deliveryReference'=acceptance_token.delivery_reference
+         )) AS "revenueRecognized"
      FROM users u
      JOIN journal_entries e ON e.user_id=u.id AND e.status='posted'
      JOIN journal_lines l ON l.user_id=e.user_id AND l.journal_entry_id=e.id
