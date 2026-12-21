@@ -81,3 +81,13 @@ test('rejects decisions against a source capture superseded by a newer official-
     sourceEventId, sourceContentSha256: digest, candidateIndex: 0, decision: 'confirmed_by_owner',
   }, [...history, newerEvent]), /source capture is stale/);
 });
+
+test('rejects a second owner decision for the same source event and candidate', () => {
+  const priorDecision = {
+    event_type: 'eligibility_reviewed',
+    details_json: { claimReview: { sourceEventId, candidateIndex: 0, decision: 'confirmed_by_owner' } },
+  };
+  assert.throws(() => prepareSponsorshipClaimReview({
+    sourceEventId, sourceContentSha256: digest, candidateIndex: 0, decision: 'rejected_by_owner',
+  }, [...history, priorDecision]), /decision already exists/);
+});
