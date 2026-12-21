@@ -24,11 +24,11 @@ class FakePool {
         if (sql.includes('FROM jerry_gsc_commerce_orders o') && sql.includes('FOR UPDATE OF o,f')) {
           return { rows: this.issueOrderRows as Row[] };
         }
-        if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens') && sql.includes('FOR UPDATE')) {
-          return { rows: this.priorTokenRows as Row[] };
-        }
         if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens t')) {
           return { rows: this.claimRows as Row[] };
+        }
+        if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens') && sql.includes('FOR UPDATE')) {
+          return { rows: this.priorTokenRows as Row[] };
         }
         if (sql.includes('FROM jerry_gsc_customer_country_evidence')) {
           return { rows: this.countryRows as Row[] };
