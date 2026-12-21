@@ -323,7 +323,8 @@ async function startServer() {
     unsubscribeSecret: process.env.JERRY_GSC_UNSUBSCRIBE_SECRET?.trim() || '',
     buyerCheckoutEnabled: () => isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED) &&
       Boolean(process.env.FLUTTERWAVE_SECRET_KEY?.trim() && process.env.FLUTTERWAVE_REDIRECT_URL?.trim() &&
-        process.env.JERRY_OWNER_UID?.trim() && process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim()),
+        process.env.JERRY_OWNER_UID?.trim() && process.env.FLUTTERWAVE_ACCOUNT_REF?.trim() &&
+        process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim()),
     initializeBuyerCheckout: async ({ claim, customerEmail }: { claim: GscBuyerCheckoutClaim; customerEmail: string }) => {
       const owner = await pool.query<{ id: number; email: string }>(
         'SELECT id,email FROM users WHERE uid=$1 LIMIT 1',
