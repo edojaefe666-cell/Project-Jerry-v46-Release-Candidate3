@@ -454,11 +454,12 @@ export async function startTaskExecution(
       }
       approvals = consumedApprovals;
     }
-    if (task.executionKind !== 'workspace_audit' || task.category !== 'operations' ||
+    const supportedBuiltInExecutor = task.executionKind === 'workspace_audit' || task.executionKind === 'brain_analysis';
+    if (!supportedBuiltInExecutor || task.category !== 'operations' ||
         task.backgroundEligible !== true || task.requiresApproval ||
         Number(task.financialImpactUsd ?? 0) !== 0 ||
         Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
-      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, read-only workspace_audit tasks may enter the current worker.');
+      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, owner-authorized built-in tasks may enter the current worker.');
     }
 
     const executionId = `exec-${crypto.randomUUID()}`;
