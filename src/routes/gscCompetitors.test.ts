@@ -12,9 +12,11 @@ class FakePool {
   readonly queries: QueryRecord[] = [];
   readonly transactionQueries: QueryRecord[] = [];
   nextRows: Record<string, unknown>[] = [];
+  approvalRows: Record<string, unknown>[] = [];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
+    if (sql.includes('FROM jerry_gsc_seo_crawl_approvals')) return { rows: this.approvalRows as Row[] };
     return { rows: this.nextRows as Row[] };
   }
 
@@ -67,6 +69,7 @@ const verifiedOwnerAuth: RequestHandler = (request, _response, next) => {
 
 test('prospect refresh enqueue is owner-only, exact-source scoped and persists idempotent queue intent without starting execution', async () => {
   const pool = new FakePool();
+  pool.approvalRows = [{ approval_id: 'approval-0001' }];
   pool.nextRows = [{
     id: 'prospect-1', sourceType: 'public_web', sourceReference: 'https://example.com/pricing',
     sourceObservedAt: '2026-12-20T12:00:00.000Z', evidenceSummary: 'Existing public pricing evidence.',
