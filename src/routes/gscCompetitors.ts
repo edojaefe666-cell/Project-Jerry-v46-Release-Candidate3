@@ -15,7 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
-import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities } from '../db/sponsorshipReviewStore.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -700,6 +700,28 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
   };
   const validOpportunityId = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+  router.post('/sponsorship/opportunities', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    const body = request.body as { sponsorName?: unknown; programName?: unknown; sourceUrl?: unknown; geography?: unknown; deadlineAt?: unknown } | null;
+    if (!body || typeof body.sponsorName !== 'string' || typeof body.programName !== 'string' ||
+        typeof body.sourceUrl !== 'string' ||
+        (body.geography !== undefined && body.geography !== null && typeof body.geography !== 'string') ||
+        (body.deadlineAt !== undefined && body.deadlineAt !== null && typeof body.deadlineAt !== 'string')) {
+      response.status(400).json({ error: 'Sponsor, programme and official HTTPS source are required.' }); return;
+    }
+    try {
+      const result = await createSponsorshipOpportunity({
+        uid, sponsorName: body.sponsorName, programName: body.programName,
+        sourceUrl: body.sourceUrl, geography: body.geography as string | null | undefined,
+        deadlineAt: body.deadlineAt as string | null | undefined,
+      });
+      response.status(201).json({ ...result, eligibilityStatus: 'unknown', status: 'discovered', applicationSubmitted: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Sponsorship opportunity could not be saved.' });
+    }
+  });
 
   router.get('/sponsorship/opportunities', async (request: Request, response: Response): Promise<void> => {
     const uid = requireConfiguredSponsorshipOwner(request, response);
