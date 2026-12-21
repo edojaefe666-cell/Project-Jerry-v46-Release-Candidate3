@@ -152,3 +152,12 @@ No agent activation is authorized by this repository audit. All existing agents 
 ### Authentication boundary clarification
 
 The current generic approval repository accepts `ownerUid` / `actorUid` as function arguments and enforces equality and owner scoping in its SQL, but the repository function itself does not establish that those strings came from a verified owner session. Therefore, the agent activation implementation must be called only from a server-side boundary that derives the owner identity from verified authentication; it must not pass through client-supplied identity fields. The activation transaction must independently resolve that authenticated UID to the canonical owner row and compare the approval actor/owner against it. Existing generic approval APIs are not, by themselves, proof of authenticated owner consent for agent activation.
+
+### Approval-consumption and dispatch-fencing implementation detail
+
+A focused inspection of the current approval and dispatch transactions identified two additional constraints that must be addressed by the eventual activation/revocation implementation:
+
+- `reserveSharedApproval` checks the shared STOP row, but the generic `consumeSharedApproval` function does not check or lock STOP state. Agent activation must therefore not call the generic consume helper as a separate preliminary step. It must perform the exact approval validation/consumption, STOP-row lock and agent state transition inside one transaction, using the same canonical approval scope and STOP epoch.
+- Dispatch preparation currently locks the agent row for share and records the STOP epoch in its prepared attempt. Revocation must serialize against this admission lock, make the agent unavailable for execution, and ensure every later transition/adapter admission rejects a prepared attempt whose authorization or epoch is no longer current. A prepared attempt is not permission to execute later.
+
+These are repository-derived implementation constraints, not claims that the lifecycle has been implemented. No code path currently consumes an activation approval and activates an agent atomically; no revocation path currently invalidates prepared dispatches. The runtime remains **NOT DISPATCH-ENABLED**.
