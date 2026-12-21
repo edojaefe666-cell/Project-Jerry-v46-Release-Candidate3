@@ -73,7 +73,7 @@ export const initiateGscFlutterwaveCheckout = (input: {
 
 export interface GscBuyerCheckoutLink {
   token: string;
-  checkoutPath: string;
+  checkoutApiPath: string;
   expiresAt: string;
 }
 
