@@ -119,13 +119,21 @@ export function verifyWorkspaceAudit(
     if (item.status === 'completed') acc.completed++;
     return acc;
   }, { total: 0, queued: 0, running: 0, interrupted: 0, awaitingApproval: 0, completed: 0 });
-  const goalCount = Array.isArray(state.goals) ? state.goals.length : 0;
+  const goalCount = stringArray(state.goals).length;
   const approvals = stringArray(state.approvals);
   const pendingApprovalCount = approvals.filter(x => x.decision === 'pending').length;
   const exactCounts = Object.keys(actual).every(key =>
     actual[key as keyof typeof actual] === result.taskCounts[key as keyof typeof actual]);
+  const expectedFindings: string[] = [];
+  if (tasks.some(x => x.status === 'completed' && typeof x.deliverableOutput !== 'string')) expectedFindings.push('completed_task_missing_deliverable');
+  if (tasks.some(x => x.status === 'running')) expectedFindings.push('running_task_requires_execution_or_recovery');
+  if (tasks.some(x => x.status === 'interrupted')) expectedFindings.push('interrupted_task_requires_reconciliation');
+  if (tasks.some(x => Number(x.realizedRevenueUsd ?? 0) > 0)) expectedFindings.push('revenue_claim_requires_independent_financial_evidence');
+  const actualFindings = [...result.findingCodes].sort();
   if (digest(state) !== result.workspaceDigest || !exactCounts ||
-      goalCount !== result.goalCount || pendingApprovalCount !== result.pendingApprovalCount) return null;
+      goalCount !== result.goalCount || pendingApprovalCount !== result.pendingApprovalCount ||
+      JSON.stringify(actualFindings) !== JSON.stringify([...expectedFindings].sort()) ||
+      !Number.isFinite(new Date(result.completedAt).getTime())) return null;
   const criteriaResults = [
     { criterion: 'owner_workspace_snapshot_digest_matches', passed: true as const },
     { criterion: 'exact_running_task_matches_execution', passed: true as const },
@@ -422,10 +430,16 @@ export async function runNextWorkspaceAuditTask(workerId: string): Promise<boole
   const item=await claimNextWorkspaceAuditTask(workerId);
   if(!item) return false;
   try {
+    if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
+      throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before reading the workspace.');
+    }
     const snapshot=await readWorkspaceForClaimedTask(item);
     const result=executeWorkspaceAudit(snapshot,item.taskId,item.executionId);
     const verification=verifyWorkspaceAudit(snapshot,result,item.taskId,item.executionId);
     if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: independent workspace audit verification failed.');
+    if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
+      throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before completion.');
+    }
     await completeClaimedWorkspaceAuditTask(item,result,verification);
   } catch(error) {
     await failClaimedWorkspaceAuditTask(item,error,true);
