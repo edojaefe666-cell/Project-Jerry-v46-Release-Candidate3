@@ -135,6 +135,49 @@ export class PostgresGscBuyerCheckoutTokenStore {
     }
   }
 
+  async preview(input: { token: string; expectedOwnerUid: string; now?: number }): Promise<{
+    ownerUid: string; orderId: string; offerId: string; title: string; amountMinorUnits: string;
+    currency: 'USD' | 'NGN'; termsVersion: string; termsText: string; expiresAt: string;
+  }> {
+    const tokenDigest = digestGscBuyerCheckoutToken(input.token);
+    const expectedOwnerUid = clean(input.expectedOwnerUid, 256, 'Expected owner UID');
+    const now = input.now ?? Date.now();
+    if (!Number.isSafeInteger(now) || now < 0) throw new Error('Current time is invalid.');
+    const result = await this.pool.query<{
+      ownerUid: string; orderId: string; tokenStatus: string; expiresAt: string;
+      orderStatus: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+      termsVersion: string; ownerApprovalRef: string | null; offerStatus: string;
+      offerOwnerApprovalRef: string | null; title: string; termsText: string | null;
+      offerAmountMinorUnits: string; offerCurrency: 'USD' | 'NGN'; offerTermsVersion: string;
+    }>(
+      `SELECT t.owner_uid AS "ownerUid",t.order_id AS "orderId",t.status AS "tokenStatus",
+              t.expires_at AS "expiresAt",o.status AS "orderStatus",o.offer_id AS "offerId",
+              o.amount_minor_units::text AS "amountMinorUnits",o.currency,o.terms_version AS "termsVersion",
+              o.owner_approval_ref AS "ownerApprovalRef",f.status AS "offerStatus",
+              f.owner_approval_ref AS "offerOwnerApprovalRef",f.title,f.terms_text AS "termsText",
+              f.amount_minor_units::text AS "offerAmountMinorUnits",f.currency AS "offerCurrency",
+              f.terms_version AS "offerTermsVersion"
+         FROM jerry_gsc_buyer_checkout_tokens t
+         JOIN jerry_gsc_commerce_orders o ON o.owner_uid=t.owner_uid AND o.order_id=t.order_id
+         JOIN jerry_gsc_commerce_offers f ON f.owner_uid=o.owner_uid AND f.offer_id=o.offer_id
+        WHERE t.token_digest=$1 LIMIT 1`,
+      [tokenDigest],
+    );
+    const row = result.rows[0];
+    if (!row || row.ownerUid !== expectedOwnerUid || row.tokenStatus !== 'issued' || Date.parse(row.expiresAt) <= now ||
+        row.orderStatus !== 'proposal_approved' || !row.ownerApprovalRef || row.offerStatus !== 'approved' ||
+        !row.offerOwnerApprovalRef || !row.termsText || row.termsText.trim().length < 20 ||
+        row.amountMinorUnits !== row.offerAmountMinorUnits || row.currency !== row.offerCurrency ||
+        row.termsVersion !== row.offerTermsVersion) {
+      throw new Error('Buyer checkout preview is unavailable because the link or approved offer is invalid, expired or changed.');
+    }
+    return {
+      ownerUid: row.ownerUid, orderId: row.orderId, offerId: row.offerId, title: row.title,
+      amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion,
+      termsText: row.termsText, expiresAt: row.expiresAt,
+    };
+  }
+
   async claim(input: { token: string; expectedOwnerUid: string; customerEmailHmac: string; customerEmailSha256: string; acceptedTermsVersion: string; now?: number }): Promise<GscBuyerCheckoutClaim> {
     const tokenDigest = digestGscBuyerCheckoutToken(input.token);
     const expectedOwnerUid = clean(input.expectedOwnerUid, 256, 'Expected owner UID');
