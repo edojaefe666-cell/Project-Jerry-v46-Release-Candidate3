@@ -764,8 +764,8 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!uid) return;
     if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
     const body = request.body as { proposalText?: unknown; sourceCheckedAt?: unknown; fitScore?: unknown; evidence?: unknown } | null;
-    if (!body) {
-      response.status(400).json({ error: 'A proposal draft payload is required.' }); return;
+    if (!body || typeof body.proposalText !== 'string' || typeof body.sourceCheckedAt !== 'string') {
+      response.status(400).json({ error: 'Proposal text and owner-attested source-check timestamp are required.' }); return;
     }
     let draft: ReturnType<typeof prepareOwnerSubmittedSponsorshipDraft>;
     try {
