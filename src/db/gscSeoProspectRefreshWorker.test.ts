@@ -73,3 +73,22 @@ test('worker records retryable retrieval failures with bounded retry policy',asy
   assert.equal(h.calls.fail.length,1);
   assert.equal(h.calls.complete.length,0);
 });
+
+
+test('worker blocks on evidence read-back mismatch instead of retrying a possibly corrupted write',async()=>{
+  const h=setup();
+  let reads=0;
+  h.dependencies.repository={async get(){
+    reads++;
+    return {
+      id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/pricing',
+      sourceObservedAt:reads===1?'2026-12-20T12:00:00.000Z':'2026-12-21T12:00:00.000Z',
+      evidenceSummary:'Evidence hash is missing from persisted record.',
+      confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false
+    };
+  }};
+  const result=await runNextGscSeoProspectRefresh(h.dependencies as never);
+  assert.equal(result.status,'blocked');
+  assert.equal(h.calls.block.length,1);
+  assert.equal(h.calls.fail.length,0);
+});
