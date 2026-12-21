@@ -167,9 +167,9 @@ test('buyer checkout link issuance is owner-only and stores only a token digest'
   await withApi(pool, ownerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/orders/order-1/buyer-checkout-token`, { method: 'POST' });
     assert.equal(response.status, 201);
-    const payload = await response.json() as { token: string; checkoutPath: string; expiresAt: string };
+    const payload = await response.json() as { token: string; checkoutApiPath: string; expiresAt: string };
     assert.match(payload.token, /^[A-Za-z0-9_-]{43}$/);
-    assert.equal(payload.checkoutPath, `/api/gsc/public/checkout/${payload.token}`);
+    assert.equal(payload.checkoutApiPath, `/api/gsc/public/checkout/${payload.token}`);
     assert.ok(payload.expiresAt);
     assert.equal(pool.queries.some(query => query.values.includes(payload.token)), false);
   }, 'firebase-owner-123', 'test-gsc-email-hmac-secret-at-least-32-bytes',
