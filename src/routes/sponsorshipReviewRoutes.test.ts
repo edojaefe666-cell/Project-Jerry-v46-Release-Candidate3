@@ -157,3 +157,17 @@ test('generic owner review endpoint cannot forge structured sponsorship claim-re
     assert.equal(response.status, 400);
   });
 });
+
+test('sponsorship lifecycle projection is owner-only before storage access', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/lifecycle`);
+    assert.equal(response.status, 403);
+  });
+});
+
+test('sponsorship lifecycle projection rejects malformed opportunity identifiers', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/not-a-uuid/lifecycle`);
+    assert.equal(response.status, 400);
+  });
+});
