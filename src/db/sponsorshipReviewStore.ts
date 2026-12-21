@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { postJournalEntryInTransaction } from './journal.ts';
+import { withSharedExecutionLease } from './executionControl.ts';
 import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettlementCapture.ts';
 import type { SponsorshipSettlementExpectation, SponsorshipSettlementSource } from '../lib/receiptEvidenceVerification.ts';
 
@@ -211,7 +212,7 @@ export async function postVerifiedSponsorshipReceiptToJournal(input: {
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.receiptEventId)) {
     throw new Error('Valid opportunity and receipt event IDs are required.');
   }
-  return transaction(async client => {
+  return withSharedExecutionLease(() => transaction(async client => {
     const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
     if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
     const receipt = await client.query(
@@ -248,7 +249,7 @@ export async function postVerifiedSponsorshipReceiptToJournal(input: {
       ],
     });
     return { journalEntryId: result.id, replayed: result.replayed };
-  });
+  }));
 }
 
 
