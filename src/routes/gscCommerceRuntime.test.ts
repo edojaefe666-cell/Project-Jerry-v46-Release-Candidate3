@@ -167,9 +167,9 @@ test('buyer checkout link issuance is owner-only and stores only a token digest'
   await withApi(pool, ownerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/orders/order-1/buyer-checkout-token`, { method: 'POST' });
     assert.equal(response.status, 201);
-    const payload = await response.json() as { token: string; checkoutApiPath: string; expiresAt: string };
+    const payload = await response.json() as { token: string; checkoutPagePath: string; expiresAt: string };
     assert.match(payload.token, /^[A-Za-z0-9_-]{43}$/);
-    assert.equal(payload.checkoutApiPath, `/api/gsc/public/checkout/${payload.token}`);
+    assert.equal(payload.checkoutPagePath, `/api/gsc/public/checkout/${payload.token}`);
     assert.ok(payload.expiresAt);
     assert.equal(pool.queries.some(query => query.values.includes(payload.token)), false);
   }, 'firebase-owner-123', 'test-gsc-email-hmac-secret-at-least-32-bytes',
@@ -181,10 +181,10 @@ test('public buyer checkout fails closed when provider configuration is disabled
   const pool = new FakePool();
   const rejectAuth: RequestHandler = (_request, response) => { response.status(401).json({ error: 'authentication required' }); };
   await withApi(pool, rejectAuth, async baseUrl => {
-    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/${'A'.repeat(43)}`, {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ customerEmail: 'buyer@example.com', acceptedTermsVersion: 'v1' }),
+      body: JSON.stringify({ token: 'A'.repeat(43), customerEmail: 'buyer@example.com', acceptedTermsVersion: 'v1' }),
     });
     assert.equal(response.status, 503);
   });
@@ -205,10 +205,10 @@ test('public buyer checkout validates identity, terms and country before provide
   }];
   let initialized = false;
   await withApi(pool, ownerAuth, async baseUrl => {
-    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/${'A'.repeat(43)}`, {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ customerEmail: email, acceptedTermsVersion: 'v1' }),
+      body: JSON.stringify({ token: 'A'.repeat(43), customerEmail: email, acceptedTermsVersion: 'v1' }),
     });
     assert.equal(response.status, 201);
     const payload = await response.json() as { checkoutUrl: string; paymentOrderId: string; reused: boolean };
@@ -238,10 +238,10 @@ test('public buyer checkout rejects a customer identity mismatch without invokin
   }];
   let initialized = false;
   await withApi(pool, ownerAuth, async baseUrl => {
-    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/${'A'.repeat(43)}`, {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ customerEmail: 'buyer@example.com', acceptedTermsVersion: 'v1' }),
+      body: JSON.stringify({ token: 'A'.repeat(43), customerEmail: 'buyer@example.com', acceptedTermsVersion: 'v1' }),
     });
     assert.equal(response.status, 409);
   }, 'firebase-owner-123', 'test-gsc-email-hmac-secret-at-least-32-bytes', 'test-gsc-unsubscribe-secret-at-least-32-bytes', true,
