@@ -24,6 +24,7 @@ export interface GscBuyerCheckoutClaim {
   termsVersion: string;
   customerEmailHmac: string;
   ownerApprovalRef: string;
+  verifiedCountry: string;
   paymentOrderId: string | null;
 }
 
@@ -120,10 +121,11 @@ export class PostgresGscBuyerCheckoutTokenStore {
     }
   }
 
-  async claim(input: { token: string; customerEmailHmac: string; now?: number }): Promise<GscBuyerCheckoutClaim> {
+  async claim(input: { token: string; customerEmailHmac: string; customerEmailSha256: string; acceptedTermsVersion: string; now?: number }): Promise<GscBuyerCheckoutClaim> {
     const tokenDigest = digestGscBuyerCheckoutToken(input.token);
     const customerEmailHmac = clean(input.customerEmailHmac, 64, 'Customer email HMAC');
-    if (!/^[a-f0-9]{64}$/.test(customerEmailHmac)) throw new Error('Customer email HMAC is invalid.');
+    if (!/^[a-f0-9]{64}$/.test(customerEmailHmac) || !/^[a-f0-9]{64}$/.test(input.customerEmailSha256)) throw new Error('Customer email identity digest is invalid.');
+    const acceptedTermsVersion = clean(input.acceptedTermsVersion, 80, 'Accepted terms version');
     const now = input.now ?? Date.now();
     if (!Number.isSafeInteger(now) || now < 0) throw new Error('Current time is invalid.');
     const client = await this.pool.connect();
@@ -139,6 +141,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
                 o.status AS "orderStatus",o.offer_id AS "offerId",
                 o.amount_minor_units::text AS "amountMinorUnits",o.currency,o.terms_version AS "termsVersion",
                 o.owner_approval_ref AS "ownerApprovalRef",f.status AS "offerStatus",
+                f.eligible_countries AS "eligibleCountries",
                 c.contact_email_hmac_sha256 AS "customerEmailHmac"
            FROM jerry_gsc_buyer_checkout_tokens t
            JOIN jerry_gsc_commerce_orders o ON o.owner_uid=t.owner_uid AND o.order_id=t.order_id
@@ -156,14 +159,27 @@ export class PostgresGscBuyerCheckoutTokenStore {
       if (!row.ownerApprovalRef || row.offerStatus !== 'approved') {
         throw new Error('The approved order or offer is no longer eligible for checkout.');
       }
+      if (row.termsVersion !== acceptedTermsVersion) throw new Error('The customer must accept the current offer terms version.');
       if (row.tokenStatus === 'checkout_ready' && row.orderStatus === 'awaiting_payment' && row.paymentOrderId) {
         await client.query('COMMIT');
         return { kind: 'existing', tokenDigest, ownerUid: row.ownerUid, orderId: row.orderId, offerId: row.offerId,
           amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion,
-          customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef, paymentOrderId: row.paymentOrderId };
+          customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef, verifiedCountry: '', paymentOrderId: row.paymentOrderId };
       }
       if (row.orderStatus !== 'proposal_approved' || row.tokenStatus !== 'issued') {
         throw new Error('Buyer checkout initialization is already in progress or requires reconciliation.');
+      }
+      const countryRows = await client.query<{ countryCode: string }>(
+        `SELECT DISTINCT country_code AS "countryCode"
+           FROM jerry_gsc_customer_country_evidence
+          WHERE owner_uid=$1 AND customer_email_sha256=$2
+            AND verified_at <= to_timestamp($3 / 1000.0)
+            AND verified_at >= to_timestamp($3 / 1000.0) - interval '30 days'`,
+        [row.ownerUid, input.customerEmailSha256, now],
+      );
+      const verifiedCountries = [...new Set(countryRows.rows.map(item => item.countryCode))];
+      if (verifiedCountries.length !== 1 || !row.eligibleCountries.includes(verifiedCountries[0])) {
+        throw new Error('Verified buyer-country evidence is missing, conflicting, stale or outside the offer allowlist.');
       }
       await client.query(
         `UPDATE jerry_gsc_buyer_checkout_tokens SET status='initializing',updated_at=now()
@@ -179,7 +195,8 @@ export class PostgresGscBuyerCheckoutTokenStore {
       await client.query('COMMIT');
       return { kind: 'initialize', tokenDigest, ownerUid: row.ownerUid, orderId: row.orderId, offerId: row.offerId,
         amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion,
-        customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef, paymentOrderId: null };
+        customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef,
+        verifiedCountry: verifiedCountries[0], paymentOrderId: null };
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
