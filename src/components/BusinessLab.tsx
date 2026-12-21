@@ -165,6 +165,7 @@ export function BusinessLab({
   const [sponsorshipPilotDeliverables, setSponsorshipPilotDeliverables] = useState('Configured pilot workflow\nEvidence-based pilot report');
   const [sponsorshipScopeApproved, setSponsorshipScopeApproved] = useState(false);
   const [sponsorshipFitAssessment, setSponsorshipFitAssessment] = useState<SponsorFitAssessment | null>(null);
+  const [sponsorshipGeneratedFitEvidence, setSponsorshipGeneratedFitEvidence] = useState<SponsorFitEvidence | null>(null);
   const [sponsorshipGeneratedDraft, setSponsorshipGeneratedDraft] = useState('');
   const [sponsorshipSourceRechecked, setSponsorshipSourceRechecked] = useState(false);
   const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
@@ -298,6 +299,7 @@ export function BusinessLab({
     };
     const fit = scoreSponsorFit(fitEvidence);
     setSponsorshipFitAssessment(fit);
+    setSponsorshipGeneratedFitEvidence(fitEvidence);
     const input: SponsorshipProposalInput = {
       opportunity: {
         programmeName: selected.program_name,
@@ -334,6 +336,7 @@ export function BusinessLab({
       setSponsorshipNotice('Evidence-gated proposal generated. Review every claim and the official programme terms before saving.');
     } else {
       setSponsorshipGeneratedDraft('');
+      setSponsorshipGeneratedFitEvidence(null);
       setSponsorshipProposalText('');
       setSponsorshipGeneratedDraft('');
       setSponsorshipFitAssessment(null);
@@ -352,16 +355,19 @@ export function BusinessLab({
     try {
       const saved = await createSponsorshipProposalVersion(selectedSponsorshipId, {
         proposalText: sponsorshipProposalText.trim(),
-        sourceCheckedAt: new Date().toISOString(),
+        sourceCheckedAt: sponsorshipGeneratedFitEvidence?.sourceCheckedAt ?? '',
         fitScore: sponsorshipFitAssessment.score,
         evidence: {
           sourceReview: 'owner-attested manual review; not independently verified by Jerry',
           fitAssessment: sponsorshipFitAssessment,
-          fitEvidence: { ...sponsorshipFitEvidence, officialSourceUrl: sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId)?.source_url },
+          fitEvidence: sponsorshipGeneratedFitEvidence,
           proposalGenerator: 'deterministic evidence-gated generator',
         },
       });
       setSponsorshipProposalText('');
+      setSponsorshipGeneratedDraft('');
+      setSponsorshipGeneratedFitEvidence(null);
+      setSponsorshipFitAssessment(null);
       setSponsorshipSourceRechecked(false);
       setSponsorshipNotice(`Proposal version ${saved.version} saved for owner review. No application was submitted.`);
       await refreshSponsorshipReview(selectedSponsorshipId);
