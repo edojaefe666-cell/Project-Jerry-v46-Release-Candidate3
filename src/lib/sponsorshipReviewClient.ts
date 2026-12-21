@@ -81,6 +81,33 @@ export interface SponsorshipOpportunity {
   created_at: string;
 }
 
+export interface SponsorshipOfficialSourceEvidence {
+  status: 'domain_allowlisted_and_programme_text_matched' | 'domain_allowlisted_content_needs_review';
+  requestedUrl: string;
+  finalUrl: string;
+  hostname: string;
+  sponsorNameMatch: boolean;
+  programmeNameMatch: boolean;
+  pageTitle: string | null;
+  contentType: string;
+  fetchedAt: string;
+  contentSha256: string;
+  redirects: number;
+  trustBoundary: 'owner_configured_domain_allowlist_and_tls_page_capture';
+  claimVerification: 'not_performed';
+  eligibilityVerified: false;
+  feesVerified: false;
+  awardVerified: false;
+}
+export const verifySponsorshipOfficialSource = (opportunityId: string) =>
+  apiJson<{
+    evidence: SponsorshipOfficialSourceEvidence;
+    eventId: string;
+    persisted: true;
+    eligibilityVerified: false;
+    submissionAuthorized: false;
+  }>(`${base(opportunityId)}/verify-source`, { method: 'POST', body: JSON.stringify({}) });
+
 export const listSponsorshipOpportunities = () =>
   apiJson<{ opportunities: SponsorshipOpportunity[]; submissionsEnabled: false }>(
     '/api/gsc/sponsorship/opportunities',
