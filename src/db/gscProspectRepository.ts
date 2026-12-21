@@ -292,6 +292,21 @@ export class PostgresGscProspectRepository {
     }
   }
 
+  async get(prospectIdInput: string): Promise<GscProspectRecord | null> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    const result = await this.pool.query<GscProspectRecord>(
+      `SELECT prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+        source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+        confidence_score AS "confidenceScore",country_code AS "countryCode",
+        customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+        contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+        created_at AS "createdAt",updated_at AS "updatedAt"
+       FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 LIMIT 1`,
+      [this.ownerUid,prospectId],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async advanceStage(prospectIdInput: string, stage: GscProspectStage, evidenceReferenceInput?: string): Promise<GscProspectRecord> {
     const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
     if (!['researched','qualified','engaged','opportunity','disqualified'].includes(stage)) throw new Error('Prospect stage is invalid.');
