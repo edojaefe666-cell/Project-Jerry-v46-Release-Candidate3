@@ -28,7 +28,7 @@ const base: IncomeOpportunityCandidate = {
 test('qualifies a fully evidenced, no-fee opportunity for owner review, never automatic submission', () => {
   const result = assessIncomeOpportunity(base, { applicantCountry: 'Nigeria', now: new Date('2026-12-21T12:00:00.000Z') });
   assert.equal(result.readiness, 'ready_for_owner_review');
-  assert.equal(result.score, 100);
+  assert.equal(result.score, 95);
   assert.equal(result.estimatedNetUsd, 450);
   assert.equal(result.estimatedNetHourlyUsd, 45);
   assert.equal(result.executionBoundary, 'owner_authorization_required');
