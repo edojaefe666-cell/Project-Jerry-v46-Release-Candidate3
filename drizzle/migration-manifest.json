@@ -348,6 +348,11 @@
       "filename": "0075_sponsorship_revenue_recognition_reviews.sql",
       "sha256": "8994473fabe1973d4cfb61e49184bd0c37d64d246809710c8038482358b8abb9",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0076_sponsorship_fulfilment_verified_event.sql",
+      "sha256": "b6caa632093fa22c0f3fd9b48db53d366dd5f55a69c2dec4c3927dd8e0102c07",
+      "provenance": "repository_snapshot"
     }
   ]
 }
