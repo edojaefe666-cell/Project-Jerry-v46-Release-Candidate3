@@ -88,7 +88,7 @@ test('commercial evidence aggregator verifies accepted customer → provider set
     `INSERT INTO jerry_gsc_commerce_orders
       (owner_uid,order_id,customer_id,offer_id,status,amount_minor_units,currency,terms_version,
        owner_approval_ref,payment_reference)
-     VALUES($1,$2,$3,$4,'accepted',50000,'USD','v1',$5,$6)`,
+     VALUES($1,$2,$3,$4,'delivered',50000,'USD','v1',$5,$6)`,
     [ownerUid, orderId, customerId, offerId, 'owner-approval:' + suffix, paymentId],
   );
   await pool.query(
