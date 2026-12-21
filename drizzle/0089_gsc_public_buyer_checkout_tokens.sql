@@ -50,7 +50,7 @@ CREATE INDEX IF NOT EXISTS jerry_gsc_buyer_checkout_token_events_order_idx
 
 
 CREATE OR REPLACE FUNCTION jerry_validate_gsc_buyer_checkout_payment_binding()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   payment_owner_uid text;
   order_offer_id text;
@@ -78,7 +78,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS jerry_gsc_buyer_checkout_payment_binding_guard
   ON jerry_gsc_buyer_checkout_tokens;
@@ -88,7 +88,7 @@ CREATE TRIGGER jerry_gsc_buyer_checkout_payment_binding_guard
   FOR EACH ROW EXECUTE FUNCTION jerry_validate_gsc_buyer_checkout_payment_binding();
 
 CREATE OR REPLACE FUNCTION jerry_validate_gsc_buyer_checkout_token_event_owner()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE token_owner text; token_order text;
 BEGIN
   SELECT owner_uid,order_id INTO token_owner,token_order
@@ -98,7 +98,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS jerry_gsc_buyer_checkout_token_event_owner_guard
   ON jerry_gsc_buyer_checkout_token_events;
