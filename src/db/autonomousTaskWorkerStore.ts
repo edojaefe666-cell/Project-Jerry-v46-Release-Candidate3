@@ -446,3 +446,30 @@ export async function runNextWorkspaceAuditTask(workerId: string): Promise<boole
   }
   return true;
 }
+
+export async function getOwnerTaskExecutionStatus(
+  authenticatedOwnerUid: string, executionIdInput: string,
+): Promise<Record<string, unknown> | null> {
+  const ownerUid=requiredText(authenticatedOwnerUid,'authenticated owner UID',256);
+  const executionId=requiredText(executionIdInput,'execution ID',160);
+  const owner=await pool.query('SELECT id FROM users WHERE uid=$1 LIMIT 2',[ownerUid]);
+  if(owner.rows.length!==1) return null;
+  const result=await pool.query(
+    `SELECT q.queue_id,q.task_id,q.execution_id,q.execution_kind,q.status AS queue_status,
+            q.attempt_count,q.max_attempts,q.available_at,q.lease_expires_at,q.heartbeat_at,
+            q.last_error,q.result_json,q.verification_json,q.stop_epoch,
+            e.status AS execution_status,e.checkpoint,e.result_json AS execution_result,
+            e.started_at,e.completed_at
+       FROM jerry_task_execution_queue q
+       JOIN task_executions e ON e.user_id=q.owner_id AND e.execution_id=q.execution_id
+      WHERE q.owner_id=$1 AND q.execution_id=$2`,
+    [Number(owner.rows[0].id),executionId],
+  );
+  if(result.rows.length!==1) return null;
+  const events=await pool.query(
+    `SELECT event_type,details_json,created_at FROM jerry_task_execution_queue_events
+      WHERE owner_id=$1 AND execution_id=$2 ORDER BY event_id`,
+    [Number(owner.rows[0].id),executionId],
+  );
+  return { ...result.rows[0], events:events.rows };
+}
