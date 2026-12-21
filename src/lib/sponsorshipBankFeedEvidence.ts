@@ -67,7 +67,7 @@ export async function verifySponsorshipBankReconciliation(input:{
     transactionReference:bankEvidence.transactionReference,
     bankEvidenceSha256:bankEvidence.evidenceSha256,
     adapterId:adapter.adapterId,verifierIdentity:result.verifierIdentity,
-    providerProofReference:result.providerProofReference,verifiedAt,
+    providerProofReference:result.providerProofReference,
   }),'utf8').digest('hex');
   return {
     bankEvidence,adapterId:adapter.adapterId,verifierIdentity:result.verifierIdentity,
