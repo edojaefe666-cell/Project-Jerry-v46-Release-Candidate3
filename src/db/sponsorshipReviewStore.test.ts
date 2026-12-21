@@ -10,6 +10,7 @@ import {
   listSponsorshipRevenueRecognitionReviews,
   recordVerifiedSponsorshipFulfilment,
   recordVerifiedSponsorshipAgreement,
+  buildSponsorshipRecognitionReviewFromPersistedEvidence,
 } from './sponsorshipReviewStore.ts';
 
 test('sponsorship proposal persistence rejects invalid input before database access', async () => {
@@ -147,6 +148,23 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
   assert.equal(fulfilmentDetails.agreementVerification,'not_performed');
   assert.equal(fulfilmentDetails.revenueRecognitionAuthorized,false);
   assert.equal(fulfilmentDetails.journalPostingAuthorized,false);
+  const persistedRecognition = await buildSponsorshipRecognitionReviewFromPersistedEvidence({
+    uid,opportunityId,agreementReference:'agreement-reference-test',
+  });
+  assert.equal(persistedRecognition.decisionStatus,'blocked');
+  assert.ok(persistedRecognition.blockers.includes('posted_deferred_receipt_missing'));
+  assert.ok(persistedRecognition.blockers.includes('independent_settlement_reconciliation_not_persisted'));
+  assert.equal(persistedRecognition.replayed,false);
+  const persistedRecognitionReplay = await buildSponsorshipRecognitionReviewFromPersistedEvidence({
+    uid,opportunityId,agreementReference:'agreement-reference-test',
+  });
+  assert.equal(persistedRecognitionReplay.replayed,true);
+  assert.equal(persistedRecognitionReplay.reviewId,persistedRecognition.reviewId);
+  const persistedReviews=await listSponsorshipRevenueRecognitionReviews(uid,opportunityId);
+  const persistedSnapshot=persistedReviews.find(review=>review.review_id===persistedRecognition.reviewId);
+  assert.ok(persistedSnapshot);
+  assert.equal(persistedSnapshot.evidence_trust_status,'persisted_server_records_unreconciled');
+  assert.equal(persistedSnapshot.journal_posting_authorized,false);
   const recognitionInput = {
     uid,opportunityId,agreementReference:'agreement-reference-test',
     currency:'USD',deferredBalanceMinorUnits:'25000',proposedRecognitionMinorUnits:'10000',
