@@ -378,6 +378,13 @@ export async function createSponsorshipRevenueRecognitionReview(input: {
   if (!Array.isArray(input.blockers) || input.blockers.length > 100 || input.blockers.some(x => typeof x !== 'string' || x.length > 200)) {
     throw new Error('Review blockers must be a bounded string array.');
   }
+  if (input.decisionStatus === 'eligible_for_owner_review') {
+    if (input.blockers.length !== 0 || input.proposedRecognitionMinorUnits == null ||
+        BigInt(input.proposedRecognitionMinorUnits) <= 0n ||
+        BigInt(input.proposedRecognitionMinorUnits) > BigInt(input.deferredBalanceMinorUnits)) {
+      throw new Error('Eligible review snapshots require no blockers and a positive proposed amount within the deferred balance.');
+    }
+  }
   if (!input.evidenceSnapshot || Array.isArray(input.evidenceSnapshot) || typeof input.evidenceSnapshot !== 'object') {
     throw new Error('Evidence snapshot must be an object.');
   }
