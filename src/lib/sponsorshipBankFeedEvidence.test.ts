@@ -27,7 +27,7 @@ test('verifies independent authenticated bank feed evidence against provider set
   assert.match(result.evidenceFingerprintSha256,/^[a-f0-9]{64}$/);
 });
 test('rejects unauthenticated bank evidence and mismatched transaction identity',async()=>{
-  const unauthenticated={...adapter,verifyBankTransaction:async()=>({...validBankResult,authenticated:false})};
+  const unauthenticated={...adapter,verifyBankTransaction:async()=>({...validBankResult,authenticated:false})} as unknown as TrustedSponsorshipBankFeedAdapter;
   await assert.rejects(verifySponsorshipBankReconciliation(input,unauthenticated),/did not authenticate/);
   const wrongReference={...adapter,verifyBankTransaction:async()=>({...validBankResult,transactionReference:'other'})};
   await assert.rejects(verifySponsorshipBankReconciliation(input,wrongReference),/did not authenticate/);
