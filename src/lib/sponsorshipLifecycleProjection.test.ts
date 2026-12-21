@@ -59,7 +59,7 @@ test('counts only posted, settled and reconciled financial ledger evidence', () 
   assert.equal(result.receiptClassification, 'settled_and_reconciled');
   assert.equal(result.settledReceiptCount, 1);
   assert.deepEqual(result.settledCashByCurrency, { USD: '125000' });
-  assert.deepEqual(result.postedRevenueMinorUnits, { USD: '125000' });
+  assert.deepEqual(result.postedRevenueMinorUnits, {}, 'settled cash remains deferred income until a separate revenue-recognition posting exists.');
 });
 
 test('rejects incomplete, malformed and unsafe settlement evidence', () => {
@@ -104,5 +104,5 @@ test('does not double count a ledger transaction repeated in the receipt event h
   ], []);
   assert.equal(result.settledReceiptCount, 1);
   assert.deepEqual(result.settledCashByCurrency, { USD: '9000' });
-  assert.deepEqual(result.postedRevenueMinorUnits, { USD: '9000' });
+  assert.deepEqual(result.postedRevenueMinorUnits, {}, 'duplicate reconciled receipts do not imply recognized revenue.');
 });
