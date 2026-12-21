@@ -353,6 +353,11 @@
       "filename": "0076_sponsorship_fulfilment_verified_event.sql",
       "sha256": "a51da43144fc3ae9850ba123c51a0ec950dccedfeaaa54d9823093159882bca1",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0077_sponsorship_agreement_verified_event.sql",
+      "sha256": "9c9c202ddac74f76301b58f6b1ad99e925ccebed94fe5610426ff8d2d90c4408",
+      "provenance": "repository_snapshot"
     }
   ]
 }
