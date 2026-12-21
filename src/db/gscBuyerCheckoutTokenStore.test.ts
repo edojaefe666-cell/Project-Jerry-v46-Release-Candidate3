@@ -119,6 +119,20 @@ test('rejects a wrong customer identity, expired token and unsafe token replay s
   await assert.rejects(store(wrong).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: 'c'.repeat(64), customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /identity does not match/i);
   assert.equal(wrong.queries.some(query => query.sql.includes("SET status='initializing'")), false);
 
+  const wrongOwner = new FakePool();
+  wrongOwner.claimRows = [{
+    ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued', expiresAt: '2026-12-30T12:00:00Z',
+    paymentOrderId: null, orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
+    currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval', offerStatus: 'approved',
+    customerEmailHmac: hmac, eligibleCountries: ['US'], offerAmountMinorUnits: '2500',
+    offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
+  }];
+  await assert.rejects(store(wrongOwner).claim({
+    token: 'A'.repeat(43), expectedOwnerUid: 'owner-2', customerEmailHmac: hmac,
+    customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1',
+  }), /does not belong to the configured owner/i);
+  assert.equal(wrongOwner.queries.some(query => query.sql.includes("SET status='initializing'")), false);
+
   const expired = new FakePool();
   expired.claimRows = [{ ...wrong.claimRows[0], expiresAt: '2020-01-01T00:00:00Z' }];
   await assert.rejects(store(expired).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /invalid, revoked or expired/i);
