@@ -174,6 +174,7 @@ export function BusinessLab({
   const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
   const [sponsorshipSourceVerifying, setSponsorshipSourceVerifying] = useState(false);
   const [sponsorshipSourceVerification, setSponsorshipSourceVerification] = useState<SponsorshipOfficialSourceEvidence | null>(null);
+  const [sponsorshipOwnerReviewedCurrentTerms, setSponsorshipOwnerReviewedCurrentTerms] = useState(false);
   const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
   const [sponsorshipNotice, setSponsorshipNotice] = useState<string | null>(null);
   const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
@@ -297,6 +298,7 @@ export function BusinessLab({
     try {
       const result = await verifySponsorshipOfficialSource(selectedSponsorshipId);
       setSponsorshipSourceVerification(result.evidence);
+      setSponsorshipOwnerReviewedCurrentTerms(false);
       setSponsorshipNotice(
         result.evidence.status === 'domain_allowlisted_and_programme_text_matched'
           ? 'Jerry fetched the programme page over pinned HTTPS from an owner-approved domain and matched its sponsor/programme text. Eligibility, fees and award claims remain unverified.'
@@ -305,6 +307,7 @@ export function BusinessLab({
       await refreshSponsorshipReview(selectedSponsorshipId);
     } catch (error) {
       setSponsorshipSourceVerification(null);
+      setSponsorshipOwnerReviewedCurrentTerms(false);
       setSponsorshipError(error instanceof Error ? error.message : 'Official source verification failed closed.');
     } finally {
       setSponsorshipSourceVerifying(false);
@@ -317,11 +320,14 @@ export function BusinessLab({
       setSponsorshipError('Select a sponsorship opportunity first.');
       return;
     }
-    const checkedAt = new Date().toISOString();
+    const sourceCaptureMatches = sponsorshipSourceVerification?.requestedUrl === selected.source_url &&
+      sponsorshipSourceVerification.status === 'domain_allowlisted_and_programme_text_matched';
+    const officialSourceVerified = sourceCaptureMatches && sponsorshipOwnerReviewedCurrentTerms;
     const fitEvidence: SponsorFitEvidence = {
       ...sponsorshipFitEvidence,
+      officialSourceVerified,
       officialSourceUrl: selected.source_url,
-      sourceCheckedAt: sponsorshipFitEvidence.officialSourceVerified ? checkedAt : undefined,
+      sourceCheckedAt: officialSourceVerified ? sponsorshipSourceVerification?.fetchedAt : undefined,
     };
     const fit = scoreSponsorFit(fitEvidence);
     setSponsorshipFitAssessment(fit);
@@ -1894,11 +1900,11 @@ export function BusinessLab({
               <section className="rounded-lg border border-slate-200 p-4 space-y-3" data-testid="sponsorship-fit-and-proposal-builder">
                 <div>
                   <h3 className="text-xs font-semibold text-slate-800">Evidence-gated sponsor fit and proposal builder</h3>
-                  <p className="text-xs text-slate-500 mt-1">Unknown facts do not qualify. The fit score prioritises review; it is not an award probability. Your source checkbox is an owner attestation, not independent verification by Jerry.</p>
+                  <p className="text-xs text-slate-500 mt-1">Unknown facts do not qualify. Source qualification requires a successful pinned-HTTPS page capture from an owner-approved domain, sponsor/programme text match, and your confirmation that you reviewed the current terms. This is not proof of eligibility or an award.</p>
                 </div>
                 <label className="flex items-start gap-2 text-xs text-slate-600">
-                  <input type="checkbox" checked={sponsorshipFitEvidence.officialSourceVerified} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, officialSourceVerified: e.target.checked }))} />
-                  I personally checked that the linked page is the sponsor's official programme page and reviewed its current terms.
+                  <input type="checkbox" checked={sponsorshipOwnerReviewedCurrentTerms} disabled={!sponsorshipSourceVerification || sponsorshipSourceVerification.status !== 'domain_allowlisted_and_programme_text_matched'} onChange={e => setSponsorshipOwnerReviewedCurrentTerms(e.target.checked)} />
+                  I reviewed the captured programme page and confirm its current terms. (Enabled only after Jerry fetches a matching page from an owner-approved domain.)
                 </label>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <label className="text-xs text-slate-600">Applicant eligibility
