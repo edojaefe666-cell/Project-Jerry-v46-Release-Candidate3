@@ -14,6 +14,7 @@ export interface GscSeoProspectEvidenceRefreshResult {
   httpStatus: 200;
   bytesReceived: number;
   contentSha256: string;
+  extractedSummary: string;
   redirectsFollowed: number;
 }
 
@@ -79,7 +80,7 @@ export async function refreshGscProspectFromApprovedPublicPage(
   const evidenceSummary = `Verified HTTP 200 public-page retrieval; ${crawl.bytesReceived} bytes; SHA-256 ${contentSha256}. Extracted page text: ${summary}`;
   const prospect = await input.repository.refreshResearchEvidence(input.prospectId, {
     sourceType: 'public_web',
-    sourceReference: crawl.url,
+    sourceReference: requestedUrl,
     sourceObservedAt: observedAt,
     evidenceSummary,
     confidenceScore: existing.confidenceScore
@@ -92,6 +93,7 @@ export async function refreshGscProspectFromApprovedPublicPage(
     httpStatus: 200,
     bytesReceived: crawl.bytesReceived,
     contentSha256,
+    extractedSummary: summary,
     redirectsFollowed: crawl.redirectsFollowed
   };
 }
