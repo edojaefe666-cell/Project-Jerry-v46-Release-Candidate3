@@ -1781,7 +1781,7 @@ export function BusinessLab({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Sponsorship proposal review</h2>
-              <p className="text-xs text-slate-500 mt-1">Owner-scoped opportunities, versioned drafts and immutable review history. Approval here is not an application submission.</p>
+              <p className="text-xs text-slate-500 mt-1">Owner-scoped opportunities, versioned drafts and immutable review history. Browser-entered scores and source attestations are retained as unverified owner assertions; only trusted server verification may qualify a sponsor. Approval here is not an application submission.</p>
             </div>
             <button type="button" onClick={() => void refreshSponsorshipReview()} disabled={sponsorshipLoading} className="px-3 py-2 text-xs border border-slate-300 rounded-md disabled:opacity-50">
               {sponsorshipLoading ? 'Refreshing…' : 'Refresh opportunities'}
@@ -1969,7 +1969,7 @@ export function BusinessLab({
                 {sponsorshipVersions.map(version => (
                   <article key={version.proposal_version} className="rounded-lg border border-slate-200 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-slate-900">Version {version.proposal_version} · {version.fit_score === null ? 'Fit not scored' : `Fit ${version.fit_score}/100`}</p>
+                      <p className="text-xs font-semibold text-slate-900">Version {version.proposal_version} · {version.fit_score === null ? (typeof version.evidence_json?.ownerSubmittedFitScore === 'number' ? `Owner estimate ${version.evidence_json.ownerSubmittedFitScore}/100 · unverified` : 'Fit not independently scored') : `Fit ${version.fit_score}/100`}</p>
                       <p className="text-xs text-slate-500">{new Date(version.created_at).toLocaleString()}</p>
                     </div>
                     <pre className="whitespace-pre-wrap break-words text-xs text-slate-700 font-sans">{version.proposal_text}</pre>
