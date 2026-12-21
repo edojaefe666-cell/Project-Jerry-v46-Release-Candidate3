@@ -19,6 +19,7 @@ import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSpo
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
+import { prepareSponsorshipClaimReview, type SponsorshipClaimDecision } from '../lib/sponsorshipClaimReview.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -812,6 +813,36 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(201).json({ ...version, savedForOwnerReview: true, submissionAuthorized: false });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Sponsorship proposal could not be saved.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/claim-reviews', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    const body = request.body as { sourceEventId?: unknown; sourceContentSha256?: unknown; candidateIndex?: unknown; decision?: unknown; note?: unknown } | null;
+    if (!body || typeof body.sourceEventId !== 'string' || typeof body.sourceContentSha256 !== 'string' ||
+        !Number.isInteger(body.candidateIndex) || typeof body.decision !== 'string' ||
+        (body.note !== undefined && typeof body.note !== 'string')) {
+      response.status(400).json({ error: 'A source event, content digest, candidate index and owner decision are required.' }); return;
+    }
+    try {
+      const history = await listSponsorshipReviewHistory(uid, request.params.opportunityId);
+      const review = prepareSponsorshipClaimReview({
+        sourceEventId: body.sourceEventId,
+        sourceContentSha256: body.sourceContentSha256,
+        candidateIndex: body.candidateIndex as number,
+        decision: body.decision as SponsorshipClaimDecision,
+        note: body.note as string | undefined,
+      }, history);
+      const eventId = await appendSponsorshipReviewEvent({
+        uid, opportunityId: request.params.opportunityId, eventType: 'eligibility_reviewed',
+        evidenceReference: review.excerptSha256,
+        details: { claimReview: review },
+      });
+      response.status(201).json({ eventId, review, recorded: true, submissionAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Claim review could not be recorded.' });
     }
   });
 
