@@ -383,6 +383,16 @@
       "filename": "0082_stage2_explicit_agent_execution_mode.sql",
       "sha256": "911ff304893b3ae4335084ee23b27d4571955d9479defdf52770f4b7dce0dd46",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0083_stage2_workforce_activation_authorizations.sql",
+      "sha256": "83b67fcaa97463dc4e2f0d46dac29616f0def52af1992d28bcaae4584f313a83",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0084_stage2_dispatch_activation_epoch_fence.sql",
+      "sha256": "dafe769cb8618aa82e869262e5ba902e1d3a44d9049e6edce216fdf5fa7d71bc",
+      "provenance": "repository_snapshot"
     }
   ]
 }
