@@ -55,14 +55,12 @@ test('blocks missing category reviews and any unresolved or rejected candidate',
 });
 
 test('rejects forged or mismatched review records and cross-owner decisions', () => {
-  const forged = completeHistory.map(event => event === reviewEvent(0) ? event : event);
   const bad = structuredClone(completeHistory);
   (bad[1] as { evidence_reference: string }).evidence_reference = 'f'.repeat(64);
   assert.equal(evaluateSponsorshipProposalEvidenceGate(bad, ownerUid, new Date('2026-12-21T13:00:00.000Z')).ready, false);
   const wrongOwner = structuredClone(completeHistory);
   (wrongOwner[1] as { actor_uid: string }).actor_uid = 'another-user';
   assert.equal(evaluateSponsorshipProposalEvidenceGate(wrongOwner, ownerUid, new Date('2026-12-21T13:00:00.000Z')).ready, false);
-  assert.equal(forged.length, completeHistory.length);
 });
 
 test('requires latest, fresh source capture and does not carry old decisions forward', () => {
