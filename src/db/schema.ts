@@ -152,10 +152,10 @@ export const jerryTaskExecutionQueueEvents = pgTable('jerry_task_execution_queue
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
   ownerQueueIndex: index('jerry_task_execution_queue_events_owner_idx').on(table.ownerId, table.queueId, table.eventId),
-  queueForeignKey: foreignKey({
-    name: 'jerry_task_queue_events_queue_fk',
-    columns: [table.ownerId, table.queueId],
-    foreignColumns: [jerryTaskExecutionQueue.ownerId, jerryTaskExecutionQueue.queueId],
+  queueIdForeignKey: foreignKey({
+    name: 'jerry_task_queue_events_queue_id_fk',
+    columns: [table.queueId],
+    foreignColumns: [jerryTaskExecutionQueue.queueId],
   }),
   executionIdForeignKey: foreignKey({
     name: 'jerry_task_queue_events_execution_id_fk',
