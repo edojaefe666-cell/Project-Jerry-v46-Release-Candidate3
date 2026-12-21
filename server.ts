@@ -4,7 +4,7 @@ import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
 import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
 import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
-import { gscCommerceRouter } from './src/routes/gscCommerceRuntime.ts';
+import { createGscCommerceRouter } from './src/routes/gscCommerceRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
@@ -314,7 +314,12 @@ async function startServer() {
 
   // Authenticated Global Sales Command APIs share Jerry's singleton PostgreSQL pool and Firebase owner identity.
   app.use('/api/gsc', gscCompetitorRouter);
-  app.use('/api/gsc', gscCommerceRouter);
+  app.use('/api/gsc', createGscCommerceRouter({
+    pool,
+    requireAuth,
+    configuredOwnerUid: process.env.JERRY_OWNER_UID?.trim() || undefined,
+    emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim() || '',
+  }));
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
