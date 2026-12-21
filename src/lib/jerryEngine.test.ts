@@ -396,6 +396,24 @@ test('daily profit goal never adds gross settled receipts to net-profit run-rate
   assert.equal(boosted.remainingUsd, 42.3);
 });
 
+test('profit targets preserve losses instead of clamping negative net profit to zero', () => {
+  const daily = evaluateDailyProfitGoal(-300, [], 100, '2026-12-21');
+  const weekly = evaluateWeeklyProfitGoal(-300, [], 700, '2026-12-21');
+  const monthly = evaluateMonthlyProfitGoal(-300, [], 3000, '2026-12-21');
+  assert.equal(daily.dailyRunRateUsd, -10);
+  assert.equal(daily.currentDailyProfitUsd, -10);
+  assert.equal(daily.progressPct, 0);
+  assert.equal(daily.remainingUsd, 110);
+  assert.equal(weekly.weeklyRunRateUsd, -70);
+  assert.equal(weekly.currentWeeklyProfitUsd, -70);
+  assert.equal(weekly.progressPct, 0);
+  assert.equal(weekly.remainingUsd, 770);
+  assert.equal(monthly.monthlyRunRateUsd, -300);
+  assert.equal(monthly.currentMonthlyProfitUsd, -300);
+  assert.equal(monthly.progressPct, 0);
+  assert.equal(monthly.remainingUsd, 3300);
+});
+
 test('profit goals use authoritative usdValue for BTC settlements instead of BTC amount', () => {
   const today = '2026-11-12';
   const btcSettlement = {
