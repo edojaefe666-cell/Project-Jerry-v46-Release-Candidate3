@@ -131,7 +131,7 @@ export function verifyBrainAnalysis(
   const normalized = output.toLocaleLowerCase();
   if (!String(task.title).trim() || !normalized.includes(String(task.title).trim().toLocaleLowerCase())) return null;
   if (!REQUIRED_SECTIONS.every(section => output.includes(section))) return null;
-  if (/\b(?:i|we|jerry)\s+(?:have|has|already)\s+(?:executed|deployed|published|purchased|paid|sent|deleted|modified|implemented)\b/i.test(output)) return null;
+  if (/\b(?:i|we|jerry)\s+(?:(?:have|has)\s+)?(?:already\s+)?(?:executed|deployed|published|purchased|paid|sent|deleted|modified|implemented)\b/i.test(output)) return null;
 
   const criteriaResults = [
     { criterion: 'exact_running_owner_task_matches', passed: true as const },
