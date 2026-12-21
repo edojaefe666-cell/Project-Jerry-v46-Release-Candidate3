@@ -153,16 +153,18 @@ export class PostgresGscBuyerCheckoutTokenStore {
         throw new Error('Buyer checkout link is invalid, revoked or expired.');
       }
       if (row.customerEmailHmac !== customerEmailHmac) throw new Error('Customer identity does not match this buyer checkout link.');
-      if (row.orderStatus !== 'proposal_approved' || !row.ownerApprovalRef || row.offerStatus !== 'approved') {
+      if (!row.ownerApprovalRef || row.offerStatus !== 'approved') {
         throw new Error('The approved order or offer is no longer eligible for checkout.');
       }
-      if (row.tokenStatus === 'checkout_ready' && row.paymentOrderId) {
+      if (row.tokenStatus === 'checkout_ready' && row.orderStatus === 'awaiting_payment' && row.paymentOrderId) {
         await client.query('COMMIT');
         return { kind: 'existing', tokenDigest, ownerUid: row.ownerUid, orderId: row.orderId, offerId: row.offerId,
           amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion,
           customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef, paymentOrderId: row.paymentOrderId };
       }
-      if (row.tokenStatus !== 'issued') throw new Error('Buyer checkout initialization is already in progress or requires reconciliation.');
+      if (row.orderStatus !== 'proposal_approved' || row.tokenStatus !== 'issued') {
+        throw new Error('Buyer checkout initialization is already in progress or requires reconciliation.');
+      }
       await client.query(
         `UPDATE jerry_gsc_buyer_checkout_tokens SET status='initializing',updated_at=now()
           WHERE token_digest=$1 AND status='issued'`,
