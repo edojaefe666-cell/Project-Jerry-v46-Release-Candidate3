@@ -57,6 +57,7 @@ export interface DailyOpportunityExecutionPlan {
   targetRateUsdPerMinute: 1;
   targetDisclaimer: 'aspirational_not_guaranteed';
   actions: readonly DailyExecutionAction[];
+  discoveryCoverage: { regions: readonly string[]; models: readonly string[]; distinctBusinessPaths: number };
   excludedInvestmentIdeas: number;
   disclaimer: string;
 }
@@ -113,38 +114,63 @@ export function buildDailyOpportunityExecutionPlan(
   const generated = new Date(date);
   if (!Number.isFinite(generated.getTime())) throw new Error('Execution plan timestamp must be valid.');
   const business = alerts.filter(alert => alert.kind === 'Business' && alert.status !== 'dismissed');
-  const sorted = [...business].sort((a, b) =>
+  const unique = [...new Map(business.map(alert => [alert.id, alert])).values()];
+  const sorted = [...unique].sort((a, b) =>
     Number(a.estimatedCapitalUsd > 0) - Number(b.estimatedCapitalUsd > 0) ||
     a.estimatedCapitalUsd - b.estimatedCapitalUsd ||
     a.title.localeCompare(b.title)
   );
-  const actions = sorted.slice(0, 3).map((alert, index): DailyExecutionAction => {
-    const priority: DailyExecutionAction['priority'] = index === 0 ? 'quick_validation' :
-      alert.estimatedCapitalUsd <= 100 ? 'build_and_offer' : 'longer_term';
-    const action = index === 0
-      ? 'Validate one real buyer problem: identify three suitable businesses from public sources, confirm the problem and record a source-backed willingness-to-pay signal. Do not message them without permission.'
-      : alert.estimatedCapitalUsd <= 100
-        ? 'Prepare a tiny demonstration or sample deliverable, calculate delivery time and direct costs, and draft a fixed-scope offer for owner review.'
-        : 'Verify official eligibility, required capital, fees, customer acquisition route and payout terms; reject any route that requires unapproved spending.';
-    return {
+  const classify = (alert: OpportunityAlert): string => {
+    const text = `${alert.title} ${alert.summary} ${alert.nextAction}`.toLowerCase();
+    if (/white.?label|agency|reseller|partner|consult/.test(text)) return 'partner_fulfilment';
+    if (/document|spreadsheet|data.?clean|convert|extract|research|annotation|evaluation/.test(text)) return 'data_and_research';
+    if (/api|integrat|migration|workflow|automation/.test(text)) return 'integration_and_automation';
+    if (/seo|website|search visibility|local business/.test(text)) return 'website_and_visibility';
+    if (/template|digital product|calculator|report|asset|licen[cs]/.test(text)) return 'digital_assets';
+    if (/bounty|open.?source|developer|issue reward/.test(text)) return 'paid_contribution';
+    if (/maintenance|monitoring|support|retainer|recurring/.test(text)) return 'recurring_support';
+    return 'buyer_validation';
+  };
+  const playbooks: Record<string, { action: string; effort: DailyExecutionAction['estimatedEffort']; priority: DailyExecutionAction['priority'] }> = {
+    partner_fulfilment: { action: 'Find one agency or consultant with a documented delivery gap; prepare a white-label sample, fixed wholesale scope, hand-off checklist and margin calculation. Save a permission-based partner introduction for owner review.', effort: '1-2 hours', priority: 'quick_validation' },
+    data_and_research: { action: 'Create a before/after sample from non-sensitive public or synthetic data, measure rows/pages processed and error rate, calculate delivery time and draft a fixed-price service offer.', effort: '15-30 minutes', priority: 'quick_validation' },
+    integration_and_automation: { action: 'Build a small reproducible integration demo using test data, document setup and rollback, estimate maintenance burden and draft a paid pilot with explicit acceptance tests.', effort: '1-2 hours', priority: 'build_and_offer' },
+    website_and_visibility: { action: 'Run a bounded audit of one public website, capture three reproducible technical/content issues, estimate impact conservatively and prepare a sample remediation plan for owner review.', effort: '15-30 minutes', priority: 'quick_validation' },
+    digital_assets: { action: 'Create one narrowly scoped reusable template or calculator, test it with sample inputs, write usage instructions and validate buyer demand before publishing or paying for distribution.', effort: '1-2 hours', priority: 'build_and_offer' },
+    paid_contribution: { action: 'Verify an official bounty or paid-task listing, acceptance criteria, eligible countries, deadline and payout method; reproduce the issue/task locally before committing effort.', effort: '15-30 minutes', priority: 'quick_validation' },
+    recurring_support: { action: 'Define a measurable monthly monitoring/maintenance package, response boundaries, service checklist and direct-cost ceiling; validate renewal demand before offering a retainer.', effort: '1-2 hours', priority: 'build_and_offer' },
+    buyer_validation: { action: 'Validate one real buyer problem: identify three suitable businesses from public sources, confirm the problem and record source-backed willingness-to-pay evidence. Do not message anyone without permission.', effort: '15-30 minutes', priority: 'quick_validation' },
+  };
+  const selectedPaths = new Set<string>();
+  const actions: DailyExecutionAction[] = [];
+  for (const alert of sorted) {
+    const path = classify(alert);
+    if (selectedPaths.has(path)) continue;
+    selectedPaths.add(path);
+    const playbook = playbooks[path];
+    actions.push({
       id: `daily-${generated.toISOString().slice(0, 10)}-${alert.id}`,
       opportunityId: alert.id,
       opportunityTitle: alert.title,
-      priority,
-      action,
-      completionEvidence: 'Attach dated source URLs, buyer/problem validation notes, a sample or demo reference, time spent and a cost estimate; mark complete only when evidence exists.',
-      estimatedEffort: index === 0 ? '15-30 minutes' : alert.estimatedCapitalUsd <= 100 ? '1-2 hours' : '2-4 hours',
+      priority: alert.estimatedCapitalUsd > 0 && alert.estimatedCapitalUsd > 100 ? 'longer_term' : playbook.priority,
+      action: alert.estimatedCapitalUsd > 0 && alert.estimatedCapitalUsd > 100
+        ? 'First verify whether a no-spend route exists. Record official eligibility, fees, required capital, buyer access and payout terms; do not proceed with any unapproved spending.'
+        : playbook.action,
+      completionEvidence: 'Record dated source URLs, a reproducible sample/demo, buyer validation, acceptance criteria, time spent, direct-cost estimate and owner decision. Mark work complete only when evidence exists.',
+      estimatedEffort: playbook.effort,
       executionAuthorized: false,
       revenueStatus: 'not_earned',
-    };
-  });
+    });
+    if (actions.length === 5) break;
+  }
   return {
     generatedAt: generated.toISOString(),
     targetDailyNetProfitUsd: 1440,
     targetRateUsdPerMinute: 1,
     targetDisclaimer: 'aspirational_not_guaranteed',
     actions,
+    discoveryCoverage: { regions: GLOBAL_DISCOVERY_REGIONS, models: GLOBAL_OPPORTUNITY_MODELS, distinctBusinessPaths: selectedPaths.size },
     excludedInvestmentIdeas: alerts.filter(alert => alert.kind === 'Investment').length,
-    disclaimer: 'The $1/minute target equals $1,440/day net profit. This plan does not create customers, complete delivery, authorize outreach or guarantee earnings. Only reconciled net profit counts.',
+    disclaimer: 'The $1/minute target equals $1,440/day net profit. This plan prioritizes up to five distinct, low-capital business paths, but does not create customers, complete delivery, authorize outreach or guarantee earnings. Only reconciled net profit counts.',
   };
 }
