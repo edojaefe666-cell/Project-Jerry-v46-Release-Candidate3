@@ -130,8 +130,8 @@ export async function prepareWorkforceDispatchAttempt(
         [owner.userId, agentId],
       );
       const agent = agentResult.rows[0];
-      if (!agent || agent.status !== 'available' || agent.execution_mode !== 'advisory') {
-        throw new Error('DISPATCH_AGENT_UNAVAILABLE: only an owner-scoped available advisory agent can be prepared.');
+      if (!agent || agent.status !== 'available' || agent.execution_mode !== 'execution') {
+        throw new Error('DISPATCH_AGENT_UNAVAILABLE: dispatch requires an owner-scoped available agent explicitly enabled for execution. Advisory agents cannot be dispatched.');
       }
 
       const now = new Date();
