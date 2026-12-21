@@ -37,14 +37,14 @@ test('durable task queue claims atomically, retries safely, verifies independent
   const suffix=randomUUID();
   const ownerUid=`worker-owner-${suffix}`;
   const email=`${suffix}@worker.invalid`;
-  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`};
+  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`,commercial:`task-commercial-${suffix}`};
   try {
     const user=await pool.query('INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',[ownerUid,email]);
     const ownerId=Number(user.rows[0].id);
     const state={
       goals:[{id:'goal-worker-test',title:'Worker test goal'}],
       approvals:[],
-      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed)],
+      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed),task(ids.commercial)],
     };
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',[ownerId,JSON.stringify(state)]);
     await pool.query(
@@ -163,6 +163,24 @@ test('durable task queue claims atomically, retries safely, verifies independent
     );
     assert.deepEqual([notCompleted.rows[0]?.status,notCompleted.rows[0]?.execution_status],['claimed','running']);
     await failClaimedWorkspaceAuditTask(changedClaim!,new Error('workspace changed during verification test'),false);
+
+    const commercialStarted=await start(ids.commercial,`exec-key-commercial-${suffix}`);
+    const commercialClaim=await claimNextWorkspaceAuditTask(`worker-commercial-${suffix}`);
+    assert.equal(commercialClaim?.executionId,commercialStarted.executionId);
+    const commercialWorkspace=await readWorkspaceForClaimedTask(commercialClaim!);
+    const commercialResult=executeWorkspaceAudit(commercialWorkspace,commercialClaim!.taskId,commercialClaim!.executionId);
+    commercialResult.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(ownerUid);
+    const commercialVerification=verifyWorkspaceAudit(commercialWorkspace,commercialResult,commercialClaim!.taskId,commercialClaim!.executionId);
+    assert.ok(commercialVerification);
+    await pool.query(
+      'UPDATE jerry_gsc_prospects SET confidence_score=confidence_score-1,updated_at=now() WHERE owner_uid=$1 AND prospect_id=$2',
+      [ownerUid,`prospect-a-${suffix}`],
+    );
+    await assert.rejects(
+      completeClaimedWorkspaceAuditTask(commercialClaim!,commercialResult,commercialVerification!),
+      /WORKER_COMMERCIAL_EVIDENCE_STALE/,
+    );
+    await failClaimedWorkspaceAuditTask(commercialClaim!,new Error('GSC pipeline changed during verification test'),false);
 
     const staleStarted=await start(ids.stale,`exec-key-stale-${suffix}`);
     await pool.query(
