@@ -27,7 +27,7 @@ export type GscSeoProspectRefreshWorkerResult =
 
 function blockedReason(error: unknown): string | null {
   const message=error instanceof Error?error.message:String(error);
-  return /owner|approval|emergency stop|suppressed|only researched|exactly match|restricted|verification|evidence read-back/i.test(message)
+  return /owner|approval|emergency stop|suppressed|advanced|missing|no longer matches|only researched|exactly match|restricted|verification|evidence read-back/i.test(message)
     ? message.slice(0,500) : null;
 }
 
