@@ -47,10 +47,33 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/public/checkout/:token', async (req, res) => {
+  router.post('/public/checkout/preview', async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    if (!dependencies.configuredOwnerUid || !token) {
+      res.status(400).json({ error: 'A buyer checkout token is required.' });
+      return;
+    }
+    try {
+      const preview = await new PostgresGscBuyerCheckoutTokenStore(dependencies.pool).preview({
+        token, expectedOwnerUid: dependencies.configuredOwnerUid,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.status(200).json({
+        offer: { title: preview.title, amountMinorUnits: preview.amountMinorUnits, currency: preview.currency,
+          termsVersion: preview.termsVersion, termsText: preview.termsText },
+        expiresAt: preview.expiresAt,
+      });
+    } catch {
+      res.status(404).json({ error: 'Buyer checkout preview is unavailable or expired.' });
+    }
+  });
+
+  router.post('/public/checkout', async (req, res) => {
     const customerEmail = typeof req.body?.customerEmail === 'string' ? req.body.customerEmail.trim().toLowerCase() : '';
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
     const acceptedTermsVersion = typeof req.body?.acceptedTermsVersion === 'string' ? req.body.acceptedTermsVersion.trim() : '';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
+    if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
         !acceptedTermsVersion || acceptedTermsVersion.length > 80) {
       res.status(400).json({ error: 'A valid customer email and accepted offer terms version are required.' });
       return;
@@ -73,7 +96,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     let claim: GscBuyerCheckoutClaim;
     try {
       claim = await store.claim({
-        token: req.params.token,
+        token,
         expectedOwnerUid: dependencies.configuredOwnerUid,
         customerEmailHmac: emailHmac,
         customerEmailSha256: emailSha256,
@@ -333,7 +356,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.setHeader('Pragma', 'no-cache');
       res.status(201).json({
         token: issued.token,
-        checkoutApiPath: `/api/gsc/public/checkout/${issued.token}`,
+        checkoutPagePath: `/checkout#token=${issued.token}`,
         expiresAt: issued.expiresAt,
         customerContacted: false,
       });
