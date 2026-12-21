@@ -317,6 +317,10 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
 
   router.post('/commerce/orders/:orderId/buyer-checkout-token', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
+    if (!dependencies.initializeBuyerCheckout || !(await dependencies.buyerCheckoutEnabled?.())) {
+      res.status(503).json({ error: 'Buyer checkout is not configured or the shared emergency stop is active.' });
+      return;
+    }
     try {
       const issued = await new PostgresGscBuyerCheckoutTokenStore(dependencies.pool).issue({
         ownerUid: req.user!.uid,
