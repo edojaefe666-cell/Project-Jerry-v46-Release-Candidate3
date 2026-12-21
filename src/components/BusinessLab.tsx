@@ -117,7 +117,7 @@ export function BusinessLab({
   onAddVenture,
   onPromoteToGoal,
 }: BusinessLabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce' | 'sponsorship'>('overview');
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
