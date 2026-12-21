@@ -388,9 +388,32 @@ export async function createSponsorshipRevenueRecognitionReview(input: {
   if (!input.evidenceSnapshot || Array.isArray(input.evidenceSnapshot) || typeof input.evidenceSnapshot !== 'object') {
     throw new Error('Evidence snapshot must be an object.');
   }
-  const snapshotJson = JSON.stringify(input.evidenceSnapshot);
-  if (Buffer.byteLength(snapshotJson, 'utf8') > 256_000) throw new Error('Evidence snapshot exceeds 256 KB.');
-  const snapshotSha256 = createHash('sha256').update(snapshotJson, 'utf8').digest('hex');
+  let snapshotJson: string;
+  try {
+    snapshotJson = JSON.stringify(input.evidenceSnapshot);
+  } catch {
+    throw new Error('Evidence snapshot must be serializable JSON.');
+  }
+  if (typeof snapshotJson !== 'string' || Buffer.byteLength(snapshotJson, 'utf8') > 256_000) {
+    throw new Error('Evidence snapshot must be serializable JSON within 256 KB.');
+  }
+  // The idempotency fingerprint covers every persisted decision field, not
+  // merely the evidence object. Reusing evidence with a changed agreement,
+  // amount, status or blocker set must create a distinct immutable review.
+  const fingerprintPayload = {
+    agreementReference: input.agreementReference.trim(),
+    currency: input.currency,
+    deferredBalanceMinorUnits: input.deferredBalanceMinorUnits,
+    proposedRecognitionMinorUnits: input.proposedRecognitionMinorUnits ?? null,
+    decisionStatus: input.decisionStatus,
+    blockers: input.blockers,
+    evidenceSnapshot: JSON.parse(snapshotJson),
+  };
+  const fingerprintJson = JSON.stringify(fingerprintPayload);
+  if (Buffer.byteLength(fingerprintJson, 'utf8') > 300_000) {
+    throw new Error('Complete recognition review snapshot exceeds 300 KB.');
+  }
+  const snapshotSha256 = createHash('sha256').update(fingerprintJson, 'utf8').digest('hex');
   const reviewId = randomUUID();
   return transaction(async client => {
     const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
