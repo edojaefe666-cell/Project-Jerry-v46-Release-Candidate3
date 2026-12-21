@@ -85,8 +85,10 @@ export async function appendSponsorshipReviewEvent(input: {
   details?: Record<string, unknown>;
 }): Promise<string> {
   if (!input.uid.trim()) throw new Error('Authenticated owner is required.');
-  if (!input.eventType || !['source_checked','eligibility_reviewed','fit_scored','proposal_drafted','owner_approved','owner_rejected','submission_authorized','submitted','award_verified','funds_received','fulfilment_verified'].includes(input.eventType)) {
-    throw new Error('Unsupported sponsorship review event.');
+  // This generic append API is intentionally limited to manual owner-review events.
+  // Server-generated source, fit, settlement and fulfilment events use dedicated paths.
+  if (!['eligibility_reviewed','owner_approved','owner_rejected'].includes(input.eventType)) {
+    throw new Error('Only manual owner-review events may use the generic append path.');
   }
   if (input.proposalVersion != null && (!Number.isInteger(input.proposalVersion) || input.proposalVersion < 1)) throw new Error('Proposal version is invalid.');
   const details = input.details ?? {};
@@ -533,7 +535,7 @@ export async function recordSponsorshipRecognitionOwnerDecision(input: {
         (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
        VALUES($1::uuid,$2,$3::uuid,$4,$5,$6,$7::jsonb)`,
       [eventId,owner.rows[0].id,input.opportunityId,
-       input.decision === 'rejected' ? 'owner_rejected' : 'owner_approved',
+       input.decision === 'rejected' ? 'owner_rejected' : input.decision === 'needs_more_evidence' ? 'eligibility_reviewed' : 'owner_approved',
        uid,input.evidenceSnapshotSha256,
        JSON.stringify({ recognitionReviewId:input.reviewId, evidenceSnapshotSha256:input.evidenceSnapshotSha256,
          decision:input.decision, note:input.note ?? null, reviewOnly:true,
