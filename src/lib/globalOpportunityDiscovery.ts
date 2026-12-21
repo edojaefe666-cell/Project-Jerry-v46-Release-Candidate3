@@ -79,7 +79,7 @@ export function buildGlobalDiscoveryBrief(
   const topicText = topics.length ? topics.join('; ') : 'AI automation, business productivity and digital services';
   const dailyFocus = DAILY_FOCUS[dayIndex];
   const query = [
-    'Global incremental earning opportunities: US first, Nigeria second, then worldwide (UK/EU, Canada, India, Africa, Asia-Pacific, remote).',
+    'Global opportunities: US first, Nigeria second, worldwide (UK/EU, Canada, India, Africa, Asia-Pacific, remote).',
     'Daily focus: ' + dailyFocus + '.',
     'Find white-label agency work, data cleanup, API integration, SEO audits, licensed templates, paid AI evaluation/research, open-source bounties and maintenance retainers.',
     'Verify buyer demand, eligibility, fees, pricing, costs and payout terms. Topics: ' + topicText.slice(0, 35) + '.',
