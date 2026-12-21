@@ -70,3 +70,32 @@ export const initiateGscFlutterwaveCheckout = (input: {
 }>('/api/payments/flutterwave/checkout', {
   method: 'POST', body: JSON.stringify(input),
 });
+
+export interface GscBuyerCheckoutLink {
+  token: string;
+  checkoutPath: string;
+  expiresAt: string;
+}
+
+export const issueGscBuyerCheckoutLink = (orderId: string) =>
+  apiJson<GscBuyerCheckoutLink & { customerContacted: false }>(
+    `/api/gsc/commerce/orders/${encodeURIComponent(orderId)}/buyer-checkout-token`,
+    { method: 'POST', body: JSON.stringify({}) },
+  );
+
+export const initializeGscBuyerCheckout = (input: {
+  token: string;
+  customerEmail: string;
+  acceptedTermsVersion: string;
+}) => apiJson<{
+  checkoutUrl: string;
+  paymentOrderId: string;
+  status: 'checkout_pending';
+  reused: boolean;
+}>(
+  `/api/gsc/public/checkout/${encodeURIComponent(input.token)}`,
+  { method: 'POST', body: JSON.stringify({
+    customerEmail: input.customerEmail,
+    acceptedTermsVersion: input.acceptedTermsVersion,
+  }) },
+);
