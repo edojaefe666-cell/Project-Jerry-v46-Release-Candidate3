@@ -25,8 +25,7 @@ export interface CreateSponsorshipProposalInput {
   evidence?: Record<string, unknown>;
 }
 export type SponsorshipReviewDecision =
-  | 'source_checked' | 'eligibility_reviewed' | 'fit_scored'
-  | 'owner_approved' | 'owner_rejected';
+  | 'eligibility_reviewed' | 'owner_approved' | 'owner_rejected';
 
 const base = (opportunityId: string) =>
   `/api/gsc/sponsorship/opportunities/${encodeURIComponent(opportunityId)}`;
