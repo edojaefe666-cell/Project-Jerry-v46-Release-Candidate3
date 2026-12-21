@@ -131,3 +131,25 @@ test('propagates cancellation into research retrieval and model generation', asy
   assert.equal(searchSignal, controller.signal);
   assert.equal(generateSignal, controller.signal);
 });
+
+test('includes evidence-led sponsorship positioning in live opportunity research', async () => {
+  let searchQuery = '';
+  let systemInstruction = '';
+  await runOpportunityRadar({
+    interests: ['AI workflow automation'], availableCapitalUsd: 0, researchApiKey: 'test-key', configuration,
+    search: async options => {
+      searchQuery = options.query;
+      return { query: 'test', sources: [source] };
+    },
+    generate: async options => {
+      systemInstruction = options.systemInstruction;
+      return { text: validModelOutput, provider: 'google', model: 'test-model' };
+    },
+  });
+  assert.match(searchQuery, /United States opportunities first, Nigeria second, then worldwide/);
+  assert.match(searchQuery, /corporate innovation pilots/);
+  assert.match(systemInstruction, /early-stage candidate/);
+  assert.match(systemInstruction, /time-bounded pilot/);
+  assert.match(systemInstruction, /Do not claim all four are production-ready/);
+  assert.match(systemInstruction, /without owner authorization/);
+});
