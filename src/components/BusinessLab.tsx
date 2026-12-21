@@ -58,6 +58,7 @@ import {
   type IncomeProjectionPoint,
   type VenturePerformancePoint,
 } from '../lib/jerryEngine';
+import type { DailyOpportunityExecutionPlan } from '../lib/globalOpportunityDiscovery';
 import type {
   BusinessOpportunity,
   BusinessVenture,
@@ -109,6 +110,7 @@ export function BusinessLab({
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [dailyExecutionPlan, setDailyExecutionPlan] = useState<DailyOpportunityExecutionPlan | null>(null);
 
   const [ideaInput, setIdeaInput] = useState('');
   const [assessing, setAssessing] = useState(false);
@@ -420,11 +422,13 @@ export function BusinessLab({
         error?: string;
         message?: string;
         code?: string;
+        dailyExecutionPlan?: DailyOpportunityExecutionPlan;
       };
       if (!response.ok || !data.alerts) {
         throw new Error(data.error || data.message || data.code || `Opportunity Radar scan failed (HTTP ${response.status}).`);
       }
       onAddOpportunityAlerts(data.alerts);
+      setDailyExecutionPlan(data.dailyExecutionPlan ?? null);
       setScanMessage(
         `Scanned ${interestTopics.length} areas of interest and surfaced ${data.alerts.length} new opportunity alert${data.alerts.length === 1 ? '' : 's'} (${data.modelUsed ?? 'Jerry Radar'}).`
       );
@@ -1118,6 +1122,36 @@ export function BusinessLab({
               </p>
             )}
           </section>
+
+          {dailyExecutionPlan && (
+            <section aria-label="Daily global opportunity execution plan" className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">Today's global opportunity action plan</h2>
+                  <p className="text-xs text-slate-600 mt-1">{dailyExecutionPlan.generatedAt.slice(0, 10)} · Rotating daily focus · {dailyExecutionPlan.actions.length} evidence-led action(s)</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-slate-500">$1/minute net-profit target</p>
+                  <p className="text-sm font-semibold text-slate-900">$1,440/day</p>
+                  <p className="text-[11px] text-amber-700">Aspirational, not guaranteed</p>
+                </div>
+              </div>
+              <p className="text-xs text-slate-600">{dailyExecutionPlan.disclaimer}</p>
+              {dailyExecutionPlan.actions.length === 0 ? (
+                <p className="text-xs text-slate-600 border border-dashed border-slate-300 rounded-lg p-3">No source-supported business opportunity passed the research parser today. Jerry will not invent an action or earnings estimate; broaden interests and run a fresh scan.</p>
+              ) : dailyExecutionPlan.actions.map((action, index) => (
+                <article key={action.id} className="border border-slate-200 rounded-lg p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-900">{index + 1}. {action.opportunityTitle}</p>
+                    <span className="text-[11px] text-slate-500">{action.priority.replace('_', ' ')} · {action.estimatedEffort}</span>
+                  </div>
+                  <p className="text-xs text-slate-700">{action.action}</p>
+                  <p className="text-[11px] text-slate-500">Completion evidence: {action.completionEvidence}</p>
+                  <p className="text-[11px] text-amber-700">Not executed · no customer contacted · no revenue earned · owner approval required for external action.</p>
+                </article>
+              ))}
+            </section>
+          )}
 
           {/* Opportunity Alerts Feed */}
           <section className="space-y-4">
