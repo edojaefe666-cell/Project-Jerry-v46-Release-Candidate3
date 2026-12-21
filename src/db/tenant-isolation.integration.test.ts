@@ -308,8 +308,8 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     const recoveryA = await recoverStaleTaskExecutions(userA.uid, userA.email, 0);
     const afterB = await getWorkspaceForUser(userB.uid, userB.email);
     assert.ok(recoveryA.recoveredCount >= 1);
-    assert.equal(afterB?.tasks[0].status, 'running',
-      'User A recovery must not change User B task state.');
+    assert.equal(afterB?.tasks.find((item) => item.id === auditTaskId)?.status, 'running',
+      'User A recovery must not change User B audit task state.');
   } finally {
     // Restore the global emergency stop before cleaning up disposable test rows.
     let stopRestoreError: unknown;
