@@ -333,7 +333,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.setHeader('Pragma', 'no-cache');
       res.status(201).json({
         token: issued.token,
-        checkoutPath: `/api/gsc/public/checkout/${issued.token}`,
+        checkoutApiPath: `/api/gsc/public/checkout/${issued.token}`,
         expiresAt: issued.expiresAt,
         customerContacted: false,
       });
