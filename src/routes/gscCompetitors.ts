@@ -17,6 +17,8 @@ import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderReposi
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
+import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
+import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -28,6 +30,8 @@ export interface GscCompetitorRouterDependencies {
   /** Server-only HMAC key for customer email identifiers; must be at least 32 bytes. */
   customerEmailHmacSecret?: string;
   now?: () => number;
+  /** Explicitly owner-approved sponsor programme domains; empty means source verification is disabled. */
+  officialSourceDomains?: string[];
 }
 
 function authenticatedOwnerUid(request: Request): string | null {
@@ -732,6 +736,34 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.json({ opportunities, submissionsEnabled: false });
     } catch {
       response.status(503).json({ error: 'Sponsorship opportunity list is unavailable.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/verify-source', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    try {
+      const opportunities = await listSponsorshipOpportunities(uid);
+      const opportunity = opportunities.find(item => item.id === request.params.opportunityId);
+      if (!opportunity) { response.status(404).json({ error: 'Sponsorship opportunity was not found for this owner.' }); return; }
+      const configuredDomains = dependencies.officialSourceDomains ??
+        (process.env.JERRY_SPONSOR_OFFICIAL_SOURCE_DOMAINS ?? '').split(',').map(value => value.trim()).filter(Boolean);
+      const evidence = await verifySponsorshipOfficialSource({
+        url: String(opportunity.source_url),
+        sponsorName: String(opportunity.sponsor_name),
+        programmeName: String(opportunity.program_name),
+        approvedDomains: configuredDomains,
+        transport: pinnedHttpsSourceTransport,
+      });
+      const eventId = await appendSponsorshipReviewEvent({
+        uid, opportunityId: request.params.opportunityId, eventType: 'source_checked',
+        evidenceReference: evidence.contentSha256,
+        details: { verification: evidence },
+      });
+      response.json({ evidence, eventId, persisted: true, eligibilityVerified: false, submissionAuthorized: false });
+    } catch (error) {
+      response.status(422).json({ error: error instanceof Error ? error.message : 'Official source verification failed closed.', submissionAuthorized: false });
     }
   });
 
