@@ -44,6 +44,11 @@ test('commercial aggregator scans the complete owner journal and keeps all exter
   assert.ok(result.blockers.includes('cost_or_receipt_coverage_incomplete:operatingCosts'));
   assert.match(pool.sql, /JOIN journal_entries e ON e\.user_id=u\.id AND e\.status='posted'/);
   assert.match(pool.sql, /LEFT JOIN payment_settlement_allocations/);
+  assert.match(pool.sql, /jerry_gsc_customer_acceptance_tokens/);
+  assert.match(pool.sql, /accepted_event\.event_type='accepted'/);
+  assert.match(pool.sql, /acceptance_token\.consumed_at IS NOT NULL/);
+  assert.match(pool.sql, /delivered_event\.event_type='delivered'/);
+  assert.match(pool.sql, /s\.independently_verified_at IS NOT NULL/);
   assert.match(pool.sql, /expense:delivery:%/);
   assert.deepEqual(pool.values, ['owner-1', 'USD', '2026-12-20T00:00:00.000Z', '2026-12-21T00:00:00.000Z']);
 });
