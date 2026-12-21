@@ -265,7 +265,7 @@ export async function postVerifiedSponsorshipReceiptToJournal(input: {
     await client.query(
       `INSERT INTO jerry_sponsorship_receipt_journal_links
         (user_id,opportunity_id,receipt_event_id,journal_entry_id,evidence_sha256,amount_minor_units,currency)
-       VALUES($1,$2::uuid,$3::uuid,$4::uuid,$5,$6::bigint,$7)
+       VALUES($1,$2::uuid,$3::uuid,$4::bigint,$5,$6::bigint,$7)
        ON CONFLICT (user_id,receipt_event_id) DO NOTHING`,
       [owner.rows[0].id,input.opportunityId,input.receiptEventId,result.id,evidence.evidenceSha256,amount.toString(),evidence.currency],
     );
