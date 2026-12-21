@@ -76,6 +76,14 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Authenticated bank-feed reconciliation
+
+Migration `0080_sponsorship_settlement_reconciliation_events.sql` adds immutable `settlement_reconciled` events, and migration `0081_sponsorship_reconciliation_single_match.sql` enforces one bank transaction per provider settlement and prevents reusing a bank transaction across sponsorship records.
+
+`sponsorshipBankFeedEvidence.ts` defines a server-only authenticated bank-feed adapter boundary. The store method loads an existing immutable `funds_received` event, verifies the matching bank account, transaction, amount, currency and settlement timing through the adapter, then persists the reconciliation event. The external bank request is performed outside the database transaction. A single settlement cannot be reconciled to multiple bank transactions, and a bank transaction cannot be reused for another settlement.
+
+The recognition builder now checks that every posted deferred-receipt journal link has a matching persisted bank-feed reconciliation event. Only when all posted receipts are reconciled, and the agreement and fulfilment evidence also pass, can the snapshot become `eligible_for_owner_review`. This is still only a review snapshot: it does not recognize revenue or authorize journal posting or withdrawals. No production bank-feed adapter/account is configured; the integration tests use fixtures only.
+
 ## Recognition review builder from persisted evidence
 
 Migration `0078_sponsorship_recognition_evidence_trust_status.sql` distinguishes caller-supplied snapshots from snapshots assembled from persisted server-side records. The owner-only endpoint `POST /api/gsc/sponsorship/opportunities/:opportunityId/recognition-reviews/build` accepts only an agreement reference; it does not accept verification booleans or evidence objects.
