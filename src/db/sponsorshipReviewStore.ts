@@ -577,9 +577,9 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
     const existing = await client.query(
       `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
         WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
-          AND details_json->'fulfilmentEvidence'->>'evidenceSha256'=$3
+          AND details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'=$3
         LIMIT 1`,
-      [owner.rows[0].id,input.opportunityId,evidence.evidenceSha256],
+      [owner.rows[0].id,input.opportunityId,evidence.fulfilmentFingerprintSha256],
     );
     if (existing.rowCount) return {
       eventId: existing.rows[0].event_id as string,
@@ -594,7 +594,7 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
          WHERE event_type='fulfilment_verified'
        DO NOTHING
        RETURNING event_id::text`,
-      [eventId,owner.rows[0].id,input.opportunityId,uid,evidence.evidenceSha256,
+      [eventId,owner.rows[0].id,input.opportunityId,uid,evidence.fulfilmentFingerprintSha256,
        JSON.stringify({ fulfilmentEvidence:evidence, evidenceTrustBoundary:'trusted_server_adapter_contract',
          agreementVerification:'not_performed', revenueRecognitionAuthorized:false,
          journalPostingAuthorized:false })],
