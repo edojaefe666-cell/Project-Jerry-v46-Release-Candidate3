@@ -47,7 +47,7 @@ import {
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db, pool } from './src/db/index.ts';
-import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence } from './src/db/workforceRegistryStore.ts';
+import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence, listOwnerWorkforceAgents, registerOwnerScopedAgent } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
@@ -2174,6 +2174,32 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
     }
     res.json({ approval });
+  });
+
+  app.get('/api/workforce/agents', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const agents = await listOwnerWorkforceAgents(pool, req.user!.uid);
+      res.json({ agents });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to list owner workforce agents.' });
+    }
+  });
+
+  app.post('/api/workforce/agents', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as {
+        agentId?: string; agentKey?: string; displayName?: string; capabilityTags?: string[];
+      };
+      const agent = await registerOwnerScopedAgent(pool, req.user!.uid, {
+        agentId: String(body.agentId ?? ''),
+        agentKey: String(body.agentKey ?? ''),
+        displayName: String(body.displayName ?? ''),
+        capabilityTags: body.capabilityTags ?? [],
+      });
+      res.status(201).json({ agent });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to register owner workforce agent.' });
+    }
   });
 
   // Expose only exact HMAC-verified evidence IDs; signatures and verifier secrets stay server-side.
