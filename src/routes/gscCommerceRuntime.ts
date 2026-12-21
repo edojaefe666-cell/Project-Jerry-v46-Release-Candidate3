@@ -1,5 +1,5 @@
 import express, { type RequestHandler } from 'express';
-import { requireAuth } from '../middleware/auth.ts';
+import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { pool } from '../db/index.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
@@ -16,7 +16,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
   const router = express.Router();
   router.use(dependencies.requireAuth);
 
-  function ownerAllowed(req: express.Request & { user?: { uid?: string } }, res: express.Response): boolean {
+  function ownerAllowed(req: AuthRequest, res: express.Response): boolean {
     if (!dependencies.configuredOwnerUid || req.user?.uid !== dependencies.configuredOwnerUid) {
       res.status(403).json({ error: 'Only the configured Jerry owner may manage Global Sales records.' });
       return false;
@@ -54,7 +54,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     res.status(503).json({ error: fallback });
   }
 
-  router.get('/commerce/prospects', async (req, res) => {
+  router.get('/commerce/prospects', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { prospects } = repositories(req.user!.uid);
@@ -65,7 +65,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/prospects', async (req, res) => {
+  router.post('/commerce/prospects', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { prospects } = repositories(req.user!.uid);
@@ -76,7 +76,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.get('/commerce/customers', async (req, res) => {
+  router.get('/commerce/customers', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
@@ -87,7 +87,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/customers', async (req, res) => {
+  router.post('/commerce/customers', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
@@ -98,7 +98,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.get('/commerce/orders', async (req, res) => {
+  router.get('/commerce/orders', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
@@ -109,7 +109,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/orders', async (req, res) => {
+  router.post('/commerce/orders', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const idempotencyKey = req.header('Idempotency-Key')?.trim();
@@ -129,7 +129,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/orders/:orderId/approve-proposal', async (req, res) => {
+  router.post('/commerce/orders/:orderId/approve-proposal', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
@@ -140,7 +140,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/orders/:orderId/cancel', async (req, res) => {
+  router.post('/commerce/orders/:orderId/cancel', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const reason = req.body?.reason;
@@ -156,7 +156,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/orders/:orderId/fulfillment/start', async (req, res) => {
+  router.post('/commerce/orders/:orderId/fulfillment/start', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
@@ -167,7 +167,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
-  router.post('/commerce/orders/:orderId/fulfillment/deliver', async (req, res) => {
+  router.post('/commerce/orders/:orderId/fulfillment/deliver', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
       const reference = req.body?.deliverableReference;
