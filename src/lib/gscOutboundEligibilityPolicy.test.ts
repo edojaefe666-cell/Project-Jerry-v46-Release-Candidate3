@@ -43,5 +43,6 @@ test('contact permission evidence, address and fresh source are required', () =>
 test('opt-in requires timestamped evidence and duplicate contact attempts are blocked', () => {
   assert.equal(assessGscOutboundEligibility({...base(), permission:'opted_in', permissionRecordedAt:null}).eligible, false);
   assert.equal(assessGscOutboundEligibility({...base(), permission:'opted_in', permissionRecordedAt:'2026-12-20T12:00:00.000Z'}).eligible, true);
+  assert.equal(assessGscOutboundEligibility({...base(), permission:'opted_in', permissionRecordedAt:'2026-12-22T12:00:00.000Z'}).eligible, false);
   assert.equal(assessGscOutboundEligibility({...base(), priorContactForOffer:true}).eligible, false);
 });
