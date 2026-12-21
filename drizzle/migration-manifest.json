@@ -368,6 +368,11 @@
       "filename": "0079_sponsorship_fulfilment_agreement_binding.sql",
       "sha256": "08f6ef05cff5587457b6182591e20e476c3c139cd47c8af377c2d5cb49d3c0ef",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0080_sponsorship_settlement_reconciliation_events.sql",
+      "sha256": "00e0b30a63b9b9023d5f5b84af0862e798b1686a9f3e5f891bffa00ea7310d9b",
+      "provenance": "repository_snapshot"
     }
   ]
 }
