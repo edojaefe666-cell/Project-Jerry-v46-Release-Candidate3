@@ -9,7 +9,7 @@ export interface SponsorshipLifecycleProjection {
   receiptClassification: 'none' | 'unverified_receipt_record' | 'settled_and_reconciled';
   settledReceiptCount: number;
   settledCashByCurrency: Record<string, string>;
-  recognizedCashRevenueMinorUnits: Record<string, string>;
+  postedRevenueMinorUnits: Record<string, string>;
   blockers: string[];
   submissionAuthorized: false;
   externalSubmissionPerformed: false;
@@ -56,6 +56,7 @@ export function buildSponsorshipLifecycleProjection(
   const receiptEvents = ordered.filter(event => String(event.event_type ?? '') === 'funds_received');
   const settledCashByCurrency: Record<string, bigint> = {};
   let settledReceiptCount = 0;
+  const seenLedgerTransactions = new Set<string>();
   for (const event of receiptEvents) {
     const details = detailsOf(event);
     const evidence = details.financialEvidence && typeof details.financialEvidence === 'object'
@@ -70,10 +71,12 @@ export function buildSponsorshipLifecycleProjection(
       typeof evidence.reconciledAt === 'string' && Number.isFinite(Date.parse(evidence.reconciledAt)) &&
       Number.isSafeInteger(amount) && Number(amount) > 0 &&
       /^[A-Z]{3}$/.test(currency);
-    if (!valid) {
+    const ledgerTransactionId = typeof evidence.ledgerTransactionId === 'string' ? evidence.ledgerTransactionId.trim() : '';
+    if (!valid || seenLedgerTransactions.has(ledgerTransactionId)) {
       blockers.push('A funds-received event lacks complete posted, settled and reconciled ledger evidence; it is excluded from cash revenue.');
       continue;
     }
+    seenLedgerTransactions.add(ledgerTransactionId);
     const prior = settledCashByCurrency[currency] ?? 0n;
     settledCashByCurrency[currency] = prior + BigInt(amount as number);
     settledReceiptCount += 1;
@@ -97,7 +100,7 @@ export function buildSponsorshipLifecycleProjection(
     submissionRecorded, awardRecorded, receiptRecorded: receiptEvents.length > 0,
     receiptClassification, settledReceiptCount,
     settledCashByCurrency: formattedCash,
-    recognizedCashRevenueMinorUnits: formattedCash,
+    postedRevenueMinorUnits: formattedCash,
     blockers: [...new Set(blockers)],
     submissionAuthorized: false,
     externalSubmissionPerformed: false,
