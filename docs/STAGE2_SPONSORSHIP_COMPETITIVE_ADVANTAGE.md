@@ -103,3 +103,16 @@ The existing opportunity radar now has a deterministic proposal-draft builder in
 - generates a non-binding draft for owner review only, never an application submission or acceptance of terms.
 
 Unit tests cover verified readiness, unknown eligibility, fees, missing test evidence, planned capability labels, owner authorization and invalid pilot scope. The generator does not invent award amounts, customer metrics, ROI or outcomes.
+
+
+## Deterministic sponsor-fit scoring
+
+The new `src/lib/sponsorshipFit.ts` scorer ranks a candidate out of 100 using a transparent breakdown: applicant eligibility (25), geography (15), stage eligibility (10), strategic fit (15), benefit relevance (10), deadline (10), fee safety (10) and official-source quality (5).
+
+- `qualified_for_owner_review` requires at least 75 points and no unresolved verification items or disqualifiers.
+- Unknown facts earn no points and remain explicit verification tasks; model-generated assertions must never be passed as independently verified evidence.
+- Confirmed ineligibility, expired deadlines, weak/no strategic fit and required upfront fees block a candidate.
+- Official programme evidence older than 30 days must be refreshed before qualification.
+- The score is a research-prioritization aid, not an award probability, application approval or guarantee.
+
+The scorer is deterministic and covered by unit tests. Proposal generation will consume its assessment so low-fit or unverified opportunities cannot be treated as ready for owner review.
