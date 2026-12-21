@@ -29,10 +29,13 @@ export const createGscCommerceCustomer = (input: {
 export const listGscCommerceOrders = (limit = 100) =>
   apiJson<{ orders: GscCommerceOrder[] }>(`/api/gsc/commerce/orders?limit=${limit}`);
 
-export const createGscCommerceOrder = (input: { customerId: string; offerId: string }) =>
-  apiJson<{ order: GscCommerceOrder; paymentRequested: false; checkoutEnabled: false }>(
-    '/api/gsc/commerce/orders', { method: 'POST', body: JSON.stringify(input) },
-  );
+export const createGscCommerceOrder = (
+  input: { customerId: string; offerId: string },
+  idempotencyKey = globalThis.crypto.randomUUID(),
+) => apiJson<{ order: GscCommerceOrder; paymentRequested: false; checkoutEnabled: false }>(
+  '/api/gsc/commerce/orders',
+  { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input) },
+);
 
 export const approveGscCommerceProposal = (orderId: string) =>
   apiJson<{ order: GscCommerceOrder; customerContacted: false; paymentRequested: false; checkoutEnabled: false }>(
