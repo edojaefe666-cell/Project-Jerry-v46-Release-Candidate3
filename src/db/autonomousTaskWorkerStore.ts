@@ -409,6 +409,7 @@ export async function completeClaimedWorkspaceAuditTask(
   result: WorkspaceAuditResult,
   verification: WorkspaceAuditVerification,
 ): Promise<void> {
+  if (item.executionKind !== 'workspace_audit') throw new Error('WORKER_EXECUTION_KIND_MISMATCH: workspace audit completion cannot finalize another executor kind.');
   if(verification.status!=='passed'||verification.criteriaResults.length<5) {
     throw new Error('WORKER_VERIFICATION_REQUIRED: independent verification did not pass.');
   }
