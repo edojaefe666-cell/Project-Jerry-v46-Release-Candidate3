@@ -103,8 +103,10 @@ export async function crawlGscSeoPageWithOwnerAuthorization(
     throw new Error('Jerry emergency stop was activated before the crawl began.');
   }
 
-  return crawlGscSeoPage(input.url, input.resolver, input.transport, {
+  const result = await crawlGscSeoPage(input.url, input.resolver, input.transport, {
     ...input.options,
     signal: stopLease.signal
   });
+  if (stopLease.signal.aborted) throw new Error('Jerry emergency stop was activated before evidence persistence.');
+  return result;
 }
