@@ -113,3 +113,18 @@ test('rejects malformed, unsafe and mismatched Content-Length from injected tran
   });
   assert.equal(valid.bytesReceived, 2);
 });
+
+
+test('aborts after an in-flight response when the emergency-stop signal activates', async () => {
+  const controller = new AbortController();
+  const resolver = { resolveAll: async () => ['8.8.8.8'] };
+  await assert.rejects(() => crawlGscSeoPage('https://example.com', resolver, {
+    request: async () => {
+      controller.abort();
+      return response(200, 'ok', {
+        'content-type': 'text/html',
+        'content-length': '2'
+      });
+    }
+  }, { signal: controller.signal }), /aborted by owner emergency stop/);
+});
