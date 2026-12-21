@@ -14,6 +14,7 @@ class FakePool {
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[]; rowCount?: number }> {
     this.queries.push({ sql, values });
+    if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens t')) return { rows: this.previewRows as Row[] };
     return { rows: [] as Row[] };
   }
 
@@ -84,6 +85,25 @@ test('does not issue a second link when checkout is initializing, ready or needs
     await assert.rejects(store(pool).issue({ ownerUid: 'owner-1', orderId: 'order-1', actorUid: 'owner-1' }), /already has a checkout/i);
     assert.equal(pool.queries.some(query => query.sql.startsWith('INSERT INTO jerry_gsc_buyer_checkout_tokens')), false);
   }
+});
+
+test('previews only the exact current owner-approved offer and returns its full buyer terms', async () => {
+  const pool = new FakePool();
+  pool.previewRows = [{
+    ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued',
+    expiresAt: '2026-12-30T12:00:00.000Z', orderStatus: 'proposal_approved',
+    offerId: 'offer-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1',
+    ownerApprovalRef: 'approval', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval',
+    title: 'Test offer', termsText: 'Full buyer terms covering delivery, refunds and support.',
+    offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1',
+  }];
+  const preview = await store(pool).preview({
+    token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', now: Date.parse('2026-12-21T12:00:00Z'),
+  });
+  assert.equal(preview.title, 'Test offer');
+  assert.equal(preview.termsText, 'Full buyer terms covering delivery, refunds and support.');
+  assert.equal(preview.termsVersion, 'v1');
+  assert.equal(pool.queries.some(query => query.sql.startsWith('UPDATE')), false);
 });
 
 test('claims a buyer token once and binds it to the exact customer email HMAC', async () => {
