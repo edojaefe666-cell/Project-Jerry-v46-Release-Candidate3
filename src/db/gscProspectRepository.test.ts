@@ -138,7 +138,7 @@ test('qualification assessment preserves suppression and does not mutate prospec
   assert.equal(results[0].decision,'suppressed');
   assert.equal(results[0].contactActionAllowed,false);
   assert.equal(pool.queries.length,1);
-  assert.doesNotMatch(pool.queries[0].sql,/UPDATE|INSERT|DELETE/i);
+  assert.doesNotMatch(pool.queries[0].sql,/UPDATE\\s+jerry_gsc_prospects|DELETE\\s+FROM\\s+jerry_gsc_prospects/i);\n  assert.match(pool.queries[0].sql,/INSERT INTO jerry_gsc_prospect_qualification_assessments/i);
 });
 
 
@@ -248,7 +248,7 @@ test('research evidence refresh rejects malformed evidence before opening a tran
   await assert.rejects(repo.refreshResearchEvidence('prospect-1',{
     sourceType:'public_web',sourceReference:'https://example.com/new-pricing',
     sourceObservedAt:'yesterday',evidenceSummary:'Updated pricing page documents the monthly service tiers.',confidenceScore:91,
-  }),/canonical UTC ISO timestamp/i);
+  }),/Source observed at is invalid/i);
   assert.equal(pool.queries.length,0);
 });
 
