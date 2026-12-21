@@ -65,3 +65,31 @@ test('sponsorship proposal API validates proposal payload before database access
     assert.equal(response.status, 400);
   });
 });
+
+test('sponsorship opportunity capture rejects non-HTTPS sources before storage access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sponsorName: 'Example Sponsor', programName: 'Innovation Pilot',
+        sourceUrl: 'http://example.com/programme', geography: 'US',
+      }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('non-owner cannot create sponsorship opportunities', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sponsorName: 'Example Sponsor', programName: 'Innovation Pilot',
+        sourceUrl: 'https://example.com/programme',
+      }),
+    });
+    assert.equal(response.status, 403);
+  });
+});
