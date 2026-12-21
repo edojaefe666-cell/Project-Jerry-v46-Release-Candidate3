@@ -835,14 +835,14 @@ export function evaluateDailyProfitGoal(
 ): DailyProfitProgress {
   const safeTarget = Math.max(1, Math.round(dailyThresholdUsd * 100) / 100);
   const refDay = (referenceDateIso ?? new Date().toISOString()).slice(0, 10);
-  const dailyRunRateUsd = Math.round((Math.max(0, monthlyNetProfitUsd) / 30) * 100) / 100;
+  const dailyRunRateUsd = Math.round((monthlyNetProfitUsd / 30) * 100) / 100;
 
   const todaySettledUsd = calculateAuthoritativeRevenueUsd(transactions, referenceDateIso, 'day').confirmedBusinessRevenueUsd;
 
   // Settled receipts are gross revenue, not net profit; they are shown separately and never added to profit run-rate.
   const currentDailyProfitUsd = dailyRunRateUsd;
   const remainingUsd = Math.max(0, Math.round((safeTarget - currentDailyProfitUsd) * 100) / 100);
-  const progressPct = Math.min(100, Math.round((currentDailyProfitUsd / safeTarget) * 1000) / 10);
+  const progressPct = Math.max(0, Math.min(100, Math.round((currentDailyProfitUsd / safeTarget) * 1000) / 10));
 
   return {
     dailyThresholdUsd: safeTarget,
@@ -875,17 +875,17 @@ export function evaluateWeeklyProfitGoal(
 ): WeeklyProfitProgress {
   const safeTarget = Math.max(1, Math.round(weeklyMinimumUsd * 100) / 100);
   const refDay = (referenceDateIso ?? new Date().toISOString()).slice(0, 10);
-  const weeklyRunRateUsd = Math.round(((Math.max(0, monthlyNetProfitUsd) / 30) * 7) * 100) / 100;
+  const weeklyRunRateUsd = Math.round(((monthlyNetProfitUsd / 30) * 7) * 100) / 100;
 
   const weekSettledUsd = calculateAuthoritativeRevenueUsd(transactions, referenceDateIso, 'week').confirmedBusinessRevenueUsd;
 
   // Settled receipts are gross revenue, not net profit; do not add them to the net-profit run-rate.
   const currentWeeklyProfitUsd = weeklyRunRateUsd;
   const remainingUsd = Math.max(0, Math.round((safeTarget - currentWeeklyProfitUsd) * 100) / 100);
-  const progressPct = Math.min(
+  const progressPct = Math.max(0, Math.min(
     100,
     Math.round((currentWeeklyProfitUsd / safeTarget) * 1000) / 10
-  );
+  ));
 
   return {
     weeklyMinimumUsd: safeTarget,
@@ -917,7 +917,7 @@ export function evaluateMonthlyProfitGoal(
   referenceDateIso?: string
 ): MonthlyProfitProgress {
   const safeTarget = Math.max(1, Math.round(monthlyMinimumUsd * 100) / 100);
-  const monthlyRunRateUsd = Math.round(Math.max(0, monthlyNetProfitUsd) * 100) / 100;
+  const monthlyRunRateUsd = Math.round(monthlyNetProfitUsd * 100) / 100;
 
   const monthSettledUsd = calculateAuthoritativeRevenueUsd(transactions, referenceDateIso, 'month').confirmedBusinessRevenueUsd;
 
@@ -967,7 +967,7 @@ export function buildDailyProfitPlan(
 ): DailyProfitPlanSummary {
   const safeTarget = Math.max(1, Math.round(dailyMinimumUsd * 100) / 100);
   const refDay = (referenceDateIso ?? new Date().toISOString()).slice(0, 10);
-  const baselineRunRateUsd = Math.round((Math.max(0, monthlyNetProfitUsd) / 30) * 100) / 100;
+  const baselineRunRateUsd = Math.round((monthlyNetProfitUsd / 30) * 100) / 100;
 
   const steps: DailyProfitPlaybookStep[] = [
     {
@@ -1155,7 +1155,7 @@ export function evaluateDailyGrowthProgression(
   const verifiedHistory = dailyProfitHistory.filter(record =>
     record.financialEvidenceStatus === 'verified_from_ledger' &&
     /^\d{4}-\d{2}-\d{2}$/.test(record.date) &&
-    Number.isFinite(record.profitUsd) && record.profitUsd >= 0
+    Number.isFinite(record.profitUsd)
   );
   for (const record of verifiedHistory) {
     allDaysMap.set(record.date, Math.round(record.profitUsd * 100) / 100);
