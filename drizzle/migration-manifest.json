@@ -396,7 +396,7 @@
     },
     {
       "filename": "0085_stage2_durable_task_worker_queue.sql",
-      "sha256": "083a047d0a1528cb57868192e0e25a4b4cff357eba8ece3468304c8f85c7b21a",
+      "sha256": "1fdab86bb7ae6e1059e879cf7586faaadfca06112635100cc9e286a423a4b4f6",
       "provenance": "repository_snapshot"
     }
   ]
