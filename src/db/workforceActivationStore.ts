@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { resolveOwnerIdentity } from './ownerIdentity.ts';
+import { consumeWorkforceActivationApprovalInTransaction } from './approvalStore.ts';
 import { verifyOwnerCapabilityVerification } from './workforceRegistryStore.ts';
 
 const pool = createPool();
-const APPROVAL_TTL_MS = 15 * 60 * 1000;
 
 export interface ActivateOwnerWorkforceAgentInput {
   agentId: string;
@@ -134,28 +134,12 @@ export async function activateOwnerWorkforceAgent(
       capabilityVerificationIds: ids,
       stopEpoch: currentEpoch,
     };
-    const approvalResult = await client.query(
-      `SELECT id FROM jerry_security_approvals
-        WHERE id=$1 AND owner_uid=$2 AND action='high_impact_change'
-          AND status='approved' AND decided_by=$2
-          AND consumed_at IS NULL AND reservation_id IS NULL
-          AND created_at >= $3 AND scope_json=$4::jsonb
-        FOR UPDATE`,
-      [approvalId, ownerUid, new Date(Date.now() - APPROVAL_TTL_MS), JSON.stringify(scope)],
+    const consumed = await consumeWorkforceActivationApprovalInTransaction(
+      client, approvalId, ownerUid, scope,
     );
-    if (approvalResult.rows.length !== 1) {
+    if (!consumed) {
       throw new Error('A fresh, unused owner approval bound to this exact agent, evidence set and STOP epoch is required.');
     }
-
-    const consumed = await client.query(
-      `UPDATE jerry_security_approvals SET consumed_at=now()
-        WHERE id=$1 AND owner_uid=$2 AND action='high_impact_change'
-          AND status='approved' AND decided_by=$2 AND consumed_at IS NULL
-          AND reservation_id IS NULL AND created_at >= $3 AND scope_json=$4::jsonb
-        RETURNING id`,
-      [approvalId, ownerUid, new Date(Date.now() - APPROVAL_TTL_MS), JSON.stringify(scope)],
-    );
-    if (consumed.rowCount !== 1) throw new Error('Activation approval was concurrently consumed or is no longer valid.');
 
     const nextEpochResult = await client.query(
       `SELECT COALESCE(MAX(authorization_epoch),0)+1 AS next_epoch
