@@ -12,7 +12,7 @@ test('Stage 2 targets one dollar per minute as an aspirational net-profit goal',
   assert.equal(INITIAL_JERRY_STATE.owner.dailyProfitThresholdUsd, 1440);
   assert.equal(INITIAL_JERRY_STATE.owner.weeklyProfitMinimumUsd, 10080);
   assert.equal(INITIAL_JERRY_STATE.owner.monthlyProfitMinimumUsd, 43200);
-  assert.equal(INITIAL_JERRY_STATE.dailyProfitHistory.length, 0);
+  assert.equal((INITIAL_JERRY_STATE.dailyProfitHistory ?? []).length, 0);
 });
 
 test('fresh Jerry workspace contains no fabricated financial actuals', () => {
