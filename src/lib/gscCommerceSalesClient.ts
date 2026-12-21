@@ -73,7 +73,7 @@ export const initiateGscFlutterwaveCheckout = (input: {
 
 export interface GscBuyerCheckoutLink {
   token: string;
-  checkoutApiPath: string;
+  checkoutPagePath: string;
   expiresAt: string;
 }
 
@@ -82,6 +82,22 @@ export const issueGscBuyerCheckoutLink = (orderId: string) =>
     `/api/gsc/commerce/orders/${encodeURIComponent(orderId)}/buyer-checkout-token`,
     { method: 'POST', body: JSON.stringify({}) },
   );
+
+export interface GscBuyerCheckoutPreview {
+  offer: {
+    title: string;
+    amountMinorUnits: string;
+    currency: 'USD' | 'NGN';
+    termsVersion: string;
+    termsText: string;
+  };
+  expiresAt: string;
+}
+
+export const previewGscBuyerCheckout = (token: string) =>
+  apiJson<GscBuyerCheckoutPreview>('/api/gsc/public/checkout/preview', {
+    method: 'POST', body: JSON.stringify({ token }),
+  });
 
 export const initializeGscBuyerCheckout = (input: {
   token: string;
@@ -93,9 +109,6 @@ export const initializeGscBuyerCheckout = (input: {
   status: 'checkout_pending';
   reused: boolean;
 }>(
-  `/api/gsc/public/checkout/${encodeURIComponent(input.token)}`,
-  { method: 'POST', body: JSON.stringify({
-    customerEmail: input.customerEmail,
-    acceptedTermsVersion: input.acceptedTermsVersion,
-  }) },
+  '/api/gsc/public/checkout',
+  { method: 'POST', body: JSON.stringify(input) },
 );
