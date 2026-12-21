@@ -386,12 +386,12 @@
     },
     {
       "filename": "0083_stage2_workforce_activation_authorizations.sql",
-      "sha256": "83b67fcaa97463dc4e2f0d46dac29616f0def52af1992d28bcaae4584f313a83",
+      "sha256": "e86d19b044c9951bec940fae58a0fe1a2e32f628205f064156ec5d89faf1b4c7",
       "provenance": "repository_snapshot"
     },
     {
       "filename": "0084_stage2_dispatch_activation_epoch_fence.sql",
-      "sha256": "dafe769cb8618aa82e869262e5ba902e1d3a44d9049e6edce216fdf5fa7d71bc",
+      "sha256": "3bfe6e51a6e4ea4a086fb41611d3e9b9e753eba906b7d289df84288243d5b207",
       "provenance": "repository_snapshot"
     }
   ]
