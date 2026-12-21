@@ -60,7 +60,8 @@ export async function executeBrainAnalysis(
   const title = input.title.trim();
   const description = input.description.trim();
   if (!ownerUid || !input.taskId.trim() || !input.executionId.trim() ||
-      title.length < 3 || title.length > 160 || description.length < 5 || description.length > 4000) {
+      title.length < 8 || title.length > 160 || !/^plan:\\s+\\S/i.test(title) ||
+      description.length < 5 || description.length > 4000) {
     throw new Error('A valid owner-scoped objective brief is required.');
   }
 
@@ -116,7 +117,7 @@ export function verifyBrainAnalysis(
   const task = state.tasks.find((item): item is Record<string, unknown> =>
     Boolean(item) && typeof item === 'object' && !Array.isArray(item) &&
     (item as Record<string, unknown>).id === taskId);
-  if (!task || task.status !== 'running' || result.taskId !== taskId ||
+  if (!task || task.status !== 'running' || typeof task.title !== 'string' || !/^plan:\\s+\\S/i.test(task.title) || result.taskId !== taskId ||
       result.executionId !== executionId || result.objectiveTitle !== task.title ||
       result.objectiveDescription !== task.description ||
       typeof result.deliverableOutput !== 'string' ||
