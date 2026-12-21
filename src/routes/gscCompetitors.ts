@@ -15,7 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
-import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision } from '../db/sponsorshipReviewStore.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision, buildSponsorshipRecognitionReviewFromPersistedEvidence } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
@@ -880,6 +880,27 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(201).json({ eventId, review, recorded: true, submissionAuthorized: false });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Claim review could not be recorded.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/recognition-reviews/build', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) {
+      response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return;
+    }
+    const body = request.body as { agreementReference?: unknown } | null;
+    if (!body || typeof body.agreementReference !== 'string' || !body.agreementReference.trim() || body.agreementReference.length > 2048) {
+      response.status(400).json({ error: 'A bounded persisted agreement reference is required.' }); return;
+    }
+    try {
+      const result = await buildSponsorshipRecognitionReviewFromPersistedEvidence({
+        uid, opportunityId:request.params.opportunityId, agreementReference:body.agreementReference,
+      });
+      response.status(201).json({ ...result, evidenceOrigin:'server_persisted_records',
+        accountingReviewOnly:true, journalPostingAuthorized:false, withdrawalAuthorized:false });
+    } catch (error) {
+      response.status(400).json({ error:error instanceof Error?error.message:'Persisted recognition review could not be built.' });
     }
   });
 
