@@ -12,11 +12,11 @@ test('brain analysis executor generates a bounded internal plan through an injec
   let captured: unknown;
   const result = await executeBrainAnalysis({
     ownerUid: 'owner-1', taskId: 'task-1', executionId: 'exec-1',
-    title: 'Prepare a safe execution plan', description: 'Plan the next engineering milestone.',
+    title: 'Plan: Prepare a safe execution plan', description: 'Plan the next engineering milestone.',
   }, {
     generate: async options => {
       captured = options;
-      return { text: output('Prepare a safe execution plan'), provider: 'local', model: 'test-model' };
+      return { text: output('Plan: Prepare a safe execution plan'), provider: 'local', model: 'test-model' };
     },
   });
   assert.equal(result.taskId, 'task-1');
@@ -31,7 +31,7 @@ test('brain analysis executor generates a bounded internal plan through an injec
 });
 
 test('independent contract verifier accepts a complete plan for the exact running objective', async () => {
-  const title = 'Prepare a safe execution plan';
+  const title = 'Plan: Prepare a safe execution plan';
   const result = await executeBrainAnalysis({
     ownerUid: 'owner-1', taskId: 'task-1', executionId: 'exec-1', title,
     description: 'Plan the next engineering milestone.',
@@ -45,7 +45,7 @@ test('independent contract verifier accepts a complete plan for the exact runnin
 });
 
 test('verifier rejects missing sections, mismatched task identity, stale task state and execution claims', async () => {
-  const title = 'Prepare a safe execution plan';
+  const title = 'Plan: Prepare a safe execution plan';
   const result = await executeBrainAnalysis({
     ownerUid: 'owner-1', taskId: 'task-1', executionId: 'exec-1', title,
     description: 'Plan the next engineering milestone.',
