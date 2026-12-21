@@ -152,7 +152,7 @@ test('includes evidence-led sponsorship positioning in live opportunity research
     },
   });
   assert.match(searchQuery, /US first, Nigeria second, then worldwide/);
-  assert.match(searchQuery, /paid pilots/);
+  assert.match(searchQuery, /white-label agency work/);
   assert.match(searchQuery, /Asia-Pacific/);
   assert.match(systemInstruction, /early-stage candidate/);
   assert.match(systemInstruction, /time-bounded pilot/);
