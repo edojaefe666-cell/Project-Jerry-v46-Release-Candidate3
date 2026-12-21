@@ -7,6 +7,7 @@ import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettleme
 import type { SponsorshipSettlementExpectation, SponsorshipSettlementSource } from '../lib/receiptEvidenceVerification.ts';
 import { verifySponsorshipFulfilmentClaim, type SponsorshipFulfilmentClaim, type TrustedSponsorshipFulfilmentAdapter } from '../lib/sponsorshipFulfilmentEvidence.ts';
 import { verifySponsorshipAgreement, type SponsorshipAgreementVerificationClaim, type TrustedSponsorshipAgreementAdapter } from '../lib/sponsorshipAgreementEvidence.ts';
+import { evaluateSponsorshipRevenueRecognition } from '../lib/sponsorshipRevenueRecognition.ts';
 
 export type SponsorshipReviewEventType =
   | 'source_checked' | 'eligibility_reviewed' | 'fit_scored' | 'proposal_drafted'
@@ -693,5 +694,145 @@ export async function recordVerifiedSponsorshipAgreement(input: {
       evidence:(replay.rows[0].details_json as {agreementEvidence:typeof evidence}).agreementEvidence,
       replayed:true,
     };
+  });
+}
+
+/**
+ * Build a recognition snapshot exclusively from persisted server-side agreement,
+ * fulfilment and deferred-receipt journal-link records. No caller evidence booleans
+ * are accepted. Until an independent bank reconciliation record exists, the result
+ * is deliberately blocked and cannot be treated as earned revenue.
+ */
+export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(input:{
+  uid:string; opportunityId:string; agreementReference:string;
+}):Promise<{reviewId:string;evidenceSnapshotSha256:string;decisionStatus:'eligible_for_owner_review'|'blocked';blockers:string[];replayed:boolean}> {
+  const uid=input.uid?.trim();
+  if(!uid) throw new Error('Authenticated owner is required.');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.opportunityId)) {
+    throw new Error('A valid sponsorship opportunity ID is required.');
+  }
+  const agreementReference=input.agreementReference?.trim();
+  if(!agreementReference || agreementReference.length>2048) throw new Error('A bounded agreement reference is required.');
+  return transaction(async client=>{
+    const owner=await client.query('SELECT id FROM users WHERE uid=$1',[uid]);
+    if(!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const agreementResult=await client.query(
+      `SELECT event_id::text,details_json,created_at FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='agreement_verified'
+          AND details_json->'agreementEvidence'->>'agreementReference'=$3
+        ORDER BY created_at DESC,event_id DESC LIMIT 1 FOR SHARE`,
+      [owner.rows[0].id,input.opportunityId,agreementReference],
+    );
+    const fulfilmentResult=await client.query(
+      `SELECT event_id::text,evidence_reference,details_json,created_at
+         FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
+          AND details_json->'fulfilmentEvidence'->>'agreementReference'=$3
+        ORDER BY created_at,event_id FOR SHARE`,
+      [owner.rows[0].id,input.opportunityId,agreementReference],
+    );
+    const receiptResult=await client.query(
+      `SELECT currency,COALESCE(SUM(amount_minor_units),0)::text AS deferred_balance_minor_units,
+              COUNT(*)::int AS receipt_count
+         FROM jerry_sponsorship_receipt_journal_links
+        WHERE user_id=$1 AND opportunity_id=$2::uuid
+        GROUP BY currency ORDER BY currency`,
+      [owner.rows[0].id,input.opportunityId],
+    );
+    const agreementEvent=agreementResult.rows[0];
+    const agreementEvidence=(agreementEvent?.details_json as {agreementEvidence?:Record<string,unknown>}|undefined)?.agreementEvidence;
+    const currencies=[...new Set(receiptResult.rows.map(row=>String(row.currency)))];
+    const currency=currencies.length===1?currencies[0]:'USD';
+    const deferredBalance=currencies.length===1?String(receiptResult.rows[0].deferred_balance_minor_units):'0';
+    const obligations=fulfilmentResult.rows.map(row=>{
+      const evidence=(row.details_json as {fulfilmentEvidence?:Record<string,unknown>}).fulfilmentEvidence ?? {};
+      return {
+        obligationId:String(evidence.obligationId ?? ''),
+        contractClauseReference:String(evidence.contractClauseReference ?? ''),
+        allocatedAmountMinorUnits:String(evidence.allocatedAmountMinorUnits ?? ''),
+        status:evidence.status === 'satisfied' ? 'satisfied' as const : 'incomplete' as const,
+        recognitionBasis:evidence.recognitionBasis as 'sponsor_acceptance'|'objective_milestone_evidence'|'time_based_service_evidence',
+        evidenceReference:String(evidence.fulfilmentFingerprintSha256 ?? row.evidence_reference ?? ''),
+        evidenceSha256:String(evidence.evidenceSha256 ?? ''),
+        evidencedAt:String(evidence.evidencedAt ?? ''),
+        independentlyVerified:evidence.independentlyVerified===true &&
+          typeof evidence.adapterId==='string' && !!evidence.adapterId.trim() &&
+          typeof evidence.verifierReference==='string' && !!evidence.verifierReference.trim() &&
+          typeof evidence.providerProofReference==='string' && !!evidence.providerProofReference.trim(),
+        verifierReference:String(evidence.verifierReference ?? ''),
+      };
+    });
+    const blockers:string[]=[];
+    if(!agreementEvidence || agreementEvidence.executed!==true ||
+       agreementEvidence.independentlyVerified!==true ||
+       typeof agreementEvidence.documentSha256!=='string' ||
+       !/^[a-f0-9]{64}$/.test(agreementEvidence.documentSha256)) {
+      blockers.push('persisted_executed_agreement_verification_missing');
+    }
+    if(currencies.length!==1) blockers.push(currencies.length===0?'posted_deferred_receipt_missing':'mixed_deferred_receipt_currencies');
+    // There is no durable independent bank-feed reconciliation record yet.
+    blockers.push('independent_settlement_reconciliation_not_persisted');
+    const decision=evaluateSponsorshipRevenueRecognition({
+      agreementReference,
+      agreementSha256:String(agreementEvidence?.documentSha256 ?? ''),
+      agreementVerified:!!agreementEvidence && agreementEvidence.executed===true &&
+        agreementEvidence.independentlyVerified===true &&
+        typeof agreementEvidence.adapterId==='string' && !!agreementEvidence.adapterId.trim() &&
+        typeof agreementEvidence.verifierIdentity==='string' && !!agreementEvidence.verifierIdentity.trim() &&
+        typeof agreementEvidence.providerProofReference==='string' && !!agreementEvidence.providerProofReference.trim(),
+      currency,
+      deferredBalanceCurrency:currencies.length===1?currency:'',
+      deferredBalanceMinorUnits:deferredBalance,
+      obligations,
+    });
+    const allBlockers=[...new Set([...blockers,...decision.blockers])];
+    const decisionStatus=allBlockers.length===0 && decision.status==='eligible_for_owner_review'
+      ? 'eligible_for_owner_review' as const : 'blocked' as const;
+    const proposedAmount=decisionStatus==='eligible_for_owner_review'?decision.amountMinorUnits:null;
+    const evidenceSnapshot={
+      evidenceOrigin:'server_persisted_owner_scoped_records',
+      agreementEventId:agreementEvent?.event_id ?? null,
+      agreementEvidence:agreementEvidence ?? null,
+      fulfilmentEventIds:fulfilmentResult.rows.map(row=>row.event_id),
+      fulfilmentEvidence:obligations,
+      deferredReceiptJournalLinks:receiptResult.rows.map(row=>({
+        currency:String(row.currency),amountMinorUnits:String(row.deferred_balance_minor_units),
+        receiptCount:Number(row.receipt_count),
+      })),
+      reconciliationStatus:'not_persisted',
+      policyEvidenceSnapshotSha256:decision.evidenceSnapshotSha256,
+      recognizedObligationIds:decisionStatus==='eligible_for_owner_review'?decision.recognizedObligationIds:[],
+      journalPostingAuthorized:false,
+    };
+    const snapshotJson=JSON.stringify(evidenceSnapshot);
+    if(Buffer.byteLength(snapshotJson,'utf8')>256_000) throw new Error('Persisted recognition evidence snapshot exceeds 256 KB.');
+    const fingerprintJson=JSON.stringify({
+      agreementReference,currency,deferredBalanceMinorUnits:deferredBalance,
+      proposedRecognitionMinorUnits:proposedAmount,decisionStatus,blockers:allBlockers,
+      evidenceSnapshot:JSON.parse(snapshotJson),
+    });
+    const digest=createHash('sha256').update(fingerprintJson,'utf8').digest('hex');
+    const reviewId=randomUUID();
+    const trustStatus=decisionStatus==='blocked'?'persisted_server_records_unreconciled':'persisted_server_verified';
+    const inserted=await client.query(
+      `INSERT INTO jerry_sponsorship_revenue_recognition_reviews
+        (review_id,user_id,opportunity_id,agreement_reference,currency,
+         deferred_balance_minor_units,proposed_recognition_minor_units,decision_status,
+         blockers_json,evidence_snapshot_json,evidence_snapshot_sha256,
+         evidence_trust_status,journal_posting_authorized,actor_uid)
+       VALUES($1::uuid,$2,$3::uuid,$4,$5,$6::bigint,$7::bigint,$8,$9::jsonb,$10::jsonb,$11,$12,false,$13)
+       ON CONFLICT(user_id,opportunity_id,evidence_snapshot_sha256) DO NOTHING
+       RETURNING review_id::text`,
+      [reviewId,owner.rows[0].id,input.opportunityId,agreementReference,currency,
+       deferredBalance,proposedAmount,decisionStatus,JSON.stringify(allBlockers),snapshotJson,digest,trustStatus,uid],
+    );
+    if(inserted.rowCount) return {reviewId,evidenceSnapshotSha256:digest,decisionStatus,blockers:allBlockers,replayed:false};
+    const prior=await client.query(
+      `SELECT review_id::text FROM jerry_sponsorship_revenue_recognition_reviews
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND evidence_snapshot_sha256=$3`,
+      [owner.rows[0].id,input.opportunityId,digest],
+    );
+    if(!prior.rowCount) throw new Error('Persisted recognition review idempotency conflict could not be resolved.');
+    return {reviewId:prior.rows[0].review_id as string,evidenceSnapshotSha256:digest,decisionStatus,blockers:allBlockers,replayed:true};
   });
 }
