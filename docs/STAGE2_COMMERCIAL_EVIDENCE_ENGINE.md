@@ -16,6 +16,12 @@ The existing PostgreSQL prospect and commerce repositories are now exposed throu
 
 Set `JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET` to a high-entropy secret of at least 32 bytes before enabling these APIs. It is used by the existing repositories to store email HMACs instead of plaintext customer email addresses. If it is missing, customer/prospect routes fail closed. The route layer does not send customer messages, authorize spending, initiate checkout or issue withdrawals. Delivery recording does not itself establish customer acceptance; the separate one-time customer acceptance flow remains required.
 
+## Buyer-visible offer terms and checkout page
+
+New offers must include buyer-readable terms text (20–20,000 characters) before owner approval. Existing offers without terms remain readable but cannot be approved for new checkout until terms are supplied. The owner offer form captures this text, the API returns it, and the public checkout preview only exposes the exact currently approved offer terms.
+
+The buyer page is served at `/checkout`. The bearer token is carried in the URL fragment, read client-side and removed from the address bar before the preview request; it is then sent in POST bodies, not in the page GET or API path. The page displays the offer title, exact price/currency, terms version and full terms text, requires buyer email and explicit checkbox acceptance, and only then calls the public checkout API. The owner can issue and copy the buyer page link from the order list. No email sender is connected, so link sharing remains manual.
+
 ## Public buyer checkout API
 
 The owner can issue a short-lived, one-time buyer checkout token for the public buyer checkout API only for an order whose proposal is owner-approved and whose underlying offer is still approved. The link contains 256 bits of random token material; only its SHA-256 digest is persisted. Reissuing an unclaimed link revokes the previous link. An order with checkout initialization, an existing checkout or a reconciliation state cannot receive a second active link.
