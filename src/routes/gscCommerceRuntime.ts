@@ -96,6 +96,8 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       else if (claim.paymentOrderId !== result.paymentOrderId) {
         throw new Error('Existing checkout payment order did not match the buyer token.');
       }
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
       res.status(claim.kind === 'existing' ? 200 : 201).json({
         checkoutUrl: result.checkoutUrl,
         paymentOrderId: result.paymentOrderId,
@@ -327,6 +329,8 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
         orderId: req.params.orderId,
         actorUid: req.user!.uid,
       });
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
       res.status(201).json({
         token: issued.token,
         checkoutPath: `/api/gsc/public/checkout/${issued.token}`,
