@@ -15,7 +15,7 @@ export interface GscCommerceRuntimeDependencies {
   configuredOwnerUid?: string;
   emailHmacSecret: string;
   unsubscribeSecret: string;
-  buyerCheckoutEnabled?: () => boolean;
+  buyerCheckoutEnabled?: () => boolean | Promise<boolean>;
   initializeBuyerCheckout?: (input: {
     claim: GscBuyerCheckoutClaim;
     customerEmail: string;
@@ -59,7 +59,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.status(503).json({ error: 'Secure customer identity matching is not configured.' });
       return;
     }
-    if (!dependencies.initializeBuyerCheckout || !dependencies.buyerCheckoutEnabled?.()) {
+    if (!dependencies.initializeBuyerCheckout || !(await dependencies.buyerCheckoutEnabled?.())) {
       res.status(503).json({ error: 'Buyer checkout is disabled until the owner-approved payment provider configuration is ready.' });
       return;
     }
