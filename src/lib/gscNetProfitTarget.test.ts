@@ -12,7 +12,7 @@ const evaluate=(entries:GscProfitEvidenceEntry[],overrides:Record<string,unknown
  evaluateGscDailyNetProfit({...window,currency:'USD',targetMinorUnits:'10000',entries,coverage,...overrides} as Parameters<typeof evaluateGscDailyNetProfit>[0]);
 test('target met only from settled, reconciled, recognized receipts net of all costs',()=>{
  const r=evaluate([entry('sale-1','settled_customer_receipt','15000'),entry('refund-1','refund','500'),entry('fee-1','provider_fee','300'),entry('delivery-1','direct_delivery_cost','1000'),entry('acq-1','acquisition_cost','500'),entry('ops-1','operating_cost','500'),entry('tax-1','tax_reserve','1000')]);
- assert.equal(r.status,'TARGET_MET'); assert.equal(r.netProfitMinorUnits,'11200'); assert.equal(r.shortfallMinorUnits,'0');
+ assert.equal(r.status,'TARGET_MET'); assert.equal(r.netProfitMinorUnits,'12200'); assert.equal(r.postReserveCashMinorUnits,'11200'); assert.equal(r.shortfallMinorUnits,'0');
 });
 test('incomplete cost coverage returns NOT_PROVEN, never zero-cost profit',()=>{
  const r=evaluate([entry('sale-1','settled_customer_receipt','25000')],{coverage:{...coverage,operatingCosts:false}});
