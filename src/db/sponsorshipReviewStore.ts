@@ -248,6 +248,25 @@ export async function postVerifiedSponsorshipReceiptToJournal(input: {
         { accountCode: 'SPONSORSHIP_DEFERRED_INCOME', asset: evidence.currency, debitUnits: '0', creditUnits: amount.toString() },
       ],
     });
+    await client.query(
+      `INSERT INTO jerry_sponsorship_receipt_journal_links
+        (user_id,opportunity_id,receipt_event_id,journal_entry_id,evidence_sha256,amount_minor_units,currency)
+       VALUES($1,$2::uuid,$3::uuid,$4::uuid,$5,$6::bigint,$7)
+       ON CONFLICT (user_id,receipt_event_id) DO NOTHING`,
+      [owner.rows[0].id,input.opportunityId,input.receiptEventId,result.id,evidence.evidenceSha256,amount.toString(),evidence.currency],
+    );
+    const link = await client.query(
+      `SELECT journal_entry_id::text,evidence_sha256,amount_minor_units::text,currency
+         FROM jerry_sponsorship_receipt_journal_links
+        WHERE user_id=$1 AND receipt_event_id=$2::uuid`,
+      [owner.rows[0].id,input.receiptEventId],
+    );
+    if (!link.rowCount || link.rows[0].journal_entry_id !== result.id ||
+        link.rows[0].evidence_sha256 !== evidence.evidenceSha256 ||
+        link.rows[0].amount_minor_units !== amount.toString() ||
+        String(link.rows[0].currency).trim() !== evidence.currency) {
+      throw new Error('Receipt-to-journal linkage conflicts with the immutable settlement evidence.');
+    }
     return { journalEntryId: result.id, replayed: result.replayed };
   }));
 }
