@@ -56,6 +56,15 @@ test('durable task queue claims atomically, retries safely, verifies independent
         ($1,$3,'referral','referral:worker-fixture',now(),'Referral evidence confirms a recurring operations problem.',90,'NG','Small businesses','Manual customer follow-up causes missed renewals.','qualified')`,
       [ownerUid,`prospect-a-${suffix}`,`prospect-b-${suffix}`],
     );
+    await pool.query(
+      `INSERT INTO jerry_gsc_prospects
+        (owner_uid,prospect_id,source_type,source_reference,source_observed_at,evidence_summary,
+         confidence_score,country_code,customer_segment,buyer_problem)
+       VALUES ($1,$2,'public_web','https://example.invalid/foreign-prospect',now(),
+         'A different owner's prospect must never appear in this audit.',70,'GB','Other owner',
+         'This separate owner's customer workflow is unrelated.')`,
+      [`foreign-owner-${suffix}`,`foreign-prospect-${suffix}`],
+    );
 
     const start=async(taskId:string,key:string)=>startTaskExecution(ownerUid,email,taskId,key);
     const started=await start(ids.success,`exec-key-success-${suffix}`);
