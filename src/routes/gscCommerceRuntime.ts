@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import express, { type RequestHandler } from 'express';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { pool } from '../db/index.ts';
