@@ -139,7 +139,7 @@ test('qualification assessment preserves suppression and does not mutate prospec
   assert.equal(results[0].contactActionAllowed,false);
   assert.equal(pool.queries.length,1);
   assert.doesNotMatch(pool.queries[0].sql,/UPDATE\s+jerry_gsc_prospects|DELETE\s+FROM\s+jerry_gsc_prospects/i);
-  assert.match(pool.queries[0].sql,/INSERT INTO jerry_gsc_prospect_qualification_assessments/i);
+  assert.doesNotMatch(pool.queries[0].sql,/INSERT INTO jerry_gsc_prospect_qualification_assessments/i);
 });
 
 
