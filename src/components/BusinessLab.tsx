@@ -10,6 +10,16 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import {
+  appendSponsorshipReviewEvent,
+  createSponsorshipProposalVersion,
+  listSponsorshipOpportunities,
+  listSponsorshipProposalVersions,
+  listSponsorshipReviewHistory,
+  type SponsorshipOpportunity,
+  type SponsorshipProposalVersion,
+  type SponsorshipReviewEvent,
+} from '../lib/sponsorshipReviewClient';
+import {
   createGscCommerceOffer,
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
@@ -124,6 +134,15 @@ export function BusinessLab({
   const [ventureChannel, setVentureChannel] = useState('Direct B2B Outbound');
   const [chartMetric, setChartMetric] = useState<'roi' | 'profit'>('roi');
 
+  const [sponsorshipOpportunities, setSponsorshipOpportunities] = useState<SponsorshipOpportunity[]>([]);
+  const [selectedSponsorshipId, setSelectedSponsorshipId] = useState('');
+  const [sponsorshipVersions, setSponsorshipVersions] = useState<SponsorshipProposalVersion[]>([]);
+  const [sponsorshipEvents, setSponsorshipEvents] = useState<SponsorshipReviewEvent[]>([]);
+  const [sponsorshipProposalText, setSponsorshipProposalText] = useState('');
+  const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
+  const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
+  const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
+  const [sponsorshipNotice, setSponsorshipNotice] = useState<string | null>(null);
   const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
   const [commerceLoading, setCommerceLoading] = useState(false);
   const [commerceSaving, setCommerceSaving] = useState(false);
@@ -186,8 +205,79 @@ export function BusinessLab({
     }
   };
 
+  const refreshSponsorshipReview = async (opportunityId = selectedSponsorshipId) => {
+    setSponsorshipLoading(true);
+    setSponsorshipError(null);
+    try {
+      const result = await listSponsorshipOpportunities();
+      setSponsorshipOpportunities(result.opportunities);
+      const nextId = opportunityId && result.opportunities.some(item => item.id === opportunityId)
+        ? opportunityId : result.opportunities[0]?.id ?? '';
+      setSelectedSponsorshipId(nextId);
+      if (nextId) {
+        const [versions, history] = await Promise.all([
+          listSponsorshipProposalVersions(nextId),
+          listSponsorshipReviewHistory(nextId),
+        ]);
+        setSponsorshipVersions(versions.versions);
+        setSponsorshipEvents(history.events);
+      } else {
+        setSponsorshipVersions([]);
+        setSponsorshipEvents([]);
+      }
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to load sponsorship review workspace.');
+    } finally {
+      setSponsorshipLoading(false);
+    }
+  };
+
+  const handleSaveSponsorshipDraft = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim()) return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      const saved = await createSponsorshipProposalVersion(selectedSponsorshipId, {
+        proposalText: sponsorshipProposalText.trim(),
+        sourceCheckedAt: new Date().toISOString(),
+        evidence: { sourceReview: 'owner-entered; reverify official programme terms before submission' },
+      });
+      setSponsorshipProposalText('');
+      setSponsorshipNotice(`Proposal version ${saved.version} saved for owner review. No application was submitted.`);
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to save sponsorship proposal draft.');
+    } finally {
+      setSponsorshipSaving(false);
+    }
+  };
+
+  const handleSponsorshipDecision = async (eventType: 'owner_approved' | 'owner_rejected', version: number) => {
+    if (sponsorshipSaving || !selectedSponsorshipId) return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      await appendSponsorshipReviewEvent(selectedSponsorshipId, {
+        eventType, proposalVersion: version,
+        details: { recordedFrom: 'Business Lab owner review', externalSubmission: false },
+      });
+      setSponsorshipNotice(eventType === 'owner_approved'
+        ? 'Owner review approval recorded. This does not authorize or submit an application.'
+        : 'Owner rejection recorded. No external action was taken.');
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to record sponsorship review decision.');
+    } finally {
+      setSponsorshipSaving(false);
+    }
+  };
+
   useEffect(() => {
     if (activeSubTab === 'commerce') void refreshCommerceOffers();
+    if (activeSubTab === 'sponsorship') void refreshSponsorshipReview('');
   }, [activeSubTab]);
 
   const handleCreateCommerceOffer = async (event: FormEvent) => {
@@ -556,6 +646,7 @@ export function BusinessLab({
               { id: 'research', label: 'Market Research' },
               { id: 'sales', label: 'Acquisition & Sales' },
               { id: 'commerce', label: 'Global Sales Offers' },
+              { id: 'sponsorship', label: 'Sponsorship Review' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1561,6 +1652,94 @@ export function BusinessLab({
       )}
 
       {/* Sub-Tab 5: Owner-managed Global Sales offer lifecycle */}
+      {activeSubTab === 'sponsorship' && (
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5" data-testid="sponsorship-review-workspace">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Sponsorship proposal review</h2>
+              <p className="text-xs text-slate-500 mt-1">Owner-scoped opportunities, versioned drafts and immutable review history. Approval here is not an application submission.</p>
+            </div>
+            <button type="button" onClick={() => void refreshSponsorshipReview()} disabled={sponsorshipLoading} className="px-3 py-2 text-xs border border-slate-300 rounded-md disabled:opacity-50">
+              {sponsorshipLoading ? 'Refreshing…' : 'Refresh opportunities'}
+            </button>
+          </div>
+          {sponsorshipError && <p role="alert" className="text-xs text-red-700">{sponsorshipError}</p>}
+          {sponsorshipNotice && <p role="status" className="text-xs text-emerald-700">{sponsorshipNotice}</p>}
+          {sponsorshipLoading && <p className="text-xs text-slate-500">Loading owner sponsorship opportunities…</p>}
+          {!sponsorshipLoading && sponsorshipOpportunities.length === 0 && (
+            <p className="text-xs text-slate-600 border border-dashed border-slate-300 rounded-lg p-4">No sponsorship opportunities are stored for this owner yet. Run the existing opportunity radar and verify an official programme before creating a proposal.</p>
+          )}
+          {sponsorshipOpportunities.length > 0 && (
+            <>
+              <label className="block text-xs font-medium text-slate-700">Sponsorship opportunity
+                <select value={selectedSponsorshipId} onChange={async e => {
+                  const id = e.target.value;
+                  setSelectedSponsorshipId(id);
+                  if (!id) return;
+                  setSponsorshipLoading(true);
+                  setSponsorshipError(null);
+                  try {
+                    const [versions, history] = await Promise.all([
+                      listSponsorshipProposalVersions(id), listSponsorshipReviewHistory(id),
+                    ]);
+                    setSponsorshipVersions(versions.versions);
+                    setSponsorshipEvents(history.events);
+                  } catch (error) {
+                    setSponsorshipError(error instanceof Error ? error.message : 'Unable to load selected opportunity history.');
+                  } finally { setSponsorshipLoading(false); }
+                }} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  {sponsorshipOpportunities.map(item => (
+                    <option key={item.id} value={item.id}>{item.sponsor_name} · {item.program_name} · {item.eligibility_status}</option>
+                  ))}
+                </select>
+              </label>
+              {(() => {
+                const selected = sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId);
+                return selected ? (
+                  <div className="rounded-lg border border-slate-200 p-3 space-y-1">
+                    <p className="text-xs font-semibold text-slate-900">{selected.sponsor_name} — {selected.program_name}</p>
+                    <a href={selected.source_url} target="_blank" rel="noreferrer" className="text-xs text-blue-700 underline break-all">{selected.source_url}</a>
+                    <p className="text-xs text-slate-500">{selected.geography || 'Geography unrecorded'} · {selected.eligibility_status} · {selected.status} · {selected.deadline_at ? new Date(selected.deadline_at).toLocaleDateString() : 'No deadline recorded'}</p>
+                  </div>
+                ) : null;
+              })()}
+              <form onSubmit={handleSaveSponsorshipDraft} className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700">Proposal draft for owner review
+                  <textarea required minLength={1} maxLength={50000} rows={7} value={sponsorshipProposalText} onChange={e => setSponsorshipProposalText(e.target.value)} placeholder="Draft a factual, non-binding proposal. Do not include unverified traction, awards, customer counts or financial claims." className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <button type="submit" disabled={sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim()} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save new proposal version'}</button>
+              </form>
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <h3 className="text-xs font-semibold text-slate-800">Saved proposal versions</h3>
+                {sponsorshipVersions.length === 0 && <p className="text-xs text-slate-500">No proposal drafts saved for this opportunity.</p>}
+                {sponsorshipVersions.map(version => (
+                  <article key={version.proposal_version} className="rounded-lg border border-slate-200 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-900">Version {version.proposal_version} · {version.fit_score === null ? 'Fit not scored' : `Fit ${version.fit_score}/100`}</p>
+                      <p className="text-xs text-slate-500">{new Date(version.created_at).toLocaleString()}</p>
+                    </div>
+                    <pre className="whitespace-pre-wrap break-words text-xs text-slate-700 font-sans">{version.proposal_text}</pre>
+                    <p className="text-[10px] text-slate-500 break-all">SHA-256: {version.proposal_sha256}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipDecision('owner_approved', version.proposal_version)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Record owner approval</button>
+                      <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipDecision('owner_rejected', version.proposal_version)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Reject draft</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <div className="border-t border-slate-200 pt-4 space-y-2">
+                <h3 className="text-xs font-semibold text-slate-800">Immutable review history</h3>
+                {sponsorshipEvents.length === 0 && <p className="text-xs text-slate-500">No review events recorded.</p>}
+                {sponsorshipEvents.map(item => (
+                  <p key={item.event_id} className="text-xs text-slate-600">{item.event_type.replaceAll('_', ' ')} · {item.proposal_version ? `version ${item.proposal_version} · ` : ''}{new Date(item.created_at).toLocaleString()}</p>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">All displayed drafts are for internal review. Jerry does not submit applications, accept terms, promise deliverables or spend money from this workspace.</p>
+            </>
+          )}
+        </section>
+      )}
+
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4" data-testid="global-sales-prospect-pipeline">
