@@ -207,3 +207,6 @@ A successful result is only `eligible_for_owner_review`; it does not recognize r
 
 
 The recognition policy also binds the proposed recognition currency to the currency of the deferred balance. Cross-currency recognition is blocked rather than converted implicitly; any FX treatment requires a separately evidenced, approved accounting process.
+
+
+Each revenue-recognition evaluation now returns an `evidenceSnapshotSha256` fingerprint over the normalized agreement, deferred-balance and obligation evidence fields (obligations are canonically sorted). This makes changes to the submitted evidence snapshot detectable and makes the fingerprint stable when obligation order changes. The fingerprint is an integrity identifier only: it does not authenticate the source, validate a verifier's identity, or replace trusted server-side evidence adapters and immutable persistence.
