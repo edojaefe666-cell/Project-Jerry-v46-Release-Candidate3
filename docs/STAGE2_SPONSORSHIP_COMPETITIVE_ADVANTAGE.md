@@ -76,6 +76,12 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Owner decision on recognition review snapshots
+
+The owner-only `POST /api/gsc/sponsorship/opportunities/:opportunityId/recognition-reviews/:reviewId/owner-decision` endpoint records a decision against the exact persisted recognition review ID and complete evidence fingerprint. It locks and checks the owner-scoped snapshot, rejects mismatched fingerprints and blocks approval of a blocked snapshot. Only one owner decision is accepted per snapshot. The event is immutable in the existing review history.
+
+An `approved_for_accounting_review` decision means only that the owner wants the snapshot considered in a later accounting-review workflow. It does not authenticate the underlying caller-supplied evidence, verify an executed agreement, recognize revenue, authorize journal posting, authorize a sponsor application, or authorize a withdrawal. The database continues to enforce `caller_supplied_unverified` and `journal_posting_authorized=false`.
+
 ## Trusted fulfilment evidence adapter boundary
 
 `src/lib/sponsorshipFulfilmentEvidence.ts` defines a server-side adapter contract for independently retrieving and verifying sponsor acceptance or performance-obligation evidence. The verifier result must carry a server-configured adapter identity, verifier identity, provider proof reference, canonical evidence and verification timestamp. The output includes a SHA-256 fingerprint and an explicit `independentlyVerified` marker.
