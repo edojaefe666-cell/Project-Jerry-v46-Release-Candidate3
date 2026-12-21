@@ -76,6 +76,12 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Trusted fulfilment evidence adapter boundary
+
+`src/lib/sponsorshipFulfilmentEvidence.ts` defines a server-side adapter contract for independently retrieving and verifying sponsor acceptance or performance-obligation evidence. The verifier result must carry a server-configured adapter identity, verifier identity, provider proof reference, canonical evidence and verification timestamp. The output includes a SHA-256 fingerprint and an explicit `independentlyVerified` marker.
+
+This is an adapter boundary and validation contract, not a live sponsor integration. No production adapter, provider credentials, cryptographic provider-signature verifier, route, or durable link from verified fulfilment evidence to a sponsorship agreement has been configured. The adapter instance must be constructed only from server-owned configuration; accepting an adapter result from a client would defeat the trust boundary. The returned evidence is not yet wired into the recognition persistence function, and cannot authorize journal posting.
+
 ## Revenue-recognition review snapshots
 
 Migration `0075_sponsorship_revenue_recognition_reviews.sql` adds an owner- and opportunity-scoped append-only record for each evidence snapshot submitted for revenue-recognition review. It stores the agreement reference, currency, deferred balance, proposed amount, policy status, blockers, exact evidence JSON and SHA-256 fingerprint.
