@@ -102,10 +102,22 @@ export async function loadCommerceWorkspace(
   const failedSections: CommerceWorkspaceSnapshot['failedSections'] = [];
   const [offersResult, prospectsResult, customersResult, ordersResult] = sections;
 
-  const offers = offersResult.status === 'fulfilled' ? offersResult.value.offers : (failedSections.push('offers'), []);
-  const prospects = prospectsResult.status === 'fulfilled' ? prospectsResult.value.prospects : (failedSections.push('prospects'), []);
-  const customers = customersResult.status === 'fulfilled' ? customersResult.value.customers : (failedSections.push('customers'), []);
-  const orders = ordersResult.status === 'fulfilled' ? ordersResult.value.orders : (failedSections.push('orders'), []);
+  const offers = offersResult.status === 'fulfilled' && Array.isArray(offersResult.value.offers)
+    ? offersResult.value.offers
+    : (failedSections.push('offers'), []);
+  // Fail closed if the service ever reports outbound messaging as enabled.
+  // A type declaration alone cannot constrain an untrusted HTTP response.
+  const prospects = prospectsResult.status === 'fulfilled' &&
+    prospectsResult.value.outboundMessagingEnabled === false &&
+    Array.isArray(prospectsResult.value.prospects)
+    ? prospectsResult.value.prospects
+    : (failedSections.push('prospects'), []);
+  const customers = customersResult.status === 'fulfilled' && Array.isArray(customersResult.value.customers)
+    ? customersResult.value.customers
+    : (failedSections.push('customers'), []);
+  const orders = ordersResult.status === 'fulfilled' && Array.isArray(ordersResult.value.orders)
+    ? ordersResult.value.orders
+    : (failedSections.push('orders'), []);
 
   const state: WorkspaceLoadState = failedSections.length === 0
     ? 'ready'
