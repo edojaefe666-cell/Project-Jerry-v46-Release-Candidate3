@@ -30,6 +30,14 @@ import {
   type GscCommerceOrder,
 } from '../lib/gscCommerceSalesClient';
 import {
+  createGscCommerceProspect,
+  listGscCommerceProspects,
+  advanceGscCommerceProspect,
+  suppressGscCommerceProspect,
+  type GscCommerceProspect,
+  type GscProspectStage,
+} from '../lib/gscCommerceProspectsClient';
+import {
   BarChart,
   Bar,
   ComposedChart,
@@ -123,6 +131,22 @@ export function BusinessLab({
   const [customerDraft, setCustomerDraft] = useState({ displayName: '', email: '', countryCode: 'US', consentReference: '' });
   const [orderDraft, setOrderDraft] = useState({ customerId: '', offerId: '' });
   const [deliverableReference, setDeliverableReference] = useState('');
+  const [commerceProspects, setCommerceProspects] = useState<GscCommerceProspect[]>([]);
+  const [prospectDraft, setProspectDraft] = useState({
+    sourceType: 'public_web' as const,
+    sourceReference: '',
+    sourceObservedAt: new Date().toISOString(),
+    evidenceSummary: '',
+    confidenceScore: 70,
+    countryCode: 'US',
+    customerSegment: '',
+    buyerProblem: '',
+    contactEmail: '',
+    contactPermissionStatus: 'unknown' as const,
+    contactPermissionEvidenceRef: '',
+    contactPermissionRecordedAt: '',
+    nextAction: '',
+  });
 
   const [offerDraft, setOfferDraft] = useState<CreateGscOfferInput>({
     brand: 'company',
@@ -139,14 +163,15 @@ export function BusinessLab({
     setCommerceLoading(true);
     setCommerceError(null);
     try {
-      const [result, readiness, customersResult, ordersResult] = await Promise.all([
+      const [result, readiness, customersResult, ordersResult, prospectsResult] = await Promise.all([
         listGscCommerceOffers(), getGscCheckoutReadiness(),
-        listGscCommerceCustomers(), listGscCommerceOrders(),
+        listGscCommerceCustomers(), listGscCommerceOrders(), listGscCommerceProspects(),
       ]);
       setCommerceOffers(result.offers);
       setCheckoutReadiness(readiness);
       setCommerceCustomers(customersResult.customers);
       setCommerceOrders(ordersResult.orders);
+      setCommerceProspects(prospectsResult.prospects);
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
     } finally {
@@ -177,6 +202,69 @@ export function BusinessLab({
       await refreshCommerceOffers();
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to create draft offer.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleCreateProspect = async (event: FormEvent) => {
+    event.preventDefault();
+    if (commerceSaving) return;
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await createGscCommerceProspect({
+        ...prospectDraft,
+        sourceReference: prospectDraft.sourceReference.trim(),
+        evidenceSummary: prospectDraft.evidenceSummary.trim(),
+        countryCode: prospectDraft.countryCode.trim().toUpperCase(),
+        customerSegment: prospectDraft.customerSegment.trim(),
+        buyerProblem: prospectDraft.buyerProblem.trim(),
+        ...(prospectDraft.contactEmail.trim() ? { contactEmail: prospectDraft.contactEmail.trim() } : {}),
+        ...(prospectDraft.contactPermissionStatus === 'opted_in' ? {
+          contactPermissionEvidenceRef: prospectDraft.contactPermissionEvidenceRef.trim(),
+          contactPermissionRecordedAt: prospectDraft.contactPermissionRecordedAt,
+        } : {}),
+        ...(prospectDraft.nextAction.trim() ? { nextAction: prospectDraft.nextAction.trim() } : {}),
+      });
+      setProspectDraft(current => ({
+        ...current, sourceReference: '', evidenceSummary: '', customerSegment: '',
+        buyerProblem: '', contactEmail: '', contactPermissionEvidenceRef: '',
+        contactPermissionRecordedAt: '', nextAction: '',
+      }));
+      setCommerceNotice('Evidence-backed prospect saved. No message was sent and no marketing permission was inferred.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to save prospect.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleProspectStage = async (prospect: GscCommerceProspect, stage: GscProspectStage) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    try {
+      await advanceGscCommerceProspect(prospect.id, stage, `owner-reviewed-stage-change:${new Date().toISOString()}`);
+      setCommerceNotice(`Prospect moved to ${stage}. This does not contact the prospect.`);
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Prospect stage update failed.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleSuppressProspect = async (prospect: GscCommerceProspect) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    try {
+      await suppressGscCommerceProspect(prospect.id, `owner-suppression:${new Date().toISOString()}`);
+      setCommerceNotice('Prospect suppressed. Future outbound contact is blocked.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Prospect suppression failed.');
     } finally {
       setCommerceSaving(false);
     }
@@ -1409,6 +1497,88 @@ export function BusinessLab({
       {/* Sub-Tab 5: Owner-managed Global Sales offer lifecycle */}
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4" data-testid="global-sales-prospect-pipeline">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Evidence-backed prospect pipeline</h2>
+                <p className="text-xs text-slate-500 mt-1">Capture demand evidence and progress prospects before creating a customer order. No outreach or spending is performed here.</p>
+              </div>
+              <span className="text-xs text-slate-600">{commerceProspects.length} records</span>
+            </div>
+            <form onSubmit={handleCreateProspect} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 border-y border-slate-200 py-4">
+              <label className="text-xs text-slate-600">Evidence source
+                <select value={prospectDraft.sourceType} onChange={e => setProspectDraft(v => ({ ...v, sourceType: e.target.value as typeof v.sourceType }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="public_web">Public web research</option><option value="inbound">Inbound enquiry</option><option value="referral">Referral</option><option value="interview">Customer interview</option><option value="partner">Partner</option><option value="community">Community</option>
+                </select>
+              </label>
+              <label className="text-xs text-slate-600">Official/source URL or evidence ID
+                <input required value={prospectDraft.sourceReference} onChange={e => setProspectDraft(v => ({ ...v, sourceReference: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="https://…" />
+              </label>
+              <label className="text-xs text-slate-600">Customer country (ISO code)
+                <input required maxLength={2} value={prospectDraft.countryCode} onChange={e => setProspectDraft(v => ({ ...v, countryCode: e.target.value.toUpperCase() }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Customer segment
+                <input required maxLength={160} value={prospectDraft.customerSegment} onChange={e => setProspectDraft(v => ({ ...v, customerSegment: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="e.g. small freight operators" />
+              </label>
+              <label className="text-xs text-slate-600">Observed customer problem
+                <input required maxLength={1000} value={prospectDraft.buyerProblem} onChange={e => setProspectDraft(v => ({ ...v, buyerProblem: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Evidence confidence (0–100)
+                <input required type="number" min={0} max={100} value={prospectDraft.confidenceScore} onChange={e => setProspectDraft(v => ({ ...v, confidenceScore: Number(e.target.value) }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600 md:col-span-2">Evidence summary
+                <textarea required minLength={12} maxLength={2000} value={prospectDraft.evidenceSummary} onChange={e => setProspectDraft(v => ({ ...v, evidenceSummary: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" rows={2} />
+              </label>
+              <label className="text-xs text-slate-600">Next action (internal)
+                <input maxLength={500} value={prospectDraft.nextAction} onChange={e => setProspectDraft(v => ({ ...v, nextAction: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Contact email (optional; stored as HMAC)
+                <input type="email" value={prospectDraft.contactEmail} onChange={e => setProspectDraft(v => ({ ...v, contactEmail: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Contact permission
+                <select value={prospectDraft.contactPermissionStatus} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionStatus: e.target.value as typeof v.contactPermissionStatus }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="unknown">Unknown — no outreach permission</option><option value="public_business_contact">Public business contact — verify lawful basis separately</option><option value="opted_in">Explicit opt-in with evidence</option><option value="opted_out">Opted out — suppress</option>
+                </select>
+              </label>
+              {prospectDraft.contactPermissionStatus === 'opted_in' && <>
+                <label className="text-xs text-slate-600">Opt-in evidence reference
+                  <input required value={prospectDraft.contactPermissionEvidenceRef} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionEvidenceRef: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="text-xs text-slate-600">Opt-in recorded at (UTC)
+                  <input required type="datetime-local" value={prospectDraft.contactPermissionRecordedAt} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionRecordedAt: e.target.value ? new Date(e.target.value).toISOString() : '' }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </>}
+              <div className="md:col-span-2 xl:col-span-3 flex justify-end">
+                <button type="submit" disabled={commerceSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">{commerceSaving ? 'Saving…' : 'Save researched prospect'}</button>
+              </div>
+            </form>
+            <p className="text-xs text-slate-500">A prospect is not a customer. A recorded email or public source does not itself authorize marketing. Opt-outs are suppressed; customer contact remains disabled in this workflow.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th className="py-2 pr-3">Segment / problem</th><th className="px-3 py-2">Market</th><th className="px-3 py-2">Evidence</th><th className="px-3 py-2">Stage</th><th className="px-3 py-2">Permission</th><th className="py-2 pl-3">Actions</th></tr></thead>
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {commerceProspects.map(prospect => <tr key={prospect.id}>
+                    <td className="py-3 pr-3"><p className="font-medium text-slate-900">{prospect.customerSegment}</p><p className="text-slate-600 mt-1">{prospect.buyerProblem}</p><a href={prospect.sourceReference.startsWith('https://') ? prospect.sourceReference : undefined} target="_blank" rel="noreferrer" className="text-blue-700 underline">{prospect.sourceReference}</a></td>
+                    <td className="px-3 py-3">{prospect.countryCode}</td>
+                    <td className="px-3 py-3"><p>{prospect.confidenceScore}/100</p><p className="text-slate-500 mt-1">{prospect.evidenceSummary}</p></td>
+                    <td className="px-3 py-3">{prospect.stage}</td>
+                    <td className="px-3 py-3">{prospect.suppressed ? 'Suppressed' : prospect.contactPermissionStatus}</td>
+                    <td className="py-3 pl-3"><div className="flex flex-col gap-1">
+                      {!prospect.suppressed && prospect.stage !== 'disqualified' && <select aria-label={`Advance ${prospect.customerSegment}`} disabled={commerceSaving} value="" onChange={e => { if (e.target.value) void handleProspectStage(prospect, e.target.value as GscProspectStage); }} className="rounded border border-slate-300 px-2 py-1">
+                        <option value="">Advance stage…</option>
+                        {prospect.stage === 'researched' && <option value="qualified">Qualified</option>}
+                        {prospect.stage === 'qualified' && <option value="engaged">Engaged</option>}
+                        {prospect.stage === 'engaged' && <option value="opportunity">Opportunity</option>}
+                        {['researched','qualified','engaged','opportunity'].includes(prospect.stage) && <option value="disqualified">Disqualify</option>}
+                      </select>}
+                      {!prospect.suppressed && <button type="button" disabled={commerceSaving} onClick={() => void handleSuppressProspect(prospect)} className="text-left text-rose-700 underline">Suppress / opt out</button>}
+                    </div></td>
+                  </tr>)}
+                  {commerceProspects.length === 0 && <tr><td colSpan={6} className="py-5 text-center text-slate-500">No prospects recorded yet. Start with evidence from a real customer problem.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
