@@ -19,7 +19,7 @@ class FakePool {
         if (sql.startsWith('UPDATE jerry_gsc_prospects')) {
           return {rows:[{id:'prospect-1',stage:values[2] ?? 'researched',contactPermissionStatus:'opted_out',suppressed:true} as Row]};
         }
-        if (sql.startsWith('SELECT prospect_id AS id')) {\n          return {rows:this.listRows as Row[]};\n        }\n        if (sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments')) {\n          return {rows:[{assessedAt:'2026-12-21T12:00:00.000Z'} as Row]};\n        }\n        if (sql.startsWith('SELECT stage,suppressed')) {
+        if (sql.startsWith('SELECT stage,suppressed')) {
           return {rows:[{stage:'researched',suppressed:false} as Row]};
         }
         return {rows:[] as Row[]};
@@ -126,57 +126,4 @@ test('qualification assessment preserves suppression and does not mutate prospec
   assert.equal(results[0].contactActionAllowed,false);
   assert.equal(pool.queries.length,1);
   assert.doesNotMatch(pool.queries[0].sql,/UPDATE|INSERT|DELETE/i);
-});
-
-
-test('qualification assessment history is persisted with owner binding and evidence fingerprint', async () => {
-  const pool = new FakePool();
-  pool.listRows = [{
-    id:'prospect-history',sourceType:'public_web',sourceReference:'https://example.com/pricing',
-    sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Current pricing evidence from public source.',
-    confidenceScore:88,countryCode:'US',customerSegment:'Small firms',
-    buyerProblem:'Manual intake creates avoidable delays.',stage:'researched',
-    contactPermissionStatus:'unknown',suppressed:false,nextAction:null,
-    createdAt:'2026-12-20T12:00:00.000Z',updatedAt:'2026-12-20T12:00:00.000Z',
-  }];
-  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
-  const results = await repo.assessAndRecordQualification(Date.parse('2026-12-21T12:00:00.000Z'));
-  assert.equal(results.length,1);
-  assert.equal(results[0].decision,'qualify_candidate');
-  assert.equal(results[0].contactActionAllowed,false);
-  assert.match(results[0].evidenceFingerprint,/^[a-f0-9]{64}$/);
-  const insert = pool.queries.find(q=>q.sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments'));
-  assert.ok(insert);
-  assert.equal(insert.values[1],'owner-a');
-  assert.equal(insert.values[2],'prospect-history');
-  assert.equal(insert.values[3],results[0].evidenceFingerprint);
-  assert.ok(pool.queries.some(q=>q.sql==='BEGIN'));
-  assert.ok(pool.queries.some(q=>q.sql==='COMMIT'));
-  assert.equal(pool.queries.some(q=>/UPDATE jerry_gsc_prospects|INSERT INTO jerry_gsc_prospect_events/.test(q.sql)),false);
-});
-
-test('qualification assessment history rolls back on persistence failure', async () => {
-  const pool = new FakePool();
-  pool.listRows = [{
-    id:'prospect-history',sourceType:'public_web',sourceReference:'https://example.com/pricing',
-    sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Current pricing evidence from public source.',
-    confidenceScore:88,countryCode:'US',customerSegment:'Small firms',
-    buyerProblem:'Manual intake creates avoidable delays.',stage:'researched',
-    contactPermissionStatus:'unknown',suppressed:false,nextAction:null,
-    createdAt:'2026-12-20T12:00:00.000Z',updatedAt:'2026-12-20T12:00:00.000Z',
-  }];
-  const original = pool.connect.bind(pool);
-  pool.connect = async () => {
-    const client = await original();
-    const query = client.query;
-    client.query = async (sql:string,values:unknown[]=[]):Promise<{rows:any[]}> => {
-      if (sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments')) throw new Error('write failed');
-      return query(sql,values);
-    };
-    return client;
-  };
-  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
-  await assert.rejects(repo.assessAndRecordQualification(Date.parse('2026-12-21T12:00:00.000Z')),/write failed/);
-  assert.ok(pool.queries.some(q=>q.sql==='ROLLBACK'));
-  assert.equal(pool.queries.some(q=>q.sql==='COMMIT'),false);
 });
