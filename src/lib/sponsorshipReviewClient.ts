@@ -66,3 +66,22 @@ export const appendSponsorshipReviewEvent = (
   `${base(opportunityId)}/review-events`,
   { method: 'POST', body: JSON.stringify(event) },
 );
+
+export interface SponsorshipOpportunity {
+  id: string;
+  sponsor_name: string;
+  program_name: string;
+  source_url: string;
+  geography: string | null;
+  deadline_at: string | null;
+  eligibility_status: 'unknown' | 'eligible' | 'ineligible' | 'needs_review';
+  status: string;
+  amount_minor_units: string | null;
+  currency: string | null;
+  created_at: string;
+}
+
+export const listSponsorshipOpportunities = () =>
+  apiJson<{ opportunities: SponsorshipOpportunity[]; submissionsEnabled: false }>(
+    '/api/gsc/sponsorship/opportunities',
+  );
