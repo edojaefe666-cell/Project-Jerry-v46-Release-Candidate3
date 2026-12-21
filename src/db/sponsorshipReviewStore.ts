@@ -598,9 +598,10 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
     const existing = await client.query(
       `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
         WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
-          AND details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'=$3
+          AND details_json->>'agreementFingerprintSha256'=$3
+          AND details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'=$4
         LIMIT 1`,
-      [owner.rows[0].id,input.opportunityId,evidence.fulfilmentFingerprintSha256],
+      [owner.rows[0].id,input.opportunityId,agreementEvidence.agreementFingerprintSha256,evidence.fulfilmentFingerprintSha256],
     );
     if (existing.rowCount) return {
       eventId: existing.rows[0].event_id as string,
@@ -611,7 +612,7 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
       `INSERT INTO jerry_sponsorship_review_events
         (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
        VALUES($1::uuid,$2,$3::uuid,'fulfilment_verified',$4,$5,$6::jsonb)
-       ON CONFLICT (user_id,opportunity_id,(details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'))
+       ON CONFLICT (user_id,opportunity_id,(details_json->>'agreementFingerprintSha256'),(details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'))
          WHERE event_type='fulfilment_verified'
        DO NOTHING
        RETURNING event_id::text`,
@@ -626,9 +627,10 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
     const concurrentReplay = await client.query(
       `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
         WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
-          AND details_json->'fulfilmentEvidence'->>'evidenceSha256'=$3
+          AND details_json->>'agreementFingerprintSha256'=$3
+          AND details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'=$4
         LIMIT 1`,
-      [owner.rows[0].id,input.opportunityId,evidence.fulfilmentFingerprintSha256],
+      [owner.rows[0].id,input.opportunityId,agreementEvidence.agreementFingerprintSha256,evidence.fulfilmentFingerprintSha256],
     );
     if (!concurrentReplay.rowCount) throw new Error('Fulfilment evidence idempotency conflict could not be resolved.');
     return {
