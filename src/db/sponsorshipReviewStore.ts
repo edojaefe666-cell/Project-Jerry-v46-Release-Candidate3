@@ -576,6 +576,24 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
       [owner.rows[0].id,input.opportunityId],
     );
     if (!opportunity.rowCount) throw new Error('Sponsorship opportunity was not found for this owner.');
+    const agreementEvent = await client.query(
+      `SELECT details_json FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='agreement_verified'
+          AND details_json->'agreementEvidence'->>'agreementReference'=$3
+        ORDER BY created_at DESC,event_id DESC LIMIT 1 FOR SHARE`,
+      [owner.rows[0].id,input.opportunityId,evidence.agreementReference],
+    );
+    if (!agreementEvent.rowCount) throw new Error('A matching independently verified executed agreement is required before fulfilment can be recorded.');
+    const agreementEvidence = (agreementEvent.rows[0].details_json as {
+      agreementEvidence?: { executed?:boolean; independentlyVerified?:boolean; currency?:string; maximumAmountMinorUnits?:string; agreementFingerprintSha256?:string };
+    }).agreementEvidence;
+    if (agreementEvidence?.executed !== true || agreementEvidence.independentlyVerified !== true ||
+        !/^[a-f0-9]{64}$/.test(agreementEvidence.agreementFingerprintSha256 ?? '') ||
+        agreementEvidence.currency !== evidence.currency ||
+        !/^(0|[1-9][0-9]*)$/.test(agreementEvidence.maximumAmountMinorUnits ?? '') ||
+        BigInt(evidence.allocatedAmountMinorUnits) > BigInt(agreementEvidence.maximumAmountMinorUnits)) {
+      throw new Error('Fulfilment currency or allocation is not covered by the verified executed agreement.');
+    }
     const existing = await client.query(
       `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
         WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
