@@ -19,6 +19,8 @@ export interface WorkspaceOffer {
   currency: 'USD' | 'NGN';
   eligibleCountries: string[];
   termsVersion: string;
+  /** Buyer-visible offer terms are retained when the commercial API supplies them. */
+  termsText?: string | null;
   ownerApprovalRef?: string | null;
   approvedAt?: string | null;
   createdAt?: string;
