@@ -393,6 +393,11 @@
       "filename": "0084_stage2_dispatch_activation_epoch_fence.sql",
       "sha256": "dafe769cb8618aa82e869262e5ba902e1d3a44d9049e6edce216fdf5fa7d71bc",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0085_stage2_durable_task_worker_queue.sql",
+      "sha256": "94ccffed9fa63a2a3007c2473539832ea4ad900ed5814a03baf7afa7caed22e9",
+      "provenance": "repository_snapshot"
     }
   ]
 }
