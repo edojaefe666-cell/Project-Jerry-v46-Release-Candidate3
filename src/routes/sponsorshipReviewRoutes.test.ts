@@ -68,7 +68,7 @@ test('sponsorship review API cannot record an application submission or submissi
 
 test('owner review API cannot forge server-generated source or fit evidence events', async () => {
   await withApi(ownerAuth, async url => {
-    for (const eventType of ['source_checked', 'fit_scored']) {
+    for (const eventType of ['source_checked', 'fit_scored', 'fulfilment_verified']) {
       const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/review-events`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
