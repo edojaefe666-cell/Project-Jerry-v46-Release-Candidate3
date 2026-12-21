@@ -4,7 +4,7 @@
 
 ## Executive verdict
 
-- **$100/day net profit: NOT PROVEN.** No reliable code path can guarantee demand, customer acceptance, sponsor awards, payment-provider availability, settlement timing or positive contribution. Keep $100/day as a target, never a guarantee.
+- **$100/day net profit: NOT PROVEN. $1/minute ($1,440/day) is also NOT PROVEN.** No code can guarantee demand, customer acceptance, sponsor awards, provider availability, settlement timing or positive contribution. Both remain aspirational targets, never guarantees.
 - **Stage 2: NOT COMPLETE.** Several meaningful foundations exist, but live commercial proof, verified agent dispatch, cross-platform release coverage and final Android release verification remain incomplete.
 - **Production/live money: NOT VERIFIED.** Flutterwave hosted checkout and payout code, payment state policies, settlement allocation and ledger controls exist. The repository does not establish an eligible live merchant account, owner-controlled live credentials, a completed real customer settlement, or a successful real owner payout.
 - **Cross-platform: INCOMPLETE.** The inspected tree contains an Android native shell only; no iOS, Windows or macOS client project/build/release evidence was found.
@@ -19,6 +19,7 @@
 | 8-level goals, tasks and recovery | `types.ts`, `goalExecutionControlPlane.ts`, task execution and approval modules | Foundations implemented; end-to-end execution coverage must be assessed per task type |
 | Memory and device security | ciphertext-only memory, device enrollment/signing, owner approval challenges, revocation and STOP modules | Significant foundations; recovery setup/restore UX and full-account key rotation remain incomplete per security consolidation notes |
 | Research and opportunity radar | Tavily adapter, source-bound parser, model-backed opportunity analysis, rate/budget controls | Implemented when provider configuration is available; provider use is not free by default |
+| Global daily opportunity discovery | Rotating 7-day discovery focus, US-first/Nigeria-second/global query, quick-service/paid-pilot/affiliate/research/bounty/grant/sponsorship models, evidence-led daily action plan surfaced in Business Lab | Implemented in this candidate; one configured Tavily query with up to five results per scan, not exhaustive Internet coverage; actions are recommendations, not autonomous execution or revenue |
 | Scheduled opportunity monitoring | PostgreSQL schedules, leases, bounded retries, owner enable/pause routes | Implemented, opt-in and disabled until configured; depends on research provider and budget configuration |
 | Sponsorship/airdrop lifecycle | persistence, owner gates, receipt verification boundaries, monitoring and journal linkage in stacked Stage 2 lineage | Partial; no award, claim, receipt or cash outcome proven |
 | Sponsorship fit scoring and proposal drafting | deterministic scorer, evidence freshness gates, proposal draft builder and tests | Implemented as pure modules; not yet a live candidate-ranking and owner-facing proposal workflow |
@@ -31,6 +32,14 @@
 | Accounting/financial truth | double-entry journal, settlement allocation, reconciliation, immutable audit and read-only financial evidence route | Strong control foundations; actual profitable commercial cohort not proven |
 | Android | native WebView shell, min API 29, target API 35, instrumentation workflows | API 29/35 CI verification still required on exact head; debug APK is not an owner-signed upgrade |
 | iOS/Windows/macOS | no corresponding native project or platform release workflow in inspected tree | Not implemented/verified in this candidate |
+
+## The $1/minute target
+
+The new Stage 2 target is **$1 of net profit per minute**, equivalent to **$60/hour, $1,440/day and $525,600/year** if sustained continuously. This is substantially more aggressive than the prior $100/day target and is not guaranteed or demonstrated. A research hit, opportunity estimate, sponsor pledge, unpaid invoice, gross payment or unaccepted delivery does not count as net profit.
+
+The global discovery module rotates its research emphasis across seven daily themes and prioritizes low-upfront-cost services and paid pilots alongside longer-cycle channels. It produces a maximum of three source-linked business actions from each scan. The plan explicitly marks every action as not executed and revenue as not earned. External contact, publishing, application submission, commitments and spending remain owner-gated.
+
+**Coverage limitation:** the current live scan is one Tavily query capped at five retrieved sources. The region list and opportunity models guide the query and model analysis; this is not literally every website, marketplace, country or language. Free Google Trends and other existing research connectors are not yet unified into a single worldwide daily discovery scheduler. The plan is returned to the Business Lab but is not yet a persistent task queue with evidence-backed completion tracking.
 
 ## The $100/day question
 
@@ -85,6 +94,8 @@ Build defensible product advantages rather than adding a large number of disconn
 - Finish exact-head CI, PostgreSQL and Android API 29/API 35 checks.
 - Obtain owner-controlled release signing identity and verify in-place upgrade identity; do not install a mismatched APK.
 - Design and implement a secure public buyer checkout route distinct from owner administration; require an approved offer, exact price/currency/country/terms, rate limits, idempotency, verified provider callbacks and the existing settlement/ledger controls.
+- Expand global discovery beyond one five-result Tavily query by safely orchestrating free official feeds, marketplaces, country-scoped trends and registered research connectors under provider budgets and rate limits.
+- Persist daily action plans into the existing task/prospect workflow, require evidence to mark progress complete, and measure conversion/time-to-first-sale/contribution by channel.
 - Complete one genuine paid offer through customer order, customer-facing checkout, signed provider event, independent settlement, journal, reconciliation, owner-approved payout and provider-confirmed payout.
 - Complete cost capture and independent commercial viability review.
 - Integrate sponsorship candidate parsing, source verification, fit scoring, proposal review and owner-authorized submission controls into the existing Opportunity Radar/GSC lifecycle.
