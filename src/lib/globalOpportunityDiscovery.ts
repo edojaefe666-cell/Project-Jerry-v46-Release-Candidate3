@@ -7,27 +7,27 @@ export const GLOBAL_DISCOVERY_REGIONS = [
 ] as const;
 
 export const GLOBAL_OPPORTUNITY_MODELS = [
-  'productized AI and workflow services sold directly to businesses',
-  'small fixed-scope automation pilots with clear acceptance criteria',
-  'document, spreadsheet and data-cleaning services',
-  'website, SEO and local-business operations improvements',
-  'software integration, API setup and migration services',
-  'digital templates, reports and reusable business assets',
-  'official affiliate and referral programmes with published country eligibility and payout terms',
-  'paid research, evaluation and expert-task marketplaces with verified payment terms',
-  'open-source bounties and paid developer tasks with official reward terms',
-  'cloud credits, grants, sponsorships and corporate innovation pilots',
-  'micro-SaaS and recurring maintenance offers validated by paid customer demand',
+  'white-label AI and workflow fulfilment for agencies and consultants',
+  'document conversion, spreadsheet cleanup and data-quality services',
+  'API integration, migration and business-system setup',
+  'website, technical SEO and local-business visibility audits',
+  'digital templates, calculators, reports and licensed business assets',
+  'paid AI evaluation, data annotation and expert research tasks',
+  'open-source issue bounties and paid developer contribution programmes',
+  'recurring software maintenance, monitoring and workflow support retainers',
+  'micro-SaaS utilities solving one validated business problem',
+  'productized automation implementation with fixed scope and acceptance tests',
+  'marketplace-ready workflow templates and reusable integrations',
 ] as const;
 
 const DAILY_FOCUS = [
-  'quick fixed-scope services and same-week customer validation',
-  'business workflow pain points and paid automation pilots',
-  'official bounties, developer tasks and research marketplaces',
-  'affiliate, reseller and referral programmes with transparent payout terms',
-  'digital products, templates and reusable assets',
-  'SME website, search visibility and data-quality services',
-  'sponsorships, grants, cloud credits and innovation pilots',
+  'white-label delivery partnerships with agencies and consultants',
+  'document conversion, spreadsheet cleanup and data-quality services',
+  'API integrations, system migrations and workflow implementation',
+  'technical SEO audits and local-business visibility improvements',
+  'digital templates, calculators and reusable assets for licensing',
+  'paid AI evaluation, research tasks and open-source contribution rewards',
+  'recurring maintenance, monitoring and micro-SaaS validation',
 ] as const;
 
 export interface GlobalDiscoveryBrief {
@@ -79,9 +79,9 @@ export function buildGlobalDiscoveryBrief(
   const topicText = topics.length ? topics.join('; ') : 'AI automation, business productivity and digital services';
   const dailyFocus = DAILY_FOCUS[dayIndex];
   const query = [
-    'Global earning opportunities: US first, Nigeria second, worldwide; also UK/EU, Canada, India, Africa, Asia-Pacific and remote markets.',
+    'Global incremental earning opportunities: US first, Nigeria second, then worldwide (UK/EU, Canada, India, Africa, Asia-Pacific, remote).',
     'Daily focus: ' + dailyFocus + '.',
-    'Find no-cost paid AI/workflow pilots, data/SEO/API services, digital templates, affiliate programmes, research tasks, bounties, grants and sponsors.',
+    'Find white-label agency work, data cleanup, API integration, SEO audits, licensed templates, paid AI evaluation/research, open-source bounties and maintenance retainers.',
     'Verify buyer demand, eligibility, fees, pricing, costs and payout terms. Topics: ' + topicText.slice(0, 35) + '.',
   ].join(' ');
   return {
@@ -94,6 +94,7 @@ export function buildGlobalDiscoveryBrief(
       'Use official programme or buyer sources where possible; a search result is not independent verification.',
       'No paid application, deposit, token purchase, inventory purchase or ad spend.',
       'No investment, trading, gambling, deceptive, prohibited or unlawful opportunity.',
+      'Prefer incremental channels; do not merely repeat Jerry existing sponsorship, airdrop, prospect CRM, offer/order or checkout features.',
       'Separate source facts from estimates; verify country eligibility, buyer demand, pricing, fees and payout rules.',
       'Do not contact prospects, publish content, accept terms, submit applications or spend without explicit owner authorization.',
       'A plan or forecast is not revenue. Count only accepted delivery, settled receipts and reconciled costs as net profit.',
