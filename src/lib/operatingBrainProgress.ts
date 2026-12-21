@@ -76,7 +76,7 @@ export function deriveGoalProgress(goals: readonly Goal[], tasks: readonly Auton
       taskCount: linkedTasks.length,
       verifiedTaskCount,
       checked: goal.status === 'completed' && linkedTasks.length > 0 && verifiedTaskCount === linkedTasks.length &&
-        (linkedTasks.some(task => task.executionKind !== 'brain_analysis') || /^plan:\\s+\\S/i.test(goal.title.trim())),
+        (linkedTasks.some(task => task.executionKind !== 'brain_analysis') || /^plan:\s+\S/i.test(goal.title.trim())),
     };
   });
 }
