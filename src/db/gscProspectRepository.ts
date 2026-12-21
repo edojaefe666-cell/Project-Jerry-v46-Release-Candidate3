@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { GscPostgresPool } from './gscCompetitorObservationRepository.ts';
 import { assessGscProspectQualification, type GscProspectQualificationAssessment } from '../lib/gscProspectQualificationPolicy.ts';
 
@@ -22,7 +22,7 @@ export interface GscProspectInput {
   nextAction?: string;
 }
 
-export interface GscProspectRecord {
+export interface GscProspectRecordedAssessment extends GscProspectQualificationAssessment {\n  evidenceFingerprint: string;\n  assessedAt: string;\n}\n\nexport interface GscProspectRecord {
   id: string;
   sourceType: GscProspectSource;
   sourceReference: string;
@@ -171,6 +171,63 @@ export class PostgresGscProspectRepository {
       contactPermissionStatus: prospect.contactPermissionStatus,
       suppressed: prospect.suppressed,
     }, now, maxEvidenceAgeMs));
+  }
+
+  /** Persist an append-only assessment snapshot for each researched prospect owned by this repository. */
+  async assessAndRecordQualification(
+    now = Date.now(),
+    maxEvidenceAgeMs = 30 * 24 * 60 * 60 * 1000,
+    limit = 100,
+  ): Promise<GscProspectRecordedAssessment[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const selected = await client.query<GscProspectRecord>(
+        `SELECT prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+          source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+          confidence_score AS "confidenceScore",country_code AS "countryCode",
+          customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+          contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+          created_at AS "createdAt",updated_at AS "updatedAt"
+         FROM jerry_gsc_prospects WHERE owner_uid=$1 AND stage=$2
+         ORDER BY updated_at DESC,prospect_id LIMIT $3 FOR SHARE`,
+        [this.ownerUid,'researched',limit],
+      );
+      const recorded: GscProspectRecordedAssessment[] = [];
+      for (const prospect of selected.rows) {
+        const assessment = assessGscProspectQualification({
+          id: prospect.id, stage: prospect.stage, sourceObservedAt: prospect.sourceObservedAt,
+          confidenceScore: prospect.confidenceScore, customerSegment: prospect.customerSegment,
+          buyerProblem: prospect.buyerProblem, contactPermissionStatus: prospect.contactPermissionStatus,
+          suppressed: prospect.suppressed,
+        }, now, maxEvidenceAgeMs);
+        const evidenceFingerprint = createHash('sha256').update(JSON.stringify({
+          id: prospect.id, sourceType: prospect.sourceType, sourceReference: prospect.sourceReference,
+          sourceObservedAt: prospect.sourceObservedAt, evidenceSummary: prospect.evidenceSummary,
+          confidenceScore: prospect.confidenceScore, customerSegment: prospect.customerSegment,
+          buyerProblem: prospect.buyerProblem, stage: prospect.stage,
+          contactPermissionStatus: prospect.contactPermissionStatus, suppressed: prospect.suppressed,
+          assessment,
+        })).digest('hex');
+        const inserted = await client.query<{assessedAt:string}>(
+          `INSERT INTO jerry_gsc_prospect_qualification_assessments
+            (assessment_id,owner_uid,prospect_id,evidence_fingerprint,decision,evidence_status,qualification_score,assessment_json,assessed_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,to_timestamp($9 / 1000.0))
+           RETURNING assessed_at AS "assessedAt"`,
+          [randomUUID(),this.ownerUid,prospect.id,evidenceFingerprint,assessment.decision,
+           assessment.evidenceStatus,assessment.qualificationScore,JSON.stringify(assessment),now],
+        );
+        recorded.push({...assessment,evidenceFingerprint,assessedAt:inserted.rows[0]?.assessedAt ?? new Date(now).toISOString()});
+      }
+      await client.query('COMMIT');
+      return recorded;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async advanceStage(prospectIdInput: string, stage: GscProspectStage, evidenceReferenceInput?: string): Promise<GscProspectRecord> {
