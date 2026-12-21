@@ -39,6 +39,17 @@ export function prepareSponsorshipClaimReview(input: SponsorshipClaimReviewInput
     throw new Error('The referenced source capture is stale; refresh the official source before reviewing claims.');
   }
   if (!sourceEvent) throw new Error('The referenced trusted source capture was not found in this opportunity history.');
+  const alreadyReviewed = history.some(event => {
+    if (String(event.event_type ?? event.eventType ?? '') !== 'eligibility_reviewed') return false;
+    let reviewDetails = event.details_json ?? event.details;
+    if (typeof reviewDetails === 'string') {
+      try { reviewDetails = JSON.parse(reviewDetails); } catch { return false; }
+    }
+    const claimReview = (reviewDetails as Record<string, unknown> | null)?.claimReview as Record<string, unknown> | undefined;
+    return claimReview?.sourceEventId === input.sourceEventId &&
+      claimReview?.candidateIndex === input.candidateIndex;
+  });
+  if (alreadyReviewed) throw new Error('An owner decision already exists for this candidate in the referenced source capture.');
   let details = sourceEvent.details_json ?? sourceEvent.details;
   if (typeof details === 'string') {
     try { details = JSON.parse(details); } catch { throw new Error('Stored source capture evidence is malformed.'); }
