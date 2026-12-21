@@ -8,6 +8,7 @@ import {
   recordVerifiedSponsorshipSettlement,
   createSponsorshipRevenueRecognitionReview,
   listSponsorshipRevenueRecognitionReviews,
+  recordVerifiedSponsorshipFulfilment,
 } from './sponsorshipReviewStore.ts';
 
 test('sponsorship proposal persistence rejects invalid input before database access', async () => {
@@ -68,6 +69,43 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
     [opportunityId,user.id,'review-' + opportunityId],
   );
   const api = await import('./sponsorshipReviewStore.ts');
+  const fulfilmentClaim = {
+    obligationId:'milestone-db-test',agreementReference:'agreement-reference-test',
+    contractClauseReference:'clause-1',allocatedAmountMinorUnits:'5000',currency:'USD',
+    status:'satisfied' as const,recognitionBasis:'objective_milestone_evidence' as const,
+    evidenceReference:'provider-event-db-test',evidencePayload:{forgedClientClaim:true},
+    evidencedAt:new Date(Date.now()-60_000).toISOString(),
+  };
+  const trustedAdapter = {
+    adapterId:'test-server-adapter',
+    verifyFulfilment:async () => ({
+      providerVerified:true as const,verifierIdentity:'test-verifier',
+      providerProofReference:'test-provider-proof',verifiedAt:new Date().toISOString(),
+      canonicalEvidence:{providerEvent:'verified-db-test',state:'accepted'},
+    }),
+  };
+  const fulfilment = await recordVerifiedSponsorshipFulfilment({
+    uid,opportunityId,claim:fulfilmentClaim,adapter:trustedAdapter,
+  });
+  const fulfilmentReplay = await recordVerifiedSponsorshipFulfilment({
+    uid,opportunityId,claim:fulfilmentClaim,adapter:trustedAdapter,
+  });
+  assert.equal(fulfilment.replayed,false);
+  assert.equal(fulfilmentReplay.replayed,true);
+  assert.equal(fulfilmentReplay.eventId,fulfilment.eventId);
+  assert.equal(fulfilment.evidence.independentlyVerified,true);
+  const fulfilmentHistory = await api.listSponsorshipReviewHistory(uid,opportunityId);
+  const fulfilmentEvent = fulfilmentHistory.find(event => event.event_type === 'fulfilment_verified');
+  assert.ok(fulfilmentEvent);
+  const fulfilmentDetails = fulfilmentEvent.details_json as {
+    fulfilmentEvidence:{ evidenceSha256:string; independentlyVerified:boolean };
+    agreementVerification:string; revenueRecognitionAuthorized:boolean; journalPostingAuthorized:boolean;
+  };
+  assert.equal(fulfilmentDetails.fulfilmentEvidence.evidenceSha256,fulfilment.evidence.evidenceSha256);
+  assert.equal(fulfilmentDetails.fulfilmentEvidence.independentlyVerified,true);
+  assert.equal(fulfilmentDetails.agreementVerification,'not_performed');
+  assert.equal(fulfilmentDetails.revenueRecognitionAuthorized,false);
+  assert.equal(fulfilmentDetails.journalPostingAuthorized,false);
   const recognitionInput = {
     uid,opportunityId,agreementReference:'agreement-reference-test',
     currency:'USD',deferredBalanceMinorUnits:'25000',proposedRecognitionMinorUnits:'10000',
