@@ -44,6 +44,17 @@ CREATE TABLE IF NOT EXISTS jerry_task_execution_queue (
   )
 );
 
+DO $
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='jerry_task_queue_owner_execution_fk') THEN
+    ALTER TABLE jerry_task_execution_queue
+      ADD CONSTRAINT jerry_task_queue_owner_execution_fk
+      FOREIGN KEY (owner_id,execution_id)
+      REFERENCES task_executions(user_id,execution_id) ON DELETE RESTRICT;
+  END IF;
+END;
+$;
+
 CREATE INDEX IF NOT EXISTS jerry_task_execution_queue_claim_idx
   ON jerry_task_execution_queue(priority DESC, available_at, created_at)
   WHERE status IN ('queued','retry_wait');
@@ -70,6 +81,17 @@ CREATE TABLE IF NOT EXISTS jerry_task_execution_queue_events (
     REFERENCES task_executions(user_id, execution_id) ON DELETE RESTRICT,
   CONSTRAINT jerry_task_queue_event_actor_nonempty CHECK (length(btrim(actor_id)) > 0)
 );
+
+DO $
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='jerry_task_queue_events_execution_fk') THEN
+    ALTER TABLE jerry_task_execution_queue_events
+      ADD CONSTRAINT jerry_task_queue_events_execution_fk
+      FOREIGN KEY (owner_id,execution_id)
+      REFERENCES task_executions(user_id,execution_id) ON DELETE RESTRICT;
+  END IF;
+END;
+$;
 
 CREATE INDEX IF NOT EXISTS jerry_task_execution_queue_events_owner_idx
   ON jerry_task_execution_queue_events(owner_id, queue_id, event_id);
