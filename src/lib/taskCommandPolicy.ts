@@ -75,8 +75,9 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
     return { ok: false, error: 'workspace_audit is read-only and requires operations category, zero financial impact and no approval requirement.' };
   }
   if (executionKind === 'brain_analysis' &&
-      (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0)) {
-    return { ok: false, error: 'brain_analysis is internal planning only and requires operations category, zero financial impact and no approval requirement.' };
+      (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0 ||
+       typeof input.title !== 'string' || !/^plan:\\s+\\S/i.test(input.title.trim()))) {
+    return { ok: false, error: 'brain_analysis requires a 'Plan:' title, operations category, zero financial impact and no approval requirement.' };
   }
   return {
     ok: true,
