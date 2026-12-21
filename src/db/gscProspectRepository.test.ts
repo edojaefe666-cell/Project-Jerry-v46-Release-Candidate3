@@ -180,3 +180,20 @@ test('qualification assessment history rolls back on persistence failure', async
   assert.ok(pool.queries.some(q=>q.sql==='ROLLBACK'));
   assert.equal(pool.queries.some(q=>q.sql==='COMMIT'),false);
 });
+
+
+test('qualification evidence fingerprint stays stable when unchanged evidence is reassessed', async () => {
+  const pool = new FakePool();
+  pool.listRows = [{
+    id:'prospect-stable',sourceType:'public_web',sourceReference:'https://example.com/pricing',
+    sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Current pricing evidence from public source.',
+    confidenceScore:88,countryCode:'US',customerSegment:'Small firms',
+    buyerProblem:'Manual intake creates avoidable delays.',stage:'researched',
+    contactPermissionStatus:'unknown',suppressed:false,nextAction:null,
+    createdAt:'2026-12-20T12:00:00.000Z',updatedAt:'2026-12-20T12:00:00.000Z',
+  }];
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  const first = await repo.assessAndRecordQualification(Date.parse('2026-12-21T12:00:00.000Z'));
+  const second = await repo.assessAndRecordQualification(Date.parse('2026-12-21T12:01:00.000Z'));
+  assert.equal(first[0].evidenceFingerprint,second[0].evidenceFingerprint);
+});
