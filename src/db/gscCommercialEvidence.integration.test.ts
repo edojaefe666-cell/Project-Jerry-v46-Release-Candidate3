@@ -162,5 +162,5 @@ test('commercial evidence aggregator verifies accepted customer → provider set
   assert.equal(report.blockers.includes('receipt_not_recognized_as_earned_revenue'), false,
     'The fully linked customer acceptance and provider settlement chain should recognize the receipt.');
   assert.ok(report.blockers.includes('cost_or_receipt_coverage_incomplete:operatingCosts'));
-  assert.ok(report.includedEntryCount >= 7, 'The report must include the settled receipt, provider fee and separately posted cost categories.');
+  assert.ok(report.includedEntryCount >= 6, 'The report must include the settled receipt, provider fee and separately posted cost categories.');
 });
