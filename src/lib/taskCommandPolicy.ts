@@ -9,7 +9,7 @@ export interface CreateTaskInput {
   financialImpactUsd: number;
   requiresApproval: boolean;
   idempotencyKey: string;
-  executionKind?: 'workspace_audit';
+  executionKind?: 'workspace_audit' | 'brain_analysis';
 }
 
 export type CreateTaskParseResult =
@@ -65,13 +65,18 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
     expectedRevenueUsd > 0 ||
     financialImpactUsd > 0;
   const executionKind = input.executionKind === undefined ? undefined
-    : input.executionKind === 'workspace_audit' ? 'workspace_audit' : null;
+    : input.executionKind === 'workspace_audit' || input.executionKind === 'brain_analysis'
+      ? input.executionKind : null;
   if (executionKind === null) {
     return { ok: false, error: 'executionKind must be a supported built-in worker kind.' };
   }
   if (executionKind === 'workspace_audit' &&
       (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0)) {
     return { ok: false, error: 'workspace_audit is read-only and requires operations category, zero financial impact and no approval requirement.' };
+  }
+  if (executionKind === 'brain_analysis' &&
+      (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0)) {
+    return { ok: false, error: 'brain_analysis is internal planning only and requires operations category, zero financial impact and no approval requirement.' };
   }
   return {
     ok: true,
@@ -105,7 +110,7 @@ export function buildQueuedTask(input: CreateTaskInput, id: string, now = new Da
     financialImpactUsd: input.financialImpactUsd,
     ...(input.expectedRevenueUsd > 0 ? { expectedRevenueUsd: input.expectedRevenueUsd } : {}),
     ...(input.executionKind ? { executionKind: input.executionKind } : {}),
-    backgroundEligible: input.executionKind === 'workspace_audit',
+    backgroundEligible: input.executionKind === 'workspace_audit' || input.executionKind === 'brain_analysis',
     updatedAt: now.toISOString(),
   };
 }
