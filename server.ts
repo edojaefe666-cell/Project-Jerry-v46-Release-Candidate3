@@ -49,6 +49,7 @@ import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db, pool } from './src/db/index.ts';
 import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence, listOwnerWorkforceAgents, registerOwnerScopedAgent } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
+import { getOwnerTaskExecutionStatus } from './src/db/autonomousTaskWorkerStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -4349,6 +4350,19 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         : /AUTONOMOUS_EXECUTOR_UNAVAILABLE|already active|already completed|approval is required|IDEMPOTENCY_CONFLICT/i.test(message) ? 409
         : 500;
       res.status(status).json({ error: status === 500 ? 'Task admission failed.' : message, status: 'not_queued' });
+    }
+  });
+
+  app.get('/api/jerry/tasks/executions/:executionId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await getOwnerTaskExecutionStatus(req.user!.uid, req.params.executionId);
+      if (!result) {
+        res.status(404).json({ error: 'Task execution was not found for this owner.' });
+        return;
+      }
+      res.json({ execution: result });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Task execution lookup failed.' });
     }
   });
 
