@@ -85,3 +85,30 @@ test('explicit opt-in or public business contact is required and suppression alw
   assert.equal(canQueueProspectForOwnerReview(prospect({ suppressed: true })), false);
   assert.equal(canQueueProspectForOwnerReview(prospect({ stage: 'disqualified' })), false);
 });
+
+
+test('fails closed if the prospect service does not explicitly disable outbound messaging', async () => {
+  const unsafeApi: CommerceWorkspaceApi = {
+    ...api,
+    listProspects: async () => ({
+      prospects: [prospect({ contactPermissionStatus: 'opted_in' })],
+      outboundMessagingEnabled: true as false,
+    }),
+  };
+  const snapshot = await loadCommerceWorkspace(unsafeApi);
+  assert.equal(snapshot.state, 'partial');
+  assert.deepEqual(snapshot.failedSections, ['prospects']);
+  assert.deepEqual(snapshot.prospects, []);
+  assert.equal(snapshot.safeguards.outboundMessagingEnabled, false);
+});
+
+test('rejects malformed section payloads instead of reporting an empty successful section', async () => {
+  const malformedApi: CommerceWorkspaceApi = {
+    ...api,
+    listOrders: async () => ({ orders: null as unknown as [] }),
+  };
+  const snapshot = await loadCommerceWorkspace(malformedApi);
+  assert.equal(snapshot.state, 'partial');
+  assert.deepEqual(snapshot.failedSections, ['orders']);
+  assert.deepEqual(snapshot.orders, []);
+});
