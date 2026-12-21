@@ -670,6 +670,16 @@ export function BusinessLab({
     candidates?: Array<{ category?: string; excerpt?: string; reviewStatus?: string; verificationStatus?: string }>;
   } | undefined;
   const sponsorshipClaimCandidates = latestSponsorshipClaimEvidence?.candidates ?? [];
+  const sponsorshipClaimReviewEvents = sponsorshipEvents
+    .filter(item => item.event_type === 'eligibility_reviewed')
+    .map(item => item.details_json?.claimReview as Record<string, unknown> | undefined)
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+  const reviewedSponsorshipClaimIndexes = new Set(sponsorshipClaimReviewEvents
+    .filter(item => item.sourceEventId === latestSponsorshipSourceEvent?.event_id &&
+      item.sourceContentSha256 === latestSponsorshipClaimEvidence?.sourceContentSha256)
+    .map(item => item.candidateIndex)
+    .filter((value): value is number => Number.isInteger(value)));
+
   const incomeProjection = buildIncomeProjection(salesReports, totalRevenue);
 
   const handleAddInterest = (e: FormEvent) => {
@@ -2079,7 +2089,9 @@ export function BusinessLab({
                           <span className="text-[10px] text-slate-500">{candidate.verificationStatus ?? 'not verified'} · {candidate.reviewStatus ?? 'review required'}</span>
                         </div>
                         <p className="text-xs text-slate-700 whitespace-pre-wrap">{candidate.excerpt ?? 'No excerpt available.'}</p>
-                        {candidate.reviewStatus === 'human_verification_required' && candidate.verificationStatus === 'not_verified' && (
+                        {reviewedSponsorshipClaimIndexes.has(index) ? (
+                          <p className="text-xs text-slate-600">Owner decision already recorded for this exact source capture.</p>
+                        ) : candidate.reviewStatus === 'human_verification_required' && candidate.verificationStatus === 'not_verified' && (
                           <div className="flex flex-wrap gap-2">
                             <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipClaimReview(latestSponsorshipSourceEvent.event_id, latestSponsorshipClaimEvidence.sourceContentSha256!, index, 'confirmed_by_owner')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Confirm against official terms</button>
                             <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipClaimReview(latestSponsorshipSourceEvent.event_id, latestSponsorshipClaimEvidence.sourceContentSha256!, index, 'rejected_by_owner')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Reject claim</button>
