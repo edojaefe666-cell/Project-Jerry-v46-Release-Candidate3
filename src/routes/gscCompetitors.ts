@@ -15,7 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
-import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
@@ -880,6 +880,30 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(201).json({ eventId, review, recorded: true, submissionAuthorized: false });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Claim review could not be recorded.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/recognition-reviews/:reviewId/owner-decision', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId) || !validOpportunityId(request.params.reviewId)) {
+      response.status(400).json({ error: 'Valid opportunity and recognition review IDs are required.' }); return;
+    }
+    const body = request.body as { evidenceSnapshotSha256?: unknown; decision?: unknown; note?: unknown } | null;
+    if (!body || typeof body.evidenceSnapshotSha256 !== 'string' || typeof body.decision !== 'string' ||
+        (body.note !== undefined && typeof body.note !== 'string')) {
+      response.status(400).json({ error: 'Evidence fingerprint and owner decision are required.' }); return;
+    }
+    try {
+      const result = await recordSponsorshipRecognitionOwnerDecision({
+        uid, opportunityId: request.params.opportunityId, reviewId: request.params.reviewId,
+        evidenceSnapshotSha256: body.evidenceSnapshotSha256,
+        decision: body.decision as 'approved_for_accounting_review' | 'rejected' | 'needs_more_evidence',
+        note: body.note as string | undefined,
+      });
+      response.status(201).json({ ...result, accountingReviewOnly: true, submissionAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Recognition owner decision could not be recorded.' });
     }
   });
 
