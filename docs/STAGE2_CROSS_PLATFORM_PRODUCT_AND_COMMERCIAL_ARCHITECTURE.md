@@ -86,3 +86,9 @@ For every platform, additionally test:
 Report each platform independently as `NOT_STARTED`, `IN_PROGRESS`, `BUILD_VERIFIED`, `INSTALL_VERIFIED` or `WORKFLOW_VERIFIED`. Only `WORKFLOW_VERIFIED` counts toward the Stage 2 platform gate. A web browser pass is reported as browser/PWA coverage, never as a native-client pass.
 
 The commercial acceptance gate is separate: platform availability does not prove customers, revenue or profit. The $100/day net-profit target remains NOT PROVEN until repeatable customer-to-settled-cash-to-reconciled-journal-to-net-profit evidence is independently verified. The later $1,440/day target must use the same shared commercial and financial engine.
+
+## Shared web-app install surface (initial implementation)
+
+The shared Vite client now includes `public/manifest.webmanifest`, a scalable `public/jerry-app-icon.svg`, and document metadata linking the manifest, theme color, mobile viewport safe-area support and mobile web-app launch hints. This is a browser-install surface only. No service worker or offline data cache is introduced; authenticated workspace, customer and financial data must continue to come from the server and must not be cached indiscriminately on shared devices.
+
+Validation still required before claiming installability on a given browser/OS: serve the production build over HTTPS, verify manifest and icon fetches, test the browser's install/Add to Home Screen flow, verify standalone launch and safe-area layout, and confirm sign-in/session revocation. Safari/iOS may require a platform-specific raster touch icon and native packaging; this SVG manifest icon alone does not prove iOS home-screen polish or App Store support. The web-app manifest does not replace the dedicated iOS, macOS or Windows native projects.
