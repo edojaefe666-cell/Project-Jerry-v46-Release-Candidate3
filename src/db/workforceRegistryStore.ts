@@ -209,7 +209,7 @@ export async function listVerifiedOwnerCapabilityEvidence(
         AND v.status='current' AND v.outcome='passed'
         AND v.issued_at <= $3 AND v.expires_at > $3
         AND v.revoked_at IS NULL
-      ORDER BY v.capability_id,v.issued_at DESC,v.verification_id`,
+      ORDER BY v.verification_id LIMIT 100`,
     [owner.userId,agentId,now],
   );
   const verified: OwnerCapabilityEvidenceProjection[] = [];
