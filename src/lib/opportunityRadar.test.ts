@@ -104,7 +104,33 @@ test('accepts source-matched findings and reports above-budget estimates without
   assert.equal(result.dailyExecutionPlan.actions[0].executionAuthorized, false);
 });
 
-test('rejects model findings that cite a URL not returned by research', async () => {
+
+test('only explicit grant and sponsorship signals enter the sponsor queue, without being marked verified', async () => {
+  const sponsorOutput = JSON.stringify([{
+    interestTopic: 'AI services',
+    title: 'Cloud startup credits and AI innovation grant',
+    kind: 'Business',
+    summary: 'A possible programme offering cloud credits and grant funding.',
+    profitabilityAnalysis: 'Funding availability and terms require official verification.',
+    riskAnalysis: 'Eligibility, fees and application status remain unknown.',
+    estimatedCapitalUsd: 0,
+    sourceUrls: [source.url],
+    sourceSupportedObservations: ['The source describes an SME workflow need.'],
+    estimatesAndAssumptions: ['Programme fit remains unverified.'],
+    nextAction: 'Verify the programme terms on its official website.',
+  }]);
+  const result = await runOpportunityRadar({
+    interests: ['AI services'], availableCapitalUsd: 0, researchApiKey: 'test-key', configuration,
+    search: async () => ({ query: 'test', sources: [source] }),
+    generate: async () => ({ text: sponsorOutput, provider: 'google', model: 'test-model' }),
+  });
+  assert.equal(result.sponsorCandidates.length, 1);
+  assert.equal(result.sponsorCandidates[0].fit.status, 'needs_verification');
+  assert.equal(result.sponsorCandidates[0].fit.score, 0);
+  assert.equal(result.sponsorCandidates[0].evidenceStatus, 'research_only_needs_independent_verification');
+  assert.deepEqual(result.sponsorCandidates[0].fit.verificationNeeded.includes('Independently verify the official HTTPS programme source.'), true);
+});
+\ntest('rejects model findings that cite a URL not returned by research', async () => {
   const forged = JSON.stringify([{
     interestTopic: 'AI services', title: 'Unsupported opportunity', kind: 'Business',
     summary: 'Unsupported', profitabilityAnalysis: 'Unknown', riskAnalysis: 'Unknown',
