@@ -148,3 +148,10 @@ The workspace now includes a server-side source capture path:
 The retrieval and sponsor-page verification modules have dedicated tests for unsafe URLs/DNS, mixed public/private DNS answers, redirect validation, response limits, allowlist matching and non-upgrading of eligibility/award claims. CI is still required to establish that these tests and the UI/API integration pass.
 
 Remaining gaps include automatic discovery and ingestion of official sponsor programmes, structured claim-level extraction and evidence checks for eligibility/fees/deadlines, end-to-end tests of the UI-to-API proposal workflow, and a separately controlled owner-authorized external submission process. No live sponsor application, award, pledge or receipt is claimed.
+
+
+## Claim-level source evidence capture
+
+The official-source verification endpoint now returns a bounded claim-evidence bundle from the exact page body it fetched. Deterministic keyword/sentence matching surfaces excerpts for eligibility, geography, deadlines, funding and fees. Each candidate carries its excerpt, normalized-text offsets, source URL, capture timestamp and the SHA-256 digest of the captured body. The bundle is persisted with the existing append-only `source_checked` review event; it does not create a second evidence store.
+
+Every candidate remains `not_verified` and `human_verification_required`. The extractor does not decide legal eligibility, normalize dates or currencies, infer a funding amount, or establish whether fees apply. Missing keyword matches are explicitly not evidence that a term is absent. A human reviewer must compare the excerpt with the current official terms and separately record a review decision. This capture is an evidence-navigation aid, not an automated qualification or award verification.
