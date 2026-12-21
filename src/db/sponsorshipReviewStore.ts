@@ -857,46 +857,57 @@ export async function recordVerifiedSponsorshipBankReconciliation(input:{
      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.settlementEventId)) {
     throw new Error('Valid opportunity and settlement event IDs are required.');
   }
+  // Read immutable provider settlement evidence first; never hold a database transaction
+  // open while calling an external bank-feed provider.
+  const stored=await createPool().query(
+    `SELECT e.event_id::text,e.details_json
+       FROM jerry_sponsorship_review_events e
+       JOIN users u ON u.id=e.user_id
+      WHERE u.uid=$1 AND e.opportunity_id=$2::uuid AND e.event_id=$3::uuid
+        AND e.event_type='funds_received'`,
+    [uid,input.opportunityId,input.settlementEventId],
+  );
+  if(!stored.rowCount) throw new Error('Verified provider settlement event was not found for this owner and opportunity.');
+  const settlement=(stored.rows[0].details_json as {financialEvidence?:Record<string,unknown>}).financialEvidence;
+  if(!settlement || settlement.settlementStatus!=='settled' ||
+     typeof settlement.settlementReference!=='string' || typeof settlement.amountMinorUnits!=='string' ||
+     typeof settlement.currency!=='string' || typeof settlement.settledAt!=='string' ||
+     typeof settlement.providerEvidenceReference!=='string' || typeof settlement.evidenceSha256!=='string') {
+    throw new Error('Persisted provider settlement evidence is incomplete.');
+  }
+  const verified=await verifySponsorshipBankReconciliation({
+    settlement:{
+      settlementReference:settlement.settlementReference,
+      amountMinorUnits:settlement.amountMinorUnits,currency:settlement.currency,
+      settledAt:settlement.settledAt,providerEvidenceReference:settlement.providerEvidenceReference,
+      evidenceSha256:settlement.evidenceSha256,
+    },
+    bankAccountRef:input.bankAccountRef,transactionReference:input.transactionReference,
+    expectation:input.expectation,
+  },input.adapter);
+  const details={
+    settlementEventId:input.settlementEventId,
+    settlementReference:settlement.settlementReference,
+    providerEvidenceSha256:settlement.evidenceSha256,
+    bankAccountRef:verified.bankEvidence.bankAccountRef,
+    bankEvidence:verified.bankEvidence,
+    adapterId:verified.adapterId,verifierIdentity:verified.verifierIdentity,
+    providerProofReference:verified.providerProofReference,
+    evidenceFingerprintSha256:verified.evidenceFingerprintSha256,
+    reconciliationStatus:'matched',verifiedAt:new Date().toISOString(),
+    journalPostingAuthorized:false,revenueRecognitionAuthorized:false,
+  };
+  const eventId=randomUUID();
   return transaction(async client=>{
     const owner=await client.query('SELECT id FROM users WHERE uid=$1',[uid]);
     if(!owner.rowCount) throw new Error('Authenticated owner was not found.');
-    const settlementEvent=await client.query(
-      `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
-        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_id=$3::uuid AND event_type='funds_received'
-        FOR SHARE`,
-      [owner.rows[0].id,input.opportunityId,input.settlementEventId],
+    const stillExists=await client.query(
+      `SELECT 1 FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_id=$3::uuid
+          AND event_type='funds_received' AND evidence_reference=$4 FOR SHARE`,
+      [owner.rows[0].id,input.opportunityId,input.settlementEventId,settlement.evidenceSha256],
     );
-    if(!settlementEvent.rowCount) throw new Error('Verified provider settlement event was not found for this owner and opportunity.');
-    const settlement=(settlementEvent.rows[0].details_json as {financialEvidence?:Record<string,unknown>}).financialEvidence;
-    if(!settlement || settlement.settlementStatus!=='settled' ||
-       typeof settlement.settlementReference!=='string' || typeof settlement.amountMinorUnits!=='string' ||
-       typeof settlement.currency!=='string' || typeof settlement.settledAt!=='string' ||
-       typeof settlement.providerEvidenceReference!=='string' || typeof settlement.evidenceSha256!=='string') {
-      throw new Error('Persisted provider settlement evidence is incomplete.');
-    }
-    const verified=await verifySponsorshipBankReconciliation({
-      settlement:{
-        settlementReference:settlement.settlementReference,
-        amountMinorUnits:settlement.amountMinorUnits,currency:settlement.currency,
-        settledAt:settlement.settledAt,providerEvidenceReference:settlement.providerEvidenceReference,
-        evidenceSha256:settlement.evidenceSha256,
-      },
-      bankAccountRef:input.bankAccountRef,transactionReference:input.transactionReference,
-      expectation:input.expectation,
-    },input.adapter);
-    const details={
-      settlementEventId:input.settlementEventId,
-      settlementReference:settlement.settlementReference,
-      providerEvidenceSha256:settlement.evidenceSha256,
-      bankAccountRef:verified.bankEvidence.bankAccountRef,
-      bankEvidence:verified.bankEvidence,
-      adapterId:verified.adapterId,verifierIdentity:verified.verifierIdentity,
-      providerProofReference:verified.providerProofReference,
-      evidenceFingerprintSha256:verified.evidenceFingerprintSha256,
-      reconciliationStatus:'matched',verifiedAt:new Date().toISOString(),
-      journalPostingAuthorized:false,revenueRecognitionAuthorized:false,
-    };
-    const eventId=randomUUID();
+    if(!stillExists.rowCount) throw new Error('Provider settlement evidence changed or is no longer available.');
     const inserted=await client.query(
       `INSERT INTO jerry_sponsorship_review_events
         (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
