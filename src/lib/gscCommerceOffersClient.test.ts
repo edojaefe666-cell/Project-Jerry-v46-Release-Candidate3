@@ -33,14 +33,14 @@ test('draft creation sends explicit currency, minor units and country allowlist'
     await createGscCommerceOffer({
       brand: 'company', offerType: 'software', salesModel: 'direct_digital',
       title: 'Jerry SaaS', amountMinorUnits: '1250', currency: 'USD',
-      eligibleCountries: ['US'], termsVersion: 'v1',
+      eligibleCountries: ['US'], termsVersion: 'v1', termsText: 'Buyer terms for delivery, support and refunds.',
     });
     assert.equal(calls[0].url, '/api/gsc/commerce/offers');
     assert.equal(calls[0].init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
       brand: 'company', offerType: 'software', salesModel: 'direct_digital',
       title: 'Jerry SaaS', amountMinorUnits: '1250', currency: 'USD',
-      eligibleCountries: ['US'], termsVersion: 'v1',
+      eligibleCountries: ['US'], termsVersion: 'v1', termsText: 'Buyer terms for delivery, support and refunds.',
     });
   });
 });
