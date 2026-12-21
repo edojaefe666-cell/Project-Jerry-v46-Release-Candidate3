@@ -1128,6 +1128,7 @@ export interface DailyGrowthProgression {
   todayDate: string;
   todayProfitUsd: number;
   financialDataStatus: 'verified_from_ledger' | 'not_proven';
+  todayFinancialDataStatus: 'verified_from_ledger' | 'not_proven';
   targetToBeatPreviousDayUsd: number;
   nextDayMinimumToBeatTodayUsd: number;
   beatPreviousDay: boolean;
@@ -1236,6 +1237,7 @@ export function evaluateDailyGrowthProgression(
     todayDate,
     todayProfitUsd,
     financialDataStatus: [...allDaysMap.keys()].length > 0 ? 'verified_from_ledger' : 'not_proven',
+    todayFinancialDataStatus: allDaysMap.has(todayDate) ? 'verified_from_ledger' : 'not_proven',
     targetToBeatPreviousDayUsd,
     nextDayMinimumToBeatTodayUsd,
     beatPreviousDay,
