@@ -60,6 +60,8 @@ test('only an explicitly requested zero-spend operations workspace audit becomes
   if(parsed.ok) {
     const task=buildQueuedTask(parsed.value,'task-audit');
     assert.equal(task.executionKind,'workspace_audit');
+    assert.equal(task.title,'Workspace integrity audit');
+    assert.match(task.description,/Read-only audit/);
     assert.equal(task.backgroundEligible,true);
     assert.equal(task.requiresApproval,false);
   }
