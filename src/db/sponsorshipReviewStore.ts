@@ -739,11 +739,19 @@ export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(inp
       [owner.rows[0].id,input.opportunityId,agreementReference,String(agreementEvidence?.agreementFingerprintSha256 ?? '')],
     );
     const receiptResult=await client.query(
-      `SELECT currency,COALESCE(SUM(amount_minor_units),0)::text AS deferred_balance_minor_units,
-              COUNT(*)::int AS receipt_count
-         FROM jerry_sponsorship_receipt_journal_links
-        WHERE user_id=$1 AND opportunity_id=$2::uuid
-        GROUP BY currency ORDER BY currency`,
+      `SELECT l.currency,COALESCE(SUM(l.amount_minor_units),0)::text AS deferred_balance_minor_units,
+              COUNT(*)::int AS receipt_count,
+              COUNT(*) FILTER (WHERE r.event_id IS NOT NULL)::int AS reconciled_receipt_count,
+              ARRAY_REMOVE(ARRAY_AGG(DISTINCT r.event_id::text),NULL) AS reconciliation_event_ids
+         FROM jerry_sponsorship_receipt_journal_links l
+         LEFT JOIN jerry_sponsorship_review_events r
+           ON r.user_id=l.user_id AND r.opportunity_id=l.opportunity_id
+          AND r.event_type='settlement_reconciled'
+          AND r.details_json->>'settlementEventId'=l.receipt_event_id::text
+          AND r.details_json->>'reconciliationStatus'='matched'
+          AND r.details_json->'bankEvidence'->>'verificationMethod'='authenticated_bank_feed'
+        WHERE l.user_id=$1 AND l.opportunity_id=$2::uuid
+        GROUP BY l.currency ORDER BY l.currency`,
       [owner.rows[0].id,input.opportunityId],
     );
     const agreementEvent=agreementResult.rows[0];
@@ -777,8 +785,9 @@ export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(inp
       blockers.push('persisted_executed_agreement_verification_missing');
     }
     if(currencies.length!==1) blockers.push(currencies.length===0?'posted_deferred_receipt_missing':'mixed_deferred_receipt_currencies');
-    // There is no durable independent bank-feed reconciliation record yet.
-    blockers.push('independent_settlement_reconciliation_not_persisted');
+    if(currencies.length===1 && Number(receiptResult.rows[0].reconciled_receipt_count)!==Number(receiptResult.rows[0].receipt_count)) {
+      blockers.push('independent_settlement_reconciliation_incomplete');
+    }
     const decision=evaluateSponsorshipRevenueRecognition({
       agreementReference,
       agreementSha256:String(agreementEvidence?.documentSha256 ?? ''),
@@ -804,9 +813,10 @@ export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(inp
       fulfilmentEvidence:obligations,
       deferredReceiptJournalLinks:receiptResult.rows.map(row=>({
         currency:String(row.currency),amountMinorUnits:String(row.deferred_balance_minor_units),
-        receiptCount:Number(row.receipt_count),
+        receiptCount:Number(row.receipt_count),reconciledReceiptCount:Number(row.reconciled_receipt_count),
+        reconciliationEventIds:Array.isArray(row.reconciliation_event_ids)?row.reconciliation_event_ids:[],
       })),
-      reconciliationStatus:'not_persisted',
+      reconciliationStatus:receiptResult.rows.length===1 && Number(receiptResult.rows[0].reconciled_receipt_count)===Number(receiptResult.rows[0].receipt_count) && Number(receiptResult.rows[0].receipt_count)>0 ? 'all_posted_receipts_independently_reconciled' : 'incomplete',
       policyEvidenceSnapshotSha256:decision.evidenceSnapshotSha256,
       recognizedObligationIds:decisionStatus==='eligible_for_owner_review'?decision.recognizedObligationIds:[],
       journalPostingAuthorized:false,
