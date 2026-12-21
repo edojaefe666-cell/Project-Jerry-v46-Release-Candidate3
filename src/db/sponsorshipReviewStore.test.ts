@@ -6,6 +6,8 @@ import {
   appendSponsorshipReviewEvent,
   listSponsorshipReviewHistory,
   recordVerifiedSponsorshipSettlement,
+  createSponsorshipRevenueRecognitionReview,
+  listSponsorshipRevenueRecognitionReviews,
 } from './sponsorshipReviewStore.ts';
 
 test('sponsorship proposal persistence rejects invalid input before database access', async () => {
@@ -21,6 +23,18 @@ test('sponsorship proposal persistence rejects invalid input before database acc
   await assert.rejects(appendSponsorshipReviewEvent({
     uid: 'owner', opportunityId: randomUUID(), eventType: 'not-a-real-event' as never,
   }), /Unsupported/);
+  await assert.rejects(createSponsorshipRevenueRecognitionReview({
+    uid:'',opportunityId:randomUUID(),agreementReference:'agreement',currency:'USD',
+    deferredBalanceMinorUnits:'100',decisionStatus:'blocked',blockers:[],evidenceSnapshot:{},
+  }), /Authenticated owner/);
+  await assert.rejects(createSponsorshipRevenueRecognitionReview({
+    uid:'owner',opportunityId:randomUUID(),agreementReference:'agreement',currency:'usd',
+    deferredBalanceMinorUnits:'100',decisionStatus:'blocked',blockers:[],evidenceSnapshot:{},
+  }), /ISO currency/);
+  await assert.rejects(createSponsorshipRevenueRecognitionReview({
+    uid:'owner',opportunityId:randomUUID(),agreementReference:'agreement',currency:'USD',
+    deferredBalanceMinorUnits:'-1',decisionStatus:'blocked',blockers:[],evidenceSnapshot:{},
+  }), /BIGINT amount/);
 });
 
 test('sponsorship proposal versions and review history are owner-scoped and append-only', {
@@ -44,6 +58,31 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
     [opportunityId,user.id,'review-' + opportunityId],
   );
   const api = await import('./sponsorshipReviewStore.ts');
+  const recognitionInput = {
+    uid,opportunityId,agreementReference:'agreement-reference-test',
+    currency:'USD',deferredBalanceMinorUnits:'25000',proposedRecognitionMinorUnits:'10000',
+    decisionStatus:'eligible_for_owner_review' as const,blockers:[],
+    evidenceSnapshot:{agreementVerified:true,independentlyVerified:true,source:'caller-supplied-test'},
+  };
+  const recognitionReview = await createSponsorshipRevenueRecognitionReview(recognitionInput);
+  const recognitionReplay = await createSponsorshipRevenueRecognitionReview(recognitionInput);
+  assert.equal(recognitionReview.replayed,false);
+  assert.equal(recognitionReplay.replayed,true);
+  assert.equal(recognitionReplay.reviewId,recognitionReview.reviewId);
+  const recognitionRows = await listSponsorshipRevenueRecognitionReviews(uid,opportunityId);
+  assert.equal(recognitionRows.length,1);
+  assert.equal(recognitionRows[0].evidence_trust_status,'caller_supplied_unverified');
+  assert.equal(recognitionRows[0].journal_posting_authorized,false);
+  assert.equal((await listSponsorshipRevenueRecognitionReviews('different-owner',opportunityId)).length,0);
+  await assert.rejects(
+    pool.query('UPDATE jerry_sponsorship_revenue_recognition_reviews SET journal_posting_authorized=true WHERE review_id=$1',[recognitionReview.reviewId]),
+    /append-only|check constraint/i,
+  );
+  await assert.rejects(
+    pool.query('DELETE FROM jerry_sponsorship_revenue_recognition_reviews WHERE review_id=$1',[recognitionReview.reviewId]),
+    /append-only/,
+  );
+
   const first = await api.createSponsorshipProposalVersion({
     uid,opportunityId,proposalText:'Non-binding draft for owner review.',sourceCheckedAt:new Date().toISOString(),
     fitScore:80,evidence:{ officialSource:true },
