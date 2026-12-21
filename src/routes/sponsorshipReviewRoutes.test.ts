@@ -171,3 +171,25 @@ test('sponsorship lifecycle projection rejects malformed opportunity identifiers
     assert.equal(response.status, 400);
   });
 });
+
+test('recognition owner-decision endpoint validates snapshot binding before storage access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/00000000-0000-4000-8000-000000000002/owner-decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'approved_for_accounting_review' }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('non-owner cannot record sponsorship recognition approval', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/00000000-0000-4000-8000-000000000002/owner-decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ evidenceSnapshotSha256: 'a'.repeat(64), decision: 'approved_for_accounting_review' }),
+    });
+    assert.equal(response.status, 403);
+  });
+});
