@@ -79,13 +79,11 @@ export function buildGlobalDiscoveryBrief(
   const topicText = topics.length ? topics.join('; ') : 'AI automation, business productivity and digital services';
   const dailyFocus = DAILY_FOCUS[dayIndex];
   const query = [
-    'Find current, source-cited, actionable ways a small AI software team can earn legitimate revenue globally.',
-    'Compare customer pain, willingness-to-pay evidence, direct buyer routes, pricing, eligibility, payout terms, fees and deadlines.',
-    'Prioritize zero-upfront-cost quick services and paid pilots; include',
-    dailyFocus + '.',
-    'Cover ' + GLOBAL_DISCOVERY_REGIONS.join(', ') + '.',
-    'Compare ' + GLOBAL_OPPORTUNITY_MODELS.join('; ') + '.',
-    'Interests: ' + topicText + '.',
+    'United States opportunities first, Nigeria second, then worldwide; global revenue discovery for a small AI software team.',
+    'Today focus: ' + dailyFocus + '.',
+    'Search US, Nigeria, UK, EU, Canada, India, South Africa, Kenya, Ghana, Singapore, Australia and remote-first markets.',
+    'Find zero-upfront-cost paid pilots, AI/workflow services, data cleanup, API integration, SEO, digital products, official affiliate terms, paid research, open-source bounties, grants, sponsorships and cloud credits.',
+    'Verify buyer demand, official eligibility, pricing, costs, fees and payout terms. Interests: ' + topicText + '.',
   ].join(' ');
   return {
     date: day,
