@@ -418,6 +418,11 @@
       "filename": "0089_gsc_public_buyer_checkout_tokens.sql",
       "sha256": "d72557534c5c2edf1a00e0d65d93654006f75b8e294845d9a9adf4a23884a90b",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0090_gsc_offer_terms_text.sql",
+      "sha256": "3429203960866f8e9130d2d2434b3b9382aecf31b352db2bc9b2b7fbe84f4079",
+      "provenance": "repository_snapshot"
     }
   ]
 }
