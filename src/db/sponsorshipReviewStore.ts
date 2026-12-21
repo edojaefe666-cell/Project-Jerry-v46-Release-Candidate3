@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettlementCapture.ts';
+import type { SponsorshipSettlementExpectation, SponsorshipSettlementSource } from '../lib/receiptEvidenceVerification.ts';
 
 export type SponsorshipReviewEventType =
   | 'source_checked' | 'eligibility_reviewed' | 'fit_scored' | 'proposal_drafted'
@@ -188,4 +190,62 @@ export async function createSponsorshipOpportunity(input: {
     );
   });
   return { id };
+}
+
+
+/**
+ * Persist a provider-authenticated sponsorship settlement receipt.
+ * This trusted server function is intentionally not exposed through the generic
+ * owner review-event route. It records settlement evidence only; journal posting
+ * and reconciliation remain separate required steps.
+ */
+export async function recordVerifiedSponsorshipSettlement(input: {
+  opportunityId: string;
+  expected: SponsorshipSettlementExpectation;
+  source: SponsorshipSettlementSource;
+  now?: Date;
+}): Promise<{ eventId: string; evidenceSha256: string; replayed: boolean }> {
+  const capture = await captureVerifiedSponsorshipSettlement(input.expected, input.source, input.now ?? new Date());
+  const eventId = randomUUID();
+  return transaction(async client => {
+    const owner = await client.query('SELECT id FROM users WHERE uid=$1', [input.expected.ownerUid.trim()]);
+    if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const opportunity = await client.query(
+      `SELECT id, amount_minor_units::text, currency
+         FROM sponsorship_opportunities
+        WHERE user_id=$1 AND id=$2::uuid FOR UPDATE`,
+      [owner.rows[0].id, input.opportunityId],
+    );
+    if (!opportunity.rowCount) throw new Error('Sponsorship opportunity was not found for this owner.');
+    const row = opportunity.rows[0];
+    if (row.amount_minor_units != null &&
+        (String(row.amount_minor_units) !== capture.amountMinorUnits || String(row.currency ?? '').toUpperCase() !== capture.currency)) {
+      throw new Error('Verified provider settlement does not match the opportunity amount and currency.');
+    }
+    const prior = await client.query(
+      `SELECT event_id::text, details_json
+         FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='funds_received'
+          AND details_json->'financialEvidence'->>'settlementReference'=$3
+        ORDER BY created_at ASC,event_id ASC LIMIT 1`,
+      [owner.rows[0].id, input.opportunityId, capture.settlementReference],
+    );
+    if (prior.rowCount) {
+      const priorEvidence = prior.rows[0].details_json?.financialEvidence;
+      if (priorEvidence?.evidenceSha256 !== capture.evidenceSha256) {
+        throw new Error('Settlement reference already exists with different provider evidence; manual review is required.');
+      }
+      return { eventId: prior.rows[0].event_id as string, evidenceSha256: capture.evidenceSha256, replayed: true };
+    }
+    await client.query(
+      `INSERT INTO jerry_sponsorship_review_events
+        (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
+       VALUES($1::uuid,$2,$3::uuid,'funds_received',$4,$5,$6::jsonb)`,
+      [
+        eventId, owner.rows[0].id, input.opportunityId, input.expected.ownerUid.trim(),
+        capture.evidenceSha256, JSON.stringify({ financialEvidence: capture }),
+      ],
+    );
+    return { eventId, evidenceSha256: capture.evidenceSha256, replayed: false };
+  });
 }
