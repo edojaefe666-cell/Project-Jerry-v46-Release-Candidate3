@@ -22,7 +22,12 @@ export interface GscProspectInput {
   nextAction?: string;
 }
 
-export interface GscProspectRecordedAssessment extends GscProspectQualificationAssessment {\n  evidenceFingerprint: string;\n  assessedAt: string;\n}\n\nexport interface GscProspectRecord {
+export interface GscProspectRecordedAssessment extends GscProspectQualificationAssessment {
+  evidenceFingerprint: string;
+  assessedAt: string;
+}
+
+export interface GscProspectRecord {
   id: string;
   sourceType: GscProspectSource;
   sourceReference: string;
