@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { GscPostgresPool } from './gscCompetitorObservationRepository.ts';
+import { assessGscProspectQualification, type GscProspectQualificationAssessment } from '../lib/gscProspectQualificationPolicy.ts';
 
 export type GscProspectSource = 'public_web' | 'inbound' | 'referral' | 'interview' | 'partner' | 'community';
 export type GscProspectStage = 'researched' | 'qualified' | 'engaged' | 'opportunity' | 'disqualified';
@@ -148,6 +149,28 @@ export class PostgresGscProspectRepository {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Read-only qualification assessment over this authenticated owner's researched
+   * prospects. No contact fields are selected, and no prospect rows are mutated.
+   */
+  async listQualificationAssessments(
+    now = Date.now(),
+    maxEvidenceAgeMs = 30 * 24 * 60 * 60 * 1000,
+    limit = 100,
+  ): Promise<GscProspectQualificationAssessment[]> {
+    const prospects = await this.list('researched', limit);
+    return prospects.map(prospect => assessGscProspectQualification({
+      id: prospect.id,
+      stage: prospect.stage,
+      sourceObservedAt: prospect.sourceObservedAt,
+      confidenceScore: prospect.confidenceScore,
+      customerSegment: prospect.customerSegment,
+      buyerProblem: prospect.buyerProblem,
+      contactPermissionStatus: prospect.contactPermissionStatus,
+      suppressed: prospect.suppressed,
+    }, now, maxEvidenceAgeMs));
   }
 
   async advanceStage(prospectIdInput: string, stage: GscProspectStage, evidenceReferenceInput?: string): Promise<GscProspectRecord> {
