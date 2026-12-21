@@ -16,6 +16,8 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } = await import('./flutterwavePaymentOrderStore.ts');
   const previousAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF;
   const previousMode = process.env.FLUTTERWAVE_MODE;
+  const previousEmailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET;
+  process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET = 'integration-test-gsc-customer-email-hmac-secret-32-bytes';
   process.env.FLUTTERWAVE_MODE = 'test';
   const suffix = randomUUID();
   process.env.FLUTTERWAVE_ACCOUNT_REF = `test-account-${suffix}`;
@@ -24,6 +26,8 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
     else process.env.FLUTTERWAVE_ACCOUNT_REF = previousAccountRef;
     if (previousMode === undefined) delete process.env.FLUTTERWAVE_MODE;
     else process.env.FLUTTERWAVE_MODE = previousMode;
+    if (previousEmailHmacSecret === undefined) delete process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET;
+    else process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET = previousEmailHmacSecret;
   });
   const uid = `flutterwave-order-${suffix}`;
   const otherUid = `flutterwave-order-other-${suffix}`;
