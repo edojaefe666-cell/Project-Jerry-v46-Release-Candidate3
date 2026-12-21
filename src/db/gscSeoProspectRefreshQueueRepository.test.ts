@@ -138,3 +138,12 @@ test('completion rolls back if the durable evidence row differs from the retriev
   assert.ok(h.calls.some(x=>x.sql==='ROLLBACK'));
   assert.ok(!h.calls.some(x=>/SET status='completed'/.test(x.sql)));
 });
+
+
+test('expired final lease is moved to failed and receives an immutable failure event',async()=>{
+  const h=fakePool(sql=>sql.includes('RETURNING job_id,attempt_count')?[{job_id:'expired-job',attempt_count:3}]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  assert.equal(await q.claimNext('worker-2'),null);
+  assert.ok(h.calls.some(x=>/status='failed'.*lease_owner=NULL/s.test(x.sql)));
+  assert.ok(h.calls.some(x=>/event_type,details/.test(x.sql) && x.values?.[2]==='expired-job'));
+});
