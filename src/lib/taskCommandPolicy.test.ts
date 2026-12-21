@@ -75,3 +75,26 @@ test('only an explicitly requested zero-spend operations workspace audit becomes
     ...valid,category:'operations',executionKind:'unknown_worker',
   }).ok,false);
 });
+
+test('brain_analysis is limited to internal zero-spend operations tasks', () => {
+  const parsed = parseCreateTaskInput({
+    ...valid, category: 'operations', executionKind: 'brain_analysis',
+  });
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    const task = buildQueuedTask(parsed.value, 'task-analysis');
+    assert.equal(task.executionKind, 'brain_analysis');
+    assert.equal(task.backgroundEligible, true);
+    assert.equal(task.requiresApproval, false);
+    assert.equal(task.financialImpactUsd, 0);
+  }
+  assert.equal(parseCreateTaskInput({
+    ...valid, category: 'research', executionKind: 'brain_analysis',
+  }).ok, false);
+  assert.equal(parseCreateTaskInput({
+    ...valid, category: 'operations', executionKind: 'brain_analysis', financialImpactUsd: 1,
+  }).ok, false);
+  assert.equal(parseCreateTaskInput({
+    ...valid, category: 'operations', executionKind: 'brain_analysis', requiresApproval: true,
+  }).ok, false);
+});
