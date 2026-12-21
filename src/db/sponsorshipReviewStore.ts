@@ -399,19 +399,28 @@ export async function createSponsorshipRevenueRecognitionReview(input: {
       evidenceSnapshotSha256: snapshotSha256,
       replayed: true,
     };
-    await client.query(
+    const inserted = await client.query(
       `INSERT INTO jerry_sponsorship_revenue_recognition_reviews
         (review_id,user_id,opportunity_id,agreement_reference,currency,
          deferred_balance_minor_units,proposed_recognition_minor_units,decision_status,
          blockers_json,evidence_snapshot_json,evidence_snapshot_sha256,
          evidence_trust_status,journal_posting_authorized,actor_uid)
        VALUES($1::uuid,$2,$3::uuid,$4,$5,$6::bigint,$7::bigint,$8,$9::jsonb,$10::jsonb,$11,
-         'caller_supplied_unverified',false,$12)`,
+         'caller_supplied_unverified',false,$12)
+       ON CONFLICT (user_id,opportunity_id,evidence_snapshot_sha256) DO NOTHING
+       RETURNING review_id::text`,
       [reviewId,owner.rows[0].id,input.opportunityId,input.agreementReference.trim(),input.currency,
        input.deferredBalanceMinorUnits,input.proposedRecognitionMinorUnits ?? null,input.decisionStatus,
        JSON.stringify(input.blockers),snapshotJson,snapshotSha256,uid],
     );
-    return { reviewId, evidenceSnapshotSha256: snapshotSha256, replayed: false };
+    if (inserted.rowCount) return { reviewId, evidenceSnapshotSha256: snapshotSha256, replayed: false };
+    const concurrentReplay = await client.query(
+      `SELECT review_id::text FROM jerry_sponsorship_revenue_recognition_reviews
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND evidence_snapshot_sha256=$3`,
+      [owner.rows[0].id,input.opportunityId,snapshotSha256],
+    );
+    if (!concurrentReplay.rowCount) throw new Error('Recognition review idempotency conflict could not be resolved.');
+    return { reviewId: concurrentReplay.rows[0].review_id as string, evidenceSnapshotSha256: snapshotSha256, replayed: true };
   });
 }
 
