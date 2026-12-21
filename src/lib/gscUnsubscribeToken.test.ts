@@ -17,7 +17,8 @@ test('unsubscribe token is signed, scoped to one owner and prospect, and expires
 test('unsubscribe token rejects tampering, wrong secrets and malformed input', () => {
   const token = createGscUnsubscribeToken({ ownerUid: 'owner-1', prospectId: 'prospect-1' }, secret, now);
   const [payload, sig] = token.split('.');
-  assert.equal(verifyGscUnsubscribeToken(`${payload}.${sig.slice(0, -1)}A`, secret, now), null);
+  const tamperedSignature = `${sig[0] === 'A' ? 'B' : 'A'}${sig.slice(1)}`;
+  assert.equal(verifyGscUnsubscribeToken(`${payload}.${tamperedSignature}`, secret, now), null);
   assert.equal(verifyGscUnsubscribeToken(token, 'wrong-secret-that-is-long-enough-to-pass-minimum', now), null);
   assert.equal(verifyGscUnsubscribeToken('not-a-token', secret, now), null);
 });
