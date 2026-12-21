@@ -222,5 +222,5 @@ export const gscCommerceRouter = createGscCommerceRouter({
   pool,
   requireAuth,
   configuredOwnerUid: process.env.JERRY_OWNER_UID?.trim() || undefined,
-  emailHmacSecret: process.env.JERRY_GSC_EMAIL_HMAC_SECRET?.trim() || '',
+  emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim() || '',
 });
