@@ -32,6 +32,23 @@ Use the existing GSC funnel and canonical payment order:
 
 Stage 2 remains zero-spend unless the owner explicitly authorizes a specific cost. No outreach, offer terms, external commitments, checkout activation, payment or withdrawal is authorized by this policy.
 
+
+## Cross-platform operation and customer acquisition
+
+Jerry is required to operate as one coordinated product across:
+- **macOS**
+- **Android 15 (API 35)**
+- **Windows**
+- **iOS**
+
+The same owner-controlled Jerry identity, goals, customer/prospect records, approved offers, canonical commerce orders, provider settlement records, journal, reconciliations and net-profit reporting must work across these clients. Do not fork the commercial engine, CRM, ledger or payout logic by platform.
+
+Commercial workflows must also reach customers and legitimate income channels across platform ecosystems and markets: direct business websites, app stores and platform marketplaces where permitted, developer ecosystems, SaaS directories, integration marketplaces, affiliate/referral programmes, paid automation and software services, productized professional services, bounties, grants and sponsorship programmes. Each channel requires its own eligibility, terms, customer consent, fee, tax, platform-policy and payout checks. Do not assume a platform listing, integration or account is already approved.
+
+The platform clients are interfaces to the shared service and financial engine, not separate businesses. Customer discovery, qualification, owner-approved outreach, sales, delivery, retention and financial measurement should be coordinated centrally and remain auditable across devices.
+
+**Current truth:** this is an explicit product and acceptance requirement, not a statement that all four clients are already implemented or released. The current Stage 2 candidate still needs actual macOS, Android 15, Windows and iOS project/build/device verification. An Android-only pass cannot establish cross-platform readiness.
+
 ## Acceptance gates
 
 - [ ] Trusted server-side aggregator reads the existing GSC order, settlement, reconciliation, journal and cost records under owner/tenant scope.
@@ -40,6 +57,6 @@ Stage 2 remains zero-spend unless the owner explicitly authorizes a specific cos
 - [ ] End-to-end proof links prospect → approved offer → canonical order → provider settlement → reconciliation → journal → accepted fulfilment → net-profit report.
 - [ ] Multiple independent customers and repeatable positive fully loaded net profit are evidenced; one isolated sale is not repeatability.
 - [ ] Owner-controlled payout flow is tested separately; profit is not automatically withdrawable cash.
-- [ ] Android API 29 and 35 plus iOS, Windows and macOS compatibility gates pass before Stage 2 completion.
+- [ ] Android API 29 and Android 15 (API 35), macOS, Windows and iOS build, install, authentication, shared-state, customer acquisition, commerce, financial-reporting and security gates pass before Stage 2 completion.
 
 The USD 100/day target is achieved only when the trusted report returns TARGET_MET on the required repeatable evidence window. Expansion to USD 1,440/day uses the same report with a different target amount; no second engine is permitted.
