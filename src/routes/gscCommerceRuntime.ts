@@ -79,6 +79,10 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.status(409).json({ error: message.slice(0, 240) || 'Buyer checkout link is not eligible.' });
       return;
     }
+    if (!dependencies.configuredOwnerUid || claim.ownerUid !== dependencies.configuredOwnerUid) {
+      res.status(403).json({ error: 'Buyer checkout token does not belong to the configured Jerry owner.' });
+      return;
+    }
     try {
       const result = await dependencies.initializeBuyerCheckout({ claim, customerEmail });
       if (claim.kind === 'initialize') await store.markCheckoutReady({
