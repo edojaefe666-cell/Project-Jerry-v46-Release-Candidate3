@@ -91,7 +91,9 @@ test('prospect refresh enqueue is owner-only, exact-source scoped and persists i
     assert.equal(payload.outreachAuthorized, false);
     assert.equal(payload.spendingAuthorized, false);
   });
-  assert.match(pool.queries[0].sql, /FROM jerry_gsc_prospects WHERE owner_uid=\$1 AND prospect_id=\$2/);
+  assert.match(pool.queries[0].sql, /FROM jerry_gsc_seo_crawl_approvals/);
+  assert.deepEqual(pool.queries[0].values, ['firebase-owner-123', 'approval-0001', 'https://example.com/pricing']);
+  assert.match(pool.queries[1].sql, /FROM jerry_gsc_prospects WHERE owner_uid=\\$1 AND prospect_id=\\$2/);
   const enqueue = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs'));
   assert.ok(enqueue);
   assert.equal(enqueue.values[1], 'firebase-owner-123');
@@ -103,6 +105,7 @@ test('prospect refresh enqueue is owner-only, exact-source scoped and persists i
 
 test('prospect refresh enqueue rejects a mismatched source and non-owner before queue insertion', async () => {
   const pool = new FakePool();
+  pool.approvalRows = [{ approval_id: 'approval-0001' }];
   pool.nextRows = [{
     id: 'prospect-1', sourceType: 'public_web', sourceReference: 'https://example.com/other',
     stage: 'researched', suppressed: false
