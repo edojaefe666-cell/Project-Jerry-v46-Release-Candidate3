@@ -64,6 +64,8 @@ export function buildSponsorshipLifecycleProjection(
     const amount = evidence.amountMinorUnits;
     const currency = typeof evidence.currency === 'string' ? evidence.currency.trim().toUpperCase() : '';
     const valid = evidence.ledgerStatus === 'posted' &&
+      evidence.journalStatus === 'posted' &&
+      typeof evidence.journalEntryId === 'string' && evidence.journalEntryId.trim().length > 0 &&
       evidence.settlementStatus === 'settled' &&
       evidence.reconciliationStatus === 'reconciled' &&
       typeof evidence.ledgerTransactionId === 'string' && evidence.ledgerTransactionId.trim().length > 0 &&
