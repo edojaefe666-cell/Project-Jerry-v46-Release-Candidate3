@@ -38,7 +38,7 @@ export interface OpportunityRadarOptions {
   signal?: AbortSignal;
 }
 
-export interface SponsorRadarCandidate {
+const SPONSORSHIP_SIGNAL = /\\b(sponsor(?:ship)?|grant|accelerator|incubator|cloud credits?|startup credits?|innovation challenge|research fellowship|developer programme|developer program|pilot funding|non-dilutive funding)\\b/i;\n\nexport function isSponsorshipResearchCandidate(alert: OpportunityAlert): boolean {\n  return alert.kind === 'Business' && SPONSORSHIP_SIGNAL.test(`${alert.title} ${alert.summary} ${alert.nextAction}`);\n}\n\nexport interface SponsorRadarCandidate {
   opportunityId: string;
   title: string;
   sourceReferences: NonNullable<OpportunityAlert['sourceReferences']>;
@@ -125,7 +125,7 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
   }
 
   const sponsorCandidates: SponsorRadarCandidate[] = alerts
-    .filter((alert) => alert.kind === 'Business')
+    .filter(isSponsorshipResearchCandidate)
     .map((alert) => ({
       opportunityId: alert.id,
       title: alert.title,
@@ -146,7 +146,7 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
       }),
       evidenceStatus: 'research_only_needs_independent_verification' as const,
     }))
-    .sort((a, b) => b.fit.score - a.fit.score || a.title.localeCompare(b.title));
+    .sort((a, b) => Number(a.fit.status !== 'blocked') - Number(b.fit.status !== 'blocked') || b.fit.score - a.fit.score || a.title.localeCompare(b.title));
 
   return {
     alerts,
