@@ -14,7 +14,7 @@ This change adds a one-time, customer-held acceptance credential to Jerry's exis
 
 The existing PostgreSQL prospect and commerce repositories are now exposed through authenticated `/api/gsc/commerce` routes for prospect creation/listing, stage advancement, suppression, customer creation/listing, order creation/listing, proposal approval/cancellation, fulfillment start and delivery recording. The routes use the Firebase-authenticated UID and the configured `JERRY_OWNER_UID`; request bodies cannot choose an owner. Order creation requires an `Idempotency-Key` and uses the existing owner-scoped order repository. The Flutterwave checkout route remains the existing canonical payment path and is not replaced.
 
-Set `JERRY_GSC_EMAIL_HMAC_SECRET` to a high-entropy secret of at least 32 bytes before enabling these APIs. It is used by the existing repositories to store email HMACs instead of plaintext customer email addresses. If it is missing, customer/prospect routes fail closed. The route layer does not send customer messages, authorize spending, initiate checkout or issue withdrawals. Delivery recording does not itself establish customer acceptance; the separate one-time customer acceptance flow remains required.
+Set `JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET` to a high-entropy secret of at least 32 bytes before enabling these APIs. It is used by the existing repositories to store email HMACs instead of plaintext customer email addresses. If it is missing, customer/prospect routes fail closed. The route layer does not send customer messages, authorize spending, initiate checkout or issue withdrawals. Delivery recording does not itself establish customer acceptance; the separate one-time customer acceptance flow remains required.
 
 ## Evidence boundaries
 
