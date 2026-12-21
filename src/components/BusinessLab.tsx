@@ -9,6 +9,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import { loadCommerceWorkspace } from '../lib/commerceWorkspace';
+import { gscCommerceWorkspaceApi } from '../lib/gscCommerceWorkspaceAdapter';
 import {
   appendSponsorshipReviewEvent,
   createSponsorshipOpportunity,
@@ -181,6 +183,8 @@ export function BusinessLab({
   const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
   const [sponsorshipNotice, setSponsorshipNotice] = useState<string | null>(null);
   const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
+  const [commerceWorkspaceState, setCommerceWorkspaceState] = useState<'ready' | 'partial' | 'unavailable' | null>(null);
+  const [commerceFailedSections, setCommerceFailedSections] = useState<string[]>([]);
   const [commerceLoading, setCommerceLoading] = useState(false);
   const [commerceSaving, setCommerceSaving] = useState(false);
   const [commerceError, setCommerceError] = useState<string | null>(null);
@@ -226,17 +230,31 @@ export function BusinessLab({
     setCommerceLoading(true);
     setCommerceError(null);
     try {
-      const [result, readiness, customersResult, ordersResult, prospectsResult] = await Promise.all([
-        listGscCommerceOffers(), getGscCheckoutReadiness(),
-        listGscCommerceCustomers(), listGscCommerceOrders(), listGscCommerceProspects(),
+      const [snapshot, readinessResult] = await Promise.all([
+        loadCommerceWorkspace(gscCommerceWorkspaceApi),
+        getGscCheckoutReadiness().then(value => ({ value, error: null as string | null }))
+          .catch(error => ({ value: null, error: error instanceof Error ? error.message : 'Checkout readiness unavailable.' })),
       ]);
-      setCommerceOffers(result.offers);
-      setCheckoutReadiness(readiness);
-      setCommerceCustomers(customersResult.customers);
-      setCommerceOrders(ordersResult.orders);
-      setCommerceProspects(prospectsResult.prospects);
+      setCommerceWorkspaceState(snapshot.state);
+      setCommerceFailedSections(snapshot.failedSections);
+      setCommerceOffers(snapshot.offers);
+      setCommerceCustomers(snapshot.customers);
+      setCommerceOrders(snapshot.orders);
+      setCommerceProspects(snapshot.prospects);
+      setCheckoutReadiness(readinessResult.value);
+      if (snapshot.state !== 'ready') {
+        setCommerceError(
+          snapshot.state === 'unavailable'
+            ? 'The shared commerce workspace is unavailable. No empty-data success is assumed.'
+            : `Some workspace sections could not be loaded: ${snapshot.failedSections.join(', ')}.`,
+        );
+      } else if (readinessResult.error) {
+        setCommerceError(readinessResult.error);
+      }
     } catch (error) {
-      setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
+      setCommerceWorkspaceState('unavailable');
+      setCommerceFailedSections(['offers', 'prospects', 'customers', 'orders']);
+      setCommerceError(error instanceof Error ? error.message : 'Unable to load the shared commerce workspace.');
     } finally {
       setCommerceLoading(false);
     }
