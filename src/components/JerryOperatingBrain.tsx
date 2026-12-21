@@ -191,6 +191,7 @@ export function JerryOperatingBrain({ tasks, goals }: JerryOperatingBrainProps) 
             ))}
           </ul>
         )}
+        </div>
       </section>
     </section>
   );
