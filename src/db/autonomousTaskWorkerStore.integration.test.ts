@@ -182,7 +182,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const commercialVerification=verifyWorkspaceAudit(commercialWorkspace,commercialResult,commercialClaim!.taskId,commercialClaim!.executionId);
     assert.ok(commercialVerification);
     await pool.query(
-      'UPDATE jerry_gsc_prospects SET stage='qualified',updated_at=now() WHERE owner_uid=$1 AND prospect_id=$2',
+      "UPDATE jerry_gsc_prospects SET stage='qualified',updated_at=now() WHERE owner_uid=$1 AND prospect_id=$2",
       [ownerUid,`prospect-a-${suffix}`],
     );
     await assert.rejects(
