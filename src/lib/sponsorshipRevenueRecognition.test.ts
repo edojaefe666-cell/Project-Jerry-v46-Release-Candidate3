@@ -5,7 +5,7 @@ import { evaluateSponsorshipRevenueRecognition } from './sponsorshipRevenueRecog
 const now = new Date('2026-12-21T12:00:00.000Z');
 const base = {
   agreementReference: 'executed-agreement-7', agreementSha256: 'a'.repeat(64), agreementVerified: true,
-  currency: 'USD', deferredBalanceMinorUnits: '100000', now,
+  currency: 'USD', deferredBalanceCurrency: 'USD', deferredBalanceMinorUnits: '100000', now,
   obligations: [{
     obligationId: 'milestone-1', contractClauseReference: 'clause-2.1', allocatedAmountMinorUnits: '25000',
     status: 'satisfied' as const, recognitionBasis: 'sponsor_acceptance' as const,
@@ -55,4 +55,11 @@ test('never treats a successful eligibility decision as an authorized journal po
   const result = evaluateSponsorshipRevenueRecognition(base);
   assert.equal(result.status, 'eligible_for_owner_review');
   assert.equal(result.journalPostingAuthorized, false);
+});
+
+test('blocks recognition against a deferred balance held in another currency', () => {
+  const result = evaluateSponsorshipRevenueRecognition({ ...base, deferredBalanceCurrency: 'NGN' });
+  assert.equal(result.status, 'blocked');
+  assert.ok(result.blockers.includes('recognition_currency_does_not_match_deferred_balance'));
+  assert.equal(result.amountMinorUnits, null);
 });
