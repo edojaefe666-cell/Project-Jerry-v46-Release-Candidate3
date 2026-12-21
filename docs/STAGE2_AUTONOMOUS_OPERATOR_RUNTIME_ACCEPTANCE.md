@@ -126,3 +126,9 @@ If verification cannot be performed, report `verification_pending` or `blocked`;
 - The Stage 2 workforce registry currently describes 190 capability entries but does not contain persisted verified agent records or a durable worker; the workforce integration documentation explicitly states `dispatchAllowed: false`.
 - The Stage 2 agent registry migration provisions agents paused/advisory only.
 - Therefore the autonomous operator runtime is **NOT IMPLEMENTED / NOT DISPATCH-VERIFIED**. This document defines the required acceptance contract; it does not enable dispatch or claim autonomous task completion.
+
+## Follow-up repository correction
+
+The initial dispatch-admission implementation had a mode contradiction: preparation accepted only `advisory` agents, while the later dispatch transition required `execution` agents; the original registry migration also constrained every record to `advisory`. That made the prepared-to-dispatched path impossible.
+
+The follow-up migration `0064_stage2_explicit_agent_execution_mode.sql` now permits the explicit `execution` enum while preserving `advisory` as the database default and leaving all existing records unchanged. Dispatch preparation now requires an available `execution`-mode agent, consistent with the dispatch transition and pure admission policy. This is a consistency fix only: it does not activate an agent, create an owner-approval activation flow, register an adapter, or invoke a worker. Until those controls exist and are verified, the runtime remains **NOT DISPATCH-ENABLED**.
