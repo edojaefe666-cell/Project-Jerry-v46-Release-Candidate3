@@ -895,7 +895,7 @@ async function startServer() {
                   sales_model AS "salesModel", title, status,
                   amount_minor_units::text AS "amountMinorUnits", currency,
                   eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                  owner_approval_ref AS "ownerApprovalRef"
+                  terms_text AS "termsText", owner_approval_ref AS "ownerApprovalRef"
              FROM jerry_gsc_commerce_offers
             WHERE owner_uid=$1 AND offer_id=$2 LIMIT 2`,
           [ownerUid, body.offerId]
