@@ -398,6 +398,11 @@
       "filename": "0085_stage2_durable_task_worker_queue.sql",
       "sha256": "083a047d0a1528cb57868192e0e25a4b4cff357eba8ece3468304c8f85c7b21a",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0086_gsc_prospect_qualification_assessment_history.sql",
+      "sha256": "a7f0badbb990db21d9f87a537902b61bca99e3be4582ea411f98f7c914f92619",
+      "provenance": "repository_snapshot"
     }
   ]
 }
