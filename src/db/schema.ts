@@ -135,6 +135,7 @@ export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
   ownerQueueUnique: uniqueIndex('jerry_task_queue_owner_queue_unique').on(table.ownerId, table.queueId),
   ownerTaskIdempotencyUnique: uniqueIndex('jerry_task_queue_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
   claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority, table.availableAt, table.createdAt),
+  expiredLeaseIndex: index('jerry_task_execution_queue_expired_lease_idx').on(table.leaseExpiresAt).where(sql`status = 'claimed'`),
   executionKindCheck: check('jerry_task_queue_execution_kind_check',sql`execution_kind = 'workspace_audit'`),
   requestHashCheck: check('jerry_task_queue_request_hash_check',sql`request_hash ~ '^[a-f0-9]{64}
   executionForeignKey: foreignKey({
