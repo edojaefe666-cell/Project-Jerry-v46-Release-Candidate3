@@ -78,7 +78,7 @@ test('only an explicitly requested zero-spend operations workspace audit becomes
 
 test('brain_analysis is limited to internal zero-spend operations tasks', () => {
   const parsed = parseCreateTaskInput({
-    ...valid, category: 'operations', executionKind: 'brain_analysis',
+    ...valid, title: 'Plan: Prepare a safe execution plan', category: 'operations', executionKind: 'brain_analysis',
   });
   assert.equal(parsed.ok, true);
   if (parsed.ok) {
@@ -89,12 +89,15 @@ test('brain_analysis is limited to internal zero-spend operations tasks', () => 
     assert.equal(task.financialImpactUsd, 0);
   }
   assert.equal(parseCreateTaskInput({
-    ...valid, category: 'research', executionKind: 'brain_analysis',
+    ...valid, title: 'Plan: Prepare a safe execution plan', category: 'research', executionKind: 'brain_analysis',
   }).ok, false);
   assert.equal(parseCreateTaskInput({
-    ...valid, category: 'operations', executionKind: 'brain_analysis', financialImpactUsd: 1,
+    ...valid, title: 'Plan: Prepare a safe execution plan', category: 'operations', executionKind: 'brain_analysis', financialImpactUsd: 1,
   }).ok, false);
   assert.equal(parseCreateTaskInput({
-    ...valid, category: 'operations', executionKind: 'brain_analysis', requiresApproval: true,
+    ...valid, title: 'Plan: Prepare a safe execution plan', category: 'operations', executionKind: 'brain_analysis', requiresApproval: true,
+  }).ok, false);
+  assert.equal(parseCreateTaskInput({
+    ...valid, title: 'Build a feature', category: 'operations', executionKind: 'brain_analysis',
   }).ok, false);
 });
