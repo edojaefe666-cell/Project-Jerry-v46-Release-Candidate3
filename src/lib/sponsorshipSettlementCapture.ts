@@ -30,8 +30,13 @@ export async function captureVerifiedSponsorshipSettlement(
   source: SponsorshipSettlementSource,
   now: Date = new Date(),
 ): Promise<VerifiedSponsorshipSettlementCapture> {
-  const verification = await verifySponsorshipSettlement(expected, source, now);
-  const providerEvidence = await source.fetchSettlement(expected.settlementReference);
+  let providerEvidence: Awaited<ReturnType<SponsorshipSettlementSource['fetchSettlement']>> = null;
+  const verification = await verifySponsorshipSettlement(expected, {
+    fetchSettlement: async reference => {
+      providerEvidence = await source.fetchSettlement(reference);
+      return providerEvidence;
+    },
+  }, now);
   if (!providerEvidence || providerEvidence.status !== 'settled' ||
       providerEvidence.providerAccountRef !== expected.providerAccountRef ||
       providerEvidence.settlementReference !== expected.settlementReference ||
