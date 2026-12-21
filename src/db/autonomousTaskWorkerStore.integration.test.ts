@@ -98,7 +98,8 @@ test('durable task queue claims atomically, retries safely, verifies independent
       'SELECT event_type FROM jerry_task_execution_queue_events WHERE owner_id=$1 AND execution_id=$2 ORDER BY event_id',
       [ownerId,retryStarted.executionId],
     );
-    assert.deepEqual(retryEvents.rows.map(x=>x.event_type),['enqueued','claimed','retry_scheduled','claimed','verified','completed']);
+    assert.deepEqual(retryEvents.rows.map(x=>x.event_type),
+      ['enqueued','claimed','retry_scheduled','claimed','heartbeat','heartbeat','verified','completed']);
 
     const raceStarted=await start(ids.race,`exec-key-race-${suffix}`);
     const claims=await Promise.all([
