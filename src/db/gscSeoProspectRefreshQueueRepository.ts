@@ -180,7 +180,7 @@ export class PostgresGscSeoProspectRefreshQueue {
         evidence.bytesReceived > 1_048_576 || evidence.redirectsFollowed < 0 || evidence.redirectsFollowed > 3 ||
         evidence.extractedSummary.trim().length < 12 || evidence.extractedSummary.length > 1800 ||
         !Number.isFinite(Date.parse(evidence.observedAt)) ||
-        verified.sourceObservedAt !== evidence.observedAt ||
+        new Date(verified.sourceObservedAt).toISOString() !== evidence.observedAt ||
         !verified.evidenceSummary.includes(evidence.contentSha256) ||
         !verified.evidenceSummary.includes(evidence.extractedSummary)) {
       throw new Error('RETRIEVAL_EVIDENCE_VERIFICATION_FAILED: persisted prospect does not match retrieved evidence.');
