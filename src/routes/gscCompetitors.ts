@@ -15,7 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
-import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions } from '../db/sponsorshipReviewStore.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities } from '../db/sponsorshipReviewStore.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -700,6 +700,17 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
   };
   const validOpportunityId = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+  router.get('/sponsorship/opportunities', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    try {
+      const opportunities = await listSponsorshipOpportunities(uid);
+      response.json({ opportunities, submissionsEnabled: false });
+    } catch {
+      response.status(503).json({ error: 'Sponsorship opportunity list is unavailable.' });
+    }
+  });
 
   router.get('/sponsorship/opportunities/:opportunityId/proposals', async (request: Request, response: Response): Promise<void> => {
     const uid = requireConfiguredSponsorshipOwner(request, response);
