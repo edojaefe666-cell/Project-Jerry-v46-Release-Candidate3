@@ -11,6 +11,7 @@ class FakePool {
   countryRows: Array<Record<string, unknown>> = [{ countryCode: 'US', source: 'verified_provider_profile', verifiedAt: '2026-12-20T12:00:00.000Z' }];
   transitionRowCount = 1;
   tokenOwnerRows: Array<Record<string, unknown>> = [{ ownerUid: 'owner-1', orderId: 'order-1' }];
+  previewRows: Array<Record<string, unknown>> = [];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[]; rowCount?: number }> {
     this.queries.push({ sql, values });
