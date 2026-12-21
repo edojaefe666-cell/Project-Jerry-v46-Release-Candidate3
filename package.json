@@ -20,7 +20,9 @@
     "db:test:foundation": "node --import tsx scripts/test-foundational-schema.ts",
     "test:device-revocation": "node --import tsx --test src/db/device-revocation.integration.test.ts",
     "worker:tasks": "node --import tsx src/workers/taskExecutionWorker.ts",
-    "worker:tasks:once": "node --import tsx src/workers/taskExecutionWorker.ts --once"
+    "worker:tasks:once": "node --import tsx src/workers/taskExecutionWorker.ts --once",
+    "worker:gsc-prospect-refresh": "node --import tsx src/workers/runGscSeoProspectRefreshWorker.ts",
+    "worker:gsc-prospect-refresh:once": "node --import tsx src/workers/runGscSeoProspectRefreshWorker.ts --once"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
