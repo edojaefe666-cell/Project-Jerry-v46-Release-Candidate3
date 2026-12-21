@@ -70,3 +70,14 @@ test('bounds owner notes and rejects malformed source identifiers', () => {
     note: 'x'.repeat(2001),
   }, history), /2,000 characters/);
 });
+
+test('rejects decisions against a source capture superseded by a newer official-source fetch', () => {
+  const newerEvent = {
+    ...history[0],
+    event_id: '22222222-2222-4333-8444-555555555555',
+    details_json: { verification: { claimEvidence: { sourceContentSha256: 'c'.repeat(64), candidates: [] } } },
+  };
+  assert.throws(() => prepareSponsorshipClaimReview({
+    sourceEventId, sourceContentSha256: digest, candidateIndex: 0, decision: 'confirmed_by_owner',
+  }, [...history, newerEvent]), /source capture is stale/);
+});
