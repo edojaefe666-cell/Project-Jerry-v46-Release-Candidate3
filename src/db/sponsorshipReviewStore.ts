@@ -342,3 +342,96 @@ export async function recordVerifiedSponsorshipSettlement(input: {
     return { eventId, evidenceSha256: capture.evidenceSha256, replayed: false };
   });
 }
+
+
+/**
+ * Persist an immutable review-only snapshot of sponsorship revenue recognition.
+ * The evidence payload is caller supplied and is deliberately labelled untrusted.
+ * This function has no journal-posting side effect and never grants posting authority.
+ */
+export async function createSponsorshipRevenueRecognitionReview(input: {
+  uid: string;
+  opportunityId: string;
+  agreementReference: string;
+  currency: string;
+  deferredBalanceMinorUnits: string;
+  proposedRecognitionMinorUnits?: string | null;
+  decisionStatus: 'eligible_for_owner_review' | 'blocked';
+  blockers: string[];
+  evidenceSnapshot: Record<string, unknown>;
+}): Promise<{ reviewId: string; evidenceSnapshotSha256: string; replayed: boolean }> {
+  const uid = input.uid?.trim();
+  if (!uid) throw new Error('Authenticated owner is required.');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.opportunityId)) {
+    throw new Error('A valid sponsorship opportunity ID is required.');
+  }
+  if (!input.agreementReference?.trim() || input.agreementReference.length > 2048) {
+    throw new Error('A bounded agreement reference is required.');
+  }
+  if (!/^[A-Z]{3}$/.test(input.currency ?? '')) throw new Error('An ISO currency code is required.');
+  const validUnits = (value: string) => /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
+  if (!validUnits(input.deferredBalanceMinorUnits ?? '')) throw new Error('Deferred balance must be a non-negative BIGINT amount.');
+  if (input.proposedRecognitionMinorUnits != null && !validUnits(input.proposedRecognitionMinorUnits)) {
+    throw new Error('Proposed recognition amount must be a non-negative BIGINT amount.');
+  }
+  if (!['eligible_for_owner_review', 'blocked'].includes(input.decisionStatus)) throw new Error('Invalid review decision status.');
+  if (!Array.isArray(input.blockers) || input.blockers.length > 100 || input.blockers.some(x => typeof x !== 'string' || x.length > 200)) {
+    throw new Error('Review blockers must be a bounded string array.');
+  }
+  if (!input.evidenceSnapshot || Array.isArray(input.evidenceSnapshot) || typeof input.evidenceSnapshot !== 'object') {
+    throw new Error('Evidence snapshot must be an object.');
+  }
+  const snapshotJson = JSON.stringify(input.evidenceSnapshot);
+  if (Buffer.byteLength(snapshotJson, 'utf8') > 256_000) throw new Error('Evidence snapshot exceeds 256 KB.');
+  const snapshotSha256 = createHash('sha256').update(snapshotJson, 'utf8').digest('hex');
+  const reviewId = randomUUID();
+  return transaction(async client => {
+    const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
+    if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const prior = await client.query(
+      `SELECT review_id::text,evidence_snapshot_sha256
+         FROM jerry_sponsorship_revenue_recognition_reviews
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND evidence_snapshot_sha256=$3`,
+      [owner.rows[0].id,input.opportunityId,snapshotSha256],
+    );
+    if (prior.rowCount) return {
+      reviewId: prior.rows[0].review_id as string,
+      evidenceSnapshotSha256: snapshotSha256,
+      replayed: true,
+    };
+    await client.query(
+      `INSERT INTO jerry_sponsorship_revenue_recognition_reviews
+        (review_id,user_id,opportunity_id,agreement_reference,currency,
+         deferred_balance_minor_units,proposed_recognition_minor_units,decision_status,
+         blockers_json,evidence_snapshot_json,evidence_snapshot_sha256,
+         evidence_trust_status,journal_posting_authorized,actor_uid)
+       VALUES($1::uuid,$2,$3::uuid,$4,$5,$6::bigint,$7::bigint,$8,$9::jsonb,$10::jsonb,$11,
+         'caller_supplied_unverified',false,$12)`,
+      [reviewId,owner.rows[0].id,input.opportunityId,input.agreementReference.trim(),input.currency,
+       input.deferredBalanceMinorUnits,input.proposedRecognitionMinorUnits ?? null,input.decisionStatus,
+       JSON.stringify(input.blockers),snapshotJson,snapshotSha256,uid],
+    );
+    return { reviewId, evidenceSnapshotSha256: snapshotSha256, replayed: false };
+  });
+}
+
+export async function listSponsorshipRevenueRecognitionReviews(uid: string, opportunityId: string): Promise<Array<Record<string, unknown>>> {
+  if (!uid.trim()) throw new Error('Authenticated owner is required.');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(opportunityId)) {
+    throw new Error('A valid sponsorship opportunity ID is required.');
+  }
+  const result = await createPool().query(
+    `SELECT r.review_id::text,r.agreement_reference,r.currency,
+            r.deferred_balance_minor_units::text,r.proposed_recognition_minor_units::text,
+            r.decision_status,r.blockers_json,r.evidence_snapshot_json,
+            r.evidence_snapshot_sha256,r.evidence_trust_status,
+            r.journal_posting_authorized,r.actor_uid,r.created_at
+       FROM jerry_sponsorship_revenue_recognition_reviews r
+       JOIN users u ON u.id=r.user_id
+      WHERE u.uid=$1 AND r.opportunity_id=$2::uuid
+      ORDER BY r.created_at DESC,r.review_id DESC
+      LIMIT 100`,
+    [uid.trim(),opportunityId],
+  );
+  return result.rows;
+}
