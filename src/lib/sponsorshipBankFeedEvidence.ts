@@ -43,7 +43,8 @@ export async function verifySponsorshipBankReconciliation(input:{
   const result=await adapter.verifyBankTransaction({
     bankAccountRef:input.bankAccountRef,transactionReference:input.transactionReference,
   });
-  if(!result || result.authenticated!==true || !result.verifierIdentity?.trim() ||
+  const bookedAt=Date.parse(result?.bookedAt ?? '');
+  if(!result || result.authenticated!==true || !Number.isFinite(bookedAt) || bookedAt>now.getTime() || !result.verifierIdentity?.trim() ||
     !result.providerProofReference?.trim() || !result.canonicalEvidence ||
     result.bankAccountRef!==input.bankAccountRef || result.transactionReference!==input.transactionReference) {
     throw new Error('Trusted adapter did not authenticate the requested bank transaction.');
@@ -59,7 +60,6 @@ export async function verifySponsorshipBankReconciliation(input:{
   if(decision.status!=='matched_pending_persistence') {
     throw new Error('Bank-feed transaction does not reconcile with the provider settlement: '+decision.blockers.join(','));
   }
-  const verifiedAt=now.toISOString();
   const evidenceFingerprintSha256=createHash('sha256').update(JSON.stringify({
     settlementReference:input.settlement.settlementReference,
     providerEvidenceSha256:input.settlement.evidenceSha256,
