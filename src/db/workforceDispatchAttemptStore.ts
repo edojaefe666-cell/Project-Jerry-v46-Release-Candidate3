@@ -101,7 +101,7 @@ export async function prepareWorkforceDispatchAttempt(
       })).digest('hex');
 
       const existing = await client.query(
-        `SELECT attempt_id, request_hash, status, execution_epoch
+        `SELECT attempt_id, request_hash, status, execution_epoch, capability_verification_id
            FROM jerry_workforce_dispatch_attempts
           WHERE owner_id = $1 AND task_id = $2 AND idempotency_key = $3
           LIMIT 1 FOR UPDATE`,
