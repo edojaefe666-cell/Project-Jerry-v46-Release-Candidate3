@@ -69,6 +69,8 @@ import {
   type IncomeProjectionPoint,
   type VenturePerformancePoint,
 } from '../lib/jerryEngine';
+import { buildSponsorshipProposalDraft, type SponsorshipProposalInput } from '../lib/sponsorshipProposal';
+import { scoreSponsorFit, type SponsorFitEvidence, type SponsorFitAssessment } from '../lib/sponsorshipFit';
 import type { DailyOpportunityExecutionPlan } from '../lib/globalOpportunityDiscovery';
 import type {
   BusinessOpportunity,
@@ -143,6 +145,27 @@ export function BusinessLab({
     sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '',
   });
   const [sponsorshipProposalText, setSponsorshipProposalText] = useState('');
+  const [sponsorshipFitEvidence, setSponsorshipFitEvidence] = useState<SponsorFitEvidence>({
+    officialSourceVerified: false, officialSourceUrl: '', applicantEligibility: 'unknown',
+    geography: 'unknown', stageEligibility: 'unknown', strategicFit: 'unknown',
+    benefitRelevance: 'unknown', deadline: 'unknown', upfrontFees: 'unknown',
+  });
+  const [sponsorshipObjective, setSponsorshipObjective] = useState('');
+  const [sponsorshipBenefits, setSponsorshipBenefits] = useState('');
+  const [sponsorshipProjectDescription, setSponsorshipProjectDescription] = useState(
+    'Project Jerry is an evidence-led AI and workflow automation product under active development. Current capabilities and release readiness are described only where supported by repository tests and verified operational evidence.',
+  );
+  const [sponsorshipCapability, setSponsorshipCapability] = useState('Evidence-led opportunity discovery and owner-controlled workflow planning');
+  const [sponsorshipCapabilityMaturity, setSponsorshipCapabilityMaturity] = useState<'implemented_tested' | 'implemented_not_fully_tested' | 'planned'>('implemented_not_fully_tested');
+  const [sponsorshipCapabilityEvidence, setSponsorshipCapabilityEvidence] = useState('');
+  const [sponsorshipPilotProblem, setSponsorshipPilotProblem] = useState('');
+  const [sponsorshipPilotWorkflow, setSponsorshipPilotWorkflow] = useState('');
+  const [sponsorshipPilotWeeks, setSponsorshipPilotWeeks] = useState(4);
+  const [sponsorshipPilotMeasures, setSponsorshipPilotMeasures] = useState('Time saved per completed workflow\nTask completion rate');
+  const [sponsorshipPilotDeliverables, setSponsorshipPilotDeliverables] = useState('Configured pilot workflow\nEvidence-based pilot report');
+  const [sponsorshipScopeApproved, setSponsorshipScopeApproved] = useState(false);
+  const [sponsorshipFitAssessment, setSponsorshipFitAssessment] = useState<SponsorFitAssessment | null>(null);
+  const [sponsorshipGeneratedDraft, setSponsorshipGeneratedDraft] = useState('');
   const [sponsorshipSourceRechecked, setSponsorshipSourceRechecked] = useState(false);
   const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
   const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
@@ -261,9 +284,68 @@ export function BusinessLab({
     }
   };
 
+  const handleGenerateSponsorshipDraft = () => {
+    const selected = sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId);
+    if (!selected) {
+      setSponsorshipError('Select a sponsorship opportunity first.');
+      return;
+    }
+    const checkedAt = new Date().toISOString();
+    const fitEvidence: SponsorFitEvidence = {
+      ...sponsorshipFitEvidence,
+      officialSourceUrl: selected.source_url,
+      sourceCheckedAt: sponsorshipFitEvidence.officialSourceVerified ? checkedAt : undefined,
+    };
+    const fit = scoreSponsorFit(fitEvidence);
+    setSponsorshipFitAssessment(fit);
+    const input: SponsorshipProposalInput = {
+      opportunity: {
+        programmeName: selected.program_name,
+        sponsorName: selected.sponsor_name,
+        officialProgrammeUrl: selected.source_url,
+        officialSourceVerified: fitEvidence.officialSourceVerified,
+        eligibility: fitEvidence.applicantEligibility,
+        sponsorObjective: sponsorshipObjective,
+        publishedBenefits: sponsorshipBenefits.split(/\\n|;/).map(item => item.trim()).filter(Boolean),
+        applicationDeadline: selected.deadline_at ?? undefined,
+        upfrontFeeStatus: fitEvidence.upfrontFees,
+        fitEvidence,
+      },
+      projectDescription: sponsorshipProjectDescription,
+      capabilities: [{
+        capability: sponsorshipCapability.trim(),
+        maturity: sponsorshipCapabilityMaturity,
+        ...(sponsorshipCapabilityEvidence.trim() ? { evidenceReference: sponsorshipCapabilityEvidence.trim() } : {}),
+      }],
+      pilot: {
+        problemToSolve: sponsorshipPilotProblem,
+        proposedWorkflow: sponsorshipPilotWorkflow,
+        durationWeeks: sponsorshipPilotWeeks,
+        successMeasures: sponsorshipPilotMeasures.split(/\\n|;/).map(item => item.trim()).filter(Boolean),
+        deliverables: sponsorshipPilotDeliverables.split(/\\n|;/).map(item => item.trim()).filter(Boolean),
+        ownerApprovedScope: sponsorshipScopeApproved,
+      },
+    };
+    const result = buildSponsorshipProposalDraft(input);
+    if (result.status === 'ready_for_owner_review' && result.proposal) {
+      setSponsorshipGeneratedDraft(result.proposal);
+      setSponsorshipProposalText(result.proposal);
+      setSponsorshipSourceRechecked(true);
+      setSponsorshipNotice('Evidence-gated proposal generated. Review every claim and the official programme terms before saving.');
+    } else {
+      setSponsorshipGeneratedDraft('');
+      setSponsorshipProposalText('');
+      setSponsorshipGeneratedDraft('');
+      setSponsorshipFitAssessment(null);
+      setSponsorshipSourceRechecked(false);
+      setSponsorshipNotice(null);
+      setSponsorshipError(result.blockers.join(' '));
+    }
+  };
+
   const handleSaveSponsorshipDraft = async (event: FormEvent) => {
     event.preventDefault();
-    if (sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked) return;
+    if (sponsorshipSaving || !selectedSponsorshipId || !sponsorshipGeneratedDraft || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked || sponsorshipFitAssessment?.status !== 'qualified_for_owner_review') return;
     setSponsorshipSaving(true);
     setSponsorshipError(null);
     setSponsorshipNotice(null);
@@ -271,7 +353,13 @@ export function BusinessLab({
       const saved = await createSponsorshipProposalVersion(selectedSponsorshipId, {
         proposalText: sponsorshipProposalText.trim(),
         sourceCheckedAt: new Date().toISOString(),
-        evidence: { sourceReview: 'owner-entered; reverify official programme terms before submission' },
+        fitScore: sponsorshipFitAssessment.score,
+        evidence: {
+          sourceReview: 'owner-attested manual review; not independently verified by Jerry',
+          fitAssessment: sponsorshipFitAssessment,
+          fitEvidence: { ...sponsorshipFitEvidence, officialSourceUrl: sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId)?.source_url },
+          proposalGenerator: 'deterministic evidence-gated generator',
+        },
       });
       setSponsorshipProposalText('');
       setSponsorshipSourceRechecked(false);
@@ -1759,6 +1847,106 @@ export function BusinessLab({
                   </div>
                 ) : null;
               })()}
+              <section className="rounded-lg border border-slate-200 p-4 space-y-3" data-testid="sponsorship-fit-and-proposal-builder">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-800">Evidence-gated sponsor fit and proposal builder</h3>
+                  <p className="text-xs text-slate-500 mt-1">Unknown facts do not qualify. The fit score prioritises review; it is not an award probability. Your source checkbox is an owner attestation, not independent verification by Jerry.</p>
+                </div>
+                <label className="flex items-start gap-2 text-xs text-slate-600">
+                  <input type="checkbox" checked={sponsorshipFitEvidence.officialSourceVerified} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, officialSourceVerified: e.target.checked }))} />
+                  I personally checked that the linked page is the sponsor's official programme page and reviewed its current terms.
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="text-xs text-slate-600">Applicant eligibility
+                    <select value={sponsorshipFitEvidence.applicantEligibility} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, applicantEligibility: e.target.value as SponsorFitEvidence['applicantEligibility'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="confirmed_eligible">Confirmed eligible</option><option value="confirmed_ineligible">Confirmed ineligible</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Geographic eligibility
+                    <select value={sponsorshipFitEvidence.geography} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, geography: e.target.value as SponsorFitEvidence['geography'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="united_states">United States</option><option value="nigeria">Nigeria</option><option value="worldwide">Worldwide</option><option value="not_eligible">Not eligible</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Project stage eligibility
+                    <select value={sponsorshipFitEvidence.stageEligibility} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, stageEligibility: e.target.value as SponsorFitEvidence['stageEligibility'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="confirmed_eligible">Confirmed eligible</option><option value="confirmed_ineligible">Confirmed ineligible</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Strategic fit
+                    <select value={sponsorshipFitEvidence.strategicFit} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, strategicFit: e.target.value as SponsorFitEvidence['strategicFit'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="strong">Strong</option><option value="moderate">Moderate</option><option value="weak">Weak</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Published benefit
+                    <select value={sponsorshipFitEvidence.benefitRelevance} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, benefitRelevance: e.target.value as SponsorFitEvidence['benefitRelevance'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="cash">Cash funding</option><option value="cloud_or_technical_credits">Cloud/technical credits</option><option value="pilot_or_distribution">Pilot/distribution</option><option value="other_in_kind">Other in-kind</option><option value="none">No relevant benefit</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Application deadline
+                    <select value={sponsorshipFitEvidence.deadline} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, deadline: e.target.value as SponsorFitEvidence['deadline'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="open">Open/no fixed deadline</option><option value="within_30_days">Within 30 days</option><option value="within_90_days">Within 90 days</option><option value="not_published">Not published</option><option value="expired">Expired</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Upfront fees
+                    <select value={sponsorshipFitEvidence.upfrontFees} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, upfrontFees: e.target.value as SponsorFitEvidence['upfrontFees'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="none_confirmed">No upfront fees confirmed</option><option value="required">Required fee (blocked)</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="block text-xs text-slate-600">Sponsor objective from official terms
+                  <textarea rows={2} value={sponsorshipObjective} onChange={e => setSponsorshipObjective(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Describe the sponsor's stated objective; cite the page in your notes." />
+                </label>
+                <label className="block text-xs text-slate-600">Published benefits (one per line)
+                  <textarea rows={2} value={sponsorshipBenefits} onChange={e => setSponsorshipBenefits(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Only list benefits explicitly published by the programme." />
+                </label>
+                <label className="block text-xs text-slate-600">Jerry project description
+                  <textarea rows={3} value={sponsorshipProjectDescription} onChange={e => setSponsorshipProjectDescription(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="text-xs text-slate-600">Jerry capability
+                    <input value={sponsorshipCapability} onChange={e => setSponsorshipCapability(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs text-slate-600">Capability maturity
+                    <select value={sponsorshipCapabilityMaturity} onChange={e => setSponsorshipCapabilityMaturity(e.target.value as typeof sponsorshipCapabilityMaturity)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="planned">Planned</option><option value="implemented_not_fully_tested">Implemented; not fully tested</option><option value="implemented_tested">Implemented and tested</option>
+                    </select>
+                  </label>
+                </div>
+                {sponsorshipCapabilityMaturity === 'implemented_tested' && (
+                  <label className="block text-xs text-slate-600">Evidence reference (required for tested capability)
+                    <input required value={sponsorshipCapabilityEvidence} onChange={e => setSponsorshipCapabilityEvidence(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="PR, test report or verified operational evidence URL/ID" />
+                  </label>
+                )}
+                <label className="block text-xs text-slate-600">Sponsor-relevant problem
+                  <textarea rows={2} value={sponsorshipPilotProblem} onChange={e => setSponsorshipPilotProblem(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Bounded pilot workflow
+                  <textarea rows={2} value={sponsorshipPilotWorkflow} onChange={e => setSponsorshipPilotWorkflow(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Pilot duration (1–12 weeks)
+                  <input type="number" min={1} max={12} value={sponsorshipPilotWeeks} onChange={e => setSponsorshipPilotWeeks(Number(e.target.value))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Measurable success measures (one per line)
+                  <textarea rows={2} value={sponsorshipPilotMeasures} onChange={e => setSponsorshipPilotMeasures(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Pilot deliverables (one per line)
+                  <textarea rows={2} value={sponsorshipPilotDeliverables} onChange={e => setSponsorshipPilotDeliverables(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="flex items-start gap-2 text-xs text-slate-600">
+                  <input type="checkbox" checked={sponsorshipScopeApproved} onChange={e => setSponsorshipScopeApproved(e.target.checked)} />
+                  I approve this bounded pilot scope for proposal review (this is not approval to submit or spend).
+                </label>
+                <button type="button" onClick={handleGenerateSponsorshipDraft} disabled={!selectedSponsorshipId || sponsorshipSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">Score fit and generate proposal</button>
+                {sponsorshipFitAssessment && (
+                  <div className="rounded-md border border-slate-200 p-3 space-y-2">
+                    <p className="text-xs font-semibold text-slate-900">Sponsor fit: {sponsorshipFitAssessment.score}/100 · {sponsorshipFitAssessment.status.replaceAll('_', ' ')}</p>
+                    <ul className="list-disc pl-5 text-xs text-slate-600">
+                      {sponsorshipFitAssessment.blockers.map(item => <li key={item}>{item}</li>)}
+                      {sponsorshipFitAssessment.verificationNeeded.map(item => <li key={item}>{item}</li>)}
+                    </ul>
+                  </div>
+                )}
+              </section>
               <form onSubmit={handleSaveSponsorshipDraft} className="space-y-2">
                 <label className="block text-xs font-medium text-slate-700">Proposal draft for owner review
                   <textarea required minLength={1} maxLength={50000} rows={7} value={sponsorshipProposalText} onChange={e => setSponsorshipProposalText(e.target.value)} placeholder="Draft a factual, non-binding proposal. Do not include unverified traction, awards, customer counts or financial claims." className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
@@ -1767,7 +1955,7 @@ export function BusinessLab({
                   <input type="checkbox" required checked={sponsorshipSourceRechecked} onChange={e => setSponsorshipSourceRechecked(e.target.checked)} className="mt-0.5" />
                   I have rechecked the official programme page above and confirmed the current terms before saving this draft.
                 </label>
-                <button type="submit" disabled={sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save new proposal version'}</button>
+                <button type="submit" disabled={sponsorshipSaving || !selectedSponsorshipId || !sponsorshipGeneratedDraft || sponsorshipFitAssessment?.status !== 'qualified_for_owner_review' || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save new proposal version'}</button>
               </form>
               <div className="border-t border-slate-200 pt-4 space-y-3">
                 <h3 className="text-xs font-semibold text-slate-800">Saved proposal versions</h3>
