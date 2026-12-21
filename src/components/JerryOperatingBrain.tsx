@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Circle, Clock3, ShieldCheck } from 'lucide-react';
 import type { AutonomousTask, Goal } from '../lib/types';
-import { deriveTaskProgress, OPERATING_STAGES, summarizeTaskProgress } from '../lib/operatingBrainProgress';
+import { deriveGoalProgress, deriveTaskProgress, OPERATING_STAGES, summarizeTaskProgress } from '../lib/operatingBrainProgress';
 import { searchWorkforceCapabilities, WORKFORCE_CAPABILITIES, WORKFORCE_DOMAINS } from '../lib/agentWorkforceRegistry';
 
 interface JerryOperatingBrainProps {
@@ -18,6 +18,7 @@ const statusLabel = {
 export function JerryOperatingBrain({ tasks, goals }: JerryOperatingBrainProps) {
   const [capabilitySearch, setCapabilitySearch] = useState('');
   const progress = useMemo(() => deriveTaskProgress(tasks, goals), [tasks, goals]);
+  const goalProgress = useMemo(() => deriveGoalProgress(goals, tasks), [goals, tasks]);
   const capabilities = useMemo(() => searchWorkforceCapabilities(capabilitySearch), [capabilitySearch]);
   const capabilitiesByDomain = useMemo(() => WORKFORCE_DOMAINS.map(domain => ({
     ...domain,
@@ -146,6 +147,33 @@ export function JerryOperatingBrain({ tasks, goals }: JerryOperatingBrainProps) 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="font-semibold text-slate-950">Owner objectives and execution checklist</h2>
         <p className="mt-1 text-sm text-slate-600">These rows come from Jerry's authenticated workspace. A task is checked only when its status is completed and it contains a deliverable record.</p>
+        <div className="mt-4">
+          <h3 className="text-sm font-semibold text-slate-800">Objectives</h3>
+          {goalProgress.length === 0 ? (
+            <p className="mt-2 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">No owner objectives are recorded yet.</p>
+          ) : (
+            <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-100">
+              {goalProgress.map(goal => (
+                <li key={goal.id} className="flex items-start gap-3 px-3 py-3">
+                  <input
+                    type="checkbox"
+                    checked={goal.checked}
+                    readOnly
+                    tabIndex={-1}
+                    aria-label={goal.checked ? `${goal.title}: verified complete` : `${goal.title}: not verified complete`}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-emerald-600"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-slate-900">{goal.title}</p>
+                    <p className="mt-1 text-xs text-slate-500">{goal.status.replace('_', ' ')} · {goal.verifiedTaskCount}/{goal.taskCount} tasks evidence-verified</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <h3 className="text-sm font-semibold text-slate-800">Execution tasks</h3>
         {progress.length === 0 ? (
           <div className="mt-4 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">No owner tasks are recorded yet. Add an authorized objective in Tasks & Recovery to track it here.</div>
         ) : (
