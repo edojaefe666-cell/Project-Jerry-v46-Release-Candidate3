@@ -40,7 +40,7 @@ function ipv6Public(address: string): boolean {
   const v = address.toLowerCase().split('%')[0];
   if (v.startsWith('::ffff:') || v === '::' || v === '::1') return false;
   if (!/^2[0-9a-f]{3}:/.test(v)) return false;
-  if (v.startsWith('2001:db8:') || v.startsWith('2002:') || v.startsWith('3fff:')) return false;
+  if (v.startsWith('2001:0:') || v.startsWith('2001:2:') || v.startsWith('2001:10:') || v.startsWith('2001:20:') || v.startsWith('2001:db8:') || v.startsWith('2002:') || v.startsWith('3fff:')) return false;
   return true;
 }
 export function isPublicResolvedAddress(address: string): boolean {
