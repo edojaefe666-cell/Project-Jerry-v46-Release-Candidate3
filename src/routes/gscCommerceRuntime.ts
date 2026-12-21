@@ -5,6 +5,7 @@ import { pool } from '../db/index.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscBuyerCheckoutTokenStore } from '../db/gscBuyerCheckoutTokenStore.ts';
+import type { GscBuyerCheckoutClaim } from '../db/gscBuyerCheckoutTokenStore.ts';
 import { createGscUnsubscribeToken, verifyGscUnsubscribeToken } from '../lib/gscUnsubscribeToken.ts';
 import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
 
@@ -14,6 +15,11 @@ export interface GscCommerceRuntimeDependencies {
   configuredOwnerUid?: string;
   emailHmacSecret: string;
   unsubscribeSecret: string;
+  buyerCheckoutEnabled?: () => boolean;
+  initializeBuyerCheckout?: (input: {
+    claim: GscBuyerCheckoutClaim;
+    customerEmail: string;
+  }) => Promise<{ paymentOrderId: string; checkoutUrl: string }>;
 }
 
 export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependencies) {
@@ -38,6 +44,64 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.status(200).json({ unsubscribed: true, alreadySuppressed: result.alreadySuppressed });
     } catch {
       res.status(503).json({ error: 'Unsubscribe could not be recorded. Please retry.' });
+    }
+  });
+
+  router.post('/public/checkout/:token', async (req, res) => {
+    const customerEmail = typeof req.body?.customerEmail === 'string' ? req.body.customerEmail.trim().toLowerCase() : '';
+    const acceptedTermsVersion = typeof req.body?.acceptedTermsVersion === 'string' ? req.body.acceptedTermsVersion.trim() : '';
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
+        !acceptedTermsVersion || acceptedTermsVersion.length > 80) {
+      res.status(400).json({ error: 'A valid customer email and accepted offer terms version are required.' });
+      return;
+    }
+    if (Buffer.byteLength(dependencies.emailHmacSecret, 'utf8') < 32) {
+      res.status(503).json({ error: 'Secure customer identity matching is not configured.' });
+      return;
+    }
+    if (!dependencies.initializeBuyerCheckout || !dependencies.buyerCheckoutEnabled?.()) {
+      res.status(503).json({ error: 'Buyer checkout is disabled until the owner-approved payment provider configuration is ready.' });
+      return;
+    }
+    const emailHmac = createHmac('sha256', dependencies.emailHmacSecret).update(customerEmail, 'utf8').digest('hex');
+    const emailSha256 = createHash('sha256').update(customerEmail, 'utf8').digest('hex');
+    const store = new PostgresGscBuyerCheckoutTokenStore(dependencies.pool);
+    let claim: GscBuyerCheckoutClaim;
+    try {
+      claim = await store.claim({
+        token: req.params.token,
+        customerEmailHmac: emailHmac,
+        customerEmailSha256: emailSha256,
+        acceptedTermsVersion,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      res.status(409).json({ error: message.slice(0, 240) || 'Buyer checkout link is not eligible.' });
+      return;
+    }
+    try {
+      const result = await dependencies.initializeBuyerCheckout({ claim, customerEmail });
+      if (claim.kind === 'initialize') await store.markCheckoutReady({
+        tokenDigest: claim.tokenDigest,
+        paymentOrderId: result.paymentOrderId,
+      });
+      else if (claim.paymentOrderId !== result.paymentOrderId) {
+        throw new Error('Existing checkout payment order did not match the buyer token.');
+      }
+      res.status(claim.kind === 'existing' ? 200 : 201).json({
+        checkoutUrl: result.checkoutUrl,
+        paymentOrderId: result.paymentOrderId,
+        status: 'checkout_pending',
+        reused: claim.kind === 'existing',
+      });
+    } catch {
+      if (claim.kind === 'initialize') {
+        await store.markNeedsReview({
+          tokenDigest: claim.tokenDigest,
+          reason: 'Buyer checkout initialization did not return a confirmed provider session.',
+        }).catch(() => undefined);
+      }
+      res.status(503).json({ error: 'Buyer checkout could not be confirmed. The existing payment intent must be reconciled before retry.' });
     }
   });
 
