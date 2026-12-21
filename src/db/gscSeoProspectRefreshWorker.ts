@@ -90,10 +90,14 @@ export async function runNextGscSeoProspectRefresh(
       redirectsFollowed:refreshed.redirectsFollowed
     };
     const completionStop=await dependencies.emergencyStop.acquire(dependencies.configuredOwnerUid);
-    if (!completionStop || completionStop.engaged || completionStop.signal.aborted) {
-      throw new Error('Jerry emergency stop was activated before retrieval completion.');
+    try {
+      if (!completionStop || completionStop.engaged || completionStop.signal.aborted) {
+        throw new Error('Jerry emergency stop was activated before retrieval completion.');
+      }
+      await dependencies.queue.complete(item,evidence,verified);
+    } finally {
+      await completionStop?.release?.();
     }
-    await dependencies.queue.complete(item,evidence,verified);
     return {status:'completed',jobId:item.jobId,prospectId:item.prospectId,contentSha256:refreshed.contentSha256};
   } catch(error) {
     const blocked=blockedReason(error);
