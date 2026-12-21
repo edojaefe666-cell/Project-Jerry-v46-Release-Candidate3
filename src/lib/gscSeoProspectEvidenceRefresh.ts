@@ -65,8 +65,7 @@ export async function refreshGscProspectFromApprovedPublicPage(
   }
 ): Promise<GscSeoProspectEvidenceRefreshResult> {
   const requestedUrl = validateGscSeoCrawlTarget(input.url).href;
-  const existing = (await input.repository.list('researched', 200))
-    .find(prospect => prospect.id === input.prospectId);
+  const existing = await input.repository.get(input.prospectId);
   if (!existing) throw new Error('Only an existing researched prospect in the configured owner account can be refreshed.');
   if (existing.suppressed) throw new Error('Suppressed prospects cannot be refreshed.');
   if (existing.sourceType !== 'public_web' || existing.sourceReference !== requestedUrl) {
