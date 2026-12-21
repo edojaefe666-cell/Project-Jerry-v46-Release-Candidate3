@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
@@ -10,14 +11,25 @@ import { createGscUnsubscribeToken } from '../lib/gscUnsubscribeToken.ts';
 class FakePool {
   readonly queries: Array<{ sql: string; values: unknown[] }> = [];
   nextRows: Record<string, unknown>[] = [];
+  issueOrderRows: Record<string, unknown>[] = [{ status: 'proposal_approved', ownerApprovalRef: 'approval-1', offerStatus: 'approved' }];
+  priorTokenRows: Record<string, unknown>[] = [];
+  claimRows: Record<string, unknown>[] = [];
+  countryRows: Record<string, unknown>[] = [{ countryCode: 'US' }];
+  tokenOwnerRows: Record<string, unknown>[] = [{ ownerUid: 'firebase-owner-123', orderId: 'order-1' }];
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
     return { rows: this.nextRows as Row[] };
   }
   async connect() {
     return {
-      query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
+      query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[]; rowCount?: number }> => {
         this.queries.push({ sql, values });
+        if (sql.includes('FROM jerry_gsc_commerce_orders o') && sql.includes('FOR UPDATE OF o,f')) return { rows: this.issueOrderRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens') && sql.includes('FOR UPDATE')) return { rows: this.priorTokenRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens t')) return { rows: this.claimRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_customer_country_evidence')) return { rows: this.countryRows as Row[] };
+        if (sql.startsWith('UPDATE jerry_gsc_buyer_checkout_tokens')) return { rows: [] as Row[], rowCount: 1 };
+        if (sql.startsWith('SELECT owner_uid AS "ownerUid"')) return { rows: this.tokenOwnerRows as Row[] };
         return { rows: this.nextRows as Row[] };
       },
       release: () => undefined,
@@ -41,10 +53,16 @@ async function withApi(
   configuredOwnerUid: string | undefined = 'firebase-owner-123',
   emailHmacSecret = 'test-gsc-email-hmac-secret-at-least-32-bytes',
   unsubscribeSecret = 'test-gsc-unsubscribe-secret-at-least-32-bytes',
+  buyerCheckoutEnabled = false,
+  initializeBuyerCheckout?: (input: { claim: import('../db/gscBuyerCheckoutTokenStore.ts').GscBuyerCheckoutClaim; customerEmail: string }) => Promise<{ paymentOrderId: string; checkoutUrl: string }>,
 ): Promise<void> {
   const app = express();
   app.use(express.json());
-  app.use('/api/gsc', createGscCommerceRouter({ pool, requireAuth: auth, configuredOwnerUid, emailHmacSecret, unsubscribeSecret }));
+  app.use('/api/gsc', createGscCommerceRouter({
+    pool, requireAuth: auth, configuredOwnerUid, emailHmacSecret, unsubscribeSecret,
+    buyerCheckoutEnabled: () => buyerCheckoutEnabled,
+    initializeBuyerCheckout,
+  }));
   const server = createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
@@ -142,6 +160,90 @@ test('one-click unsubscribe rejects invalid tokens and missing RFC 8058 request 
     assert.equal(missingBody.status, 400);
   });
   assert.equal(pool.queries.length, 0);
+});
+
+test('buyer checkout link issuance is owner-only and stores only a token digest', async () => {
+  const pool = new FakePool();
+  await withApi(pool, ownerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/orders/order-1/buyer-checkout-token`, { method: 'POST' });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { token: string; checkoutPath: string; expiresAt: string };
+    assert.match(payload.token, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(payload.checkoutPath, `/api/gsc/public/checkout/${payload.token}`);
+    assert.ok(payload.expiresAt);
+    assert.equal(pool.queries.some(query => query.values.includes(payload.token)), false);
+  });
+});
+
+test('public buyer checkout fails closed when provider configuration is disabled', async () => {
+  const pool = new FakePool();
+  const rejectAuth: RequestHandler = (_request, response) => { response.status(401).json({ error: 'authentication required' }); };
+  await withApi(pool, rejectAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/${'A'.repeat(43)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ customerEmail: 'buyer@example.com', acceptedTermsVersion: 'v1' }),
+    });
+    assert.equal(response.status, 503);
+  });
+  assert.equal(pool.queries.length, 0);
+});
+
+test('public buyer checkout validates identity, terms and country before provider initialization', async () => {
+  const pool = new FakePool();
+  const email = 'buyer@example.com';
+  const emailHmac = createHmac('sha256', 'test-gsc-email-hmac-secret-at-least-32-bytes').update(email).digest('hex');
+  pool.claimRows = [{
+    ownerUid: 'firebase-owner-123', orderId: 'order-1', tokenStatus: 'issued',
+    expiresAt: '2026-12-30T12:00:00.000Z', paymentOrderId: null,
+    orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
+    currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval-1',
+    offerStatus: 'approved', customerEmailHmac: emailHmac, eligibleCountries: ['US'],
+  }];
+  let initialized = false;
+  await withApi(pool, ownerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/${'A'.repeat(43)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ customerEmail: email, acceptedTermsVersion: 'v1' }),
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { checkoutUrl: string; paymentOrderId: string; reused: boolean };
+    assert.equal(payload.checkoutUrl, 'https://checkout.flutterwave.com/session/test');
+    assert.equal(payload.paymentOrderId, 'payment-1');
+    assert.equal(payload.reused, false);
+    initialized = true;
+  }, 'firebase-owner-123', 'test-gsc-email-hmac-secret-at-least-32-bytes', 'test-gsc-unsubscribe-secret-at-least-32-bytes', true,
+  async ({ claim }) => {
+    assert.equal(claim.verifiedCountry, 'US');
+    return { paymentOrderId: 'payment-1', checkoutUrl: 'https://checkout.flutterwave.com/session/test' };
+  });
+  assert.equal(initialized, true);
+  assert.ok(pool.queries.some(query => query.sql.includes("SET status='initializing'")));
+  assert.ok(pool.queries.some(query => query.sql.includes("SET status='checkout_ready'")));
+});
+
+test('public buyer checkout rejects a customer identity mismatch without invoking the provider', async () => {
+  const pool = new FakePool();
+  pool.claimRows = [{
+    ownerUid: 'firebase-owner-123', orderId: 'order-1', tokenStatus: 'issued',
+    expiresAt: '2026-12-30T12:00:00.000Z', paymentOrderId: null,
+    orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
+    currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval-1',
+    offerStatus: 'approved', customerEmailHmac: 'a'.repeat(64), eligibleCountries: ['US'],
+  }];
+  let initialized = false;
+  await withApi(pool, ownerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/${'A'.repeat(43)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ customerEmail: 'buyer@example.com', acceptedTermsVersion: 'v1' }),
+    });
+    assert.equal(response.status, 409);
+  }, 'firebase-owner-123', 'test-gsc-email-hmac-secret-at-least-32-bytes', 'test-gsc-unsubscribe-secret-at-least-32-bytes', true,
+  async () => { initialized = true; return { paymentOrderId: 'payment-1', checkoutUrl: 'https://checkout.flutterwave.com/session/test' }; });
+  assert.equal(initialized, false);
+  assert.equal(pool.queries.some(query => query.sql.includes("SET status='initializing'")), false);
 });
 
 test('order creation requires an idempotency key before any database operation', async () => {
