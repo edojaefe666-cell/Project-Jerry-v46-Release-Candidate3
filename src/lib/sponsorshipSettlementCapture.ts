@@ -30,13 +30,17 @@ export async function captureVerifiedSponsorshipSettlement(
   source: SponsorshipSettlementSource,
   now: Date = new Date(),
 ): Promise<VerifiedSponsorshipSettlementCapture> {
-  let providerEvidence: Awaited<ReturnType<SponsorshipSettlementSource['fetchSettlement']>> = null;
+  type ProviderEvidence = Awaited<ReturnType<SponsorshipSettlementSource['fetchSettlement']>>;
+  // Keep the callback result in a mutable holder: TypeScript otherwise treats
+  // the outer local as permanently null because assignment occurs in a closure.
+  const captured: { value: ProviderEvidence } = { value: null };
   const verification = await verifySponsorshipSettlement(expected, {
     fetchSettlement: async reference => {
-      providerEvidence = await source.fetchSettlement(reference);
-      return providerEvidence;
+      captured.value = await source.fetchSettlement(reference);
+      return captured.value;
     },
   }, now);
+  const providerEvidence = captured.value;
   if (!providerEvidence || providerEvidence.status !== 'settled' ||
       providerEvidence.providerAccountRef !== expected.providerAccountRef ||
       providerEvidence.settlementReference !== expected.settlementReference ||
