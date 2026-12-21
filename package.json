@@ -18,7 +18,9 @@
     "db:migrate": "node --import tsx scripts/apply-sql-migrations.ts",
     "check:release-lock": "node scripts/check-release-lock-consistency.mjs",
     "db:test:foundation": "node --import tsx scripts/test-foundational-schema.ts",
-    "test:device-revocation": "node --import tsx --test src/db/device-revocation.integration.test.ts"
+    "test:device-revocation": "node --import tsx --test src/db/device-revocation.integration.test.ts",
+    "worker:tasks": "node --import tsx src/workers/taskExecutionWorker.ts",
+    "worker:tasks:once": "node --import tsx src/workers/taskExecutionWorker.ts --once"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
