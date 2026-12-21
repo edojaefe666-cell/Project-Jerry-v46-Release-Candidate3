@@ -339,7 +339,7 @@ async function startServer() {
         [claim.ownerUid],
       );
       const ownerEmail = owner.rows[0]?.email?.trim();
-      if (!owner.rows[0] || !ownerEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(ownerEmail)) {
+      if (!owner.rows[0] || !ownerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
         throw new Error('Configured owner billing identity is unavailable.');
       }
       if (claim.kind === 'existing' && claim.paymentOrderId) {
