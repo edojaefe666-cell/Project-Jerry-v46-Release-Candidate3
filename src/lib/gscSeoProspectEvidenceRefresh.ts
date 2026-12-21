@@ -77,6 +77,10 @@ export async function refreshGscProspectFromApprovedPublicPage(
   const contentSha256 = createHash('sha256').update(crawl.html, 'utf8').digest('hex');
   const observedAt = new Date(input.now?.() ?? Date.now()).toISOString();
   const evidenceSummary = `Verified HTTP 200 public-page retrieval; ${crawl.bytesReceived} bytes; SHA-256 ${contentSha256}. Extracted page text: ${summary}`;
+  const persistenceStop = await input.emergencyStop.acquire(input.configuredOwnerUid);
+  if (!persistenceStop || persistenceStop.engaged || persistenceStop.signal.aborted) {
+    throw new Error('Jerry emergency stop was activated before evidence persistence.');
+  }
   const prospect = await input.repository.refreshResearchEvidence(input.prospectId, {
     sourceType: 'public_web',
     sourceReference: requestedUrl,
