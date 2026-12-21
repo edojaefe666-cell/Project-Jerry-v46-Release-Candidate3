@@ -24,6 +24,7 @@ test('isolates projects, work items, approvals, files and audit records by authe
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'jerry-engineering-tenant-'));
   const dbFile=path.join(dir,'shared.sqlite');
   const root=path.join(dir,'shared-workspaces');
+  assert.throws(()=>new EngineeringControlPlane(dbFile,root),/Authenticated owner UID is required/);
   const ownerA=new EngineeringControlPlane(dbFile,root,'owner-a');
   const ownerB=new EngineeringControlPlane(dbFile,root,'owner-b');
   const projectA=ownerA.createProject({name:'Owner A Project',kind:'new',description:'A private project for owner A.'});
