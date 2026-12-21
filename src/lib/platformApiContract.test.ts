@@ -16,7 +16,7 @@ test('accepts only a clean HTTPS API origin', () => {
 
 test('sends requests only to canonical API paths with an identity-bound token', async () => {
   let currentUid: string | null = 'owner-a';
-  let captured: { url: string; init?: RequestInit } | null = null;
+  const captured: Array<{ url: string; init?: RequestInit }> = [];
   const request = createPlatformApiClient({
     apiOrigin: 'https://api.jerry.example',
     getCurrentSession: () => ({
@@ -26,7 +26,7 @@ test('sends requests only to canonical API paths with an identity-bound token', 
     getCurrentUid: () => currentUid,
     createIdempotencyKey: () => 'stable-test-key',
     fetchImpl: async (input, init) => {
-      captured = { url: String(input), init };
+      captured.push({ url: String(input), init });
       return new Response('{}', { status: 200 });
     },
   });
@@ -34,12 +34,14 @@ test('sends requests only to canonical API paths with an identity-bound token', 
     method: 'POST',
     body: JSON.stringify({ offerId: 'offer-1' }),
   });
-  assert.equal(captured?.url, 'https://api.jerry.example/api/gsc/commerce/orders');
-  const headers = new Headers(captured?.init?.headers);
+  const sent = captured[0];
+  assert.ok(sent);
+  assert.equal(sent.url, 'https://api.jerry.example/api/gsc/commerce/orders');
+  const headers = new Headers(sent.init?.headers);
   assert.equal(headers.get('authorization'), 'Bearer owner-a-token');
   assert.equal(headers.get('idempotency-key'), 'stable-test-key');
   assert.equal(headers.get('content-type'), 'application/json');
-  assert.equal(captured?.init?.redirect, 'error');
+  assert.equal(sent.init?.redirect, 'error');
 });
 
 test('rejects a token resolved after the active owner changes', async () => {
