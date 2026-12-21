@@ -94,6 +94,10 @@ test('accepts source-matched findings and reports above-budget estimates without
   assert.deepEqual(result.alerts[0].verifiedSources, []);
   assert.equal(result.alerts[0].sourceReferences?.[0].uri, source.url);
   assert.equal(result.sources[0].uri, source.url);
+  assert.equal(result.dailyExecutionPlan.targetRateUsdPerMinute, 1);
+  assert.equal(result.dailyExecutionPlan.targetDailyNetProfitUsd, 1440);
+  assert.equal(result.dailyExecutionPlan.actions.length, 1);
+  assert.equal(result.dailyExecutionPlan.actions[0].executionAuthorized, false);
 });
 
 test('rejects model findings that cite a URL not returned by research', async () => {
@@ -162,7 +166,7 @@ test('global discovery rotates its daily focus and keeps a worldwide region set'
   assert.notEqual(monday.dailyFocus, next.dailyFocus);
   assert.ok(monday.regions.includes('Nigeria'));
   assert.ok(monday.regions.includes('worldwide and remote-first markets'));
-  assert.match(monday.query, /United States opportunities first, Nigeria second, then worldwide/);
+  assert.match(monday.query, /US first, Nigeria second, worldwide/);
   assert.ok(monday.query.length <= 500);
   assert.ok(monday.safeguards.some(item => item.includes('owner authorization')));
 });
