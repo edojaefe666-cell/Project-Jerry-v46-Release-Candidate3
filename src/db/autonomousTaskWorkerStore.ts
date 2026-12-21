@@ -202,8 +202,54 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
       [lease.epoch],
     );
     for (const row of blocked.rows) {
-      await appendQueueEvent(client,{ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)},
-        workerId,'blocked',{reason:'shared_stop_epoch_changed',currentStopEpoch:lease.epoch});
+      const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
+      await client.query(
+        `UPDATE task_executions SET status='interrupted',checkpoint='Shared STOP epoch changed before worker execution.',updated_at=now()
+          WHERE user_id=$1 AND execution_id=$2 AND status='running'`,
+        [item.ownerId,item.executionId],
+      );
+      await updateTaskWorkspace(client,item.ownerId,String(row.task_id),'interrupted',
+        'Shared STOP epoch changed before worker execution; owner review is required.');
+      const owner=await client.query('SELECT uid FROM users WHERE id=$1',[item.ownerId]);
+      await client.query(
+        `INSERT INTO task_execution_events
+          (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+         VALUES($1,$2,$3,$4,'interrupted','running','interrupted',$5::jsonb,now())`,
+        [item.ownerId,item.executionId,String(row.task_id),String(owner.rows[0]?.uid ?? workerId),
+         JSON.stringify({reason:'shared_stop_epoch_changed',previousStopEpoch:Number(row.stop_epoch),currentStopEpoch:lease.epoch})],
+      );
+      await appendQueueEvent(client,item,workerId,'blocked',{reason:'shared_stop_epoch_changed',currentStopEpoch:lease.epoch});
+    }
+
+    const exhausted = await client.query(
+      `SELECT q.owner_id,q.queue_id,q.execution_id,q.task_id,u.uid AS owner_uid
+         FROM jerry_task_execution_queue q JOIN users u ON u.id=q.owner_id
+        WHERE q.status='claimed' AND q.lease_expires_at<=now()
+          AND q.attempt_count>=q.max_attempts
+        FOR UPDATE OF q SKIP LOCKED`,
+    );
+    for (const row of exhausted.rows) {
+      const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
+      const reason='worker_lease_expired_after_retry_limit';
+      await client.query(
+        `UPDATE jerry_task_execution_queue
+            SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+                last_error=$1,updated_at=now()
+          WHERE owner_id=$2 AND queue_id=$3`,[reason,item.ownerId,item.queueId]);
+      await client.query(
+        `UPDATE task_executions SET status='interrupted',checkpoint=$1,updated_at=now()
+          WHERE user_id=$2 AND execution_id=$3 AND status='running'`,
+        [reason,item.ownerId,item.executionId]);
+      await updateTaskWorkspace(client,item.ownerId,String(row.task_id),'interrupted',
+        'Worker lease expired after the retry limit; reconcile before retrying.');
+      await client.query(
+        `INSERT INTO task_execution_events
+          (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+         VALUES($1,$2,$3,$4,'interrupted','running','interrupted',$5::jsonb,now())`,
+        [item.ownerId,item.executionId,String(row.task_id),String(row.owner_uid),
+         JSON.stringify({reason,retriesExhausted:true})],
+      );
+      await appendQueueEvent(client,item,workerId,'failed',{reason,retriesExhausted:true});
     }
 
     const selected = await client.query(
@@ -215,7 +261,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
           AND ((q.status IN ('queued','retry_wait') AND q.available_at<=now())
             OR (q.status='claimed' AND q.lease_expires_at<=now()))
         ORDER BY q.priority DESC,q.available_at ASC,q.created_at ASC
-        FOR UPDATE OF q SKIP LOCKED LIMIT 1`,
+        LIMIT 1 FOR UPDATE OF q SKIP LOCKED`,
       [lease.epoch],
     );
     if (selected.rows.length !== 1) return null;
