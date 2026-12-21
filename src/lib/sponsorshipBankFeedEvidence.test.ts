@@ -37,3 +37,12 @@ test('rejects amount mismatch and non-configured bank account',async()=>{
   await assert.rejects(verifySponsorshipBankReconciliation(input,wrongAmount),/does not reconcile/);
   await assert.rejects(verifySponsorshipBankReconciliation({...input,bankAccountRef:'attacker-account'},adapter),/server-configured account/);
 });
+
+test('rejects bank transactions with future booking timestamps',async()=>{
+  const future={...validBankResult,bookedAt:'2026-12-22T00:00:00.000Z'};
+  const futureAdapter={...adapter,verifyBankTransaction:async()=>future};
+  await assert.rejects(
+    verifySponsorshipBankReconciliation(input,futureAdapter,new Date('2026-12-21T00:00:00.000Z')),
+    /did not authenticate/,
+  );
+});
