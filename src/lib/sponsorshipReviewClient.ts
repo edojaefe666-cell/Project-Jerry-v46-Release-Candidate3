@@ -85,3 +85,16 @@ export const listSponsorshipOpportunities = () =>
   apiJson<{ opportunities: SponsorshipOpportunity[]; submissionsEnabled: false }>(
     '/api/gsc/sponsorship/opportunities',
   );
+
+export interface CreateSponsorshipOpportunityInput {
+  sponsorName: string;
+  programName: string;
+  sourceUrl: string;
+  geography?: string;
+  deadlineAt?: string;
+}
+export const createSponsorshipOpportunity = (input: CreateSponsorshipOpportunityInput) =>
+  apiJson<{ id: string; eligibilityStatus: 'unknown'; status: 'discovered'; applicationSubmitted: false }>(
+    '/api/gsc/sponsorship/opportunities',
+    { method: 'POST', body: JSON.stringify(input) },
+  );
