@@ -34,6 +34,20 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     };
   }
 
+  async function loadOrder(ownerUid: string, orderId: string) {
+    const result = await dependencies.pool.query<{
+      id: string; status: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+      termsVersion: string; createdAt: string;
+    }>(
+      `SELECT order_id AS id,status,amount_minor_units::text AS "amountMinorUnits",
+              currency,terms_version AS "termsVersion",created_at AS "createdAt"
+         FROM jerry_gsc_commerce_orders
+        WHERE owner_uid=$1 AND order_id=$2 LIMIT 1`,
+      [ownerUid, orderId],
+    );
+    return result.rows[0] ?? null;
+  }
+
   function limitFromQuery(value: unknown): number {
     if (value === undefined) return 100;
     const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
@@ -165,7 +179,9 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
-      const order = await orders.approveProposal(req.params.orderId, req.user!.uid);
+      await orders.approveProposal(req.params.orderId, req.user!.uid);
+      const order = await loadOrder(req.user!.uid, req.params.orderId);
+      if (!order) throw new Error('Order was not found after proposal approval.');
       res.status(200).json({ order, customerContacted: false, paymentRequested: false, checkoutEnabled: false });
     } catch (error) {
       errorResponse(res, error, 'Global Sales proposal could not be approved.');
@@ -181,7 +197,9 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
         return;
       }
       const { orders } = repositories(req.user!.uid);
-      const order = await orders.cancelDraftOrder(req.params.orderId, req.user!.uid, reason);
+      await orders.cancelDraftOrder(req.params.orderId, req.user!.uid, reason);
+      const order = await loadOrder(req.user!.uid, req.params.orderId);
+      if (!order) throw new Error('Order was not found after cancellation.');
       res.status(200).json({ order, paymentActionTaken: false, refundIssued: false });
     } catch (error) {
       errorResponse(res, error, 'Global Sales order could not be cancelled.');
@@ -192,7 +210,9 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     if (!ownerAllowed(req, res)) return;
     try {
       const { orders } = repositories(req.user!.uid);
-      const order = await orders.startFulfillment(req.params.orderId, req.user!.uid);
+      await orders.startFulfillment(req.params.orderId, req.user!.uid);
+      const order = await loadOrder(req.user!.uid, req.params.orderId);
+      if (!order) throw new Error('Order was not found after fulfillment start.');
       res.status(200).json({ order, customerNotified: false });
     } catch (error) {
       errorResponse(res, error, 'Global Sales fulfillment could not be started.');
@@ -208,7 +228,9 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
         return;
       }
       const { orders } = repositories(req.user!.uid);
-      const order = await orders.markDelivered(req.params.orderId, req.user!.uid, reference);
+      await orders.markDelivered(req.params.orderId, req.user!.uid, reference);
+      const order = await loadOrder(req.user!.uid, req.params.orderId);
+      if (!order) throw new Error('Order was not found after delivery recording.');
       res.status(200).json({ order, customerNotified: false, customerAcceptanceRecorded: false });
     } catch (error) {
       errorResponse(res, error, 'Global Sales delivery could not be recorded.');
