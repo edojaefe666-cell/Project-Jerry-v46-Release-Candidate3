@@ -177,6 +177,31 @@ test('buyer checkout link issuance is owner-only and stores only a token digest'
   async () => ({ paymentOrderId: 'payment-1', checkoutUrl: 'https://checkout.flutterwave.com/session/test' }));
 });
 
+test('public buyer preview returns exact approved offer terms without requiring buyer authentication', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{
+    ownerUid: 'firebase-owner-123', orderId: 'order-1', tokenStatus: 'issued',
+    expiresAt: '2026-12-30T12:00:00.000Z', orderStatus: 'proposal_approved',
+    offerId: 'offer-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1',
+    ownerApprovalRef: 'approval-1', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval-1',
+    title: 'Test offer', termsText: 'Full buyer terms covering delivery, refunds and support.',
+    offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1',
+  }];
+  const rejectAuth: RequestHandler = (_request, response) => { response.status(401).json({ error: 'authentication required' }); };
+  await withApi(pool, rejectAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/public/checkout/preview`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'A'.repeat(43) }),
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { offer: { title: string; termsText: string; termsVersion: string } };
+    assert.equal(payload.offer.title, 'Test offer');
+    assert.equal(payload.offer.termsVersion, 'v1');
+    assert.match(payload.offer.termsText, /delivery, refunds and support/);
+  });
+});
+
 test('public buyer checkout fails closed when provider configuration is disabled', async () => {
   const pool = new FakePool();
   const rejectAuth: RequestHandler = (_request, response) => { response.status(401).json({ error: 'authentication required' }); };
