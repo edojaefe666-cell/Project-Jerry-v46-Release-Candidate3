@@ -36,14 +36,14 @@ test('durable task queue claims atomically, retries safely, verifies independent
   const suffix=randomUUID();
   const ownerUid=`worker-owner-${suffix}`;
   const email=`${suffix}@worker.invalid`;
-  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`};
+  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`};
   try {
     const user=await pool.query('INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',[ownerUid,email]);
     const ownerId=Number(user.rows[0].id);
     const state={
       goals:[{id:'goal-worker-test',title:'Worker test goal'}],
       approvals:[],
-      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale)],
+      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed)],
     };
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',[ownerId,JSON.stringify(state)]);
 
@@ -121,6 +121,32 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const verification=verifyWorkspaceAudit(snapshot,result,reclaimed!.taskId,reclaimed!.executionId);
     assert.ok(verification);
     await completeClaimedWorkspaceAuditTask(reclaimed!,result,verification!);
+
+    // A workspace mutation after the audit snapshot must invalidate completion at commit time.
+    const changedStarted=await start(ids.changed,`exec-key-changed-${suffix}`);
+    const changedClaim=await claimNextWorkspaceAuditTask(`worker-changed-${suffix}`);
+    assert.equal(changedClaim?.executionId,changedStarted.executionId);
+    const oldSnapshot=await readWorkspaceForClaimedTask(changedClaim!);
+    const oldResult=executeWorkspaceAudit(oldSnapshot,changedClaim!.taskId,changedClaim!.executionId);
+    const oldVerification=verifyWorkspaceAudit(oldSnapshot,oldResult,changedClaim!.taskId,changedClaim!.executionId);
+    assert.ok(oldVerification);
+    await pool.query(
+      `UPDATE workspaces SET state_json=jsonb_set(state_json,'{goals}',(state_json->'goals') || $2::jsonb),updated_at=now()
+        WHERE user_id=$1`,
+      [ownerId,JSON.stringify([{id:'goal-added-after-audit'}])],
+    );
+    await assert.rejects(
+      completeClaimedWorkspaceAuditTask(changedClaim!,oldResult,oldVerification!),
+      /WORKER_VERIFICATION_STALE_OR_FORGED/,
+    );
+    const notCompleted=await pool.query(
+      `SELECT q.status,e.status AS execution_status FROM jerry_task_execution_queue q
+         JOIN task_executions e ON e.user_id=q.owner_id AND e.execution_id=q.execution_id
+        WHERE q.owner_id=$1 AND q.execution_id=$2`,
+      [ownerId,changedStarted.executionId],
+    );
+    assert.deepEqual([notCompleted.rows[0]?.status,notCompleted.rows[0]?.execution_status],['claimed','running']);
+    await failClaimedWorkspaceAuditTask(changedClaim!,new Error('workspace changed during verification test'),false);
 
     const staleStarted=await start(ids.stale,`exec-key-stale-${suffix}`);
     await pool.query(
