@@ -76,6 +76,14 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Revenue-recognition review snapshots
+
+Migration `0075_sponsorship_revenue_recognition_reviews.sql` adds an owner- and opportunity-scoped append-only record for each evidence snapshot submitted for revenue-recognition review. It stores the agreement reference, currency, deferred balance, proposed amount, policy status, blockers, exact evidence JSON and SHA-256 fingerprint.
+
+These records are explicitly labelled `caller_supplied_unverified`; the fingerprint detects snapshot changes but does not authenticate the agreement, sponsor acceptance, milestone completion or verifier. Database constraints force `journal_posting_authorized=false`, and update/delete operations are rejected. The store functions are persistence/read functions only: they do not create journal entries, recognize revenue, authorize applications or initiate payments.
+
+The snapshot API is not exposed as a public route in this increment. A trusted server-side agreement/fulfilment evidence adapter, independent verifier identity, owner approval, remaining deferred-balance lock and double-entry recognition posting are still required before any revenue-recognition transaction can be enabled.
+
 ## Stage 2 acceptance gates
 
 - The sponsorship brief and sponsor-specific research instructions are used by the existing opportunity radar.
