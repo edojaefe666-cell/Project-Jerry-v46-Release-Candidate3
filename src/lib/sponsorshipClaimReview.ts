@@ -28,10 +28,16 @@ export function prepareSponsorshipClaimReview(input: SponsorshipClaimReviewInput
   if (!['confirmed_by_owner','rejected_by_owner','needs_more_evidence'].includes(input.decision)) throw new Error('Unsupported owner claim decision.');
   const note = input.note?.trim() ?? '';
   if (note.length > 2000) throw new Error('Owner review note must be no longer than 2,000 characters.');
-  const sourceEvent = history.find(event =>
-    String(event.event_id ?? event.eventId ?? '') === input.sourceEventId &&
+  const sourceEvents = history.filter(event =>
     String(event.event_type ?? event.eventType ?? '') === 'source_checked'
   );
+  const latestSourceEvent = sourceEvents[sourceEvents.length - 1];
+  const sourceEvent = sourceEvents.find(event =>
+    String(event.event_id ?? event.eventId ?? '') === input.sourceEventId
+  );
+  if (sourceEvent && latestSourceEvent && sourceEvent !== latestSourceEvent) {
+    throw new Error('The referenced source capture is stale; refresh the official source before reviewing claims.');
+  }
   if (!sourceEvent) throw new Error('The referenced trusted source capture was not found in this opportunity history.');
   let details = sourceEvent.details_json ?? sourceEvent.details;
   if (typeof details === 'string') {
