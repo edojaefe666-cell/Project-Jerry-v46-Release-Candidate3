@@ -15,6 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions } from '../db/sponsorshipReviewStore.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -684,6 +685,91 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(201).json(result);
     } catch {
       response.status(500).json({ error: 'Competitor observations could not be stored.' });
+    }
+  });
+
+
+  // Sponsorship drafts and review history are owner-only. These endpoints never submit an application.
+  const requireConfiguredSponsorshipOwner = (request: Request, response: Response): string | null => {
+    const uid = authenticatedOwnerUid(request);
+    const configured = dependencies.configuredOwnerUid?.trim();
+    if (!uid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return null; }
+    if (!configured) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return null; }
+    if (uid !== configured) { response.status(403).json({ error: 'Only the configured Jerry owner may review sponsorship proposals.' }); return null; }
+    return uid;
+  };
+  const validOpportunityId = (value: unknown): value is string =>
+    typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+  router.get('/sponsorship/opportunities/:opportunityId/proposals', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    try {
+      const versions = await listSponsorshipProposalVersions(uid, request.params.opportunityId);
+      response.json({ versions, submissionAuthorized: false });
+    } catch {
+      response.status(503).json({ error: 'Sponsorship proposal versions are unavailable.' });
+    }
+  });
+
+  router.get('/sponsorship/opportunities/:opportunityId/history', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    try {
+      const events = await listSponsorshipReviewHistory(uid, request.params.opportunityId);
+      response.json({ events, submissionAuthorized: false });
+    } catch {
+      response.status(503).json({ error: 'Sponsorship review history is unavailable.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/proposals', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    const body = request.body as { proposalText?: unknown; sourceCheckedAt?: unknown; fitScore?: unknown; evidence?: unknown } | null;
+    if (!body || typeof body.proposalText !== 'string' || typeof body.sourceCheckedAt !== 'string' ||
+        (body.fitScore !== undefined && body.fitScore !== null && (!Number.isInteger(body.fitScore) || (body.fitScore as number) < 0 || (body.fitScore as number) > 100)) ||
+        (body.evidence !== undefined && (!body.evidence || Array.isArray(body.evidence) || typeof body.evidence !== 'object'))) {
+      response.status(400).json({ error: 'Proposal text, source-check timestamp and valid optional evidence metadata are required.' }); return;
+    }
+    try {
+      const version = await createSponsorshipProposalVersion({
+        uid, opportunityId: request.params.opportunityId, proposalText: body.proposalText,
+        sourceCheckedAt: body.sourceCheckedAt, fitScore: body.fitScore as number | null | undefined,
+        evidence: body.evidence as Record<string, unknown> | undefined,
+      });
+      response.status(201).json({ ...version, savedForOwnerReview: true, submissionAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Sponsorship proposal could not be saved.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/review-events', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    const body = request.body as { eventType?: unknown; proposalVersion?: unknown; evidenceReference?: unknown; details?: unknown } | null;
+    const allowed = ['source_checked','eligibility_reviewed','fit_scored','owner_approved','owner_rejected'];
+    if (!body || typeof body.eventType !== 'string' || !allowed.includes(body.eventType) ||
+        (body.proposalVersion !== undefined && body.proposalVersion !== null && (!Number.isInteger(body.proposalVersion) || (body.proposalVersion as number) < 1)) ||
+        (body.evidenceReference !== undefined && body.evidenceReference !== null && typeof body.evidenceReference !== 'string') ||
+        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object'))) {
+      response.status(400).json({ error: 'Only source, eligibility, fit and owner review events may be recorded here.' }); return;
+    }
+    try {
+      const eventId = await appendSponsorshipReviewEvent({
+        uid, opportunityId: request.params.opportunityId,
+        eventType: body.eventType as 'source_checked' | 'eligibility_reviewed' | 'fit_scored' | 'owner_approved' | 'owner_rejected',
+        proposalVersion: body.proposalVersion as number | null | undefined,
+        evidenceReference: body.evidenceReference as string | null | undefined,
+        details: body.details as Record<string, unknown> | undefined,
+      });
+      response.status(201).json({ eventId, recorded: true, submissionAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Sponsorship review event could not be recorded.' });
     }
   });
 
