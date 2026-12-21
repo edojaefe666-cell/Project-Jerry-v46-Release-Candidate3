@@ -16,10 +16,22 @@ class FakePool {
         if (sql.startsWith('INSERT INTO jerry_gsc_prospects')) {
           return {rows:[{id:'prospect-1',stage:'researched',contactPermissionStatus:values[11],suppressed:values[14]} as Row]};
         }
-        if (sql.startsWith('UPDATE jerry_gsc_prospects SET source_type=')) {\n          return {rows:[{id:'prospect-1',stage:'researched',sourceType:values[2],sourceReference:values[3],sourceObservedAt:values[4],evidenceSummary:values[5],confidenceScore:values[6]} as Row]};\n        }\n        if (sql.startsWith('UPDATE jerry_gsc_prospects')) {
+        if (sql.startsWith('UPDATE jerry_gsc_prospects SET source_type=')) {
+          return {rows:[{id:'prospect-1',stage:'researched',sourceType:values[2],sourceReference:values[3],sourceObservedAt:values[4],evidenceSummary:values[5],confidenceScore:values[6]} as Row]};
+        }
+        if (sql.startsWith('UPDATE jerry_gsc_prospects')) {
           return {rows:[{id:'prospect-1',stage:values[2] ?? 'researched',contactPermissionStatus:'opted_out',suppressed:true} as Row]};
         }
-        if (sql.startsWith('SELECT prospect_id AS id')) {\n          return {rows:this.listRows as Row[]};\n        }\n        if (sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments')) {\n          return {rows:[{assessedAt:'2026-12-21T12:00:00.000Z'} as Row]};\n        }\n        if (sql.startsWith('SELECT stage,suppressed,source_reference')) {\n          return {rows:[{stage:'researched',suppressed:false,sourceReference:'https://example.com/old'} as Row]};\n        }\n        if (sql.startsWith('SELECT stage,suppressed')) {
+        if (sql.startsWith('SELECT prospect_id AS id')) {
+          return {rows:this.listRows as Row[]};
+        }
+        if (sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments')) {
+          return {rows:[{assessedAt:'2026-12-21T12:00:00.000Z'} as Row]};
+        }
+        if (sql.startsWith('SELECT stage,suppressed,source_reference')) {
+          return {rows:[{stage:'researched',suppressed:false,sourceReference:'https://example.com/old'} as Row]};
+        }
+        if (sql.startsWith('SELECT stage,suppressed')) {
           return {rows:[{stage:'researched',suppressed:false} as Row]};
         }
         return {rows:[] as Row[]};
