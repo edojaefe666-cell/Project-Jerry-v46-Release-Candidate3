@@ -75,7 +75,8 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const ownerStatus=await getOwnerTaskExecutionStatus(ownerUid,started.executionId);
     assert.equal(ownerStatus?.queue_status,'completed');
     assert.equal((ownerStatus?.verification_json as Record<string,unknown>)?.status,'passed');
-    assert.equal((ownerStatus?.events as unknown[])?.length,3);
+    assert.deepEqual((ownerStatus?.events as Array<{event_type:string}>)?.map(x=>x.event_type),
+      ['enqueued','claimed','heartbeat','heartbeat','verified','completed']);
     assert.equal(await getOwnerTaskExecutionStatus(`not-${ownerUid}`,started.executionId),null);
     assert.equal(await runNextWorkspaceAuditTask(`worker-empty-${suffix}`),false);
 
