@@ -97,7 +97,7 @@ test('claims a buyer token once and binds it to the exact customer email HMAC', 
     offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
     offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
-  const result = await store(pool).claim({ token, customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1', now: Date.parse('2026-12-21T12:00:00Z') });
+  const result = await store(pool).claim({ token, expectedOwnerUid: 'owner-1', customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1', now: Date.parse('2026-12-21T12:00:00Z') });
   assert.equal(result.kind, 'initialize');
   assert.equal(result.ownerUid, 'owner-1');
   assert.equal(result.orderId, 'order-1');
@@ -116,16 +116,16 @@ test('rejects a wrong customer identity, expired token and unsafe token replay s
     paymentOrderId: null, orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval', offerStatus: 'approved', customerEmailHmac: hmac,
   }];
-  await assert.rejects(store(wrong).claim({ token: 'A'.repeat(43), customerEmailHmac: 'c'.repeat(64), customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /identity does not match/i);
+  await assert.rejects(store(wrong).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: 'c'.repeat(64), customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /identity does not match/i);
   assert.equal(wrong.queries.some(query => query.sql.includes("SET status='initializing'")), false);
 
   const expired = new FakePool();
   expired.claimRows = [{ ...wrong.claimRows[0], expiresAt: '2020-01-01T00:00:00Z' }];
-  await assert.rejects(store(expired).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /invalid, revoked or expired/i);
+  await assert.rejects(store(expired).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /invalid, revoked or expired/i);
 
   const pending = new FakePool();
   pending.claimRows = [{ ...wrong.claimRows[0], tokenStatus: 'needs_review' }];
-  await assert.rejects(store(pending).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /already in progress or requires reconciliation/i);
+  await assert.rejects(store(pending).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /already in progress or requires reconciliation/i);
 });
 
 test('replays of a ready token return the existing payment order without claiming another provider attempt', async () => {
@@ -138,7 +138,7 @@ test('replays of a ready token return the existing payment order without claimin
     offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
     offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
-  const result = await store(pool).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' });
+  const result = await store(pool).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' });
   assert.equal(result.kind, 'existing');
   assert.equal(result.paymentOrderId, 'payment-1');
   assert.equal(pool.queries.some(query => query.sql.includes("SET status='initializing'")), false);
