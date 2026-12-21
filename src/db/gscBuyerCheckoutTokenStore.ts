@@ -150,7 +150,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
         ownerUid: string; orderId: string; tokenStatus: string; expiresAt: string; paymentOrderId: string | null;
         orderStatus: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
         termsVersion: string; ownerApprovalRef: string | null; offerStatus: string; customerEmailHmac: string;
-        eligibleCountries: string[]; offerAmountMinorUnits: string; offerCurrency: 'USD' | 'NGN';
+        title: string; termsText: string | null; eligibleCountries: string[]; offerAmountMinorUnits: string; offerCurrency: 'USD' | 'NGN';
         offerTermsVersion: string; offerOwnerApprovalRef: string | null;
       }>(
         `SELECT t.owner_uid AS "ownerUid",t.order_id AS "orderId",t.status AS "tokenStatus",
@@ -161,6 +161,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
                 f.eligible_countries AS "eligibleCountries",
                 f.amount_minor_units::text AS "offerAmountMinorUnits",f.currency AS "offerCurrency",
                 f.terms_version AS "offerTermsVersion",f.owner_approval_ref AS "offerOwnerApprovalRef",
+                f.title,f.terms_text AS "termsText",
                 c.contact_email_hmac_sha256 AS "customerEmailHmac"
            FROM jerry_gsc_buyer_checkout_tokens t
            JOIN jerry_gsc_commerce_orders o ON o.owner_uid=t.owner_uid AND o.order_id=t.order_id
@@ -177,6 +178,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
       if (row.ownerUid !== expectedOwnerUid) throw new Error('Buyer checkout token does not belong to the configured owner.');
       if (row.customerEmailHmac !== customerEmailHmac) throw new Error('Customer identity does not match this buyer checkout link.');
       if (!row.ownerApprovalRef || row.offerStatus !== 'approved' || !row.offerOwnerApprovalRef ||
+          !row.termsText || row.termsText.trim().length < 20 ||
           row.offerAmountMinorUnits !== row.amountMinorUnits || row.offerCurrency !== row.currency ||
           row.offerTermsVersion !== row.termsVersion) {
         throw new Error('The approved order and current owner-approved offer price, currency and terms must match exactly.');
