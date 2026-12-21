@@ -449,7 +449,8 @@ export async function completeClaimedWorkspaceAuditTask(
     const output=JSON.stringify({
       executionId:result.executionId,taskId:result.taskId,workspaceDigest:result.workspaceDigest,
       taskCounts:result.taskCounts,goalCount:result.goalCount,pendingApprovalCount:result.pendingApprovalCount,
-      findingCodes:result.findingCodes,verification:verification.evidenceDigest,
+      findingCodes:result.findingCodes,commercialPipeline:result.commercialPipeline,
+      verification:verification.evidenceDigest,
     },null,2);
     await updateTaskWorkspace(client,item.ownerId,item.taskId,'completed',checkpoint,output);
     await client.query(
