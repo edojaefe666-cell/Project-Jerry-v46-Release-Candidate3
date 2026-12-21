@@ -174,3 +174,12 @@ Saving a sponsorship proposal version is now blocked unless the latest persisted
 A successful gate snapshot (source event, page digest/URL/timestamp, owner UID, categories, candidate count and decision-event IDs) is stored with the proposal version's evidence metadata. The generic owner review-event endpoint cannot forge the structured `claimReview` object used by this gate. A blocked save returns the missing or unresolved evidence reasons and does not create a proposal version.
 
 This is a conservative completeness gate, not an automated determination that Jerry legally qualifies or that programme terms are favorable. Owner confirmation must mean the owner has compared each passage with current official terms. Missing candidate passages block the proposal rather than being interpreted as absence of restrictions. Proposal saving remains owner review only; it never submits an application, accepts terms or authorizes spending.
+
+
+## Read-only sponsorship lifecycle and financial classification
+
+The owner-only `GET /sponsorship/opportunities/:opportunityId/lifecycle` endpoint projects the immutable opportunity history and saved proposal versions into separate milestones: proposal draft, owner decision, submission record, award record and receipt record. This is a read-only projection; it does not submit an application or authorize execution.
+
+A `funds_received` event alone is classified as an unverified receipt record and contributes zero settled cash. A receipt is included in settled-cash totals only when its persisted financial evidence contains a posted ledger transaction, a posted journal entry, settled provider status, reconciled status, a settlement reference, a valid reconciliation timestamp, a positive safe-integer minor-unit amount and a three-letter currency. Duplicate ledger transaction IDs are counted once. Amounts remain integer minor units and are aggregated separately by currency.
+
+The projection reports posted-revenue minor units only for those journal-posted, settled and reconciled entries. It does not infer pledge amounts, award value, tax treatment, fees, net profit or owner-withdrawable funds. The lifecycle endpoint does not create financial events or post journal entries; those actions remain dependent on the existing trusted financial evidence and reconciliation workflows. No sponsorship award, receipt, settled cash or profit is claimed by this implementation.
