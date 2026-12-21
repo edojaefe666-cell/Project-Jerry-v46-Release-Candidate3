@@ -137,8 +137,16 @@ export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
   ownerTaskIdempotencyUnique: uniqueIndex('jerry_task_queue_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
   claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority.desc(), table.availableAt, table.createdAt).where(sql`status IN ('queued','retry_wait')`),
   expiredLeaseIndex: index('jerry_task_execution_queue_expired_lease_idx').on(table.leaseExpiresAt).where(sql`status = 'claimed'`),
-  executionKindCheck: check('jerry_task_queue_execution_kind_check',sql`execution_kind = 'workspace_audit'`),
-  requestHashCheck: check('jerry_task_queue_request_hash_check',sql`request_hash ~ '^[a-f0-9]{64}
+  executionKindCheck: check('jerry_task_queue_execution_kind_check', sql`execution_kind = 'workspace_audit'`),
+  requestHashCheck: check('jerry_task_queue_request_hash_check', sql`request_hash ~ '^[a-f0-9]{64}$'`),
+  statusCheck: check('jerry_task_queue_status_check', sql`status IN ('queued','claimed','retry_wait','completed','failed','blocked','cancelled')`),
+  priorityCheck: check('jerry_task_queue_priority_check', sql`priority BETWEEN -100 AND 100`),
+  attemptsCheck: check('jerry_task_queue_attempts_check', sql`attempt_count >= 0 AND max_attempts BETWEEN 1 AND 10`),
+  stopEpochCheck: check('jerry_task_queue_stop_epoch_check', sql`stop_epoch > 0`),
+  resultJsonCheck: check('jerry_task_queue_result_json_check', sql`result_json IS NULL OR jsonb_typeof(result_json) = 'object'`),
+  verificationJsonCheck: check('jerry_task_queue_verification_json_check', sql`verification_json IS NULL OR jsonb_typeof(verification_json) = 'object'`),
+  leaseConsistencyCheck: check('jerry_task_queue_lease_consistency', sql`(status = 'claimed' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL AND heartbeat_at IS NOT NULL) OR (status <> 'claimed' AND lease_owner IS NULL AND lease_expires_at IS NULL AND heartbeat_at IS NULL)`),
+  completionConsistencyCheck: check('jerry_task_queue_completion_consistency', sql`(status = 'completed' AND completed_at IS NOT NULL AND result_json IS NOT NULL AND verification_json IS NOT NULL) OR (status <> 'completed' AND completed_at IS NULL)`),
   executionForeignKey: foreignKey({
     name: 'jerry_task_queue_execution_id_fk',
     columns: [table.executionId],
