@@ -95,7 +95,7 @@ export class PostgresGscSeoProspectRefreshQueue {
     if (idempotencyKey.length < 8) throw new Error('Idempotency key must contain at least 8 characters.');
     const maxAttempts = input.maxAttempts ?? 3;
     if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 5) throw new Error('Maximum attempts must be between 1 and 5.');
-    const requestHash = createHash('sha256').update(JSON.stringify({ownerUid:this.ownerUid,prospectId,approvalId,canonicalUrl})).digest('hex');
+    const requestHash = createHash('sha256').update(JSON.stringify({ownerUid:this.ownerUid,prospectId,approvalId,canonicalUrl,maxAttempts})).digest('hex');
     return tx(this.pool, async client => {
       const id = randomUUID();
       const inserted = await client.query<{job_id:string;status:string}>(
