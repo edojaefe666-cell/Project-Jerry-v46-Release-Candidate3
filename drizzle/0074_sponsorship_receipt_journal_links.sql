@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS jerry_sponsorship_receipt_journal_links (
   user_id integer NOT NULL,
   opportunity_id uuid NOT NULL,
   receipt_event_id uuid NOT NULL,
-  journal_entry_id uuid NOT NULL,
+  journal_entry_id bigint NOT NULL,
   evidence_sha256 char(64) NOT NULL CHECK (evidence_sha256 ~ '^[a-f0-9]{64}$'),
   amount_minor_units bigint NOT NULL CHECK (amount_minor_units > 0),
   currency char(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
