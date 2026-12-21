@@ -52,10 +52,8 @@ test('commercial evidence aggregator verifies accepted customer → provider set
   const offerId = randomUUID();
   const orderId = randomUUID();
   const paymentId = randomUUID();
-  const tokenId = randomUUID();
   const now = new Date();
   const issuedAt = now.toISOString();
-  const expiresAt = new Date(now.getTime() + 86_400_000).toISOString();
   const day = issuedAt.slice(0, 10);
   const emailHmac = createHash('sha256').update('fixture:' + suffix).digest('hex');
   const settlementHash = createHash('sha256').update('settlement-fixture:' + suffix).digest('hex');
@@ -99,23 +97,20 @@ test('commercial evidence aggregator verifies accepted customer → provider set
     ['delivered:' + suffix, ownerUid, orderId, ownerUid,
      JSON.stringify({ deliveryReference: 'deliverable:' + suffix })],
   );
-  await pool.query(
-    `INSERT INTO jerry_gsc_customer_acceptance_tokens
-      (token_id,owner_uid,order_id,token_sha256,delivery_reference,issued_at,expires_at,consumed_at)
-     VALUES($1,$2,$3,$4,$5,$6::timestamptz,$7::timestamptz,$6::timestamptz)`,
-    [tokenId, ownerUid, orderId, createHash('sha256').update('consumed-token:' + suffix).digest('hex'),
-     'deliverable:' + suffix, issuedAt, expiresAt],
+  const { issueGscCustomerAcceptance, acceptGscCustomerDelivery } = await import('./gscCustomerAcceptanceStore.ts');
+  const issuedAcceptance = await issueGscCustomerAcceptance({
+    pool: pool as never, ownerUid, orderId, now: now.getTime(),
+  });
+  assert.equal(issuedAcceptance.deliveryReference, 'deliverable:' + suffix);
+  const accepted = await acceptGscCustomerDelivery({
+    pool: pool as never, token: issuedAcceptance.token, accepted: true, now: now.getTime(),
+  });
+  assert.equal(accepted.status, 'accepted');
+  const acceptedOrder = await pool.query(
+    'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2',
+    [ownerUid, orderId],
   );
-  await pool.query(
-    `INSERT INTO jerry_gsc_commerce_order_events(event_id,owner_uid,order_id,event_type,actor_uid,details)
-     VALUES($1,$2,$3,'accepted',$4,$5::jsonb)`,
-    ['accepted:' + suffix, ownerUid, orderId, 'customer_acceptance:' + tokenId,
-     JSON.stringify({
-       customerAcceptanceReference: 'customer-acceptance:' + tokenId,
-       deliveryReference: 'deliverable:' + suffix, acceptedAt: issuedAt,
-       channel: 'single_use_customer_link',
-     })],
-  );
+  assert.equal(acceptedOrder.rows[0].status, 'accepted');
 
   const revenueJournalId = await postJournalFixture(pool, owner.id, 'evidence-revenue:' + suffix,
     'Verified settled customer receipt', [
