@@ -51,7 +51,6 @@ test('verifier rejects missing sections, mismatched task identity, stale task st
   assert.equal(verifyBrainAnalysis(state(title), { ...result, deliverableOutput: result.deliverableOutput.replace('## Verification plan', '## Later') }, 'task-1', 'exec-1'), null);
   assert.equal(verifyBrainAnalysis(state(title), result, 'task-other', 'exec-1'), null);
   assert.equal(verifyBrainAnalysis({ tasks: [{ id: 'task-1', title, description: 'Changed after execution', status: 'running' }] }, result, 'task-1', 'exec-1'), null);
-  assert.equal(verifyBrainAnalysis({ tasks: [{ id: 'task-1', title, description: 'Changed after execution', status: 'running' }] }, result, 'task-1', 'exec-1'), null);
   assert.equal(verifyBrainAnalysis({ tasks: [{ id: 'task-1', title, status: 'queued' }] }, result, 'task-1', 'exec-1'), null);
   assert.equal(verifyBrainAnalysis(state(title), { ...result, deliverableOutput: result.deliverableOutput + '\nJerry has already deployed this.' }, 'task-1', 'exec-1'), null);
 });
