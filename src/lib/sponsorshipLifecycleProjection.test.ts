@@ -13,7 +13,7 @@ test('classifies a saved proposal as pending owner review, not submitted or earn
   assert.equal(result.latestProposalDecision, 'pending');
   assert.equal(result.submissionRecorded, false);
   assert.equal(result.settledReceiptCount, 0);
-  assert.deepEqual(result.recognizedCashRevenueMinorUnits, {});
+  assert.deepEqual(result.postedRevenueMinorUnits, {});
   assert.equal(result.submissionAuthorized, false);
   assert.ok(result.blockers.some(item => item.includes('no owner approval')));
 });
@@ -48,7 +48,8 @@ test('does not count an unsupported funds-received event as settled cash or reve
 test('counts only posted, settled and reconciled financial ledger evidence', () => {
   const valid = {
     financialEvidence: {
-      ledgerStatus: 'posted', settlementStatus: 'settled', reconciliationStatus: 'reconciled',
+      ledgerStatus: 'posted', journalStatus: 'posted', journalEntryId: 'journal-123',
+      settlementStatus: 'settled', reconciliationStatus: 'reconciled',
       ledgerTransactionId: 'ledger-123', settlementReference: 'provider-settlement-456',
       reconciledAt: '2026-12-21T12:30:00.000Z', amountMinorUnits: 125000, currency: 'USD',
     },
@@ -64,12 +65,12 @@ test('counts only posted, settled and reconciled financial ledger evidence', () 
 test('rejects incomplete, malformed and unsafe settlement evidence', () => {
   const events = [
     event('funds_received', { financialEvidence: {
-      ledgerStatus: 'posted', settlementStatus: 'settled', reconciliationStatus: 'pending',
+      ledgerStatus: 'posted', journalStatus: 'posted', journalEntryId: 'journal-x', settlementStatus: 'settled', reconciliationStatus: 'pending',
       ledgerTransactionId: 'x', settlementReference: 'y', reconciledAt: '2026-12-21T12:00:00Z',
       amountMinorUnits: 100, currency: 'USD',
     } }),
     event('funds_received', { financialEvidence: {
-      ledgerStatus: 'posted', settlementStatus: 'settled', reconciliationStatus: 'reconciled',
+      ledgerStatus: 'posted', journalStatus: 'posted', journalEntryId: 'journal-y', settlementStatus: 'settled', reconciliationStatus: 'reconciled',
       ledgerTransactionId: 'x', settlementReference: 'y', reconciledAt: '2026-12-21T12:00:00Z',
       amountMinorUnits: Number.MAX_SAFE_INTEGER + 1, currency: 'USD',
     } }),
@@ -88,4 +89,20 @@ test('keeps latest proposal decision scoped to the latest proposal version', () 
   assert.equal(result.latestProposalVersion, 2);
   assert.equal(result.latestProposalDecision, 'pending');
   assert.equal(result.opportunityStatus, 'proposal_drafted');
+});
+
+test('does not double count a ledger transaction repeated in the receipt event history', () => {
+  const financialEvidence = {
+    ledgerStatus: 'posted', journalStatus: 'posted', journalEntryId: 'journal-dup',
+    settlementStatus: 'settled', reconciliationStatus: 'reconciled',
+    ledgerTransactionId: 'ledger-duplicate', settlementReference: 'settlement-duplicate',
+    reconciledAt: '2026-12-21T12:30:00.000Z', amountMinorUnits: 9000, currency: 'USD',
+  };
+  const result = buildSponsorshipLifecycleProjection([
+    event('funds_received', { financialEvidence }),
+    event('funds_received', { financialEvidence }),
+  ], []);
+  assert.equal(result.settledReceiptCount, 1);
+  assert.deepEqual(result.settledCashByCurrency, { USD: '9000' });
+  assert.deepEqual(result.postedRevenueMinorUnits, { USD: '9000' });
 });
