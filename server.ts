@@ -50,7 +50,7 @@ import { db, pool } from './src/db/index.ts';
 import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence, listOwnerWorkforceAgents, registerOwnerScopedAgent } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
 import { getOwnerTaskExecutionStatus } from './src/db/autonomousTaskWorkerStore.ts';
-import { EngineeringControlPlane, type AgentRole, type ProjectKind } from './src/lib/engineeringControlPlane.ts';
+import { EngineeringControlPlane, type AgentRole, type EngineeringProject, type ProjectKind } from './src/lib/engineeringControlPlane.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -3421,6 +3421,10 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     const control = new EngineeringControlPlane(undefined, undefined, ownerUid);
     try { return await action(control); } finally { control.close(); }
   };
+  const publicEngineeringProject = (project: EngineeringProject) => ({
+    id: project.id, name: project.name, kind: project.kind, description: project.description,
+    status: project.status, createdAt: project.createdAt, updatedAt: project.updatedAt,
+  });
   const sendEngineeringError = (res: express.Response, error: unknown): void => {
     const message = error instanceof Error ? error.message : 'Engineering workspace operation failed.';
     const notFound = /not found|integrity check failed|target file does not exist/i.test(message);
@@ -3433,7 +3437,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
   app.get('/api/jerry/engineering/projects', requireAuth, async (req: AuthRequest, res) => {
     try {
       const projects = await withOwnerEngineering(req.user!.uid, control => control.listProjects());
-      res.json({ projects });
+      res.json({ projects: projects.map(publicEngineeringProject) });
     } catch (error) { sendEngineeringError(res, error); }
   });
 
@@ -3448,7 +3452,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       const project = await withSharedExecutionLease(() => withOwnerEngineering(req.user!.uid, control =>
         control.createProject({ name: body.name as string, description: body.description as string, kind: body.kind as ProjectKind })
       ));
-      res.status(201).json({ project });
+      res.status(201).json({ project: publicEngineeringProject(project) });
     } catch (error) { sendEngineeringError(res, error); }
   });
 
@@ -3456,7 +3460,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     try {
       const project = await withOwnerEngineering(req.user!.uid, control => control.getProject(req.params.projectId));
       if (!project) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
-      res.json({ project });
+      res.json({ project: publicEngineeringProject(project) });
     } catch (error) { sendEngineeringError(res, error); }
   });
 
