@@ -90,3 +90,18 @@ test('fails closed for missing owner identity and malformed evidence', () => {
   assert.equal(evaluateSponsorshipProposalEvidenceGate(completeHistory, '').ready, false);
   assert.equal(evaluateSponsorshipProposalEvidenceGate([], ownerUid).ready, false);
 });
+
+test('blocks ambiguous duplicate decisions even when one duplicate says confirmed', () => {
+  const duplicateRejected = {
+    ...reviewEvent(0, 'rejected_by_owner'),
+    event_id: '44444444-4444-4444-8444-444444444444',
+  };
+  const duplicateConfirmed = {
+    ...reviewEvent(0, 'confirmed_by_owner'),
+    event_id: '55555555-5555-4555-8555-555555555555',
+  };
+  const history = [sourceEvent, duplicateConfirmed, duplicateRejected, ...categories.slice(1).map((_, index) => reviewEvent(index + 1))];
+  const result = evaluateSponsorshipProposalEvidenceGate(history, ownerUid, new Date('2026-12-21T13:00:00.000Z'));
+  assert.equal(result.ready, false);
+  assert.ok(result.blockers.some(item => item.includes('eligibility')));
+});
