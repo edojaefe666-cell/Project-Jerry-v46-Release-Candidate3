@@ -63,6 +63,10 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.status(503).json({ error: 'Buyer checkout is disabled until the owner-approved payment provider configuration is ready.' });
       return;
     }
+    if (!dependencies.configuredOwnerUid) {
+      res.status(503).json({ error: 'Configured Jerry owner identity is unavailable.' });
+      return;
+    }
     const emailHmac = createHmac('sha256', dependencies.emailHmacSecret).update(customerEmail, 'utf8').digest('hex');
     const emailSha256 = createHash('sha256').update(customerEmail, 'utf8').digest('hex');
     const store = new PostgresGscBuyerCheckoutTokenStore(dependencies.pool);
@@ -70,6 +74,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     try {
       claim = await store.claim({
         token: req.params.token,
+        expectedOwnerUid: dependencies.configuredOwnerUid,
         customerEmailHmac: emailHmac,
         customerEmailSha256: emailSha256,
         acceptedTermsVersion,
@@ -77,10 +82,6 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       res.status(409).json({ error: message.slice(0, 240) || 'Buyer checkout link is not eligible.' });
-      return;
-    }
-    if (!dependencies.configuredOwnerUid || claim.ownerUid !== dependencies.configuredOwnerUid) {
-      res.status(403).json({ error: 'Buyer checkout token does not belong to the configured Jerry owner.' });
       return;
     }
     try {
