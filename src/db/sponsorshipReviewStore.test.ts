@@ -79,8 +79,13 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
   assert.equal(recognitionReview.replayed,false);
   assert.equal(recognitionReplay.replayed,true);
   assert.equal(recognitionReplay.reviewId,recognitionReview.reviewId);
+  const changedAgreementReview = await createSponsorshipRevenueRecognitionReview({
+    ...recognitionInput, agreementReference:'different-agreement-reference',
+  });
+  assert.equal(changedAgreementReview.replayed,false);
+  assert.notEqual(changedAgreementReview.evidenceSnapshotSha256,recognitionReview.evidenceSnapshotSha256);
   const recognitionRows = await listSponsorshipRevenueRecognitionReviews(uid,opportunityId);
-  assert.equal(recognitionRows.length,1);
+  assert.equal(recognitionRows.length,2);
   assert.equal(recognitionRows[0].evidence_trust_status,'caller_supplied_unverified');
   assert.equal(recognitionRows[0].journal_posting_authorized,false);
   assert.equal((await listSponsorshipRevenueRecognitionReviews('different-owner',opportunityId)).length,0);
