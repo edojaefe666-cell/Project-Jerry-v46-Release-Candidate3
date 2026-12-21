@@ -1,0 +1,128 @@
+# Stage 2 autonomous operator runtime — acceptance contract
+
+**Status:** required Stage 2 engineering contract; not evidence that the runtime is implemented or enabled.
+
+## Product requirement
+
+Jerry must operate as an independent, continuously improving task operator within explicit owner-defined authority. It must not stop at recommendations, generated plans, queued tasks, or claimed execution. For every task it accepts, Jerry must discover, understand, plan, authorize, execute, monitor, recover, complete, and independently verify the outcome.
+
+Autonomy means that Jerry can carry out permitted routine work without repeated owner supervision. It does not grant unrestricted authority. Spending, payments, withdrawals, external commitments, production changes, external submissions, and customer contact requiring approval remain gated by the existing owner authorization policy.
+
+## Canonical operating loop
+
+1. **Discover:** ingest tasks from owner goals, schedules, monitored opportunities, customer/order events, system health, and explicitly connected sources. Preserve source, timestamp, tenant/owner scope, confidence, and evidence.
+2. **Triage:** deduplicate; classify task type and impact; score urgency, value, risk, deadline, dependencies, and resource requirements. Reject unsafe, unsupported, stale, or out-of-scope work.
+3. **Understand:** retrieve only authorized context; identify unknowns; formulate a bounded objective and measurable acceptance criteria. Ask the owner only when a missing decision or authority is genuinely required.
+4. **Plan:** create a dependency DAG with ordered steps, expected outputs, timeout, retry policy, resource limits, rollback/recovery strategy, and independent verification plan.
+5. **Authorize:** evaluate the current owner policy, approval record, allowed scopes, spending ceiling, tenant identity, device/session trust, shared Emergency STOP state and execution epoch. Approval is action-specific, scoped, time-bound and revocable. No task may self-approve.
+6. **Select executor:** select only a persisted, enabled agent/engine with a current, unrevoked, evidence-backed verification for every required capability. Enforce concurrency and least privilege. A catalogue entry or model name is not an executable agent.
+7. **Dispatch:** atomically claim the task using a lease, compare-and-swap state transition, stable idempotency key and current STOP epoch. A worker must be safe against duplicate delivery and process restarts.
+8. **Execute:** perform real work through typed, allowlisted tool adapters. Record inputs, outputs, external references, timestamps, actor, capability version, correlation ID and cost. Never fabricate tool results.
+9. **Checkpoint and monitor:** persist progress before long-running or irreversible boundaries. Renew leases; detect timeouts, stalled workers, revoked permissions, changed STOP epoch and external state drift.
+10. **Recover:** classify failures as retryable, permanent, approval-blocked or ambiguous. Retry only with bounded backoff and idempotent operations. Reconcile ambiguous external outcomes before retrying. Resume from the last verified checkpoint; never blindly repeat a payment, message, submission or deployment.
+11. **Verify independently:** use a verifier distinct from the executor and its execution engine. Evaluate every required acceptance criterion against persisted evidence or an authoritative external read-back. Verification must be fail-closed when evidence is absent, stale, contradictory or unverifiable.
+12. **Complete and learn:** only transition to completed after independent verification passes. Persist the outcome, evidence references, actual resource/cost use, failure/recovery history and lessons. Update the originating goal and discover the next useful task.
+
+## Task state machine
+
+Canonical lifecycle:
+
+`discovered -> evaluated -> planned -> waiting_for_approval | authorized -> queued -> executing -> verifying -> verified -> completed`
+
+Exceptional states: `blocked`, `failed`, `interrupted`, `recovery_required`, `cancelled`, `rejected`.
+
+Rules:
+- `completed` requires a matching independent `verified` result.
+- A task with unresolved dependencies cannot enter `queued` or `executing`.
+- A task with a stale/missing authorization, revoked capability verification, STOP engaged, changed STOP epoch, expired lease, or exceeded budget cannot dispatch.
+- A failed task cannot silently become completed. A retry creates an auditable attempt and retains prior failure evidence.
+- Optional owner-gated tasks do not block completion of the permitted goal work, but remain visible as awaiting approval.
+- Every state transition is owner-scoped, versioned, idempotent where appropriate and append-only audited.
+
+## Authority tiers
+
+| Tier | Examples | Default authority |
+|---|---|---|
+| Read-only | Public research, internal status reads, analysis, monitoring | May run autonomously within source, privacy and provider limits |
+| Reversible internal work | Drafts, local files, internal task updates, test execution | May run autonomously within approved workspace and resource limits |
+| Prepared external action | Draft customer message, grant application, proposal, public content | May prepare; owner reviews before sending/submitting/publishing where policy requires |
+| Consequential action | Contacting customers, purchases, paid APIs, contracts, production changes | Explicit, action-specific owner approval |
+| Money movement | Charges, refunds, transfers, payouts and withdrawals | Explicit owner approval, trusted provider evidence and financial controls; owner authorizes every withdrawal |
+
+An agent's execution mode never overrides the owner policy. Capability verification establishes technical ability, not permission.
+
+## Required durable records
+
+The runtime must extend existing canonical task, approval, execution-audit and owner-scoped agent/workforce records. It must not create a parallel goal system, CRM, financial ledger or payout rail.
+
+Persist at minimum:
+- task objective, source/evidence, owner/tenant, priority, acceptance criteria and dependencies;
+- task plan/version, selected executor, required capability IDs and capability-verification IDs;
+- scoped authorization/approval reference and policy decision;
+- execution attempt, idempotency key, lease owner/expiry, STOP epoch, checkpoint and heartbeat;
+- typed tool invocation and result references, external operation IDs, timestamps and cost;
+- failure classification, retry schedule, recovery action and reconciliation result;
+- independent verification identity, verifier version, criterion-by-criterion result and evidence digest;
+- immutable transition/audit events and end-to-end correlation/causation IDs.
+
+## Worker reliability and safety
+
+- Use database-backed atomic claiming and expiring leases; never rely on an in-memory queue as the source of truth.
+- Use transactional outbox/inbox or equivalent durable dispatch so task state and dispatch intent cannot diverge.
+- Require idempotency keys for writes and provider operations; maintain deduplication records for external event IDs.
+- Enforce bounded concurrency, timeouts, retry counts, exponential backoff with jitter, circuit breakers and dead-letter/escalation handling.
+- Check STOP and authorization before dispatch and again before consequential action boundaries. A STOP epoch change fences stale workers; cancellation must be propagated where supported.
+- Do not hold database row locks while waiting for model inference or external network calls.
+- Treat ambiguous external outcomes as `reconciliation_required`, not automatic retry.
+- Respect zero operating budget: free/local resources only unless the owner approves a specific spend. Provider/model calls must use the existing spend controls.
+- Keep secrets out of task payloads, logs, client storage and model context. Apply least privilege and redact sensitive evidence.
+- Keep all external actions disabled unless the corresponding adapter, policy, approval and audit path are implemented and tested.
+
+## Independent success definition
+
+A task is successful only when:
+1. its stated outcome and required acceptance criteria were fixed before execution;
+2. the authorized executor performed the work and persisted attributable evidence;
+3. an independent verifier checked the actual result, not merely the executor's summary;
+4. every required criterion passed;
+5. no unresolved failure, contradiction, permission violation, STOP-epoch mismatch or external reconciliation issue remains;
+6. the final state and evidence are durably persisted.
+
+If verification cannot be performed, report `verification_pending` or `blocked`; never report success.
+
+## Stage 2 implementation sequence
+
+1. Reconcile the existing task execution tables, approval audit, shared execution lease/STOP controls, orchestration state machine and owner-scoped workforce registry. Preserve migration history; add only collision-free migrations.
+2. Implement persisted agent/capability verification repositories and owner review/enable/disable lifecycle. Keep all agents paused until verified.
+3. Implement atomic task claim, durable queue/outbox, leases, heartbeats and append-only attempt events.
+4. Implement a bounded worker that can execute one low-risk, reversible internal task type end-to-end, with checkpoint, timeout, retry and independent verification.
+5. Add recovery/reconciliation and STOP-epoch fencing tests, including process restart and duplicate dispatch.
+6. Add narrowly scoped read-only connected-source adapters, then reversible internal-write adapters.
+7. Add owner-gated external-action adapters only after exact approval binding, consent, rate limits, idempotency and audit tests pass.
+8. Connect discovery sources (goals, scheduled monitors, commerce events and health events) to the same canonical queue with deduplication and provenance.
+9. Demonstrate end-to-end workflows across Android 15, iOS, Windows and macOS clients against the same backend identity, task records and controls.
+
+## Mandatory test matrix
+
+- Discovery provenance, stale evidence, deduplication and priority ordering.
+- Dependency DAG cycles, missing prerequisites and concurrent goal updates.
+- Missing, expired, wrong-scope, revoked and replayed approvals.
+- Owner/tenant isolation for every task, agent, execution and evidence query.
+- Missing, expired, revoked, mismatched and forged capability verification.
+- Atomic claim races, duplicate queue deliveries, idempotent retries and lease expiry.
+- Worker crash/restart, checkpoint resume, retry cap, backoff and dead-letter escalation.
+- STOP before dispatch, STOP during execution, STOP epoch change and stale worker fencing.
+- Independent verifier identity, missing evidence, contradictory evidence and failed criteria.
+- Budget exhaustion, provider outage, timeout, circuit breaker and zero-spend enforcement.
+- Ambiguous external operation reconciliation before retry.
+- End-to-end discovery -> plan -> authorization -> execution -> recovery -> verification -> completion.
+- Audit completeness, secret redaction, observability, backup/restore and disaster recovery.
+- Same task outcome and authorization semantics across all four supported clients.
+
+## Current repository truth at the time this contract was added
+
+- The orchestration model already defines a detailed task lifecycle and independent-verifier guards.
+- Shared execution STOP/lease controls and durable task execution/approval audit migrations exist.
+- The Stage 2 workforce registry currently describes 190 capability entries but does not contain persisted verified agent records or a durable worker; the workforce integration documentation explicitly states `dispatchAllowed: false`.
+- The Stage 2 agent registry migration provisions agents paused/advisory only.
+- Therefore the autonomous operator runtime is **NOT IMPLEMENTED / NOT DISPATCH-VERIFIED**. This document defines the required acceptance contract; it does not enable dispatch or claim autonomous task completion.
