@@ -94,7 +94,7 @@ export async function transitionWorkforceDispatchAttempt(
       const owner = await resolveOwnerIdentity(client, ownerUid);
       const found = await client.query(
         `SELECT attempt_id, task_id, execution_id, agent_id, capability_verification_id,
-                execution_epoch, status
+                execution_epoch, activation_authorization_epoch, status
            FROM jerry_workforce_dispatch_attempts
           WHERE owner_id = $1 AND attempt_id = $2
           FOR UPDATE`,
@@ -141,11 +141,12 @@ export async function transitionWorkforceDispatchAttempt(
              JOIN jerry_workforce_activation_authorizations g
                ON g.owner_id=a.owner_id AND g.agent_id=a.agent_id
               AND g.revoked_at IS NULL AND g.stop_epoch=$4
+              AND g.authorization_epoch=$5
               AND g.capability_verification_ids ? v.verification_id
             WHERE a.owner_id = $1 AND a.agent_id = $2
               AND v.verification_id = $3
             FOR SHARE OF a, v, g`,
-          [owner.userId, attempt.agent_id, attempt.capability_verification_id, lease.epoch],
+          [owner.userId, attempt.agent_id, attempt.capability_verification_id, lease.epoch, attempt.activation_authorization_epoch],
         );
         const agent = agentResult.rows[0];
         const now = Date.now();
