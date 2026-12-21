@@ -45,7 +45,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
       goals:[{id:'goal-worker-test',title:'Worker test goal'}],
       approvals:[],
       tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed),task(ids.commercial),{
-        ...task(ids.brain),title:'Prepare a safe execution plan',description:'Create a structured plan for the next owner-authorized engineering milestone.',executionKind:'brain_analysis',
+        ...task(ids.brain),title:'Plan: Prepare a safe execution plan',description:'Create a structured plan for the next owner-authorized engineering milestone.',executionKind:'brain_analysis',
       }],
     };
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',[ownerId,JSON.stringify(state)]);
@@ -215,7 +215,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const brainStarted=await start(ids.brain,`exec-key-brain-${suffix}`);
     const didBrainWork=await runNextWorkspaceAuditTask(`worker-brain-${suffix}`,{
       generateBrainAnalysis:async()=>({
-        text:`## Objective\nPrepare a safe execution plan\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`,
+        text:`## Objective\nPlan: Prepare a safe execution plan\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`,
         provider:'local',model:'integration-test',
       }),
     });
