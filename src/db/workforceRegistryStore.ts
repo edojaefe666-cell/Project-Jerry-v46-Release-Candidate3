@@ -33,6 +33,10 @@ function requiredText(value: string, label: string, max = 200): string {
   return normalized;
 }
 
+function databaseDate(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
+}
+
 function verifierSecret(secret: string): Buffer {
   if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) {
     throw new Error('Capability verifier secret must contain at least 32 bytes.');
@@ -159,8 +163,8 @@ export async function verifyOwnerCapabilityVerification(
   const row = result.rows[0];
   if (Number(row.owner_id) !== owner.userId || row.status !== 'current' ||
       row.outcome !== 'passed' || row.revoked_at !== null) return false;
-  const issuedAt = new Date(String(row.issued_at));
-  const expiresAt = new Date(String(row.expires_at));
+  const issuedAt = databaseDate(row.issued_at);
+  const expiresAt = databaseDate(row.expires_at);
   if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime()) ||
       issuedAt > now || expiresAt <= now || expiresAt <= issuedAt) return false;
   const evidence: SignedEvidence = {
@@ -232,8 +236,8 @@ export async function listVerifiedOwnerCapabilityEvidence(
       capabilityId: String(evidence.capability_id),
       verifierVersion: String(evidence.verifier_version),
       evidenceDigest: String(evidence.evidence_digest),
-      issuedAt: new Date(String(evidence.issued_at)).toISOString(),
-      expiresAt: new Date(String(evidence.expires_at)).toISOString(),
+      issuedAt: databaseDate(evidence.issued_at).toISOString(),
+      expiresAt: databaseDate(evidence.expires_at).toISOString(),
     });
   }
   return verified;
