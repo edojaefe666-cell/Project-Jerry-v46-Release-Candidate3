@@ -150,6 +150,6 @@ test('includes evidence-led sponsorship positioning in live opportunity research
   assert.match(searchQuery, /corporate innovation pilots/);
   assert.match(systemInstruction, /early-stage candidate/);
   assert.match(systemInstruction, /time-bounded pilot/);
-  assert.match(systemInstruction, /Do not claim all four are production-ready/);
+  assert.match(systemInstruction, /do not claim all four are production-ready/);
   assert.match(systemInstruction, /without owner authorization/);
 });
