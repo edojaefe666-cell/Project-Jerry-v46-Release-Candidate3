@@ -594,7 +594,7 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
         !/^[a-f0-9]{64}$/.test(agreementEvidence.agreementFingerprintSha256 ?? '') ||
         agreementEvidence.currency !== evidence.currency ||
         !/^(0|[1-9][0-9]*)$/.test(agreementEvidence.maximumAmountMinorUnits ?? '') ||
-        BigInt(evidence.allocatedAmountMinorUnits) > BigInt(agreementEvidence.maximumAmountMinorUnits)) {
+        BigInt(evidence.allocatedAmountMinorUnits) > BigInt(String(agreementEvidence.maximumAmountMinorUnits))) {
       throw new Error('Fulfilment currency or allocation is not covered by the verified executed agreement.');
     }
     const existing = await client.query(
@@ -729,15 +729,7 @@ export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(inp
         ORDER BY created_at DESC,event_id DESC LIMIT 1 FOR SHARE`,
       [owner.rows[0].id,input.opportunityId,agreementReference],
     );
-    const fulfilmentResult=await client.query(
-      `SELECT event_id::text,evidence_reference,details_json,created_at
-         FROM jerry_sponsorship_review_events
-        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
-          AND details_json->'fulfilmentEvidence'->>'agreementReference'=$3
-          AND details_json->>'agreementFingerprintSha256'=$4
-        ORDER BY created_at,event_id FOR SHARE`,
-      [owner.rows[0].id,input.opportunityId,agreementReference,String(agreementEvidence?.agreementFingerprintSha256 ?? '')],
-    );
+
     const receiptResult=await client.query(
       `SELECT l.currency,COALESCE(SUM(l.amount_minor_units),0)::text AS deferred_balance_minor_units,
               COUNT(*)::int AS receipt_count,
@@ -756,6 +748,15 @@ export async function buildSponsorshipRecognitionReviewFromPersistedEvidence(inp
     );
     const agreementEvent=agreementResult.rows[0];
     const agreementEvidence=(agreementEvent?.details_json as {agreementEvidence?:Record<string,unknown>}|undefined)?.agreementEvidence;
+    const fulfilmentResult=await client.query(
+      `SELECT event_id::text,evidence_reference,details_json,created_at
+         FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
+          AND details_json->'fulfilmentEvidence'->>'agreementReference'=$3
+          AND details_json->>'agreementFingerprintSha256'=$4
+        ORDER BY created_at,event_id FOR SHARE`,
+      [owner.rows[0].id,input.opportunityId,agreementReference,String(agreementEvidence?.agreementFingerprintSha256 ?? '')],
+    );
     const currencies=[...new Set(receiptResult.rows.map(row=>String(row.currency)))];
     const currency=currencies.length===1?currencies[0]:'USD';
     const deferredBalance=currencies.length===1?String(receiptResult.rows[0].deferred_balance_minor_units):'0';
