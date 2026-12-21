@@ -21,6 +21,7 @@ export interface SponsorshipRevenueRecognitionInput {
   agreementSha256: string;
   agreementVerified: boolean;
   currency: string;
+  deferredBalanceCurrency: string;
   deferredBalanceMinorUnits: string;
   obligations: SponsorshipPerformanceObligationEvidence[];
   now?: Date;
@@ -52,6 +53,8 @@ export function evaluateSponsorshipRevenueRecognition(
   if (!validDigest(input.agreementSha256 ?? '')) blockers.push('executed_agreement_digest_invalid');
   if (input.agreementVerified !== true) blockers.push('executed_agreement_not_independently_verified');
   if (!/^[A-Z]{3}$/.test(input.currency ?? '')) blockers.push('recognition_currency_invalid');
+  if (!/^[A-Z]{3}$/.test(input.deferredBalanceCurrency ?? '')) blockers.push('deferred_balance_currency_invalid');
+  else if (input.currency !== input.deferredBalanceCurrency) blockers.push('recognition_currency_does_not_match_deferred_balance');
   if (!/^(0|[1-9][0-9]*)$/.test(input.deferredBalanceMinorUnits ?? '')) blockers.push('deferred_balance_invalid');
   if (!Array.isArray(input.obligations) || input.obligations.length === 0) blockers.push('performance_obligations_missing');
 
