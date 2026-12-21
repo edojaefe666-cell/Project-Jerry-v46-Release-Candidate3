@@ -62,7 +62,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
          confidence_score,country_code,customer_segment,buyer_problem)
        VALUES ($1,$2,'public_web','https://example.invalid/foreign-prospect',now(),
          'A different owner''s prospect must never appear in this audit.',70,'GB','Other owner',
-         'This separate owner's customer workflow is unrelated.')`,
+         'This separate owner''s customer workflow is unrelated.')`,
       [`foreign-owner-${suffix}`,`foreign-prospect-${suffix}`],
     );
 
