@@ -132,7 +132,7 @@ export function verifyBrainAnalysis(
   if (!String(task.title).trim() || !normalized.includes(String(task.title).trim().toLocaleLowerCase())) return null;
   if (!REQUIRED_SECTIONS.every(section => output.includes(section))) return null;
   const executionVerbs = new Set(['executed', 'deployed', 'published', 'purchased', 'paid', 'sent', 'deleted', 'modified', 'implemented']);
-  const claimsExecution = output.split(/[\\n.!?]+/).some(sentence => {
+  const claimsExecution = output.split(/[\n.!?]+/).some(sentence => {
     const words = sentence.toLocaleLowerCase().match(/[a-z’']+/g) ?? [];
     return words.some((word, index) => {
       if (!['i', 'we', 'jerry'].includes(word)) return false;
