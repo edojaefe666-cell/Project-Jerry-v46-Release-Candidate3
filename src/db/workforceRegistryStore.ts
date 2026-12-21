@@ -215,7 +215,7 @@ export async function listVerifiedOwnerCapabilityEvidence(
   const verified: OwnerCapabilityEvidenceProjection[] = [];
   for (const row of result.rows) {
     const verificationId = String(row.verification_id);
-    if (!await verifyOwnerCapabilityVerification(queryable, ownerUid, verificationId, secret, now)) continue;
+    if (!await verifyOwnerCapabilityVerification(queryable, authenticatedOwnerUid, verificationId, secret, now)) continue;
     const exact = await queryable.query(
       `SELECT verification_id,agent_id,capability_id,verifier_version,evidence_digest,issued_at,expires_at
          FROM jerry_agent_capability_verifications
