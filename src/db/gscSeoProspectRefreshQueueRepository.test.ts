@@ -115,3 +115,26 @@ test('terminal failure after retry limit is audited and does not schedule anothe
   assert.ok(h.calls.some(x=>/SET status='failed'/.test(x.sql)));
   assert.ok(h.calls.some(x=>/event_type,details/.test(x.sql)));
 });
+
+
+test('completion rolls back if the durable evidence row differs from the retrieved evidence',async()=>{
+  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:sql.includes('SELECT requested_url,retrieved_url')?[{
+    requested_url:base.canonicalUrl,retrieved_url:base.canonicalUrl,http_status:200,
+    observed_at:'2026-12-21T12:00:00.000Z',bytes_received:64,content_sha256:'f'.repeat(64),
+    extracted_summary:'Pricing and plans for growing teams.',redirects_followed:0,verification_status:'verified'
+  }]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
+    canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
+  const summary='Pricing and plans for growing teams.';
+  const hash='a'.repeat(64);
+  const evidence={requestedUrl:base.canonicalUrl,retrievedUrl:base.canonicalUrl,httpStatus:200 as const,
+    observedAt:'2026-12-21T12:00:00.000Z',bytesReceived:64,contentSha256:hash,
+    extractedSummary:summary,redirectsFollowed:0};
+  const verified={id:'prospect-1',sourceType:'public_web',sourceReference:base.canonicalUrl,
+    sourceObservedAt:evidence.observedAt,evidenceSummary:`SHA-256 ${hash}. Extracted page text: ${summary}`,
+    stage:'researched',contactPermissionStatus:'unknown',suppressed:false};
+  await assert.rejects(()=>q.complete(item,evidence,verified),/DURABLE_EVIDENCE_READBACK_FAILED/);
+  assert.ok(h.calls.some(x=>x.sql==='ROLLBACK'));
+  assert.ok(!h.calls.some(x=>/SET status='completed'/.test(x.sql)));
+});
