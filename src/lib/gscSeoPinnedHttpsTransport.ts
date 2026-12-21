@@ -40,6 +40,12 @@ function normalizeHeaders(
   return normalized;
 }
 
+export function validateGscSeoContentLength(value: string | undefined, maxBytes: number): void {
+  if (value !== undefined && (!/^\\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) > maxBytes)) {
+    throw new Error('Pinned HTTPS response declared an invalid or excessive Content-Length.');
+  }
+}
+
 function validateRequest(request: GscSeoPinnedHttpsRequest): void {
   if (!request || request.port !== 443 ||
       !request.hostname || request.hostname !== request.servername ||
