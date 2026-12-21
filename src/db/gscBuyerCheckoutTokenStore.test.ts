@@ -8,7 +8,7 @@ class FakePool {
   issueOrderRows: unknown[] = [{ status: 'proposal_approved', ownerApprovalRef: 'owner-approval-1', offerStatus: 'approved' }];
   priorTokenRows: unknown[] = [];
   claimRows: unknown[] = [];
-  countryRows: unknown[] = [{ countryCode: 'US' }];
+  countryRows: unknown[] = [{ countryCode: 'US', source: 'verified_provider_profile', verifiedAt: '2026-12-20T12:00:00.000Z' }];
   transitionRowCount = 1;
   tokenOwnerRows: unknown[] = [{ ownerUid: 'owner-1', orderId: 'order-1' }];
 
@@ -95,6 +95,7 @@ test('claims a buyer token once and binds it to the exact customer email HMAC', 
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'owner-approval-1',
     offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
+    offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
   const result = await store(pool).claim({ token, customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1', now: Date.parse('2026-12-21T12:00:00Z') });
   assert.equal(result.kind, 'initialize');
@@ -135,6 +136,7 @@ test('replays of a ready token return the existing payment order without claimin
     orderStatus: 'awaiting_payment', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval',
     offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
+    offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
   const result = await store(pool).claim({ token: 'A'.repeat(43), customerEmailHmac: hmac, customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' });
   assert.equal(result.kind, 'existing');
