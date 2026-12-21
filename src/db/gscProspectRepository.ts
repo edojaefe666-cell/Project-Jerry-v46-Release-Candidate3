@@ -1,0 +1,255 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import type { GscPostgresPool } from './gscCompetitorObservationRepository.ts';
+
+export type GscProspectSource = 'public_web' | 'inbound' | 'referral' | 'interview' | 'partner' | 'community';
+export type GscProspectStage = 'researched' | 'qualified' | 'engaged' | 'opportunity' | 'disqualified';
+export type GscContactPermission = 'unknown' | 'opted_in' | 'opted_out' | 'public_business_contact';
+
+export interface GscProspectInput {
+  sourceType: GscProspectSource;
+  sourceReference: string;
+  sourceObservedAt: string;
+  evidenceSummary: string;
+  confidenceScore: number;
+  countryCode: string;
+  customerSegment: string;
+  buyerProblem: string;
+  contactEmail?: string;
+  contactPermissionStatus?: GscContactPermission;
+  contactPermissionEvidenceRef?: string;
+  contactPermissionRecordedAt?: string;
+  nextAction?: string;
+}
+
+export interface GscProspectRecord {
+  id: string;
+  sourceType: GscProspectSource;
+  sourceReference: string;
+  sourceObservedAt: string;
+  evidenceSummary: string;
+  confidenceScore: number;
+  countryCode: string;
+  customerSegment: string;
+  buyerProblem: string;
+  stage: GscProspectStage;
+  contactPermissionStatus: GscContactPermission;
+  suppressed: boolean;
+  nextAction: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function text(value: unknown, min: number, max: number, field: string): string {
+  if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max) {
+    throw new Error(`${field} is invalid.`);
+  }
+  return value.trim();
+}
+
+function isoDate(value: unknown, field: string): string {
+  const result = text(value, 20, 40, field);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(result) || !Number.isFinite(Date.parse(result))) {
+    throw new Error(`${field} must be a canonical UTC ISO timestamp.`);
+  }
+  return result;
+}
+
+/** Owner-scoped prospect acquisition in the existing GSC pipeline; no messaging or spending is performed. */
+export class PostgresGscProspectRepository {
+  private readonly ownerUid: string;
+
+  constructor(
+    private readonly pool: GscPostgresPool,
+    ownerUid: string,
+    private readonly emailHmacSecret: string,
+  ) {
+    this.ownerUid = text(ownerUid, 1, 256, 'Authenticated owner UID');
+    if (!pool || typeof pool.connect !== 'function') throw new Error('A PostgreSQL pool is required.');
+    if (Buffer.byteLength(emailHmacSecret, 'utf8') < 32) throw new Error('A customer email HMAC secret of at least 32 bytes is required.');
+  }
+
+  async create(input: GscProspectInput): Promise<GscProspectRecord> {
+    const allowedSources = new Set<GscProspectSource>(['public_web','inbound','referral','interview','partner','community']);
+    if (!input || !allowedSources.has(input.sourceType)) throw new Error('Prospect source type is invalid.');
+    const sourceReference = text(input.sourceReference, 1, 2048, 'Source reference');
+    if (/^http:\/\//i.test(sourceReference) || (/^https:\/\//i.test(sourceReference) && !/^https:\/\/[^\s]+$/i.test(sourceReference))) {
+      throw new Error('Source reference must be an HTTPS URL or a bounded non-URL evidence identifier.');
+    }
+    const sourceObservedAt = isoDate(input.sourceObservedAt, 'Source observed at');
+    const evidenceSummary = text(input.evidenceSummary, 12, 2000, 'Evidence summary');
+    if (!Number.isInteger(input.confidenceScore) || input.confidenceScore < 0 || input.confidenceScore > 100) {
+      throw new Error('Confidence score must be an integer from 0 to 100.');
+    }
+    const countryCode = text(input.countryCode, 2, 2, 'Country code');
+    if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error('Country code must be ISO alpha-2 uppercase.');
+    const customerSegment = text(input.customerSegment, 1, 160, 'Customer segment');
+    const buyerProblem = text(input.buyerProblem, 8, 1000, 'Buyer problem');
+    const nextAction = input.nextAction === undefined ? null : text(input.nextAction, 1, 500, 'Next action');
+    const permission = input.contactPermissionStatus ?? 'unknown';
+    if (!['unknown','opted_in','opted_out','public_business_contact'].includes(permission)) {
+      throw new Error('Contact permission status is invalid.');
+    }
+    let permissionRef: string | null = null;
+    let permissionAt: string | null = null;
+    if (permission === 'opted_in') {
+      permissionRef = text(input.contactPermissionEvidenceRef, 1, 256, 'Contact permission evidence reference');
+      permissionAt = isoDate(input.contactPermissionRecordedAt, 'Contact permission recorded at');
+    }
+    if (permission !== 'opted_in' && (input.contactPermissionEvidenceRef || input.contactPermissionRecordedAt)) {
+      throw new Error('Permission evidence timestamps may only accompany an explicit opt-in.');
+    }
+    let emailHmac: string | null = null;
+    if (input.contactEmail !== undefined) {
+      const email = text(input.contactEmail, 3, 254, 'Contact email').toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Contact email is invalid.');
+      emailHmac = createHmac('sha256', this.emailHmacSecret).update(email, 'utf8').digest('hex');
+    }
+    const id = randomUUID();
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<GscProspectRecord>(
+        `INSERT INTO jerry_gsc_prospects
+          (owner_uid,prospect_id,source_type,source_reference,source_observed_at,evidence_summary,
+           confidence_score,country_code,customer_segment,buyer_problem,contact_email_hmac_sha256,
+           contact_permission_status,contact_permission_evidence_ref,contact_permission_recorded_at,
+           suppressed,next_action)
+         VALUES ($1,$2,$3,$4,$5::timestamptz,$6,$7,$8,$9,$10,$11,$12,$13,$14::timestamptz,$15,$16)
+         RETURNING prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+           source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+           confidence_score AS "confidenceScore",country_code AS "countryCode",
+           customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+           contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+           created_at AS "createdAt",updated_at AS "updatedAt"`,
+        [this.ownerUid,id,input.sourceType,sourceReference,sourceObservedAt,evidenceSummary,
+         input.confidenceScore,countryCode,customerSegment,buyerProblem,emailHmac,permission,
+         permissionRef,permissionAt,permission === 'opted_out',nextAction],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_prospect_events
+          (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+         VALUES ($1,$2,$3,'researched',$2,$4,$5::jsonb)`,
+        [randomUUID(),this.ownerUid,id,sourceReference,JSON.stringify({sourceType:input.sourceType,confidenceScore:input.confidenceScore})],
+      );
+      if (permission !== 'unknown') {
+        await client.query(
+          `INSERT INTO jerry_gsc_prospect_events
+            (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+           VALUES ($1,$2,$3,$4,$2,$5,$6::jsonb)`,
+          [randomUUID(),this.ownerUid,id,permission === 'opted_out' ? 'suppressed' : 'permission_recorded',
+           permissionRef ?? sourceReference,JSON.stringify({permissionStatus:permission})],
+        );
+      }
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async advanceStage(prospectIdInput: string, stage: GscProspectStage, evidenceReferenceInput?: string): Promise<GscProspectRecord> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    if (!['researched','qualified','engaged','opportunity','disqualified'].includes(stage)) throw new Error('Prospect stage is invalid.');
+    const evidenceReference = evidenceReferenceInput === undefined ? null : text(evidenceReferenceInput, 1, 256, 'Stage evidence reference');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{stage:GscProspectStage;suppressed:boolean}>(
+        'SELECT stage,suppressed FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 FOR UPDATE',
+        [this.ownerUid,prospectId],
+      );
+      const row = current.rows[0];
+      if (!row) throw new Error('Prospect was not found in this owner account.');
+      if (row.suppressed) throw new Error('A suppressed prospect cannot advance through the contact funnel.');
+      const allowed: Record<GscProspectStage,GscProspectStage[]> = {
+        researched:['qualified','disqualified'],
+        qualified:['engaged','disqualified'],
+        engaged:['opportunity','disqualified'],
+        opportunity:['disqualified'],
+        disqualified:[],
+      };
+      if (!allowed[row.stage].includes(stage)) throw new Error('Prospect stage transition is not allowed.');
+      const updated = await client.query<GscProspectRecord>(
+        `UPDATE jerry_gsc_prospects SET stage=$3,updated_at=now()
+          WHERE owner_uid=$1 AND prospect_id=$2
+          RETURNING prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+           source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+           confidence_score AS "confidenceScore",country_code AS "countryCode",
+           customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+           contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+           created_at AS "createdAt",updated_at AS "updatedAt"`,
+        [this.ownerUid,prospectId,stage],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_prospect_events
+          (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+         VALUES ($1,$2,$3,$4,$2,$5,$6::jsonb)`,
+        [randomUUID(),this.ownerUid,prospectId,stage,evidenceReference,JSON.stringify({previousStage:row.stage,newStage:stage})],
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async suppress(prospectIdInput: string, evidenceReferenceInput: string): Promise<GscProspectRecord> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    const evidenceReference = text(evidenceReferenceInput, 1, 256, 'Suppression evidence reference');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query<GscProspectRecord>(
+        `UPDATE jerry_gsc_prospects
+            SET contact_permission_status='opted_out',suppressed=true,updated_at=now()
+          WHERE owner_uid=$1 AND prospect_id=$2
+          RETURNING prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+           source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+           confidence_score AS "confidenceScore",country_code AS "countryCode",
+           customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+           contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+           created_at AS "createdAt",updated_at AS "updatedAt"`,
+        [this.ownerUid,prospectId],
+      );
+      if (!updated.rows[0]) throw new Error('Prospect was not found in this owner account.');
+      await client.query(
+        `INSERT INTO jerry_gsc_prospect_events
+          (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+         VALUES ($1,$2,$3,'suppressed',$2,$4,'{"permissionStatus":"opted_out"}'::jsonb)`,
+        [randomUUID(),this.ownerUid,prospectId,evidenceReference],
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async list(stageInput?: string, limit = 100): Promise<GscProspectRecord[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
+    if (stageInput !== undefined && !['researched','qualified','engaged','opportunity','converted','disqualified'].includes(stageInput)) {
+      throw new Error('Prospect stage filter is invalid.');
+    }
+    const result = await this.pool.query<GscProspectRecord>(
+      `SELECT prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+        source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+        confidence_score AS "confidenceScore",country_code AS "countryCode",
+        customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+        contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+        created_at AS "createdAt",updated_at AS "updatedAt"
+       FROM jerry_gsc_prospects WHERE owner_uid=$1 AND ($2::text IS NULL OR stage=$2)
+       ORDER BY updated_at DESC,prospect_id LIMIT $3`,
+      [this.ownerUid,stageInput ?? null,limit],
+    );
+    return result.rows;
+  }
+}

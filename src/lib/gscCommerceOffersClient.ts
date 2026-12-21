@@ -4,7 +4,7 @@ export type GscOfferStatus = 'draft' | 'pending_owner_approval' | 'approved' | '
 export interface GscCommerceOffer {
   id: string;
   brand: 'personal' | 'company';
-  offerType: 'digital_product' | 'software';
+  offerType: 'digital_product' | 'software' | 'productized_service';
   salesModel: 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping';
   title: string;
   status: GscOfferStatus;

@@ -49,8 +49,8 @@ test('payout requests reserve only posted cash and require a verified owner-boun
 
   await pool.query(
     `INSERT INTO payout_destination_tokens
-      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256)
-     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5)`,
+      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256,environment)
+     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5,'test')`,
     [owner.id, destinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF, 'a'.repeat(64), hashPayoutDestination({
       accountNumber: '0123456789', bankCode: '044', beneficiaryName: 'Test Beneficiary',
     })],
@@ -62,7 +62,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   try {
     const cashAccount = await pool.query(
       `INSERT INTO journal_accounts (user_id,account_code,asset)
-       VALUES ($1,'asset:cash:flutterwave:settlement:USD','USD')
+       VALUES ($1,'asset:cash:flutterwave:settlement:test:USD','USD')
        ON CONFLICT (user_id,account_code,asset) DO UPDATE SET account_code=EXCLUDED.account_code
        RETURNING id`,
       [owner.id],
@@ -91,12 +91,17 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     throw error;
   }
 
+  const destinationEnvironment = await pool.query('SELECT environment FROM payout_destination_tokens WHERE user_id=$1 AND destination_token_ref=$2', [owner.id, destinationTokenRef]);
+  assert.equal(destinationEnvironment.rows[0].environment, 'test');
+
   const first = await createPayoutRequest({
     ownerUid: uid, idempotencyKey: `request-${suffix}`, destinationTokenRef,
     amountMinorUnits: '7000', currency: 'USD',
   });
   assert.equal(first.status, 'requested');
   assert.equal(first.availableMinorUnits, '3000');
+  const payoutEnvironment = await pool.query('SELECT environment FROM payout_requests WHERE user_id=$1 AND id=$2', [owner.id, first.id]);
+  assert.equal(payoutEnvironment.rows[0].environment, 'test');
   const replay = await createPayoutRequest({
     ownerUid: uid, idempotencyKey: `request-${suffix}`, destinationTokenRef,
     amountMinorUnits: '7000', currency: 'USD',
@@ -130,10 +135,28 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     /exactly match request amount and currency/,
   );
 
+  const liveDestinationTokenRef = `destination-live-${suffix}`;
+  await pool.query(
+    `INSERT INTO payout_destination_tokens
+      (user_id,destination_token_ref,provider,provider_account_ref,currency,status,verification_evidence_sha256,verified_at,destination_details_sha256,environment)
+     VALUES ($1,$2,'flutterwave',$3,'USD','verified',$4,now(),$5,'live')`,
+    [owner.id, liveDestinationTokenRef, process.env.FLUTTERWAVE_ACCOUNT_REF, 'b'.repeat(64), hashPayoutDestination({
+      accountNumber: '9876543210', bankCode: '044', beneficiaryName: 'Live Test Beneficiary',
+    })],
+  );
+  process.env.FLUTTERWAVE_MODE = 'live';
+  await assert.rejects(createPayoutRequest({
+    ownerUid: uid, idempotencyKey: `live-cannot-use-test-cash-${suffix}`,
+    destinationTokenRef: liveDestinationTokenRef, amountMinorUnits: '1', currency: 'USD',
+  }), /exceeds reconciled ledger cash available/);
+  await assert.rejects(preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }), /environment differs/);
+  process.env.FLUTTERWAVE_MODE = 'test';
   const transferIntent = await preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id });
   assert.equal(transferIntent.providerTransferRef.startsWith('jerry-payout-'), true);
   assert.equal(transferIntent.destinationDetailsSha256.length, 64);
   assert.equal(transferIntent.providerAccountRef, process.env.FLUTTERWAVE_ACCOUNT_REF);
+  const transferEnvironment = await pool.query('SELECT environment FROM payout_transfer_attempts WHERE user_id=$1 AND payout_request_id=$2', [owner.id, first.id]);
+  assert.equal(transferEnvironment.rows[0].environment, 'test');
   await assert.rejects(
     preparePayoutTransfer({ ownerUid: uid, payoutRequestId: first.id }),
     /already exists/,
@@ -169,7 +192,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
     [owner.id, successState.rows[0].journal_entry_id],
   );
   assert.deepEqual(payoutJournal.rows, [
-    { account_code: 'asset:cash:flutterwave:settlement:USD', debit_units: '0', credit_units: '7000' },
+    { account_code: 'asset:cash:flutterwave:settlement:test:USD', debit_units: '0', credit_units: '7000' },
     { account_code: 'equity:owner-distributions:flutterwave:USD', debit_units: '7000', credit_units: '0' },
   ]);
   const replayedSuccess = await recordOutcome({
@@ -287,7 +310,7 @@ test('payout requests reserve only posted cash and require a verified owner-boun
   try {
     const cashAccount = await pool.query(
       `SELECT id FROM journal_accounts
-        WHERE user_id=$1 AND account_code='asset:cash:flutterwave:settlement:USD' AND asset='USD'`,
+        WHERE user_id=$1 AND account_code='asset:cash:flutterwave:settlement:test:USD' AND asset='USD'`,
       [owner.id],
     );
     const expenseAccount = await pool.query(

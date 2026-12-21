@@ -32,15 +32,15 @@ export async function preparePayoutTransfer(input: {
     const userId = Number(owner.rows[0].id);
     const request = await client.query<{
       id: string; status: string; destination_token_ref: string; amount_minor_units: string; currency: Currency;
-      provider_account_ref: string; destination_details_sha256: string;
+      provider_account_ref: string; destination_details_sha256: string; environment: string;
     }>(
-      `SELECT p.id::text,p.status,p.destination_token_ref,p.amount_minor_units::text,p.currency,p.provider_account_ref,
+      `SELECT p.id::text,p.status,p.destination_token_ref,p.amount_minor_units::text,p.currency,p.provider_account_ref,p.environment,
               d.destination_details_sha256
          FROM payout_requests p
          JOIN payout_destination_tokens d
            ON d.user_id=p.user_id AND d.destination_token_ref=p.destination_token_ref
           AND d.provider=p.provider AND d.provider_account_ref=p.provider_account_ref
-          AND d.currency=p.currency AND d.status='verified'
+          AND d.currency=p.currency AND d.status='verified' AND d.environment=p.environment
         WHERE p.user_id=$1 AND p.id=$2 AND d.destination_details_sha256 IS NOT NULL
         FOR UPDATE OF p,d`,
       [userId, input.payoutRequestId],
@@ -53,14 +53,17 @@ export async function preparePayoutTransfer(input: {
     );
     if (existing.rowCount) throw new Error('A transfer intent already exists; reconcile its unique reference instead of submitting another transfer.');
     if (row.status !== 'owner_approved') throw new Error('Only an explicitly owner-approved payout can be submitted.');
+    const environment = process.env.FLUTTERWAVE_MODE;
+    if (environment !== 'test' && environment !== 'live') throw new Error('Flutterwave environment must be explicitly configured as test or live.');
+    if (row.environment !== environment) throw new Error('Payout request environment differs from the active Flutterwave environment; transfer is blocked.');
     const attemptId = randomUUID();
     const providerTransferRef = `jerry-payout-${randomUUID()}`;
     await client.query(
       `INSERT INTO payout_transfer_attempts
         (id,user_id,payout_request_id,provider,provider_account_ref,provider_transfer_ref,
-         amount_minor_units,currency,status)
-       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6::bigint,$7,'submission_started')`,
-      [attemptId, userId, row.id, row.provider_account_ref, providerTransferRef, row.amount_minor_units, row.currency],
+         amount_minor_units,currency,status,environment)
+       VALUES ($1,$2,$3,'flutterwave',$4,$5,$6::bigint,$7,'submission_started',$8)`,
+      [attemptId, userId, row.id, row.provider_account_ref, providerTransferRef, row.amount_minor_units, row.currency, environment],
     );
     await client.query(
       `UPDATE payout_requests SET status='submitted',provider_payout_ref=$3,updated_at=now()
@@ -101,12 +104,14 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
       amount_minor_units: string; currency: Currency; provider_transfer_id: string | null;
       journal_entry_id: string | null; request_status: string; request_amount: string;
       request_currency: Currency; request_provider_ref: string | null; request_provider_account_ref: string;
+      environment: string; request_environment: string;
     }>(
       `SELECT a.status,a.provider_transfer_ref,a.provider_account_ref,
               a.amount_minor_units::text,a.currency,a.provider_transfer_id,a.journal_entry_id::text,
               p.status AS request_status,p.amount_minor_units::text AS request_amount,
               p.currency AS request_currency,p.provider_payout_ref AS request_provider_ref,
-              p.provider_account_ref AS request_provider_account_ref
+              p.provider_account_ref AS request_provider_account_ref,
+              a.environment,p.environment AS request_environment
          FROM payout_transfer_attempts a
          JOIN payout_requests p ON p.user_id=a.user_id AND p.id=a.payout_request_id
         WHERE a.user_id=$1 AND a.payout_request_id=$2 AND a.id=$3
@@ -122,7 +127,8 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
     if (previous === 'failed' && input.outcome !== 'failed') {
       throw new Error('A provider-confirmed failed transfer cannot be silently changed.');
     }
-    if (attempt.request_amount !== attempt.amount_minor_units ||
+    if (attempt.environment !== attempt.request_environment || attempt.environment !== process.env.FLUTTERWAVE_MODE ||
+        attempt.request_amount !== attempt.amount_minor_units ||
         attempt.request_currency !== attempt.currency ||
         attempt.request_provider_ref !== attempt.provider_transfer_ref ||
         attempt.request_provider_account_ref !== attempt.provider_account_ref) {
@@ -169,7 +175,7 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
 
       // Serialize against other payout ledger debits and ensure all remaining
       // reservations are still covered by posted cash in this exact currency.
-      const cashCode = `asset:cash:flutterwave:settlement:${attempt.currency}`;
+      const cashCode = `asset:cash:flutterwave:settlement:${attempt.environment}:${attempt.currency}`;
       const cashAccount = await client.query(
         `SELECT id FROM journal_accounts WHERE user_id=$1 AND account_code=$2 AND asset=$3 FOR UPDATE`,
         [userId, cashCode, attempt.currency],
@@ -184,9 +190,11 @@ async function recordPayoutTransferOutcomeWithinLease(input: {
           [userId, cashAccount.rows[0].id],
         ),
         client.query<{ amount: string }>(
-          `SELECT COALESCE(sum(amount_minor_units),0)::text AS amount
-             FROM payout_reservations WHERE user_id=$1 AND currency=$2 AND status='reserved'`,
-          [userId, attempt.currency],
+          `SELECT COALESCE(sum(r.amount_minor_units),0)::text AS amount
+             FROM payout_reservations r
+             JOIN payout_requests p ON p.user_id=r.user_id AND p.id=r.payout_request_id
+            WHERE r.user_id=$1 AND r.currency=$2 AND r.status='reserved' AND p.environment=$3`,
+          [userId, attempt.currency, attempt.environment],
         ),
       ]);
       calculateWithdrawableBalance({
@@ -311,14 +319,14 @@ export async function getPayoutTransferIntent(input: {
   ownerUid: string; payoutRequestId: string;
 }): Promise<{
   attemptId: string; providerTransferRef: string; providerTransferId: string | null;
-  amountMinorUnits: string; currency: Currency; status: string;
+  amountMinorUnits: string; currency: Currency; status: string; environment: string;
 } | null> {
   const result = await createPool().query<{
     attempt_id: string; provider_transfer_ref: string; provider_transfer_id: string | null;
-    amount_minor_units: string; currency: Currency; status: string;
+    amount_minor_units: string; currency: Currency; status: string; environment: string;
   }>(
     `SELECT a.id::text AS attempt_id,a.provider_transfer_ref,a.provider_transfer_id,
-       a.amount_minor_units::text,a.currency,a.status
+       a.amount_minor_units::text,a.currency,a.status,a.environment
        FROM payout_transfer_attempts a
        JOIN users u ON u.id=a.user_id
       WHERE u.uid=$1 AND a.payout_request_id=$2`,
@@ -329,6 +337,6 @@ export async function getPayoutTransferIntent(input: {
   return {
     attemptId: row.attempt_id, providerTransferRef: row.provider_transfer_ref,
     providerTransferId: row.provider_transfer_id, amountMinorUnits: row.amount_minor_units,
-    currency: row.currency, status: row.status,
+    currency: row.currency, status: row.status, environment: row.environment,
   };
 }
