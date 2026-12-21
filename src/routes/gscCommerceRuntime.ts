@@ -4,6 +4,7 @@ import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { pool } from '../db/index.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
+import { PostgresGscBuyerCheckoutTokenStore } from '../db/gscBuyerCheckoutTokenStore.ts';
 import { createGscUnsubscribeToken, verifyGscUnsubscribeToken } from '../lib/gscUnsubscribeToken.ts';
 import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
 
@@ -239,6 +240,25 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       res.status(200).json({ order, customerContacted: false, paymentRequested: false, checkoutEnabled: false });
     } catch (error) {
       errorResponse(res, error, 'Global Sales proposal could not be approved.');
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/buyer-checkout-token', async (req: AuthRequest, res) => {
+    if (!ownerAllowed(req, res)) return;
+    try {
+      const issued = await new PostgresGscBuyerCheckoutTokenStore(dependencies.pool).issue({
+        ownerUid: req.user!.uid,
+        orderId: req.params.orderId,
+        actorUid: req.user!.uid,
+      });
+      res.status(201).json({
+        token: issued.token,
+        checkoutPath: `/api/gsc/public/checkout/${issued.token}`,
+        expiresAt: issued.expiresAt,
+        customerContacted: false,
+      });
+    } catch (error) {
+      errorResponse(res, error, 'Buyer checkout link could not be issued.');
     }
   });
 
