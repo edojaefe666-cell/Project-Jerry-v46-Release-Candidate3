@@ -93,7 +93,7 @@ test('prospect refresh enqueue is owner-only, exact-source scoped and persists i
   });
   assert.match(pool.queries[0].sql, /FROM jerry_gsc_seo_crawl_approvals/);
   assert.deepEqual(pool.queries[0].values, ['firebase-owner-123', 'approval-0001', 'https://example.com/pricing']);
-  assert.match(pool.queries[1].sql, /FROM jerry_gsc_prospects WHERE owner_uid=\\$1 AND prospect_id=\\$2/);
+  assert.ok(pool.queries[1].sql.includes('FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2'));
   const enqueue = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs'));
   assert.ok(enqueue);
   assert.equal(enqueue.values[1], 'firebase-owner-123');
