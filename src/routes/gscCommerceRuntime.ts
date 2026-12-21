@@ -50,7 +50,7 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
   router.post('/public/checkout/:token', async (req, res) => {
     const customerEmail = typeof req.body?.customerEmail === 'string' ? req.body.customerEmail.trim().toLowerCase() : '';
     const acceptedTermsVersion = typeof req.body?.acceptedTermsVersion === 'string' ? req.body.acceptedTermsVersion.trim() : '';
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
         !acceptedTermsVersion || acceptedTermsVersion.length > 80) {
       res.status(400).json({ error: 'A valid customer email and accepted offer terms version are required.' });
       return;
