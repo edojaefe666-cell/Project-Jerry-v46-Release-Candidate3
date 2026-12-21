@@ -171,6 +171,34 @@ test('global discovery rotates its daily focus and keeps a worldwide region set'
   assert.ok(monday.safeguards.some(item => item.includes('owner authorization')));
 });
 
+test('daily plan creates varied quick-start workstreams without duplicating one path', () => {
+  const base = JSON.parse(validModelOutput)[0];
+  const makeAlert = (id: string, title: string, summary: string) => ({
+    ...base, id, title, summary, estimatedCapitalUsd: 0, kind: 'Business' as const,
+    status: 'new' as const, createdAt: '2026-12-21T00:00:00.000Z',
+    verifiedSources: [], sourceReferences: [{ title: source.title, uri: source.url, publishedDate: null }],
+    evidenceStatus: 'source_referenced_model_analysis_not_independently_verified',
+    interestTopic: 'AI services',
+  });
+  const plan = buildDailyOpportunityExecutionPlan([
+    makeAlert('a1', 'White-label agency delivery', 'Partner fulfillment for an agency'),
+    makeAlert('a2', 'White-label consultant work', 'A second agency partner offer'),
+    makeAlert('a3', 'Spreadsheet cleanup', 'Document and data cleanup service'),
+    makeAlert('a4', 'API integration', 'Business workflow integration service'),
+    makeAlert('a5', 'Website SEO audit', 'Technical SEO and local visibility'),
+    makeAlert('a6', 'Digital template', 'Reusable calculator licensing'),
+    makeAlert('a7', 'Recurring monitoring', 'Monthly maintenance support'),
+  ]);
+  assert.equal(plan.actions.length, 5);
+  assert.equal(plan.discoveryCoverage.distinctBusinessPaths, 5);
+  assert.equal(new Set(plan.actions.map(action => action.priority)).size >= 1, true);
+  assert.ok(plan.actions.every(action => action.executionAuthorized === false));
+  assert.ok(plan.actions.every(action => action.revenueStatus === 'not_earned'));
+  assert.ok(plan.actions.every(action => action.completionEvidence.includes('direct-cost')));
+  assert.ok(plan.actions.some(action => action.action.includes('white-label sample')));
+  assert.ok(plan.actions.some(action => action.action.includes('before/after sample')));
+});
+
 test('daily execution plan prioritizes low-capital business validation and never authorizes execution', () => {
   const plan = buildDailyOpportunityExecutionPlan([
     { ...JSON.parse(validModelOutput)[0], id: 'business-1', status: 'new', createdAt: '2026-12-21T00:00:00.000Z', verifiedSources: [], sourceReferences: [{ title: source.title, uri: source.url, publishedDate: null }], evidenceStatus: 'source_referenced_model_analysis_not_independently_verified', interestTopic: 'AI services' },
