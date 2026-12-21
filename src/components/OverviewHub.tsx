@@ -319,7 +319,7 @@ export function OverviewHub({
           <div className="space-y-2">
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold text-slate-900">
-                Daily Portfolio Profit Goal
+                Daily Net-Profit Run-Rate Goal
               </span>
               <span className="font-mono tabular-nums font-semibold text-slate-900">
                 ${dailyProfitGoal.currentDailyProfitUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / $
@@ -336,10 +336,7 @@ export function OverviewHub({
             </div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">
-                Run-rate ${dailyProfitGoal.dailyRunRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day
-                {dailyProfitGoal.todaySettledUsd > 0
-                  ? ` + $${dailyProfitGoal.todaySettledUsd.toLocaleString()}`
-                  : ''}
+                Net-profit run-rate ${dailyProfitGoal.dailyRunRateUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day · settled gross receipts today ${dailyProfitGoal.todaySettledUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (not profit)
               </span>
               <span
                 className={`font-mono tabular-nums font-semibold ${
@@ -354,14 +351,14 @@ export function OverviewHub({
           </div>
         </div>
 
-        {/* Daily $1,000+ Non-Investment Profit Autopilot Strip */}
+        {/* Evidence-gated daily commercial work plan */}
         <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-semibold text-slate-900">
-              Top-Most Priority Daily Routine · Generate &amp; Save ${dailyPlan.playbookTotalUsd.toLocaleString()}/Day Outside Investment Capital
+              Daily commercial work plan · ${dailyProfitGoal.dailyThresholdUsd.toLocaleString()}/day net-profit target
             </p>
             <p className="text-xs text-slate-600">
-              Zero investment drawdown ($0 capital risk): executes 4 recurring B2B retainer, freight audit, workflow &amp; API settlements (+${dailyPlan.playbookTotalUsd.toLocaleString()}) and saves net profit straight into your Bitcoin Profit Reserve.
+              Prepares a no-spend plan to validate B2B services, document reconciliation, workflow automation and API demand. It does not contact customers, complete paid delivery, create revenue or save profit. Only accepted work, settled receipts and reconciled costs count.
             </p>
             {dailyStatusMsg && (
               <p className="text-xs font-medium text-emerald-700">{dailyStatusMsg}</p>
@@ -380,17 +377,17 @@ export function OverviewHub({
             {runningDaily ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Executing Daily Routine...
+                Generating work plan...
               </>
             ) : dailyPlan.executedToday ? (
               <>
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Saved +${dailyPlan.playbookTotalUsd.toLocaleString()} Profit Today
+                Work plan generated today
               </>
             ) : (
               <>
                 <Play className="w-3.5 h-3.5" />
-                Run Today&apos;s $1,000+ Profit Routine
+                Generate today&apos;s commercial work plan
               </>
             )}
           </button>
@@ -576,9 +573,11 @@ export function OverviewHub({
                   growthProgression.beatPreviousDay ? 'text-emerald-700' : 'text-blue-700'
                 }`}
               >
-                {growthProgression.beatPreviousDay
-                  ? `Beating Yesterday (+$${growthProgression.deltaVsPreviousDayUsd.toLocaleString()} · ${growthProgression.growthStreakDays}-day streak)`
-                  : `Yesterday $${growthProgression.previousDayProfitUsd.toLocaleString()} → Target $${growthProgression.targetToBeatPreviousDayUsd.toLocaleString()}/day`}
+                {growthProgression.financialDataStatus !== 'verified_from_ledger'
+                  ? 'Net-profit history: NOT PROVEN — gross receipts are excluded'
+                  : growthProgression.beatPreviousDay
+                    ? `Beating Yesterday (+${growthProgression.deltaVsPreviousDayUsd.toLocaleString()} · ${growthProgression.growthStreakDays}-day streak)`
+                    : `Yesterday ${growthProgression.previousDayProfitUsd.toLocaleString()} → Target ${growthProgression.targetToBeatPreviousDayUsd.toLocaleString()}/day`}
               </span>
             </p>
           </div>

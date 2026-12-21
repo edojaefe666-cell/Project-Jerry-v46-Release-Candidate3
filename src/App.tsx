@@ -485,14 +485,12 @@ export default function App() {
     const results = chosen.map((item) => executeLearnedDiscovery(item, nowIso));
     const totalEarnedUsd = results.reduce((sum, r) => sum + r.earnedUsd, 0);
     const updatedMap = new Map(results.map((r) => [r.updatedDiscovery.id, r.updatedDiscovery]));
-    const combinedTodayUsd = Math.round((growth.todayProfitUsd + totalEarnedUsd) * 100) / 100;
-    const beatByUsd = Math.round((combinedTodayUsd - growth.previousDayProfitUsd) * 100) / 100;
 
     commitState((prev) => ({
       ...prev,
       lastDailyProfitRunDate: todayIso,
       dailyDiscoveries: (prev.dailyDiscoveries ?? []).map((d) => updatedMap.get(d.id) ?? d),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+$${totalEarnedUsd.toLocaleString()} estimated)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +$${totalEarnedUsd.toLocaleString()} USD (${beatByUsd >= 0 ? `+$${beatByUsd.toLocaleString()} above previous-day benchmark` : 'progressing toward daily growth target'}). No wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Executed ${chosen.length} Different Ways Today (+$${totalEarnedUsd.toLocaleString()} estimated)`, content: `Completed diversified learned mix: ${chosen.map((c) => c.title).join(' + ')}. Estimated daily profit potential is +${totalEarnedUsd.toLocaleString()} USD. This is an unverified opportunity estimate, not revenue or net profit; no wallet settlement was recorded.`, outcome: 'success', tags: ['daily-execution', 'new-ways', 'estimated-profit'], createdAt: nowIso }, ...prev.memories],
     }));
     return `Executed ${chosen.length} learned ways (estimated +$${totalEarnedUsd.toLocaleString()}/day potential; no settlement recorded).`;
   };
@@ -836,13 +834,12 @@ export default function App() {
     if (state.lastDailyProfitRunDate === todayIso) {
       return `Today's daily profit execution plan (${todayIso}) has already been generated.`;
     }
-    const dailyRevenueUsd = 1125;
     const response = await apiFetch('/api/jerry/execute-task', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: 'Daily Profit Deliverable Bundle',
-        description: 'Prepare the daily B2B, freight audit, workflow monitoring, and API settlement deliverables. Track projected revenue only; do not create financial settlement truth.',
+        title: 'Daily Commercial Work Plan',
+        description: 'Prepare a no-spend work plan to validate B2B, document reconciliation, workflow automation and API service demand. This planning task does not contact customers, deliver paid work, earn revenue or create settlement truth.',
         category: 'operations',
         expectedRevenueUsd: 0,
       }),
@@ -853,10 +850,10 @@ export default function App() {
     commitState((prev) => ({
       ...prev,
       lastDailyProfitRunDate: todayIso,
-      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: dailyRevenueUsd, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Completed ${todayIso}: generated projected $${dailyRevenueUsd.toLocaleString()} opportunity plan; settlement requires separate verified Bitcoin receipt.`, updatedAt: nowIso } : t),
-      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected opportunity: $${dailyRevenueUsd.toLocaleString()}. No wallet or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
+      tasks: prev.tasks.map((t) => t.id === 'task-daily-100' ? { ...t, status: 'completed', attempts: t.attempts + 1, projectedRevenueUsd: undefined, deliverableOutput: data.deliverableOutput, lastCheckpoint: `Completed ${todayIso}: generated a commercial work plan only; no customer sale, revenue or settlement was verified.`, updatedAt: nowIso } : t),
+      memories: [{ id: `mem-${Date.now()}`, category: 'workflow', title: `Daily Profit Plan Generated (${todayIso})`, content: `${data.deliverableOutput ?? 'Daily commercial work plan generated.'} This is planning output only; no customer sale, revenue or Profit Reserve credit was created.`, outcome: 'success', tags: ['daily-profit', 'projected-revenue', 'no-settlement'], createdAt: nowIso }, ...prev.memories],
     }));
-    return `${data.deliverableOutput ?? 'Daily operational plan generated.'} Projected $${dailyRevenueUsd.toLocaleString()} opportunity; no financial settlement was recorded.`;
+    return `${data.deliverableOutput ?? 'Daily commercial work plan generated.'} Planning only: no sale, revenue or financial settlement was recorded.`;
   };
 
   const handleDiscoverDailyWays = async (focusHint = ''): Promise<string> => {

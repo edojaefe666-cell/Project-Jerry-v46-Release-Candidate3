@@ -10,6 +10,19 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
 import {
+  appendSponsorshipReviewEvent,
+  createSponsorshipOpportunity,
+  createSponsorshipProposalVersion,
+  listSponsorshipOpportunities,
+  listSponsorshipProposalVersions,
+  listSponsorshipReviewHistory,
+  verifySponsorshipOfficialSource,
+  type SponsorshipOfficialSourceEvidence,
+  type SponsorshipOpportunity,
+  type SponsorshipProposalVersion,
+  type SponsorshipReviewEvent,
+} from '../lib/sponsorshipReviewClient';
+import {
   createGscCommerceOffer,
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
@@ -30,6 +43,16 @@ import {
   type GscCommerceOrder,
 } from '../lib/gscCommerceSalesClient';
 import {
+  createGscCommerceProspect,
+  listGscCommerceProspects,
+  advanceGscCommerceProspect,
+  suppressGscCommerceProspect,
+  type GscCommerceProspect,
+  type GscProspectStage,
+  type GscProspectSource,
+  type GscProspectPermission,
+} from '../lib/gscCommerceProspectsClient';
+import {
   BarChart,
   Bar,
   ComposedChart,
@@ -48,6 +71,9 @@ import {
   type IncomeProjectionPoint,
   type VenturePerformancePoint,
 } from '../lib/jerryEngine';
+import { buildSponsorshipProposalDraft, type SponsorshipProposalInput } from '../lib/sponsorshipProposal';
+import { scoreSponsorFit, type SponsorFitEvidence, type SponsorFitAssessment } from '../lib/sponsorshipFit';
+import type { DailyOpportunityExecutionPlan } from '../lib/globalOpportunityDiscovery';
 import type {
   BusinessOpportunity,
   BusinessVenture,
@@ -84,8 +110,8 @@ export function BusinessLab({
   opportunities,
   incomeStreams,
   availableCapitalUsd,
-  monthlyProfitMinimumUsd = 20000,
-  weeklyProfitMinimumUsd = 5000,
+  monthlyProfitMinimumUsd = 43200,
+  weeklyProfitMinimumUsd = 10080,
   onUpdateInterests,
   onAddOpportunityAlerts,
   onUpdateAlertStatus,
@@ -95,10 +121,13 @@ export function BusinessLab({
   onAddVenture,
   onPromoteToGoal,
 }: BusinessLabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce' | 'sponsorship'>('overview');
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [dailyExecutionPlan, setDailyExecutionPlan] = useState<DailyOpportunityExecutionPlan | null>(null);
+  const [promotingDailyActionId, setPromotingDailyActionId] = useState<string | null>(null);
+  const [promotedDailyActionIds, setPromotedDailyActionIds] = useState<string[]>([]);
 
   const [ideaInput, setIdeaInput] = useState('');
   const [assessing, setAssessing] = useState(false);
@@ -110,6 +139,44 @@ export function BusinessLab({
   const [ventureChannel, setVentureChannel] = useState('Direct B2B Outbound');
   const [chartMetric, setChartMetric] = useState<'roi' | 'profit'>('roi');
 
+  const [sponsorshipOpportunities, setSponsorshipOpportunities] = useState<SponsorshipOpportunity[]>([]);
+  const [selectedSponsorshipId, setSelectedSponsorshipId] = useState('');
+  const [sponsorshipVersions, setSponsorshipVersions] = useState<SponsorshipProposalVersion[]>([]);
+  const [sponsorshipEvents, setSponsorshipEvents] = useState<SponsorshipReviewEvent[]>([]);
+  const [sponsorshipOpportunityDraft, setSponsorshipOpportunityDraft] = useState({
+    sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '',
+  });
+  const [sponsorshipProposalText, setSponsorshipProposalText] = useState('');
+  const [sponsorshipFitEvidence, setSponsorshipFitEvidence] = useState<SponsorFitEvidence>({
+    officialSourceVerified: false, officialSourceUrl: '', applicantEligibility: 'unknown',
+    geography: 'unknown', stageEligibility: 'unknown', strategicFit: 'unknown',
+    benefitRelevance: 'unknown', deadline: 'unknown', upfrontFees: 'unknown',
+  });
+  const [sponsorshipObjective, setSponsorshipObjective] = useState('');
+  const [sponsorshipBenefits, setSponsorshipBenefits] = useState('');
+  const [sponsorshipProjectDescription, setSponsorshipProjectDescription] = useState(
+    'Project Jerry is an evidence-led AI and workflow automation product under active development. Current capabilities and release readiness are described only where supported by repository tests and verified operational evidence.',
+  );
+  const [sponsorshipCapability, setSponsorshipCapability] = useState('Evidence-led opportunity discovery and owner-controlled workflow planning');
+  const [sponsorshipCapabilityMaturity, setSponsorshipCapabilityMaturity] = useState<'implemented_tested' | 'implemented_not_fully_tested' | 'planned'>('implemented_not_fully_tested');
+  const [sponsorshipCapabilityEvidence, setSponsorshipCapabilityEvidence] = useState('');
+  const [sponsorshipPilotProblem, setSponsorshipPilotProblem] = useState('');
+  const [sponsorshipPilotWorkflow, setSponsorshipPilotWorkflow] = useState('');
+  const [sponsorshipPilotWeeks, setSponsorshipPilotWeeks] = useState(4);
+  const [sponsorshipPilotMeasures, setSponsorshipPilotMeasures] = useState('Time saved per completed workflow\nTask completion rate');
+  const [sponsorshipPilotDeliverables, setSponsorshipPilotDeliverables] = useState('Configured pilot workflow\nEvidence-based pilot report');
+  const [sponsorshipScopeApproved, setSponsorshipScopeApproved] = useState(false);
+  const [sponsorshipFitAssessment, setSponsorshipFitAssessment] = useState<SponsorFitAssessment | null>(null);
+  const [sponsorshipGeneratedFitEvidence, setSponsorshipGeneratedFitEvidence] = useState<SponsorFitEvidence | null>(null);
+  const [sponsorshipGeneratedDraft, setSponsorshipGeneratedDraft] = useState('');
+  const [sponsorshipSourceRechecked, setSponsorshipSourceRechecked] = useState(false);
+  const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
+  const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
+  const [sponsorshipSourceVerifying, setSponsorshipSourceVerifying] = useState(false);
+  const [sponsorshipSourceVerification, setSponsorshipSourceVerification] = useState<SponsorshipOfficialSourceEvidence | null>(null);
+  const [sponsorshipOwnerReviewedCurrentTerms, setSponsorshipOwnerReviewedCurrentTerms] = useState(false);
+  const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
+  const [sponsorshipNotice, setSponsorshipNotice] = useState<string | null>(null);
   const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
   const [commerceLoading, setCommerceLoading] = useState(false);
   const [commerceSaving, setCommerceSaving] = useState(false);
@@ -123,6 +190,23 @@ export function BusinessLab({
   const [customerDraft, setCustomerDraft] = useState({ displayName: '', email: '', countryCode: 'US', consentReference: '' });
   const [orderDraft, setOrderDraft] = useState({ customerId: '', offerId: '' });
   const [deliverableReference, setDeliverableReference] = useState('');
+  const [commerceProspects, setCommerceProspects] = useState<GscCommerceProspect[]>([]);
+  const [prospectEvidenceReferences, setProspectEvidenceReferences] = useState<Record<string, string>>({});
+  const [prospectDraft, setProspectDraft] = useState({
+    sourceType: 'public_web' as GscProspectSource,
+    sourceReference: '',
+    sourceObservedAt: new Date().toISOString().slice(0, 16),
+    evidenceSummary: '',
+    confidenceScore: 70,
+    countryCode: 'US',
+    customerSegment: '',
+    buyerProblem: '',
+    contactEmail: '',
+    contactPermissionStatus: 'unknown' as GscProspectPermission,
+    contactPermissionEvidenceRef: '',
+    contactPermissionRecordedAt: '',
+    nextAction: '',
+  });
 
   const [offerDraft, setOfferDraft] = useState<CreateGscOfferInput>({
     brand: 'company',
@@ -139,14 +223,15 @@ export function BusinessLab({
     setCommerceLoading(true);
     setCommerceError(null);
     try {
-      const [result, readiness, customersResult, ordersResult] = await Promise.all([
+      const [result, readiness, customersResult, ordersResult, prospectsResult] = await Promise.all([
         listGscCommerceOffers(), getGscCheckoutReadiness(),
-        listGscCommerceCustomers(), listGscCommerceOrders(),
+        listGscCommerceCustomers(), listGscCommerceOrders(), listGscCommerceProspects(),
       ]);
       setCommerceOffers(result.offers);
       setCheckoutReadiness(readiness);
       setCommerceCustomers(customersResult.customers);
       setCommerceOrders(ordersResult.orders);
+      setCommerceProspects(prospectsResult.prospects);
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
     } finally {
@@ -154,8 +239,201 @@ export function BusinessLab({
     }
   };
 
+  const refreshSponsorshipReview = async (opportunityId = selectedSponsorshipId) => {
+    setSponsorshipLoading(true);
+    setSponsorshipError(null);
+    try {
+      const result = await listSponsorshipOpportunities();
+      setSponsorshipOpportunities(result.opportunities);
+      const nextId = opportunityId && result.opportunities.some(item => item.id === opportunityId)
+        ? opportunityId : result.opportunities[0]?.id ?? '';
+      setSelectedSponsorshipId(nextId);
+      if (nextId) {
+        const [versions, history] = await Promise.all([
+          listSponsorshipProposalVersions(nextId),
+          listSponsorshipReviewHistory(nextId),
+        ]);
+        setSponsorshipVersions(versions.versions);
+        setSponsorshipEvents(history.events);
+      } else {
+        setSponsorshipVersions([]);
+        setSponsorshipEvents([]);
+      }
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to load sponsorship review workspace.');
+    } finally {
+      setSponsorshipLoading(false);
+    }
+  };
+
+  const handleCreateSponsorshipOpportunity = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sponsorshipSaving) return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      await createSponsorshipOpportunity({
+        sponsorName: sponsorshipOpportunityDraft.sponsorName.trim(),
+        programName: sponsorshipOpportunityDraft.programName.trim(),
+        sourceUrl: sponsorshipOpportunityDraft.sourceUrl.trim(),
+        geography: sponsorshipOpportunityDraft.geography.trim() || undefined,
+        deadlineAt: sponsorshipOpportunityDraft.deadlineAt || undefined,
+      });
+      setSponsorshipOpportunityDraft({ sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '' });
+      setSponsorshipNotice('Opportunity saved as discovered with eligibility unknown. Verify official terms before drafting an application.');
+      await refreshSponsorshipReview('');
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to save sponsorship opportunity.');
+    } finally {
+      setSponsorshipSaving(false);
+    }
+  };
+
+  const handleVerifySponsorshipSource = async () => {
+    if (!selectedSponsorshipId || sponsorshipSourceVerifying) return;
+    setSponsorshipSourceVerifying(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      const result = await verifySponsorshipOfficialSource(selectedSponsorshipId);
+      setSponsorshipSourceVerification(result.evidence);
+      setSponsorshipOwnerReviewedCurrentTerms(false);
+      setSponsorshipNotice(
+        result.evidence.status === 'domain_allowlisted_and_programme_text_matched'
+          ? 'Jerry fetched the programme page over pinned HTTPS from an owner-approved domain and matched its sponsor/programme text. Eligibility, fees and award claims remain unverified.'
+          : 'Page fetched from an owner-approved domain, but sponsor/programme text did not fully match. Manual review remains required.',
+      );
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipSourceVerification(null);
+      setSponsorshipOwnerReviewedCurrentTerms(false);
+      setSponsorshipError(error instanceof Error ? error.message : 'Official source verification failed closed.');
+    } finally {
+      setSponsorshipSourceVerifying(false);
+    }
+  };
+
+  const handleGenerateSponsorshipDraft = () => {
+    const selected = sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId);
+    if (!selected) {
+      setSponsorshipError('Select a sponsorship opportunity first.');
+      return;
+    }
+    const sourceCaptureMatches = sponsorshipSourceVerification?.requestedUrl === selected.source_url &&
+      sponsorshipSourceVerification.status === 'domain_allowlisted_and_programme_text_matched';
+    const officialSourceVerified = sourceCaptureMatches && sponsorshipOwnerReviewedCurrentTerms;
+    const fitEvidence: SponsorFitEvidence = {
+      ...sponsorshipFitEvidence,
+      officialSourceVerified,
+      officialSourceUrl: selected.source_url,
+      sourceCheckedAt: officialSourceVerified ? sponsorshipSourceVerification?.fetchedAt : undefined,
+    };
+    const fit = scoreSponsorFit(fitEvidence);
+    setSponsorshipFitAssessment(fit);
+    setSponsorshipGeneratedFitEvidence(fitEvidence);
+    const input: SponsorshipProposalInput = {
+      opportunity: {
+        programmeName: selected.program_name,
+        sponsorName: selected.sponsor_name,
+        officialProgrammeUrl: selected.source_url,
+        officialSourceVerified: fitEvidence.officialSourceVerified,
+        eligibility: fitEvidence.applicantEligibility,
+        sponsorObjective: sponsorshipObjective,
+        publishedBenefits: sponsorshipBenefits.split(/\n|;/).map(item => item.trim()).filter(Boolean),
+        applicationDeadline: selected.deadline_at ?? undefined,
+        upfrontFeeStatus: fitEvidence.upfrontFees,
+        fitEvidence,
+      },
+      projectDescription: sponsorshipProjectDescription,
+      capabilities: [{
+        capability: sponsorshipCapability.trim(),
+        maturity: sponsorshipCapabilityMaturity,
+        ...(sponsorshipCapabilityEvidence.trim() ? { evidenceReference: sponsorshipCapabilityEvidence.trim() } : {}),
+      }],
+      pilot: {
+        problemToSolve: sponsorshipPilotProblem,
+        proposedWorkflow: sponsorshipPilotWorkflow,
+        durationWeeks: sponsorshipPilotWeeks,
+        successMeasures: sponsorshipPilotMeasures.split(/\n|;/).map(item => item.trim()).filter(Boolean),
+        deliverables: sponsorshipPilotDeliverables.split(/\n|;/).map(item => item.trim()).filter(Boolean),
+        ownerApprovedScope: sponsorshipScopeApproved,
+      },
+    };
+    const result = buildSponsorshipProposalDraft(input);
+    if (result.status === 'ready_for_owner_review' && result.proposal) {
+      setSponsorshipGeneratedDraft(result.proposal);
+      setSponsorshipProposalText(result.proposal);
+      setSponsorshipSourceRechecked(true);
+      setSponsorshipNotice('Evidence-gated proposal generated. Review every claim and the official programme terms before saving.');
+    } else {
+      setSponsorshipGeneratedDraft('');
+      setSponsorshipGeneratedFitEvidence(null);
+      setSponsorshipProposalText('');
+      setSponsorshipGeneratedDraft('');
+      setSponsorshipFitAssessment(null);
+      setSponsorshipSourceRechecked(false);
+      setSponsorshipNotice(null);
+      setSponsorshipError(result.blockers.join(' '));
+    }
+  };
+
+  const handleSaveSponsorshipDraft = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sponsorshipSaving || !selectedSponsorshipId || !sponsorshipGeneratedDraft || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked || sponsorshipFitAssessment?.status !== 'qualified_for_owner_review') return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      const saved = await createSponsorshipProposalVersion(selectedSponsorshipId, {
+        proposalText: sponsorshipProposalText.trim(),
+        sourceCheckedAt: sponsorshipGeneratedFitEvidence?.sourceCheckedAt ?? '',
+        fitScore: sponsorshipFitAssessment.score,
+        evidence: {
+          sourceReview: 'owner-attested manual review; not independently verified by Jerry',
+          fitAssessment: sponsorshipFitAssessment,
+          fitEvidence: sponsorshipGeneratedFitEvidence,
+          proposalGenerator: 'deterministic evidence-gated generator',
+        },
+      });
+      setSponsorshipProposalText('');
+      setSponsorshipGeneratedDraft('');
+      setSponsorshipGeneratedFitEvidence(null);
+      setSponsorshipFitAssessment(null);
+      setSponsorshipSourceRechecked(false);
+      setSponsorshipNotice(`Proposal version ${saved.version} saved for owner review. No application was submitted.`);
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to save sponsorship proposal draft.');
+    } finally {
+      setSponsorshipSaving(false);
+    }
+  };
+
+  const handleSponsorshipDecision = async (eventType: 'owner_approved' | 'owner_rejected', version: number) => {
+    if (sponsorshipSaving || !selectedSponsorshipId) return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      await appendSponsorshipReviewEvent(selectedSponsorshipId, {
+        eventType, proposalVersion: version,
+        details: { recordedFrom: 'Business Lab owner review', externalSubmission: false },
+      });
+      setSponsorshipNotice(eventType === 'owner_approved'
+        ? 'Owner review approval recorded. This does not authorize or submit an application.'
+        : 'Owner rejection recorded. No external action was taken.');
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to record sponsorship review decision.');
+    } finally {
+      setSponsorshipSaving(false);
+    }
+  };
+
   useEffect(() => {
     if (activeSubTab === 'commerce') void refreshCommerceOffers();
+    if (activeSubTab === 'sponsorship') void refreshSponsorshipReview('');
   }, [activeSubTab]);
 
   const handleCreateCommerceOffer = async (event: FormEvent) => {
@@ -177,6 +455,70 @@ export function BusinessLab({
       await refreshCommerceOffers();
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to create draft offer.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleCreateProspect = async (event: FormEvent) => {
+    event.preventDefault();
+    if (commerceSaving) return;
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await createGscCommerceProspect({
+        ...prospectDraft,
+        sourceObservedAt: new Date(prospectDraft.sourceObservedAt).toISOString(),
+        sourceReference: prospectDraft.sourceReference.trim(),
+        evidenceSummary: prospectDraft.evidenceSummary.trim(),
+        countryCode: prospectDraft.countryCode.trim().toUpperCase(),
+        customerSegment: prospectDraft.customerSegment.trim(),
+        buyerProblem: prospectDraft.buyerProblem.trim(),
+        ...(prospectDraft.contactEmail.trim() ? { contactEmail: prospectDraft.contactEmail.trim() } : {}),
+        ...(prospectDraft.contactPermissionStatus === 'opted_in' ? {
+          contactPermissionEvidenceRef: prospectDraft.contactPermissionEvidenceRef.trim(),
+          contactPermissionRecordedAt: new Date(prospectDraft.contactPermissionRecordedAt).toISOString(),
+        } : {}),
+        ...(prospectDraft.nextAction.trim() ? { nextAction: prospectDraft.nextAction.trim() } : {}),
+      });
+      setProspectDraft(current => ({
+        ...current, sourceReference: '', evidenceSummary: '', customerSegment: '',
+        buyerProblem: '', contactEmail: '', contactPermissionEvidenceRef: '',
+        contactPermissionRecordedAt: '', nextAction: '',
+      }));
+      setCommerceNotice('Evidence-backed prospect saved. No message was sent and no marketing permission was inferred.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to save prospect.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleProspectStage = async (prospect: GscCommerceProspect, stage: GscProspectStage, evidenceReference: string) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    try {
+      await advanceGscCommerceProspect(prospect.id, stage, evidenceReference.trim());
+      setCommerceNotice(`Prospect moved to ${stage}. This does not contact the prospect.`);
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Prospect stage update failed.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleSuppressProspect = async (prospect: GscCommerceProspect, evidenceReference: string) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    try {
+      await suppressGscCommerceProspect(prospect.id, evidenceReference.trim());
+      setCommerceNotice('Prospect suppressed. Future outbound contact is blocked.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Prospect suppression failed.');
     } finally {
       setCommerceSaving(false);
     }
@@ -328,11 +670,13 @@ export function BusinessLab({
         error?: string;
         message?: string;
         code?: string;
+        dailyExecutionPlan?: DailyOpportunityExecutionPlan;
       };
       if (!response.ok || !data.alerts) {
         throw new Error(data.error || data.message || data.code || `Opportunity Radar scan failed (HTTP ${response.status}).`);
       }
       onAddOpportunityAlerts(data.alerts);
+      setDailyExecutionPlan(data.dailyExecutionPlan ?? null);
       setScanMessage(
         `Scanned ${interestTopics.length} areas of interest and surfaced ${data.alerts.length} new opportunity alert${data.alerts.length === 1 ? '' : 's'} (${data.modelUsed ?? 'Jerry Radar'}).`
       );
@@ -458,6 +802,7 @@ export function BusinessLab({
               { id: 'research', label: 'Market Research' },
               { id: 'sales', label: 'Acquisition & Sales' },
               { id: 'commerce', label: 'Global Sales Offers' },
+              { id: 'sponsorship', label: 'Sponsorship Review' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1027,6 +1372,62 @@ export function BusinessLab({
             )}
           </section>
 
+          {dailyExecutionPlan && (
+            <section aria-label="Daily global opportunity execution plan" className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">Today's global opportunity action plan</h2>
+                  <p className="text-xs text-slate-600 mt-1">{dailyExecutionPlan.generatedAt.slice(0, 10)} · Rotating daily focus · {dailyExecutionPlan.actions.length} evidence-led action(s)</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-slate-500">$1/minute net-profit target</p>
+                  <p className="text-sm font-semibold text-slate-900">$1,440/day</p>
+                  <p className="text-[11px] text-amber-700">Aspirational, not guaranteed</p>
+                </div>
+              </div>
+              <p className="text-xs text-slate-600">{dailyExecutionPlan.disclaimer}</p>
+              {dailyExecutionPlan.actions.length === 0 ? (
+                <p className="text-xs text-slate-600 border border-dashed border-slate-300 rounded-lg p-3">No source-supported business opportunity passed the research parser today. Jerry will not invent an action or earnings estimate; broaden interests and run a fresh scan.</p>
+              ) : dailyExecutionPlan.actions.map((action, index) => (
+                <article key={action.id} className="border border-slate-200 rounded-lg p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-900">{index + 1}. {action.opportunityTitle}</p>
+                    <span className="text-[11px] text-slate-500">{action.priority.replace('_', ' ')} · {action.estimatedEffort}</span>
+                  </div>
+                  <p className="text-xs text-slate-700">{action.action}</p>
+                  <p className="text-[11px] text-slate-500">Completion evidence: {action.completionEvidence}</p>
+                  <p className="text-[11px] text-amber-700">Not executed · no customer contacted · no revenue earned · owner approval required for external action.</p>
+                  {promotedDailyActionIds.includes(action.id) ? (
+                    <p className="text-[11px] font-medium text-emerald-700">Added to Jerry's goal workflow. Execution and any external action remain subject to their separate controls.</p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={promotingDailyActionId !== null}
+                      onClick={async () => {
+                        setPromotingDailyActionId(action.id);
+                        try {
+                          await onPromoteToGoal(
+                            `Daily revenue action: ${action.opportunityTitle}`,
+                            `${action.action} Completion evidence: ${action.completionEvidence} This is a $0-upfront-cost validation target, not guaranteed revenue. Do not contact prospects, publish, accept terms or spend without separate owner authorization.`,
+                            0,
+                          );
+                          setPromotedDailyActionIds(current => [...current, action.id]);
+                        } catch (error) {
+                          setScanMessage(error instanceof Error ? error.message : 'Unable to add this action to Jerry goals.');
+                        } finally {
+                          setPromotingDailyActionId(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer"
+                    >
+                      {promotingDailyActionId === action.id ? 'Adding to Jerry goals…' : 'Add to Jerry goal workflow'}
+                    </button>
+                  )}
+                </article>
+              ))}
+            </section>
+          )}
+
           {/* Opportunity Alerts Feed */}
           <section className="space-y-4">
             {opportunityAlerts.map((alert) => (
@@ -1407,8 +1808,324 @@ export function BusinessLab({
       )}
 
       {/* Sub-Tab 5: Owner-managed Global Sales offer lifecycle */}
+      {activeSubTab === 'sponsorship' && (
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5" data-testid="sponsorship-review-workspace">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Sponsorship proposal review</h2>
+              <p className="text-xs text-slate-500 mt-1">Owner-scoped opportunities, versioned drafts and immutable review history. Browser-entered scores and source attestations are retained as unverified owner assertions; only trusted server verification may qualify a sponsor. Approval here is not an application submission.</p>
+            </div>
+            <button type="button" onClick={() => void refreshSponsorshipReview()} disabled={sponsorshipLoading} className="px-3 py-2 text-xs border border-slate-300 rounded-md disabled:opacity-50">
+              {sponsorshipLoading ? 'Refreshing…' : 'Refresh opportunities'}
+            </button>
+          </div>
+          {sponsorshipError && <p role="alert" className="text-xs text-red-700">{sponsorshipError}</p>}
+          {sponsorshipNotice && <p role="status" className="text-xs text-emerald-700">{sponsorshipNotice}</p>}
+
+          <form onSubmit={handleCreateSponsorshipOpportunity} className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg border border-slate-200 p-4">
+            <div className="md:col-span-2">
+              <h3 className="text-xs font-semibold text-slate-800">Record a researched sponsor programme</h3>
+              <p className="text-xs text-slate-500 mt-1">Use the official programme page. New records remain unverified and are not applications.</p>
+            </div>
+            <label className="text-xs text-slate-600">Sponsor name
+              <input required maxLength={200} value={sponsorshipOpportunityDraft.sponsorName} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, sponsorName: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600">Programme name
+              <input required maxLength={240} value={sponsorshipOpportunityDraft.programName} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, programName: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600 md:col-span-2">Official HTTPS programme URL
+              <input required type="url" pattern="https://.*" maxLength={2048} value={sponsorshipOpportunityDraft.sourceUrl} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, sourceUrl: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="https://official-programme.example" />
+            </label>
+            <label className="text-xs text-slate-600">Eligible geography (unverified)
+              <input maxLength={160} value={sponsorshipOpportunityDraft.geography} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, geography: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600">Deadline (optional)
+              <input type="date" value={sponsorshipOpportunityDraft.deadlineAt} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, deadlineAt: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <div className="md:col-span-2">
+              <button type="submit" disabled={sponsorshipSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save opportunity for verification'}</button>
+            </div>
+          </form>
+
+          {sponsorshipLoading && <p className="text-xs text-slate-500">Loading owner sponsorship opportunities…</p>}
+          {!sponsorshipLoading && sponsorshipOpportunities.length === 0 && (
+            <p className="text-xs text-slate-600 border border-dashed border-slate-300 rounded-lg p-4">No sponsorship opportunities are stored for this owner yet. Run the existing opportunity radar and verify an official programme before creating a proposal.</p>
+          )}
+          {sponsorshipOpportunities.length > 0 && (
+            <>
+              <label className="block text-xs font-medium text-slate-700">Sponsorship opportunity
+                <select value={selectedSponsorshipId} onChange={async e => {
+                  const id = e.target.value;
+                  setSelectedSponsorshipId(id);
+                  if (!id) return;
+                  setSponsorshipLoading(true);
+                  setSponsorshipError(null);
+                  try {
+                    const [versions, history] = await Promise.all([
+                      listSponsorshipProposalVersions(id), listSponsorshipReviewHistory(id),
+                    ]);
+                    setSponsorshipVersions(versions.versions);
+                    setSponsorshipEvents(history.events);
+                  } catch (error) {
+                    setSponsorshipError(error instanceof Error ? error.message : 'Unable to load selected opportunity history.');
+                  } finally { setSponsorshipLoading(false); }
+                }} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  {sponsorshipOpportunities.map(item => (
+                    <option key={item.id} value={item.id}>{item.sponsor_name} · {item.program_name} · {item.eligibility_status}</option>
+                  ))}
+                </select>
+              </label>
+              {(() => {
+                const selected = sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId);
+                return selected ? (
+                  <div className="rounded-lg border border-slate-200 p-3 space-y-1">
+                    <p className="text-xs font-semibold text-slate-900">{selected.sponsor_name} — {selected.program_name}</p>
+                    <a href={selected.source_url} target="_blank" rel="noreferrer" className="text-xs text-blue-700 underline break-all">{selected.source_url}</a>
+                    <p className="text-xs text-slate-500">{selected.geography || 'Geography unrecorded'} · {selected.eligibility_status} · {selected.status} · {selected.deadline_at ? new Date(selected.deadline_at).toLocaleDateString() : 'No deadline recorded'}</p>
+                    <button type="button" onClick={handleVerifySponsorshipSource} disabled={sponsorshipSourceVerifying} className="mt-2 inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-50">
+                      {sponsorshipSourceVerifying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                      {sponsorshipSourceVerifying ? 'Verifying source…' : 'Fetch & verify official source'}
+                    </button>
+                    {sponsorshipSourceVerification && sponsorshipSourceVerification.requestedUrl === selected.source_url && (
+                      <div className="mt-2 rounded-md bg-slate-50 p-3 text-xs text-slate-600 space-y-1">
+                        <p className="font-semibold text-slate-800">{sponsorshipSourceVerification.status === 'domain_allowlisted_and_programme_text_matched' ? 'Domain and programme text matched' : 'Fetched; manual review needed'}</p>
+                        <p>Page title: {sponsorshipSourceVerification.pageTitle || 'Not provided'} · Captured: {new Date(sponsorshipSourceVerification.fetchedAt).toLocaleString()}</p>
+                        <p>SHA-256: <span className="font-mono break-all">{sponsorshipSourceVerification.contentSha256}</span></p>
+                        <p>Eligibility, fees and award verification: not performed.</p>
+                      </div>
+                    )}
+                  </div>
+                ) : null;
+              })()}
+              <section className="rounded-lg border border-slate-200 p-4 space-y-3" data-testid="sponsorship-fit-and-proposal-builder">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-800">Evidence-gated sponsor fit and proposal builder</h3>
+                  <p className="text-xs text-slate-500 mt-1">Unknown facts do not qualify. Source qualification requires a successful pinned-HTTPS page capture from an owner-approved domain, sponsor/programme text match, and your confirmation that you reviewed the current terms. This is not proof of eligibility or an award.</p>
+                </div>
+                <label className="flex items-start gap-2 text-xs text-slate-600">
+                  <input type="checkbox" checked={sponsorshipOwnerReviewedCurrentTerms} disabled={!sponsorshipSourceVerification || sponsorshipSourceVerification.status !== 'domain_allowlisted_and_programme_text_matched' || sponsorshipSourceVerification.requestedUrl !== sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId)?.source_url} onChange={e => setSponsorshipOwnerReviewedCurrentTerms(e.target.checked)} />
+                  I reviewed the captured programme page and confirm its current terms. (Enabled only after Jerry fetches a matching page from an owner-approved domain.)
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="text-xs text-slate-600">Applicant eligibility
+                    <select value={sponsorshipFitEvidence.applicantEligibility} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, applicantEligibility: e.target.value as SponsorFitEvidence['applicantEligibility'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="confirmed_eligible">Confirmed eligible</option><option value="confirmed_ineligible">Confirmed ineligible</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Geographic eligibility
+                    <select value={sponsorshipFitEvidence.geography} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, geography: e.target.value as SponsorFitEvidence['geography'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="united_states">United States</option><option value="nigeria">Nigeria</option><option value="worldwide">Worldwide</option><option value="not_eligible">Not eligible</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Project stage eligibility
+                    <select value={sponsorshipFitEvidence.stageEligibility} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, stageEligibility: e.target.value as SponsorFitEvidence['stageEligibility'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="confirmed_eligible">Confirmed eligible</option><option value="confirmed_ineligible">Confirmed ineligible</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Strategic fit
+                    <select value={sponsorshipFitEvidence.strategicFit} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, strategicFit: e.target.value as SponsorFitEvidence['strategicFit'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="strong">Strong</option><option value="moderate">Moderate</option><option value="weak">Weak</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Published benefit
+                    <select value={sponsorshipFitEvidence.benefitRelevance} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, benefitRelevance: e.target.value as SponsorFitEvidence['benefitRelevance'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="cash">Cash funding</option><option value="cloud_or_technical_credits">Cloud/technical credits</option><option value="pilot_or_distribution">Pilot/distribution</option><option value="other_in_kind">Other in-kind</option><option value="none">No relevant benefit</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Application deadline
+                    <select value={sponsorshipFitEvidence.deadline} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, deadline: e.target.value as SponsorFitEvidence['deadline'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="open">Open/no fixed deadline</option><option value="within_30_days">Within 30 days</option><option value="within_90_days">Within 90 days</option><option value="not_published">Not published</option><option value="expired">Expired</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-slate-600">Upfront fees
+                    <select value={sponsorshipFitEvidence.upfrontFees} onChange={e => setSponsorshipFitEvidence(v => ({ ...v, upfrontFees: e.target.value as SponsorFitEvidence['upfrontFees'] }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="unknown">Unknown</option><option value="none_confirmed">No upfront fees confirmed</option><option value="required">Required fee (blocked)</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="block text-xs text-slate-600">Sponsor objective from official terms
+                  <textarea rows={2} value={sponsorshipObjective} onChange={e => setSponsorshipObjective(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Describe the sponsor's stated objective; cite the page in your notes." />
+                </label>
+                <label className="block text-xs text-slate-600">Published benefits (one per line)
+                  <textarea rows={2} value={sponsorshipBenefits} onChange={e => setSponsorshipBenefits(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Only list benefits explicitly published by the programme." />
+                </label>
+                <label className="block text-xs text-slate-600">Jerry project description
+                  <textarea rows={3} value={sponsorshipProjectDescription} onChange={e => setSponsorshipProjectDescription(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <label className="text-xs text-slate-600">Jerry capability
+                    <input value={sponsorshipCapability} onChange={e => setSponsorshipCapability(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="text-xs text-slate-600">Capability maturity
+                    <select value={sponsorshipCapabilityMaturity} onChange={e => setSponsorshipCapabilityMaturity(e.target.value as typeof sponsorshipCapabilityMaturity)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                      <option value="planned">Planned</option><option value="implemented_not_fully_tested">Implemented; not fully tested</option><option value="implemented_tested">Implemented and tested</option>
+                    </select>
+                  </label>
+                </div>
+                {sponsorshipCapabilityMaturity === 'implemented_tested' && (
+                  <label className="block text-xs text-slate-600">Evidence reference (required for tested capability)
+                    <input required value={sponsorshipCapabilityEvidence} onChange={e => setSponsorshipCapabilityEvidence(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="PR, test report or verified operational evidence URL/ID" />
+                  </label>
+                )}
+                <label className="block text-xs text-slate-600">Sponsor-relevant problem
+                  <textarea rows={2} value={sponsorshipPilotProblem} onChange={e => setSponsorshipPilotProblem(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Bounded pilot workflow
+                  <textarea rows={2} value={sponsorshipPilotWorkflow} onChange={e => setSponsorshipPilotWorkflow(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Pilot duration (1–12 weeks)
+                  <input type="number" min={1} max={12} value={sponsorshipPilotWeeks} onChange={e => setSponsorshipPilotWeeks(Number(e.target.value))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Measurable success measures (one per line)
+                  <textarea rows={2} value={sponsorshipPilotMeasures} onChange={e => setSponsorshipPilotMeasures(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs text-slate-600">Pilot deliverables (one per line)
+                  <textarea rows={2} value={sponsorshipPilotDeliverables} onChange={e => setSponsorshipPilotDeliverables(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="flex items-start gap-2 text-xs text-slate-600">
+                  <input type="checkbox" checked={sponsorshipScopeApproved} onChange={e => setSponsorshipScopeApproved(e.target.checked)} />
+                  I approve this bounded pilot scope for proposal review (this is not approval to submit or spend).
+                </label>
+                <button type="button" onClick={handleGenerateSponsorshipDraft} disabled={!selectedSponsorshipId || sponsorshipSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">Score fit and generate proposal</button>
+                {sponsorshipFitAssessment && (
+                  <div className="rounded-md border border-slate-200 p-3 space-y-2">
+                    <p className="text-xs font-semibold text-slate-900">Sponsor fit: {sponsorshipFitAssessment.score}/100 · {sponsorshipFitAssessment.status.replaceAll('_', ' ')}</p>
+                    <ul className="list-disc pl-5 text-xs text-slate-600">
+                      {sponsorshipFitAssessment.blockers.map(item => <li key={item}>{item}</li>)}
+                      {sponsorshipFitAssessment.verificationNeeded.map(item => <li key={item}>{item}</li>)}
+                    </ul>
+                  </div>
+                )}
+              </section>
+              <form onSubmit={handleSaveSponsorshipDraft} className="space-y-2">
+                <label className="block text-xs font-medium text-slate-700">Proposal draft for owner review
+                  <textarea required minLength={1} maxLength={50000} rows={7} value={sponsorshipProposalText} onChange={e => setSponsorshipProposalText(e.target.value)} placeholder="Draft a factual, non-binding proposal. Do not include unverified traction, awards, customer counts or financial claims." className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="flex items-start gap-2 text-xs text-slate-600">
+                  <input type="checkbox" required checked={sponsorshipSourceRechecked} onChange={e => setSponsorshipSourceRechecked(e.target.checked)} className="mt-0.5" />
+                  I have rechecked the official programme page above and confirmed the current terms before saving this draft.
+                </label>
+                <button type="submit" disabled={sponsorshipSaving || !selectedSponsorshipId || !sponsorshipGeneratedDraft || sponsorshipFitAssessment?.status !== 'qualified_for_owner_review' || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save new proposal version'}</button>
+              </form>
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <h3 className="text-xs font-semibold text-slate-800">Saved proposal versions</h3>
+                {sponsorshipVersions.length === 0 && <p className="text-xs text-slate-500">No proposal drafts saved for this opportunity.</p>}
+                {sponsorshipVersions.map(version => (
+                  <article key={version.proposal_version} className="rounded-lg border border-slate-200 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-900">Version {version.proposal_version} · {version.fit_score === null ? (typeof version.evidence_json?.ownerSubmittedFitScore === 'number' ? `Owner estimate ${version.evidence_json.ownerSubmittedFitScore}/100 · unverified` : 'Fit not independently scored') : `Fit ${version.fit_score}/100`}</p>
+                      <p className="text-xs text-slate-500">{new Date(version.created_at).toLocaleString()}</p>
+                    </div>
+                    <pre className="whitespace-pre-wrap break-words text-xs text-slate-700 font-sans">{version.proposal_text}</pre>
+                    <p className="text-[10px] text-slate-500 break-all">SHA-256: {version.proposal_sha256}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipDecision('owner_approved', version.proposal_version)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Record owner approval</button>
+                      <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipDecision('owner_rejected', version.proposal_version)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Reject draft</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <div className="border-t border-slate-200 pt-4 space-y-2">
+                <h3 className="text-xs font-semibold text-slate-800">Immutable review history</h3>
+                {sponsorshipEvents.length === 0 && <p className="text-xs text-slate-500">No review events recorded.</p>}
+                {sponsorshipEvents.map(item => (
+                  <p key={item.event_id} className="text-xs text-slate-600">{item.event_type.replaceAll('_', ' ')} · {item.proposal_version ? `version ${item.proposal_version} · ` : ''}{new Date(item.created_at).toLocaleString()}</p>
+                ))}
+              </div>
+              <p className="text-xs text-slate-500">All displayed drafts are for internal review. Jerry does not submit applications, accept terms, promise deliverables or spend money from this workspace.</p>
+            </>
+          )}
+        </section>
+      )}
+
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4" data-testid="global-sales-prospect-pipeline">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Evidence-backed prospect pipeline</h2>
+                <p className="text-xs text-slate-500 mt-1">Capture demand evidence and progress prospects before creating a customer order. No outreach or spending is performed here.</p>
+              </div>
+              <span className="text-xs text-slate-600">{commerceProspects.length} records</span>
+            </div>
+            <form onSubmit={handleCreateProspect} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 border-y border-slate-200 py-4">
+              <label className="text-xs text-slate-600">Evidence source
+                <select value={prospectDraft.sourceType} onChange={e => setProspectDraft(v => ({ ...v, sourceType: e.target.value as GscProspectSource }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="public_web">Public web research</option><option value="inbound">Inbound enquiry</option><option value="referral">Referral</option><option value="interview">Customer interview</option><option value="partner">Partner</option><option value="community">Community</option>
+                </select>
+              </label>
+              <label className="text-xs text-slate-600">Official/source URL or evidence ID
+                <input required value={prospectDraft.sourceReference} onChange={e => setProspectDraft(v => ({ ...v, sourceReference: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="https://…" />
+              </label>
+              <label className="text-xs text-slate-600">Evidence observed at (local time; converted to UTC)
+                <input required type="datetime-local" value={prospectDraft.sourceObservedAt} onChange={e => setProspectDraft(v => ({ ...v, sourceObservedAt: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Customer country (ISO code)
+                <input required maxLength={2} value={prospectDraft.countryCode} onChange={e => setProspectDraft(v => ({ ...v, countryCode: e.target.value.toUpperCase() }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Customer segment
+                <input required maxLength={160} value={prospectDraft.customerSegment} onChange={e => setProspectDraft(v => ({ ...v, customerSegment: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="e.g. small freight operators" />
+              </label>
+              <label className="text-xs text-slate-600">Observed customer problem
+                <input required maxLength={1000} value={prospectDraft.buyerProblem} onChange={e => setProspectDraft(v => ({ ...v, buyerProblem: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Evidence confidence (0–100)
+                <input required type="number" min={0} max={100} value={prospectDraft.confidenceScore} onChange={e => setProspectDraft(v => ({ ...v, confidenceScore: Number(e.target.value) }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600 md:col-span-2">Evidence summary
+                <textarea required minLength={12} maxLength={2000} value={prospectDraft.evidenceSummary} onChange={e => setProspectDraft(v => ({ ...v, evidenceSummary: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" rows={2} />
+              </label>
+              <label className="text-xs text-slate-600">Next action (internal)
+                <input maxLength={500} value={prospectDraft.nextAction} onChange={e => setProspectDraft(v => ({ ...v, nextAction: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Contact email (optional; stored as HMAC)
+                <input type="email" value={prospectDraft.contactEmail} onChange={e => setProspectDraft(v => ({ ...v, contactEmail: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Contact permission
+                <select value={prospectDraft.contactPermissionStatus} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionStatus: e.target.value as GscProspectPermission }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="unknown">Unknown — no outreach permission</option><option value="public_business_contact">Public business contact — verify lawful basis separately</option><option value="opted_in">Explicit opt-in with evidence</option><option value="opted_out">Opted out — suppress</option>
+                </select>
+              </label>
+              {prospectDraft.contactPermissionStatus === 'opted_in' && <>
+                <label className="text-xs text-slate-600">Opt-in evidence reference
+                  <input required value={prospectDraft.contactPermissionEvidenceRef} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionEvidenceRef: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="text-xs text-slate-600">Opt-in recorded at (local time; converted to UTC)
+                  <input required type="datetime-local" value={prospectDraft.contactPermissionRecordedAt} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionRecordedAt: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </>}
+              <div className="md:col-span-2 xl:col-span-3 flex justify-end">
+                <button type="submit" disabled={commerceSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">{commerceSaving ? 'Saving…' : 'Save researched prospect'}</button>
+              </div>
+            </form>
+            <p className="text-xs text-slate-500">A prospect is not a customer. A recorded email or public source does not itself authorize marketing. Opt-outs are suppressed; customer contact remains disabled in this workflow.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead><tr className="border-b border-slate-200 text-xs text-slate-500"><th className="py-2 pr-3">Segment / problem</th><th className="px-3 py-2">Market</th><th className="px-3 py-2">Evidence</th><th className="px-3 py-2">Stage</th><th className="px-3 py-2">Permission</th><th className="py-2 pl-3">Actions</th></tr></thead>
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {commerceProspects.map(prospect => <tr key={prospect.id}>
+                    <td className="py-3 pr-3"><p className="font-medium text-slate-900">{prospect.customerSegment}</p><p className="text-slate-600 mt-1">{prospect.buyerProblem}</p><a href={prospect.sourceReference.startsWith('https://') ? prospect.sourceReference : undefined} target="_blank" rel="noreferrer" className="text-blue-700 underline">{prospect.sourceReference}</a></td>
+                    <td className="px-3 py-3">{prospect.countryCode}</td>
+                    <td className="px-3 py-3"><p>{prospect.confidenceScore}/100</p><p className="text-slate-500 mt-1">{prospect.evidenceSummary}</p></td>
+                    <td className="px-3 py-3">{prospect.stage}</td>
+                    <td className="px-3 py-3">{prospect.suppressed ? 'Suppressed' : prospect.contactPermissionStatus}</td>
+                    <td className="py-3 pl-3"><div className="flex flex-col gap-1 min-w-36">
+                      {!prospect.suppressed && <input aria-label={`Evidence reference for ${prospect.customerSegment}`} value={prospectEvidenceReferences[prospect.id] ?? ''} onChange={e => setProspectEvidenceReferences(v => ({ ...v, [prospect.id]: e.target.value }))} placeholder="Evidence reference" className="rounded border border-slate-300 px-2 py-1" />}
+                      {!prospect.suppressed && prospect.stage !== 'disqualified' && <select aria-label={`Advance ${prospect.customerSegment}`} disabled={commerceSaving || !(prospectEvidenceReferences[prospect.id] ?? '').trim()} value="" onChange={e => { if (e.target.value) void handleProspectStage(prospect, e.target.value as GscProspectStage, prospectEvidenceReferences[prospect.id] ?? ''); }} className="rounded border border-slate-300 px-2 py-1">
+                        <option value="">Advance stage…</option>
+                        {prospect.stage === 'researched' && <option value="qualified">Qualified</option>}
+                        {prospect.stage === 'qualified' && <option value="engaged">Engaged</option>}
+                        {prospect.stage === 'engaged' && <option value="opportunity">Opportunity</option>}
+                        {['researched','qualified','engaged','opportunity'].includes(prospect.stage) && <option value="disqualified">Disqualify</option>}
+                      </select>}
+                      {!prospect.suppressed && <button type="button" disabled={commerceSaving || !(prospectEvidenceReferences[prospect.id] ?? '').trim()} onClick={() => void handleSuppressProspect(prospect, prospectEvidenceReferences[prospect.id] ?? '')} className="text-left text-rose-700 underline">Suppress / opt out</button>}
+                    </div></td>
+                  </tr>)}
+                  {commerceProspects.length === 0 && <tr><td colSpan={6} className="py-5 text-center text-slate-500">No prospects recorded yet. Start with evidence from a real customer problem.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>

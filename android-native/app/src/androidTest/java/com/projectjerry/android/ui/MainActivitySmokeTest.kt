@@ -256,6 +256,11 @@ class MainActivitySmokeTest {
             // MainActivity.onDestroy must drain its cancellation registry safely.
             scenario.recreate()
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
+            // API 35's ActivityScenario recreation helper can temporarily leave its
+            // EmptyActivity in front of the target. Reassert RESUMED before sending
+            // the second request so the owner confirmation is shown by a foreground
+            // Activity rather than being silently queued behind the test host.
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
             postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",

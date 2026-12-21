@@ -1,0 +1,150 @@
+# Stage 2 — Evidence-led sponsorship competitive advantage
+
+Status: implemented research-brief foundation; not evidence that Jerry has won sponsorship, submitted applications, or received funds.
+
+## Objective
+
+Make Jerry a credible sponsorship candidate by connecting real product capabilities to sponsor objectives, measurable pilots, documented evidence and transparent accountability. Jerry must not position itself as a generic chatbot or rely on ambition-only claims.
+
+This work is integrated into the existing opportunity radar and Global Sales Command (GSC). It must not create a separate CRM, sponsorship ledger, payment rail or parallel opportunity engine.
+
+## Differentiation Jerry must demonstrate
+
+1. **Execution-oriented AI:** demonstrate useful, repeatable workflows rather than describe conversational capability alone. Every capability claim in a proposal must link to a current build, reproducible demo and test evidence.
+2. **Commercial execution loop:** connect prospect research, qualification, approved offers, customer orders, fulfilment, support and verified financial records in the existing GSC and canonical financial system.
+3. **Trust and accountability:** show owner-controlled approvals, audit history, privacy boundaries, evidence provenance, transparent limitations and reconciled reporting.
+4. **Measurable sponsor pilots:** propose a narrow sponsor-relevant workflow with a baseline, success metric, duration, deliverables, risks and decision point.
+5. **Capital discipline:** default to zero-spend and organic-first delivery. Any sponsor-funded expenditure must have a separately approved budget and evidence.
+6. **Cross-platform ambition with honest status:** Android, iOS, Windows and macOS are roadmap requirements; do not claim production readiness on a platform without platform-specific build, security, accessibility and workflow test evidence.
+
+## Transferable sponsorship patterns
+
+The opportunity radar uses cross-sector sponsorship patterns as proposal-design lessons, not as proof of Jerry's own traction:
+
+- **Open-source and developer ecosystems:** demonstrate adoption, maintainer capacity, roadmap transparency and a credible maintenance plan.
+- **Corporate accelerators and innovation pilots:** begin with a sponsor-owned business problem, a bounded pilot, named success measures and a clear decision point for expansion.
+- **Community and event sponsorships:** specify audience, permitted visibility, deliverables, proof of delivery and post-activity reporting.
+- **Cloud and technology credits:** show the exact workload, realistic usage forecast, security controls and measurable product milestone the credits enable.
+- **Research and challenge grants:** align tightly to the published challenge, measurable outcomes, milestones, risks and final evidence report.
+
+Jerry must never imply that it has received support from any organization used as an example or benchmark.
+
+## Sponsor-specific value exchange
+
+Depending on the sponsor's actual programme terms and Jerry's demonstrated readiness, proposals may offer:
+- a tightly scoped, time-bounded workflow pilot;
+- a reproducible product demonstration and milestone report;
+- opt-in pilot feedback with consent and privacy controls;
+- a technical integration/use-case evaluation where the sponsor provides required access;
+- acknowledgement of support only where the agreement permits it.
+
+Do not promise exclusivity, customer access, publicity reach, revenue, ROI, user growth, certifications or technical capabilities without evidence and owner approval.
+
+## Discovery and qualification
+
+For each candidate, preserve:
+- official programme URL and source publication/observation date;
+- programme operator and application route;
+- eligible applicant type, geography, stage and revenue restrictions;
+- cash versus in-kind benefit, amount/currency if officially stated;
+- deadline, review process, obligations, deliverables and IP terms;
+- fees, co-funding, matching requirements and other costs;
+- why the sponsor might care about Jerry;
+- the exact Jerry capability and evidence needed to support a proposal;
+- missing evidence, assumptions, confidence and next action.
+
+Search order is United States first, Nigeria second, worldwide third. Country eligibility must be supported by official programme evidence. A third-party listing or model-generated answer is not enough.
+
+Reject pay-to-apply schemes, paid introductions, fee-to-unlock funding and opportunities whose official terms cannot be verified.
+
+## Evidence room and proposal quality
+
+Before a proposal is considered ready, assemble:
+- current build/version and reproducible demo;
+- implemented/tested capability matrix with explicit limitations;
+- documented user problem and consented interview/pilot evidence;
+- customer, fulfilment, retention and support metrics only when actually observed;
+- financial statements only from verified, settled, reconciled ledger records;
+- sponsor-specific problem statement, pilot scope, success measures, budget, milestones, risk register and deliverables;
+- privacy, security, data handling, IP, support and continuity plan.
+
+Use three distinct evidence labels: verified, implemented-but-not-live, and planned/unverified. Never mix them.
+
+## Authorization and financial boundaries
+
+Jerry may autonomously research public opportunities, verify official terms, rank fit, prepare non-binding drafts and schedule reminders. It must not submit applications, make legal representations, accept award terms, promise deliverables, grant exclusivity, spend money or create a binding obligation without the owner's explicit authorization for that exact action.
+
+A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
+
+## Stage 2 acceptance gates
+
+- The sponsorship brief and sponsor-specific research instructions are used by the existing opportunity radar.
+- Unit tests verify market ordering, transferable patterns, sponsor value exchange and anti-fabrication boundaries.
+- Discovery returns source-grounded, official opportunities with country/stage eligibility, deadline, benefits, obligations and fee checks.
+- Opportunity records preserve source provenance, confidence, missing evidence and next action in the existing owner-scoped workflow.
+- Jerry can prepare a tailored proposal and evidence checklist for a real, qualified opportunity.
+- Submission remains owner-authorized and is recorded with the exact approved version and destination.
+- Responses, negotiations, awards, obligations and milestones are tracked.
+- Any actual sponsorship receipt is independently verified, settled, reconciled and journal-posted.
+- End-to-end tests cover owner isolation, source provenance, eligibility, expired deadlines, duplicates, disqualification, owner approval, pledge-versus-cash separation and financial evidence.
+
+A passing software workflow proves the capability to pursue sponsorship; it does not guarantee an award. Stage 2 must not be marked complete while the required sponsorship discovery, proposal, authorization, tracking and evidence workflows remain unimplemented or untested.
+
+## Evidence-gated proposal generation
+
+The existing opportunity radar now has a deterministic proposal-draft builder in `src/lib/sponsorshipProposal.ts`. It:
+- requires an independently verified official HTTPS programme source;
+- blocks unknown or confirmed-ineligible applicant/geographic status;
+- blocks unknown or required upfront-fee status;
+- requires a sponsor objective, current project description, capability inventory and bounded pilot;
+- requires test evidence references before a capability can be labelled implemented-and-tested;
+- labels planned and incompletely tested capabilities accurately;
+- requires measurable success criteria, deliverables and owner-approved pilot scope;
+- generates a non-binding draft for owner review only, never an application submission or acceptance of terms.
+
+Unit tests cover verified readiness, unknown eligibility, fees, missing test evidence, planned capability labels, owner authorization and invalid pilot scope. The generator does not invent award amounts, customer metrics, ROI or outcomes.
+
+
+## Deterministic sponsor-fit scoring
+
+The new `src/lib/sponsorshipFit.ts` scorer ranks a candidate out of 100 using a transparent breakdown: applicant eligibility (25), geography (15), stage eligibility (10), strategic fit (15), benefit relevance (10), deadline (10), fee safety (10) and official-source quality (5).
+
+- `qualified_for_owner_review` requires at least 75 points and no unresolved verification items or disqualifiers.
+- Unknown facts earn no points and remain explicit verification tasks; model-generated assertions must never be passed as independently verified evidence.
+- Confirmed ineligibility, expired deadlines, weak/no strategic fit and required upfront fees block a candidate.
+- Official programme evidence older than 30 days must be refreshed before qualification.
+- The score is a research-prioritization aid, not an award probability, application approval or guarantee.
+
+The scorer is deterministic and covered by unit tests. Proposal generation will consume its assessment so low-fit or unverified opportunities cannot be treated as ready for owner review.
+
+
+## Owner-only proposal review persistence and API
+
+Migration `0073_sponsorship_proposal_review_history.sql` adds immutable, owner-scoped proposal versions and append-only review events. Proposal versions retain the exact draft text, SHA-256 digest, source-check timestamp, fit score and evidence metadata. Event history records source checks, eligibility/fit reviews and owner decisions.
+
+The authenticated `/api/gsc/sponsorship/opportunities/:opportunityId/*` endpoints derive identity from the verified Firebase principal and additionally require the configured Jerry owner UID. The API supports listing proposal versions/history, saving a draft for owner review and recording a restricted set of review events. It explicitly rejects `submission_authorized` and `submitted` events; recording owner approval does not submit an application or authorize an external commitment.
+
+The client API is available in `src/lib/sponsorshipReviewClient.ts`. Automated route tests cover non-owner denial, malformed IDs, invalid proposal payloads and rejection of submission authorization. The Business Lab workspace exposes the review flow, including the pinned official-source capture action. Full browser-to-API end-to-end coverage remains outstanding. No live sponsor application, award, pledge or receipt is claimed.
+
+
+## Business Lab sponsorship review workspace
+
+The Business Lab exposes a Sponsorship Review tab backed by the authenticated API. The owner can record a researched programme using its official HTTPS URL, review owner-scoped opportunities, qualify fit using explicit evidence fields, generate a deterministic non-binding proposal, save versioned drafts and record approval/rejection decisions with immutable history.
+
+The fit form now requires a successful server-side pinned-HTTPS capture from an owner-approved domain, a sponsor/programme text match, and a separate owner confirmation that the captured page's current terms were reviewed. The confirmation is disabled until a matching capture exists and is tied to the selected programme URL. Unknown facts earn no points; the deterministic scorer requires at least 75/100 and no unresolved verification items or disqualifiers. The generated proposal uses the same evidence snapshot as the saved fit score, distinguishes tested, incompletely tested and planned capabilities, and requires a bounded pilot, measurable measures, deliverables and owner-approved scope. At the API boundary, browser-computed fit scores and owner assertions are downgraded to unverified metadata; the database fit-score column remains null until trusted server-side fit assessment is implemented. The server records its own draft timestamp separately from the owner's claimed source-check time.
+
+New opportunity records always begin as `discovered` with eligibility `unknown`; adding a record does not prove programme eligibility or source authenticity. Owner approval records an internal review decision only. No endpoint in this workspace submits applications, accepts terms, creates sponsor commitments or spends funds.
+
+## Pinned official-source page capture
+
+The workspace now includes a server-side source capture path:
+- `src/lib/primarySourceFetch.ts` validates HTTPS/port/credentials/hostnames, resolves every DNS answer under the overall abortable fetch deadline and rejects unsafe or special-use addresses, manually follows at most two redirects with fresh DNS validation, and accepts only bounded HTML/plain-text/XHTML responses.
+- The concrete Node HTTPS transport pins the socket lookup to a validated address, retains the original hostname for TLS SNI/Host, requires certificate verification and enforces the byte cap while streaming. An ordinary unpinned fetch is not accepted.
+- `JERRY_SPONSOR_OFFICIAL_SOURCE_DOMAINS` is a comma-separated owner-configured allowlist of official sponsor domains. It defaults to empty; source verification fails closed until domains are explicitly configured. Subdomains are accepted only beneath an exact configured root.
+- The owner-only `POST /api/gsc/sponsorship/opportunities/:opportunityId/verify-source` endpoint fetches the recorded source, matches sponsor and programme names against the page text, computes a SHA-256 digest and appends the verification snapshot to immutable review history. The Business Lab exposes this action. The generic owner review-event API cannot forge `source_checked` or `fit_scored` records; those event types are restricted to server-side paths. The generic endpoint accepts only manual eligibility-review and owner-decision events, with a bounded details payload.
+- A successful result means only that a TLS-authenticated page was fetched from an owner-approved domain and the sponsor/programme strings matched. It does not independently prove legal ownership of the domain, current eligibility, funding terms, fees, award probability, or any claim in the page. Those flags remain explicitly false / `not_performed`.
+- The fetched page body is not stored; the immutable event retains its URL, timestamp, content type, digest, match flags and redirect count. Re-fetch when terms may have changed.
+
+The retrieval and sponsor-page verification modules have dedicated tests for unsafe URLs/DNS, mixed public/private DNS answers, redirect validation, response limits, allowlist matching and non-upgrading of eligibility/award claims. CI is still required to establish that these tests and the UI/API integration pass.
+
+Remaining gaps include automatic discovery and ingestion of official sponsor programmes, structured claim-level extraction and evidence checks for eligibility/fees/deadlines, end-to-end tests of the UI-to-API proposal workflow, and a separately controlled owner-authorized external submission process. No live sponsor application, award, pledge or receipt is claimed.

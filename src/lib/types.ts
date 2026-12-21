@@ -377,6 +377,8 @@ export interface DailyMoneyDiscovery {
 export interface DailyProfitRecord {
   date: string;
   profitUsd: number;
+  /** Only server-reconciled daily net-profit snapshots may drive profit-growth claims. */
+  financialEvidenceStatus?: 'unverified' | 'verified_from_ledger';
   methodsUsed: number;
   summary: string;
 }

@@ -333,6 +333,11 @@
       "filename": "0072_gsc_prospect_acquisition_pipeline.sql",
       "sha256": "b25ae979459731e16ee29e6b5433b6f24c36f8b740b1053f1fe66d85b4b32909",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0073_sponsorship_proposal_review_history.sql",
+      "sha256": "637d5d2b41eca6b2692fdebaac505919a40e33d064261215a42464e28775ecfa",
+      "provenance": "repository_snapshot"
     }
   ]
 }
