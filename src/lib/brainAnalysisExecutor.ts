@@ -85,7 +85,8 @@ export async function executeBrainAnalysis(
     task: 'planning',
     prompt,
     systemInstruction,
-    configuration: providerConfigurationFromEnvironment(process.env),
+    // This no-approval executor is deliberately local-only; hosted providers can incur spend.
+    configuration: { local: providerConfigurationFromEnvironment(process.env).local },
     ownerUid,
     signal: options.signal,
   });
