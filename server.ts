@@ -50,6 +50,7 @@ import { db, pool } from './src/db/index.ts';
 import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence, listOwnerWorkforceAgents, registerOwnerScopedAgent } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
 import { getOwnerTaskExecutionStatus } from './src/db/autonomousTaskWorkerStore.ts';
+import { EngineeringControlPlane, type AgentRole, type ProjectKind, type WorkStatus } from './src/lib/engineeringControlPlane.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
