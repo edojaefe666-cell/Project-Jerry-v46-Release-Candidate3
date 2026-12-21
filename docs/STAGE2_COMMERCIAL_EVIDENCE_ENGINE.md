@@ -16,6 +16,12 @@ The existing PostgreSQL prospect and commerce repositories are now exposed throu
 
 Set `JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET` to a high-entropy secret of at least 32 bytes before enabling these APIs. It is used by the existing repositories to store email HMACs instead of plaintext customer email addresses. If it is missing, customer/prospect routes fail closed. The route layer does not send customer messages, authorize spending, initiate checkout or issue withdrawals. Delivery recording does not itself establish customer acceptance; the separate one-time customer acceptance flow remains required.
 
+## One-click recipient unsubscribe
+
+The public `POST /api/gsc/public/unsubscribe/:token` endpoint implements the RFC 8058 one-click request shape (`List-Unsubscribe=One-Click`). It is intentionally unauthenticated because possession of a signed token authorizes suppression only. Tokens are HMAC-SHA256 signed with the dedicated `JERRY_GSC_UNSUBSCRIBE_SECRET` (minimum 32 bytes), bind one owner UID and one prospect ID, expire after 90 days, and never contain an email address. The owner-only `/api/gsc/commerce/prospects/:prospectId/unsubscribe-token` route issues a token only after confirming the prospect belongs to the authenticated owner. The recipient action is persisted as `opted_out` plus `suppressed=true` and an append-only event whose actor is `recipient-unsubscribe`; repeat submissions are idempotent. GET requests do not unsubscribe. The endpoint performs no outreach, spending or checkout action.
+
+Before using this in real email, the sending system must add the corresponding HTTPS `List-Unsubscribe` and `List-Unsubscribe-Post` headers and must not send unless the unsubscribe endpoint and signing secret are configured and tested. The sender is not yet connected.
+
 ## Evidence boundaries
 
 - A customer acceptance token is a bearer credential. It proves possession of the unique link, not civil identity by itself. The owner must share it only with the intended customer using a verified customer channel.
