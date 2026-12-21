@@ -123,6 +123,20 @@ export async function listSponsorshipReviewHistory(uid: string, opportunityId: s
   return result.rows;
 }
 
+export async function listSponsorshipReceiptJournalLinks(uid: string, opportunityId: string): Promise<Array<Record<string, unknown>>> {
+  if (!uid.trim()) throw new Error('Authenticated owner is required.');
+  const result = await createPool().query(
+    `SELECT l.receipt_event_id::text,l.journal_entry_id::text,l.evidence_sha256,
+            l.amount_minor_units::text,l.currency,l.created_at
+       FROM jerry_sponsorship_receipt_journal_links l
+       JOIN users u ON u.id=l.user_id
+      WHERE u.uid=$1 AND l.opportunity_id=$2::uuid
+      ORDER BY l.created_at ASC,l.receipt_event_id ASC`,
+    [uid.trim(),opportunityId],
+  );
+  return result.rows;
+}
+
 export async function listSponsorshipProposalVersions(uid: string, opportunityId: string): Promise<Array<Record<string, unknown>>> {
   if (!uid.trim()) throw new Error('Authenticated owner is required.');
   const result = await createPool().query(
