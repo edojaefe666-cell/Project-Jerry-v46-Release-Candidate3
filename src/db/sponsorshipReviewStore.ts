@@ -586,15 +586,32 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
       evidence: (existing.rows[0].details_json as { fulfilmentEvidence: typeof evidence }).fulfilmentEvidence,
       replayed: true,
     };
-    await client.query(
+    const inserted = await client.query(
       `INSERT INTO jerry_sponsorship_review_events
         (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
-       VALUES($1::uuid,$2,$3::uuid,'fulfilment_verified',$4,$5,$6::jsonb)`,
+       VALUES($1::uuid,$2,$3::uuid,'fulfilment_verified',$4,$5,$6::jsonb)
+       ON CONFLICT (user_id,opportunity_id,(details_json->'fulfilmentEvidence'->>'evidenceSha256'))
+         WHERE event_type='fulfilment_verified'
+       DO NOTHING
+       RETURNING event_id::text`,
       [eventId,owner.rows[0].id,input.opportunityId,uid,evidence.evidenceSha256,
        JSON.stringify({ fulfilmentEvidence:evidence, evidenceTrustBoundary:'trusted_server_adapter_contract',
          agreementVerification:'not_performed', revenueRecognitionAuthorized:false,
          journalPostingAuthorized:false })],
     );
-    return { eventId, evidence, replayed:false };
+    if (inserted.rowCount) return { eventId, evidence, replayed:false };
+    const concurrentReplay = await client.query(
+      `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
+          AND details_json->'fulfilmentEvidence'->>'evidenceSha256'=$3
+        LIMIT 1`,
+      [owner.rows[0].id,input.opportunityId,evidence.evidenceSha256],
+    );
+    if (!concurrentReplay.rowCount) throw new Error('Fulfilment evidence idempotency conflict could not be resolved.');
+    return {
+      eventId: concurrentReplay.rows[0].event_id as string,
+      evidence: (concurrentReplay.rows[0].details_json as { fulfilmentEvidence: typeof evidence }).fulfilmentEvidence,
+      replayed:true,
+    };
   });
 }
