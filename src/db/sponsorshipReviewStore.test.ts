@@ -87,7 +87,7 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
       executed:true as const,counterpartyIdentity:'Example Sponsor',currency:'USD',
       maximumAmountMinorUnits:'25000',documentSha256:'b'.repeat(64),
       verifierIdentity:'test-agreement-verifier',providerProofReference:'agreement-proof-test',
-      verifiedAt:new Date().toISOString(),canonicalEvidence:{signature:'verified',agreement:'test-fixture'},
+      verifiedAt:'2026-12-20T12:00:00.000Z',canonicalEvidence:{signature:'verified',agreement:'test-fixture'},
     }),
   };
   const agreement = await recordVerifiedSponsorshipAgreement({
@@ -122,7 +122,7 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
     adapterId:'test-server-adapter',
     verifyFulfilment:async () => ({
       providerVerified:true as const,verifierIdentity:'test-verifier',
-      providerProofReference:'test-provider-proof',verifiedAt:new Date().toISOString(),
+      providerProofReference:'test-provider-proof',verifiedAt:'2026-12-20T12:00:00.000Z',
       canonicalEvidence:{providerEvent:'verified-db-test',state:'accepted'},
     }),
   };
