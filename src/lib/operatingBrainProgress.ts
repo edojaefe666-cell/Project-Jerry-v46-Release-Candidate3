@@ -54,3 +54,28 @@ export function summarizeTaskProgress(tasks: readonly AutonomousTask[]) {
   const awaitingApproval = tasks.filter(task => task.status === 'awaiting_approval').length;
   return { total: tasks.length, verified, blocked, active, awaitingApproval };
 }
+
+export interface GoalProgress {
+  id: string;
+  title: string;
+  status: Goal['status'];
+  taskCount: number;
+  verifiedTaskCount: number;
+  checked: boolean;
+}
+
+/** A goal is checked only when its canonical status and every linked task have completion evidence. */
+export function deriveGoalProgress(goals: readonly Goal[], tasks: readonly AutonomousTask[]): GoalProgress[] {
+  return goals.map(goal => {
+    const linkedTasks = tasks.filter(task => task.goalId === goal.id);
+    const verifiedTaskCount = deriveTaskProgress(linkedTasks, goals).filter(task => task.checked).length;
+    return {
+      id: goal.id,
+      title: goal.title,
+      status: goal.status,
+      taskCount: linkedTasks.length,
+      verifiedTaskCount,
+      checked: goal.status === 'completed' && linkedTasks.length > 0 && verifiedTaskCount === linkedTasks.length,
+    };
+  });
+}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveTaskProgress, OPERATING_STAGES, summarizeTaskProgress } from './operatingBrainProgress';
+import { deriveGoalProgress, deriveTaskProgress, OPERATING_STAGES, summarizeTaskProgress } from './operatingBrainProgress';
 import { searchWorkforceCapabilities, WORKFORCE_CAPABILITIES, WORKFORCE_DOMAINS } from './agentWorkforceRegistry';
 import type { AutonomousTask, Goal } from './types';
 
@@ -62,4 +62,28 @@ test('capability search narrows the register without inventing or dropping match
     capability.name.toLowerCase().includes('security') ||
     capability.domainId.includes('security') ||
     WORKFORCE_DOMAINS.find(domain => domain.id === capability.domainId)?.name.toLowerCase().includes('security')));
+});
+
+test('goal checkbox requires completed goal state and evidence-backed completion of every linked task', () => {
+  const completedGoal = { ...goal, id: 'complete', title: 'Verified goal', status: 'completed' } as Goal;
+  const openGoal = { ...goal, id: 'open', title: 'Open goal', status: 'in_progress' } as Goal;
+  const noTaskGoal = { ...goal, id: 'empty', title: 'Empty goal', status: 'completed' } as Goal;
+  const rows = deriveGoalProgress(
+    [completedGoal, openGoal, noTaskGoal],
+    [
+      task({ id: 'complete-a', goalId: 'complete', deliverableOutput: 'Verified output A' }),
+      task({ id: 'complete-b', goalId: 'complete', deliverableOutput: 'Verified output B' }),
+      task({ id: 'open-a', goalId: 'open', deliverableOutput: 'Verified output' }),
+    ],
+  );
+  assert.deepEqual(rows.map(row => row.checked), [true, false, false]);
+  assert.equal(rows[0].taskCount, 2);
+  assert.equal(rows[0].verifiedTaskCount, 2);
+});
+
+test('a completed task without deliverable evidence cannot complete its goal checkbox', () => {
+  const completedGoal = { ...goal, status: 'completed' } as Goal;
+  const rows = deriveGoalProgress([completedGoal], [task({ deliverableOutput: '' })]);
+  assert.equal(rows[0].checked, false);
+  assert.equal(rows[0].verifiedTaskCount, 0);
 });
