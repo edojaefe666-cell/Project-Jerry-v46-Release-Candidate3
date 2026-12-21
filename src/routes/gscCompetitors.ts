@@ -16,6 +16,7 @@ import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
+import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -763,16 +764,18 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!uid) return;
     if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
     const body = request.body as { proposalText?: unknown; sourceCheckedAt?: unknown; fitScore?: unknown; evidence?: unknown } | null;
-    if (!body || typeof body.proposalText !== 'string' || typeof body.sourceCheckedAt !== 'string' ||
-        (body.fitScore !== undefined && body.fitScore !== null && (!Number.isInteger(body.fitScore) || (body.fitScore as number) < 0 || (body.fitScore as number) > 100)) ||
-        (body.evidence !== undefined && (!body.evidence || Array.isArray(body.evidence) || typeof body.evidence !== 'object'))) {
-      response.status(400).json({ error: 'Proposal text, source-check timestamp and valid optional evidence metadata are required.' }); return;
+    if (!body) {
+      response.status(400).json({ error: 'A proposal draft payload is required.' }); return;
+    }
+    let draft: ReturnType<typeof prepareOwnerSubmittedSponsorshipDraft>;
+    try {
+      draft = prepareOwnerSubmittedSponsorshipDraft(body);
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Proposal draft is invalid.' }); return;
     }
     try {
       const version = await createSponsorshipProposalVersion({
-        uid, opportunityId: request.params.opportunityId, proposalText: body.proposalText,
-        sourceCheckedAt: body.sourceCheckedAt, fitScore: body.fitScore as number | null | undefined,
-        evidence: body.evidence as Record<string, unknown> | undefined,
+        uid, opportunityId: request.params.opportunityId, ...draft,
       });
       response.status(201).json({ ...version, savedForOwnerReview: true, submissionAuthorized: false });
     } catch (error) {
