@@ -73,7 +73,7 @@ function canonicalizeHttpsUrl(value: string): string | null {
       }
     }
     url.hostname = url.hostname.toLowerCase();
-    url.pathname = url.pathname.replace(/\\/{2,}/g, '/').replace(/\\/$/, '') || '/';
+    url.pathname = url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
     url.searchParams.sort();
     return url.toString();
   } catch {
@@ -93,7 +93,7 @@ export function buildOpportunityDeduplicationKey(
 ): string {
   const canonicalUrl = canonicalizeHttpsUrl(sourceUrl);
   if (!canonicalUrl) throw new Error('Opportunity must have a valid HTTPS source URL.');
-  const normalizedTitle = title.trim().toLowerCase().replace(/\\s+/g, ' ');
+  const normalizedTitle = title.trim().toLowerCase().replace(/\s+/g, ' ');
   if (!normalizedTitle) throw new Error('Opportunity title is required.');
   return [channel, normalizedTitle, canonicalUrl].join('|');
 }
