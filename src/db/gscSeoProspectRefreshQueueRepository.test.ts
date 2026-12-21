@@ -62,7 +62,7 @@ test('heartbeat and retry transitions are fenced by owner, worker, attempt and l
 });
 
 test('completion refuses evidence that does not match independently read-back prospect',async()=>{
-  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:[]);
+  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:sql.includes('SELECT requested_url,retrieved_url')?[{requested_url:base.canonicalUrl,retrieved_url:base.canonicalUrl,http_status:200,observed_at:'2026-12-21T12:00:00.000Z',bytes_received:64,content_sha256:'a'.repeat(64),extracted_summary:'Pricing and plans for growing teams.',redirects_followed:0,verification_status:'verified'}]:[]);
   const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
   const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
     canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
@@ -101,6 +101,7 @@ test('completion atomically stores verified evidence and marks the job complete'
     stage:'researched',contactPermissionStatus:'unknown',suppressed:false};
   await q.complete(item,evidence,verified);
   assert.ok(h.calls.some(x=>/INSERT INTO jerry_gsc_seo_prospect_retrieval_evidence/.test(x.sql)));
+  assert.ok(h.calls.some(x=>/SELECT requested_url,retrieved_url/.test(x.sql)));
   assert.ok(h.calls.some(x=>/SET status='completed'/.test(x.sql)));
   assert.ok(h.calls.some(x=>/event_type,details/.test(x.sql)));
 });
