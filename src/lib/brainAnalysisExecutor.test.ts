@@ -23,6 +23,10 @@ test('brain analysis executor generates a bounded internal plan through an injec
   assert.equal(result.executionId, 'exec-1');
   assert.equal(result.provider, 'local');
   assert.match(String(captured && (captured as { systemInstruction?: string }).systemInstruction), /Do not browse/);
+  const configuration = (captured as { configuration: { google?: unknown; openai?: unknown; anthropic?: unknown } }).configuration;
+  assert.equal(configuration.google, undefined);
+  assert.equal(configuration.openai, undefined);
+  assert.equal(configuration.anthropic, undefined);
   assert.match(result.deliverableOutput, /## Verification plan/);
 });
 
