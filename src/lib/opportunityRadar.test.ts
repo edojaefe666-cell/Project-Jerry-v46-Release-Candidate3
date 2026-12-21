@@ -147,7 +147,7 @@ test('includes evidence-led sponsorship positioning in live opportunity research
       return { text: validModelOutput, provider: 'google', model: 'test-model' };
     },
   });
-  assert.match(searchQuery, /United States opportunities first, Nigeria second, then worldwide/);
+  assert.match(searchQuery, /US first, Nigeria second, then worldwide/);
   assert.match(searchQuery, /paid pilots/);
   assert.match(searchQuery, /Australia/);
   assert.match(systemInstruction, /early-stage candidate/);
