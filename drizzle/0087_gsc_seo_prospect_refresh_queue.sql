@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS jerry_gsc_seo_prospect_refresh_jobs (
   FOREIGN KEY (owner_uid,prospect_id) REFERENCES jerry_gsc_prospects(owner_uid,prospect_id),
   FOREIGN KEY (owner_uid,approval_id) REFERENCES jerry_gsc_seo_crawl_approvals(owner_uid,approval_id) ON DELETE RESTRICT,
   UNIQUE (owner_uid,idempotency_key),
+  UNIQUE (owner_uid,job_id),
   CHECK (
     (status='claimed' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)
     OR (status<>'claimed' AND lease_owner IS NULL AND lease_expires_at IS NULL)
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS jerry_gsc_seo_prospect_retrieval_evidence (
   evidence_id text PRIMARY KEY,
   owner_uid text NOT NULL,
   prospect_id text NOT NULL,
-  job_id text NOT NULL REFERENCES jerry_gsc_seo_prospect_refresh_jobs(job_id) ON DELETE RESTRICT,
+  job_id text NOT NULL,
   attempt_number integer NOT NULL CHECK (attempt_number BETWEEN 1 AND 5),
   requested_url text NOT NULL,
   retrieved_url text NOT NULL,
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS jerry_gsc_seo_prospect_retrieval_evidence (
   verified_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (owner_uid,prospect_id) REFERENCES jerry_gsc_prospects(owner_uid,prospect_id),
+  FOREIGN KEY (owner_uid,job_id) REFERENCES jerry_gsc_seo_prospect_refresh_jobs(owner_uid,job_id) ON DELETE RESTRICT,
   UNIQUE (job_id,attempt_number),
   CHECK ((verification_status='verified' AND verified_at IS NOT NULL) OR
          (verification_status='verification_failed' AND verified_at IS NULL))
@@ -58,10 +60,11 @@ CREATE INDEX IF NOT EXISTS jerry_gsc_seo_retrieval_history_idx
 CREATE TABLE IF NOT EXISTS jerry_gsc_seo_prospect_refresh_events (
   event_id text PRIMARY KEY,
   owner_uid text NOT NULL,
-  job_id text NOT NULL REFERENCES jerry_gsc_seo_prospect_refresh_jobs(job_id) ON DELETE RESTRICT,
+  job_id text NOT NULL,
   event_type text NOT NULL CHECK (event_type IN ('enqueued','claimed','retrieved','verified','retry_scheduled','failed','blocked')),
   details jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(details)='object'),
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (owner_uid,job_id) REFERENCES jerry_gsc_seo_prospect_refresh_jobs(owner_uid,job_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS jerry_gsc_seo_refresh_events_idx
   ON jerry_gsc_seo_prospect_refresh_events(owner_uid,job_id,created_at,event_id);
