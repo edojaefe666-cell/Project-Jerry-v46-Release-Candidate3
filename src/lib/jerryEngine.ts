@@ -839,7 +839,8 @@ export function evaluateDailyProfitGoal(
 
   const todaySettledUsd = calculateAuthoritativeRevenueUsd(transactions, referenceDateIso, 'day').confirmedBusinessRevenueUsd;
 
-  const currentDailyProfitUsd = Math.round((dailyRunRateUsd + todaySettledUsd) * 100) / 100;
+  // Settled receipts are gross revenue, not net profit; they are shown separately and never added to profit run-rate.
+  const currentDailyProfitUsd = dailyRunRateUsd;
   const remainingUsd = Math.max(0, Math.round((safeTarget - currentDailyProfitUsd) * 100) / 100);
   const progressPct = Math.min(100, Math.round((currentDailyProfitUsd / safeTarget) * 1000) / 10);
 
@@ -878,7 +879,8 @@ export function evaluateWeeklyProfitGoal(
 
   const weekSettledUsd = calculateAuthoritativeRevenueUsd(transactions, referenceDateIso, 'week').confirmedBusinessRevenueUsd;
 
-  const currentWeeklyProfitUsd = Math.round((weeklyRunRateUsd + weekSettledUsd) * 100) / 100;
+  // Settled receipts are gross revenue, not net profit; do not add them to the net-profit run-rate.
+  const currentWeeklyProfitUsd = weeklyRunRateUsd;
   const remainingUsd = Math.max(0, Math.round((safeTarget - currentWeeklyProfitUsd) * 100) / 100);
   const progressPct = Math.min(
     100,
@@ -919,7 +921,8 @@ export function evaluateMonthlyProfitGoal(
 
   const monthSettledUsd = calculateAuthoritativeRevenueUsd(transactions, referenceDateIso, 'month').confirmedBusinessRevenueUsd;
 
-  const currentMonthlyProfitUsd = Math.round((monthlyRunRateUsd + monthSettledUsd) * 100) / 100;
+  // Settled receipts are gross revenue, not net profit; do not add them to the net-profit run-rate.
+  const currentMonthlyProfitUsd = monthlyRunRateUsd;
   const remainingUsd = Math.max(0, Math.round((safeTarget - currentMonthlyProfitUsd) * 100) / 100);
   const progressPct = Math.min(
     100,
@@ -1124,6 +1127,7 @@ export interface DailyGrowthProgression {
   previousDayProfitUsd: number;
   todayDate: string;
   todayProfitUsd: number;
+  financialDataStatus: 'verified_from_ledger' | 'not_proven';
   targetToBeatPreviousDayUsd: number;
   nextDayMinimumToBeatTodayUsd: number;
   beatPreviousDay: boolean;
@@ -1143,31 +1147,26 @@ export function evaluateDailyGrowthProgression(
   const safeFloor = Math.max(1, Math.round(dailyThresholdUsd * 100) / 100);
   const todayDate = (referenceDateIso ?? new Date().toISOString()).slice(0, 10);
 
-  // Runtime transaction state is authoritative for days represented by the
-  // ledger. Historical snapshots are only a fallback for days with no current
-  // transaction records; this prevents a reorged/rejected settlement from
-  // remaining in the profit history after reconciliation.
+  // Only explicitly ledger-verified daily net-profit snapshots count. A
+  // confirmed payment transaction is gross revenue and cannot establish net
+  // profit without its associated fees, delivery costs and other expenses.
   const allDaysMap = new Map<string, number>();
-  for (const record of dailyProfitHistory) {
+  const verifiedHistory = dailyProfitHistory.filter(record =>
+    record.financialEvidenceStatus === 'verified_from_ledger' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(record.date) &&
+    Number.isFinite(record.profitUsd) && record.profitUsd >= 0
+  );
+  for (const record of verifiedHistory) {
     allDaysMap.set(record.date, Math.round(record.profitUsd * 100) / 100);
   }
 
-  const seen = new Set<string>();
-  const ledgerDays = new Set<string>();
-  const txTotalsByDay = new Map<string, number>();
-  for (const tx of transactions) {
-    const identity = tx.txHash?.trim().toLowerCase() || `id:${tx.id}`;
-    if (seen.has(identity)) continue;
-    seen.add(identity);
-    const day = tx.timestamp.slice(0, 10);
-    ledgerDays.add(day);
-    if (tx.status === 'confirmed' && tx.type === 'business_revenue' && tx.asset === 'BTC' && Number.isFinite(tx.usdValue) && Number(tx.usdValue) > 0) {
-      txTotalsByDay.set(day, Math.round(((txTotalsByDay.get(day) ?? 0) + Number(tx.usdValue)) * 100) / 100);
-    }
-  }
-  for (const day of ledgerDays) {
-    allDaysMap.set(day, txTotalsByDay.get(day) ?? 0);
-  }
+  // A reorged or otherwise non-confirmed business receipt invalidates that
+  // day's cached profit snapshot until the authoritative daily ledger report
+  // has been recalculated.
+  const invalidatedDays = new Set(transactions
+    .filter(tx => tx.type === 'business_revenue' && tx.status !== 'confirmed')
+    .map(tx => tx.timestamp.slice(0, 10)));
+  for (const day of invalidatedDays) allDaysMap.delete(day);
 
   const todayProfitUsd = Math.round((allDaysMap.get(todayDate) ?? 0) * 100) / 100;
 
@@ -1236,6 +1235,7 @@ export function evaluateDailyGrowthProgression(
     previousDayProfitUsd,
     todayDate,
     todayProfitUsd,
+    financialDataStatus: [...allDaysMap.keys()].length > 0 ? 'verified_from_ledger' : 'not_proven',
     targetToBeatPreviousDayUsd,
     nextDayMinimumToBeatTodayUsd,
     beatPreviousDay,
