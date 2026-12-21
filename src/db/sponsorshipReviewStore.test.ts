@@ -5,6 +5,7 @@ import {
   createSponsorshipProposalVersion,
   appendSponsorshipReviewEvent,
   listSponsorshipReviewHistory,
+  recordVerifiedSponsorshipSettlement,
 } from './sponsorshipReviewStore.ts';
 
 test('sponsorship proposal persistence rejects invalid input before database access', async () => {
@@ -59,7 +60,37 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
   assert.ok(eventId);
   const history = await api.listSponsorshipReviewHistory(uid,opportunityId);
   assert.equal(history.length,3);
+
   assert.equal((await api.listSponsorshipReviewHistory('different-owner',opportunityId)).length,0);
+  const settlementExpected = {
+    ownerUid: uid, providerAccountRef: 'test-merchant-account',
+    settlementReference: 'settlement-' + opportunityId,
+    amountMinorUnits: '25000', currency: 'USD',
+  };
+  const settlementSource = {
+    fetchSettlement: async (reference: string) => ({
+      providerAccountRef: 'test-merchant-account', settlementReference: reference,
+      status: 'settled' as const, amountMinorUnits: '25000', currency: 'USD',
+      settledAt: new Date().toISOString(), providerEvidenceReference: 'provider-test-proof-' + opportunityId,
+    }),
+  };
+  const receipt = await recordVerifiedSponsorshipSettlement({
+    opportunityId, expected: settlementExpected, source: settlementSource,
+  });
+  const replay = await recordVerifiedSponsorshipSettlement({
+    opportunityId, expected: settlementExpected, source: settlementSource,
+  });
+  assert.equal(receipt.replayed, false);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.eventId, receipt.eventId);
+  const withReceipt = await api.listSponsorshipReviewHistory(uid,opportunityId);
+  assert.equal(withReceipt.length,4);
+  const receiptEvent = withReceipt.find(event => event.event_type === 'funds_received');
+  assert.ok(receiptEvent);
+  const receiptDetails = receiptEvent.details_json as { financialEvidence: { ledgerStatus: string; journalStatus: string; reconciliationStatus: string } };
+  assert.equal(receiptDetails.financialEvidence.ledgerStatus,'not_posted');
+  assert.equal(receiptDetails.financialEvidence.journalStatus,'not_posted');
+  assert.equal(receiptDetails.financialEvidence.reconciliationStatus,'not_reconciled');
   await assert.rejects(
     pool.query('UPDATE jerry_sponsorship_proposal_versions SET proposal_text=$1 WHERE user_id=$2 AND opportunity_id=$3', ['tamper',user.id,opportunityId]),
     /append-only/,
