@@ -17,7 +17,7 @@ export interface GscDailyNetProfitInput {
 }
 export interface GscDailyNetProfitResult {
   status: 'NOT_PROVEN' | 'TARGET_MET' | 'BELOW_TARGET' | 'LOSS';
-  currency: string; targetMinorUnits: string; netProfitMinorUnits: string | null;
+  currency: string; targetMinorUnits: string; netProfitMinorUnits: string | null; postReserveCashMinorUnits: string | null;
   shortfallMinorUnits: string | null; includedEntryCount: number;
   blockers: string[]; evidenceIds: string[];
 }
@@ -53,6 +53,7 @@ export function evaluateGscDailyNetProfit(input: GscDailyNetProfitInput): GscDai
   const seenIds = new Set<string>();
   const seenRefs = new Set<string>();
   let net = 0n;
+  let reserves = 0n;
   let includedEntryCount = 0;
   const evidenceIds: string[] = [];
   for (const entry of input.entries ?? []) {
@@ -74,20 +75,21 @@ export function evaluateGscDailyNetProfit(input: GscDailyNetProfitInput): GscDai
     }
     const amount = BigInt(entry.amountMinorUnits);
     if (entry.kind === 'settled_customer_receipt') net += amount;
+    else if (entry.kind === 'tax_reserve') reserves += amount;
     else net -= amount;
     includedEntryCount += 1; evidenceIds.push(entry.id);
   }
   const uniqueBlockers = [...new Set(blockers)];
   if (uniqueBlockers.length) return {
     status:'NOT_PROVEN', currency:input.currency, targetMinorUnits:input.targetMinorUnits,
-    netProfitMinorUnits:null, shortfallMinorUnits:null, includedEntryCount,
+    netProfitMinorUnits:null, postReserveCashMinorUnits:null, shortfallMinorUnits:null, includedEntryCount,
     blockers:uniqueBlockers, evidenceIds,
   };
   const target = BigInt(input.targetMinorUnits);
   const status = net < 0n ? 'LOSS' : net >= target ? 'TARGET_MET' : 'BELOW_TARGET';
   return {
     status, currency:input.currency, targetMinorUnits:input.targetMinorUnits,
-    netProfitMinorUnits:net.toString(), shortfallMinorUnits:net >= target ? '0' : (target-net).toString(),
+    netProfitMinorUnits:net.toString(), postReserveCashMinorUnits:(net-reserves).toString(), shortfallMinorUnits:net >= target ? '0' : (target-net).toString(),
     includedEntryCount, blockers:[], evidenceIds,
   };
 }
