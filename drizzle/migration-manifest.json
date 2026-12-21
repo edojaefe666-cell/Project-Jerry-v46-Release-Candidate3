@@ -413,6 +413,11 @@
       "filename": "0088_gsc_customer_delivery_acceptance_tokens.sql",
       "sha256": "d6a013de4ecdc3ac0e7dc71ea04d527e35f7407912f4f11cfb9758900b5ec176",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0089_gsc_public_buyer_checkout_tokens.sql",
+      "sha256": "7c56c45367ea66116de3cfb92bc0ab8777b8cd9bdecda4f99fc214934f976e4a",
+      "provenance": "repository_snapshot"
     }
   ]
 }
