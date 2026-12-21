@@ -13,6 +13,18 @@ const validInput: SponsorshipProposalInput = {
     publishedBenefits: ['Pilot support; no cash amount stated'],
     applicationDeadline: '2027-02-01',
     upfrontFeeStatus: 'none_confirmed',
+    fitEvidence: {
+      officialSourceVerified: true,
+      officialSourceUrl: 'https://foundation.example/programme',
+      sourceCheckedAt: '2026-12-20T12:00:00.000Z',
+      applicantEligibility: 'confirmed_eligible',
+      geography: 'united_states',
+      stageEligibility: 'confirmed_eligible',
+      strategicFit: 'strong',
+      benefitRelevance: 'pilot_or_distribution',
+      deadline: 'open',
+      upfrontFees: 'none_confirmed',
+    },
   },
   projectDescription: 'Project Jerry is an early-stage AI assistant and workflow automation platform.',
   capabilities: [{
@@ -36,6 +48,7 @@ test('builds a non-binding proposal only when official eligibility and evidence 
   assert.equal(result.status, 'ready_for_owner_review');
   assert.deepEqual(result.blockers, []);
   assert.match(result.proposal ?? '', /Non-binding sponsorship proposal/);
+  assert.match(result.proposal ?? '', /Evidence-backed sponsor fit: 100\/100/);
   assert.match(result.proposal ?? '', /Implemented and tested/);
   assert.match(result.proposal ?? '', /No customer volume, revenue, ROI/);
   assert.match(result.proposal ?? '', /not an application submission/);
@@ -100,4 +113,23 @@ test('rejects a confirmed ineligible applicant and missing official programme UR
   assert.equal(result.status, 'blocked');
   assert.ok(result.blockers.some((item) => /HTTPS official/.test(item)));
   assert.ok(result.blockers.some((item) => /not eligible/.test(item)));
+});
+
+test('blocks proposal generation until sponsor-fit score and verification gates pass', () => {
+  const result = buildSponsorshipProposalDraft({
+    ...validInput,
+    opportunity: {
+      ...validInput.opportunity,
+      fitEvidence: {
+        ...validInput.opportunity.fitEvidence,
+        applicantEligibility: 'unknown',
+        officialSourceVerified: false,
+        upfrontFees: 'unknown',
+      },
+    },
+  });
+  assert.equal(result.status, 'blocked');
+  assert.ok(result.blockers.some((item) => /Sponsor fit is needs_verification/.test(item)));
+  assert.ok(result.blockers.some((item) => /Confirm applicant eligibility/.test(item)));
+  assert.equal(result.proposal, undefined);
 });
