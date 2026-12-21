@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import express, { type RequestHandler } from 'express';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import { pool } from '../db/index.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
+import { createGscUnsubscribeToken, verifyGscUnsubscribeToken } from '../lib/gscUnsubscribeToken.ts';
 import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
 
 export interface GscCommerceRuntimeDependencies {
@@ -10,10 +12,34 @@ export interface GscCommerceRuntimeDependencies {
   requireAuth: RequestHandler;
   configuredOwnerUid?: string;
   emailHmacSecret: string;
+  unsubscribeSecret: string;
 }
 
 export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependencies) {
   const router = express.Router();
+
+  // Public RFC 8058 one-click endpoint. It intentionally precedes requireAuth:
+  // possession of a short-lived signed token authorizes suppression only.
+  router.post('/public/unsubscribe/:token', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+    const claims = verifyGscUnsubscribeToken(req.params.token, dependencies.unsubscribeSecret);
+    if (!claims) {
+      res.status(400).json({ error: 'Unsubscribe link is invalid or expired.' });
+      return;
+    }
+    if (req.body?.['List-Unsubscribe'] !== 'One-Click') {
+      res.status(400).json({ error: 'A valid one-click unsubscribe request is required.' });
+      return;
+    }
+    try {
+      const prospects = new PostgresGscProspectRepository(dependencies.pool, claims.ownerUid, dependencies.emailHmacSecret);
+      const evidenceReference = `one-click:${createHash('sha256').update(req.params.token, 'utf8').digest('hex')}`;
+      const result = await prospects.suppressFromRecipient(claims.prospectId, evidenceReference);
+      res.status(200).json({ unsubscribed: true, alreadySuppressed: result.alreadySuppressed });
+    } catch {
+      res.status(503).json({ error: 'Unsubscribe could not be recorded. Please retry.' });
+    }
+  });
+
   router.use(dependencies.requireAuth);
 
   function ownerAllowed(req: AuthRequest, res: express.Response): boolean {
@@ -47,6 +73,34 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     );
     return result.rows[0] ?? null;
   }
+
+  router.post('/commerce/prospects/:prospectId/unsubscribe-token', async (req: AuthRequest, res) => {
+    if (!ownerAllowed(req, res)) return;
+    try {
+      if (!dependencies.unsubscribeSecret || Buffer.byteLength(dependencies.unsubscribeSecret, 'utf8') < 32) {
+        res.status(503).json({ error: 'Unsubscribe signing is not configured.' });
+        return;
+      }
+      const prospectId = req.params.prospectId;
+      const found = await dependencies.pool.query<{ prospect_id: string }>(
+        'SELECT prospect_id FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 LIMIT 1',
+        [req.user!.uid, prospectId],
+      );
+      if (!found.rows[0]) {
+        res.status(404).json({ error: 'Prospect was not found in this owner account.' });
+        return;
+      }
+      const token = createGscUnsubscribeToken({ ownerUid: req.user!.uid, prospectId }, dependencies.unsubscribeSecret);
+      res.status(201).json({
+        token,
+        postPath: `/api/gsc/public/unsubscribe/${token}`,
+        expiresInSeconds: 90 * 24 * 60 * 60,
+        listUnsubscribePost: 'List-Unsubscribe=One-Click',
+      });
+    } catch {
+      res.status(503).json({ error: 'Unsubscribe token could not be issued.' });
+    }
+  });
 
   function limitFromQuery(value: unknown): number {
     if (value === undefined) return 100;
