@@ -182,8 +182,8 @@ export async function createSponsorshipOpportunity(input: {
     if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
     await client.query(
       `INSERT INTO sponsorship_opportunities
-        (id,user_id,idempotency_key,sponsor_name,program_name,source_url,geography,deadline_at,eligibility_status,status)
-       VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8::timestamptz,'unknown','discovered')`,
+        (id,user_id,idempotency_key,sponsor_name,program_name,source_url,opportunity_type,geography,deadline_at,eligibility_status,status)
+       VALUES($1::uuid,$2,$3,$4,$5,$6,'sponsorship',$7,$8::timestamptz,'unknown','discovered')`,
       [id,owner.rows[0].id,randomUUID(),sponsorName,programName,source.toString(),geography,deadline],
     );
   });
