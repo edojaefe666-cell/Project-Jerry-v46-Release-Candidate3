@@ -148,12 +148,12 @@ export const INITIAL_JERRY_STATE: JerryState = {
     title: 'Principal Owner & Partner',
     avatarUrl: '/src/assets/images/owner_portrait_1794533353141.jpg',
     autonomyThresholdUsd: 250,
-    dailyProfitThresholdUsd: 1000,
-    weeklyProfitMinimumUsd: 5000,
-    monthlyProfitMinimumUsd: 20000,
+    dailyProfitThresholdUsd: 100,
+    weeklyProfitMinimumUsd: 700,
+    monthlyProfitMinimumUsd: 3000,
     preferredVoice: 'Puck',
     voiceProfile: 'Male, 32 years old, American — clear, energetic, confident executive strategist',
-    missionFocus: 'Top-Most Priority: Generate and save at least $1,000/day ($5,000+/week, $20,000+/month) in net profit each day inside our Saved Profit Reserve—strictly separate from our investment principal.',
+    missionFocus: 'Top priority: target $100/day average net profit ($700/week, approximately $3,000 per 30-day month), evidenced by settled receipts and reconciled costs. This is a target, not a guarantee; projections and unpaid invoices do not count.',
   },
   profitReserveUsd: 0,
   lastDailyProfitRunDate: undefined,
@@ -171,9 +171,9 @@ export const INITIAL_JERRY_STATE: JerryState = {
   goals: [
     {
       id: 'goal-weekly-5k-minimum',
-      title: 'Top Priority: Minimum $20,000/Month & $5,000/Week Profit Floor',
+      title: 'Top Priority: $100/Day Net Profit Target — Evidence-Gated',
       strategy:
-        'Prioritize high-margin B2B retainers, API licensing tiers, and recurring deliverable settlements so net portfolio profit clears at least $20,000 every month and $5,000 every single week ($240,000+/yr annualized floor) before allocating capital to speculative experiments.',
+        'Prioritize zero-upfront-cost B2B retainers, API licensing and productized services. Target an average $100/day net contribution (about $3,000 per 30-day month); only accepted customer delivery, settled receipts and reconciled costs count. Do not represent the target as guaranteed.',
       category: 'Revenue',
       status: 'proposed',
       origin: 'owner_assigned',
@@ -189,16 +189,16 @@ export const INITIAL_JERRY_STATE: JerryState = {
       phases: [
         {
           id: 'phase-5k-1',
-          title: 'Phase 1: Lock $20,000/Month & $5,000/Week Recurring Floor',
+          title: 'Phase 1: Validate a Repeatable $100/Day Net Contribution',
           milestones: [
             {
               id: 'ms-5k-1',
-              title: 'Milestone 1.1: Stack Weekly & Monthly Retainer Pipeline',
+              title: 'Milestone 1.1: Build an Evidence-Backed Customer Pipeline',
               targetDate: '2026-11-26',
               tasks: [
                 {
                   id: 't-5k-1',
-                  title: 'Prioritize $20,000/Month ($5,000/Week) Net Profit Execution Queue',
+                  title: 'Prioritize the $100/Day Verified Net Contribution Target',
                   subtasks: [
                     {
                       id: 'st-5k-1',
@@ -206,27 +206,27 @@ export const INITIAL_JERRY_STATE: JerryState = {
                       actionSteps: [
                         {
                           id: 'step-5k-1',
-                          title: 'Execute highest-margin client deliverables and track monthly ($20,000+) & weekly ($5,000+) net profit',
+                          title: 'Deliver accepted customer work and reconcile actual contribution against the $100/day target',
                           execution: {
                             tools: ['Command Hub', 'Tasks & Recovery', 'Jerry Wallet'],
                             resources: ['Active B2B pipeline', 'Bitcoin settlement address'],
                             instructions: 'Always rank tasks and business ventures by contribution toward the $20,000/month ($5,000/week) minimum profit floor.',
                             dependencies: ['None'],
                             deadline: '2026-11-22',
-                            completionCheck: 'Monthly net profit clears $20,000+ and weekly net profit clears $5,000+ in Jerry Wallet.',
+                            completionCheck: 'Verified average daily net contribution reaches $100 across a sustained, independently reviewed period.',
                             completed: false,
                           },
                         },
                         {
                           id: 'step-5k-2',
-                          title: 'Expand recurring SaaS & Extraction API seats to lock baseline $5,000/week run-rate',
+                          title: 'Validate recurring SaaS and extraction API demand with paid, accepted customer cohorts',
                           execution: {
                             tools: ['Jerry Business', 'Opportunity Radar'],
                             resources: ['Account conversion playbooks', 'Usage billing ledger'],
                             instructions: 'Convert pilot accounts onto annual or auto-renewing monthly retainers prioritizing >80% gross margin.',
                             dependencies: ['step-5k-1'],
                             deadline: '2026-11-26',
-                            completionCheck: 'Recurring run-rate contributes at least $5,000/week ($20,000/month) across active ventures.',
+                            completionCheck: 'Recurring customer contribution is independently settled, reconciled and repeatable; no forecast counts as actual.',
                             completed: false,
                           },
                         },
