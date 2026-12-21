@@ -266,8 +266,8 @@ export async function listVerifiedOwnerCapabilityKeys(
   );
   const verified = new Set<string>();
   for (const row of result.rows as Array<Record<string, unknown>>) {
-    const issuedAt = new Date(String(row.issued_at));
-    const expiresAt = new Date(String(row.expires_at));
+    const issuedAt = databaseDate(row.issued_at);
+    const expiresAt = databaseDate(row.expires_at);
     const evidence: SignedEvidence = {
       ownerId: owner.userId,
       agentId: String(row.agent_id),
