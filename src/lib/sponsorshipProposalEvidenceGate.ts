@@ -70,7 +70,7 @@ export function evaluateSponsorshipProposalEvidenceGate(
         review?.sourceContentSha256 === sourceContentSha256 &&
         review?.candidateIndex === index;
     });
-    const valid = matching.find(event => {
+    const validMatching = matching.filter(event => {
       const details = parseDetails(event.details_json ?? event.details);
       const review = details.claimReview as Record<string, unknown> | undefined;
       return String(event.actor_uid ?? '') === ownerUid &&
@@ -80,6 +80,8 @@ export function evaluateSponsorshipProposalEvidenceGate(
         review?.decision === 'confirmed_by_owner' &&
         review?.automatedVerification === 'not_verified';
     });
+    // More than one decision is ambiguous even if one of them says confirmed.
+    const valid = matching.length === 1 && validMatching.length === 1 ? validMatching[0] : undefined;
     if (!valid) {
       const decisions = matching.map(event => {
         const details = parseDetails(event.details_json ?? event.details);
