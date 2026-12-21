@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
-import { executeBrainAnalysis, verifyBrainAnalysis, type BrainAnalysisResult, type BrainAnalysisVerification, type BrainAnalysisGenerator } from '../lib/brainAnalysisExecutor.ts';
+import type { BrainAnalysisResult, BrainAnalysisVerification, BrainAnalysisGenerator } from '../lib/brainAnalysisExecutor.ts';
 
 const pool = createPool();
 const LEASE_MS = 30_000;
@@ -606,6 +606,7 @@ export async function runNextWorkspaceAuditTask(
     }
     const snapshot=await readWorkspaceForClaimedTask(item);
     if (item.executionKind === 'brain_analysis') {
+      const { executeBrainAnalysis, verifyBrainAnalysis } = await import('../lib/brainAnalysisExecutor.ts');
       const tasks=stringArray(snapshot.tasks);
       const task=tasks.find(candidate=>candidate.id===item.taskId);
       if(!task||task.status!=='running') throw new Error('WORKSPACE_TASK_NOT_RUNNING: exact brain-analysis task is no longer running.');
