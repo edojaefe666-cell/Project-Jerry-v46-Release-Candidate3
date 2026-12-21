@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveTaskProgress, OPERATING_STAGES, summarizeTaskProgress } from './operatingBrainProgress';
+import { searchWorkforceCapabilities, WORKFORCE_CAPABILITIES, WORKFORCE_DOMAINS } from './agentWorkforceRegistry';
 import type { AutonomousTask, Goal } from './types';
 
 const goal = { id: 'goal-1', title: 'Ship Jerry', status: 'in_progress' } as Goal;
@@ -44,4 +45,21 @@ test('roadmap contains all twelve operating stages and never treats partial work
   assert.equal(OPERATING_STAGES.length, 12);
   assert.equal(OPERATING_STAGES.filter(stage => stage.status === 'foundation').length, 4);
   assert.ok(OPERATING_STAGES.filter(stage => stage.status !== 'foundation').every(stage => stage.status !== 'foundation'));
+});
+
+test('full workforce register exposes every capability and its owning domain', () => {
+  assert.equal(WORKFORCE_DOMAINS.length, 15);
+  assert.ok(WORKFORCE_CAPABILITIES.length > 150);
+  assert.equal(searchWorkforceCapabilities('').length, WORKFORCE_CAPABILITIES.length);
+  assert.ok(WORKFORCE_CAPABILITIES.every(capability =>
+    WORKFORCE_DOMAINS.some(domain => domain.id === capability.domainId)));
+});
+
+test('capability search narrows the register without inventing or dropping matching records', () => {
+  const results = searchWorkforceCapabilities('security');
+  assert.ok(results.length > 0);
+  assert.ok(results.every(capability =>
+    capability.name.toLowerCase().includes('security') ||
+    capability.domainId.includes('security') ||
+    WORKFORCE_DOMAINS.find(domain => domain.id === capability.domainId)?.name.toLowerCase().includes('security')));
 });
