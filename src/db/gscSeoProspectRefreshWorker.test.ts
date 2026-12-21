@@ -8,7 +8,7 @@ function setup(overrides:Record<string,unknown>={}) {
     confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false};
   const updated={...before,sourceObservedAt:'2026-12-21T12:00:00.000Z',
     evidenceSummary:'Verified HTTP 200 public-page retrieval; 64 bytes; SHA-256 '+ 'a'.repeat(64)+
-      '. Extracted page text: Pricing and plans for growing teams.'};
+      '. Extracted page text: Pricing Pricing and plans for growing teams.'};
   const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
     canonicalUrl:'https://example.com/pricing',requestHash:'b'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
   const calls:{complete:unknown[];fail:unknown[];block:unknown[]}={complete:[],fail:[],block:[]};
