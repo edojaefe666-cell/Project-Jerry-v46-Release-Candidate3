@@ -795,7 +795,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     const uid = requireConfiguredSponsorshipOwner(request, response);
     if (!uid) return;
     if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
-    const body = request.body as { proposalText?: unknown; sourceCheckedAt?: unknown; fitScore?: unknown; evidence?: unknown } | null;
+    const body = request.body as { proposalText: unknown; sourceCheckedAt: unknown; fitScore?: unknown; evidence?: unknown } | null;
     if (!body || typeof body.proposalText !== 'string' || typeof body.sourceCheckedAt !== 'string') {
       response.status(400).json({ error: 'Proposal text and owner-attested source-check timestamp are required.' }); return;
     }
