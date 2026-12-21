@@ -106,6 +106,63 @@ export const taskExecutionEvents = pgTable('task_execution_events', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
+  queueId: text('queue_id').primaryKey(),
+  ownerId: integer('owner_id').notNull().references(() => users.id),
+  executionId: text('execution_id').notNull(),
+  taskId: text('task_id').notNull(),
+  executionKind: text('execution_kind').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  requestHash: text('request_hash').notNull(),
+  status: text('status').notNull().default('queued'),
+  priority: integer('priority').notNull().default(0),
+  attemptCount: integer('attempt_count').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  availableAt: timestamp('available_at', { withTimezone: true }).notNull().defaultNow(),
+  leaseOwner: text('lease_owner'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+  stopEpoch: bigint('stop_epoch', { mode: 'number' }).notNull(),
+  resultJson: jsonb('result_json'),
+  verificationJson: jsonb('verification_json'),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => ({
+  ownerExecutionUnique: uniqueIndex('jerry_task_queue_execution_unique').on(table.ownerId, table.executionId),
+  ownerTaskIdempotencyUnique: uniqueIndex('jerry_task_queue_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
+  claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority, table.availableAt, table.createdAt),
+  ownerExecutionForeignKey: foreignKey({
+    name: 'jerry_task_queue_owner_execution_fk',
+    columns: [table.ownerId, table.executionId],
+    foreignColumns: [taskExecutions.userId, taskExecutions.executionId],
+  }),
+}));
+
+export const jerryTaskExecutionQueueEvents = pgTable('jerry_task_execution_queue_events', {
+  eventId: serial('event_id').primaryKey(),
+  ownerId: integer('owner_id').notNull().references(() => users.id),
+  queueId: text('queue_id').notNull(),
+  executionId: text('execution_id').notNull(),
+  actorId: text('actor_id').notNull(),
+  eventType: text('event_type').notNull(),
+  detailsJson: jsonb('details_json').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerQueueIndex: index('jerry_task_execution_queue_events_owner_idx').on(table.ownerId, table.queueId, table.eventId),
+  queueForeignKey: foreignKey({
+    name: 'jerry_task_queue_events_queue_fk',
+    columns: [table.ownerId, table.queueId],
+    foreignColumns: [jerryTaskExecutionQueue.ownerId, jerryTaskExecutionQueue.queueId],
+  }),
+  executionForeignKey: foreignKey({
+    name: 'jerry_task_queue_events_execution_fk',
+    columns: [table.ownerId, table.executionId],
+    foreignColumns: [taskExecutions.userId, taskExecutions.executionId],
+  }),
+}));
+
 export const taskApprovalEvents = pgTable('task_approval_events', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').references(() => users.id).notNull(),
