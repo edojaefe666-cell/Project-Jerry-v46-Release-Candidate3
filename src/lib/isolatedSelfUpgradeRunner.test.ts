@@ -24,6 +24,7 @@ function signedFetch(resultOverrides: Record<string, unknown> = {}, signatureOve
       exitCode: 0,
       durationMs: 42,
       summary: 'Assertions completed.',
+      ...(request.executionContext ? { executionContext: request.executionContext } : {}),
       ...resultOverrides,
     };
     const raw = JSON.stringify(result);
@@ -151,4 +152,43 @@ test('owner cancellation aborts the isolated runner request and never reports a 
   assert.equal(requestSignal?.aborted, true);
   assert.equal(result.status, 'unavailable');
   assert.match(result.report, /timed out|could not be reached/);
+});
+
+
+test('binds a signed runner attestation to the durable owner, task, execution and STOP epoch', async () => {
+  const executionContext = { ownerId: 42, taskId: 'task-42', executionId: 'execution-42', stopEpoch: 7 };
+  const result = await runIsolatedSelfUpgradeTests(input, {
+    endpoint: 'https://runner.example.test/execute',
+    secret,
+    requestId: 'req-bound-execution',
+    executionContext,
+    fetchImpl: signedFetch() as typeof fetch,
+  });
+  assert.equal(result.status, 'passed');
+});
+
+test('rejects a correctly signed runner attestation bound to a different STOP epoch', async () => {
+  const executionContext = { ownerId: 42, taskId: 'task-42', executionId: 'execution-42', stopEpoch: 7 };
+  const result = await runIsolatedSelfUpgradeTests(input, {
+    endpoint: 'https://runner.example.test/execute',
+    secret,
+    executionContext,
+    fetchImpl: signedFetch({
+      executionContext: { ...executionContext, stopEpoch: 6 },
+    }) as typeof fetch,
+  });
+  assert.equal(result.status, 'unavailable');
+  assert.match(result.report, /attestation did not match/);
+});
+
+test('rejects invalid durable execution context before contacting the runner', async () => {
+  let called = false;
+  const result = await runIsolatedSelfUpgradeTests(input, {
+    endpoint: 'https://runner.example.test/execute',
+    secret,
+    executionContext: { ownerId: 0, taskId: '', executionId: 'execution-1', stopEpoch: 1 },
+    fetchImpl: (async () => { called = true; return new Response('{}'); }) as typeof fetch,
+  });
+  assert.equal(result.status, 'unavailable');
+  assert.equal(called, false);
 });
