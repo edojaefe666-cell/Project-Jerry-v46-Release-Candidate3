@@ -38,6 +38,7 @@ import {
 } from '../lib/gscCommerceOffersClient';
 import {
   approveGscCommerceProposal,
+  issueGscBuyerCheckoutLink,
   createGscCommerceCustomer,
   createGscCommerceOrder,
   type GscCommerceCustomer,
@@ -185,6 +186,7 @@ export function BusinessLab({
   const [commerceSaving, setCommerceSaving] = useState(false);
   const [commerceError, setCommerceError] = useState<string | null>(null);
   const [commerceNotice, setCommerceNotice] = useState<string | null>(null);
+  const [buyerCheckoutPageUrl, setBuyerCheckoutPageUrl] = useState<string | null>(null);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [offerHistory, setOfferHistory] = useState<GscOfferEvent[]>([]);
   const [checkoutReadiness, setCheckoutReadiness] = useState<GscCheckoutReadiness | null>(null);
@@ -621,6 +623,32 @@ export function BusinessLab({
       setCommerceError(error instanceof Error ? error.message : 'Proposal approval failed.');
     } finally {
       setCommerceSaving(false);
+    }
+  };
+
+  const handleIssueBuyerCheckoutLink = async (order: GscCommerceOrder) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    setBuyerCheckoutPageUrl(null);
+    try {
+      const result = await issueGscBuyerCheckoutLink(order.id);
+      setBuyerCheckoutPageUrl(new URL(result.checkoutPagePath, window.location.origin).toString());
+      setCommerceNotice('Buyer checkout page prepared. Share this link only with the intended customer.');
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to issue buyer checkout link.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleCopyBuyerCheckoutLink = async () => {
+    if (!buyerCheckoutPageUrl) return;
+    try {
+      await navigator.clipboard.writeText(buyerCheckoutPageUrl);
+      setCommerceNotice('Buyer checkout link copied. Share it only with the intended customer.');
+    } catch {
+      setCommerceError('Clipboard access was unavailable. Select and copy the displayed buyer link manually.');
     }
   };
 
@@ -2357,8 +2385,16 @@ export function BusinessLab({
                     <p className="text-xs text-slate-500">{order.status.replaceAll('_', ' ')} · {order.currency} {(Number(order.amountMinorUnits) / 100).toFixed(2)} · terms {order.termsVersion}</p>
                   </div>
                   {order.status === 'proposal_draft' && <button type="button" disabled={commerceSaving} onClick={() => void handleApproveCommerceOrder(order)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve proposal</button>}
+                  {order.status === 'proposal_approved' && <button type="button" disabled={commerceSaving} onClick={() => void handleIssueBuyerCheckoutLink(order)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Prepare buyer checkout</button>}
                 </article>
               ))}
+              {buyerCheckoutPageUrl && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-800">Buyer checkout link · share only with the intended customer</p>
+                  <p className="mt-1 break-all text-xs text-slate-600">{buyerCheckoutPageUrl}</p>
+                  <button type="button" onClick={() => void handleCopyBuyerCheckoutLink()} className="mt-2 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium">Copy buyer link</button>
+                </div>
+              )}
             </div>
           </section>
 
