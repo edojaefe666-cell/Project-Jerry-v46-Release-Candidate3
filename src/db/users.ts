@@ -409,13 +409,6 @@ export async function startTaskExecution(
     if (!current) throw new Error('Workspace does not exist.');
     const task = current.tasks.find((item) => item.id === normalizedTaskId);
     if (!task) throw new Error('Task not found.');
-    if (task.executionKind !== 'workspace_audit' || task.category !== 'operations' ||
-        task.backgroundEligible !== true || task.requiresApproval ||
-        Number(task.financialImpactUsd ?? 0) !== 0 ||
-        Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
-      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, read-only workspace_audit tasks may enter the current worker.');
-    }
-
     // Hash only immutable task-command fields; lifecycle status and checkpoints change during execution.
     const requestHash = crypto.createHash('sha256').update(JSON.stringify({
       taskId: normalizedTaskId,
@@ -460,6 +453,12 @@ export async function startTaskExecution(
         throw new Error('A currently approved task authorization is required to start execution; it must be fresh and unused.');
       }
       approvals = consumedApprovals;
+    }
+    if (task.executionKind !== 'workspace_audit' || task.category !== 'operations' ||
+        task.backgroundEligible !== true || task.requiresApproval ||
+        Number(task.financialImpactUsd ?? 0) !== 0 ||
+        Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
+      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, read-only workspace_audit tasks may enter the current worker.');
     }
 
     const executionId = `exec-${crypto.randomUUID()}`;
