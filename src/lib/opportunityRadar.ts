@@ -6,6 +6,7 @@ import { reserveConfiguredProviderOperation } from '../db/providerOperationStore
 import { withSharedExecutionLease } from '../db/executionControl.ts';
 import { assertHostedProviderSpendEnabled } from './providerSpendPolicy.ts';
 import type { OpportunityAlert } from './types';
+import { scoreSponsorFit, type SponsorFitAssessment } from './sponsorshipFit';
 import { buildSponsorshipResearchBrief } from './sponsorshipAdvantage';
 import { buildDailyOpportunityExecutionPlan, buildGlobalDiscoveryBrief } from './globalOpportunityDiscovery';
 
@@ -37,8 +38,17 @@ export interface OpportunityRadarOptions {
   signal?: AbortSignal;
 }
 
+export interface SponsorRadarCandidate {
+  opportunityId: string;
+  title: string;
+  sourceReferences: NonNullable<OpportunityAlert['sourceReferences']>;
+  fit: SponsorFitAssessment;
+  evidenceStatus: 'research_only_needs_independent_verification';
+}
+
 export interface OpportunityRadarResult {
   alerts: OpportunityAlert[];
+  sponsorCandidates: SponsorRadarCandidate[];
   modelUsed: string;
   sources: Array<{ title: string; uri: string; publishedDate: string | null }>;
   dailyExecutionPlan: ReturnType<typeof buildDailyOpportunityExecutionPlan>;
@@ -114,8 +124,33 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
     );
   }
 
+  const sponsorCandidates: SponsorRadarCandidate[] = alerts
+    .filter((alert) => alert.kind === 'Business')
+    .map((alert) => ({
+      opportunityId: alert.id,
+      title: alert.title,
+      sourceReferences: alert.sourceReferences ?? [],
+      // Retrieved/model-interpreted sources are not independently verified programme terms.
+      // Keep every qualification field unknown until a trusted human/adapter verifies it.
+      fit: scoreSponsorFit({
+        officialSourceVerified: false,
+        officialSourceUrl: alert.sourceReferences?.[0]?.uri ?? '',
+        sourceCheckedAt: new Date().toISOString(),
+        applicantEligibility: 'unknown',
+        geography: 'unknown',
+        stageEligibility: 'unknown',
+        strategicFit: 'unknown',
+        benefitRelevance: 'unknown',
+        deadline: 'unknown',
+        upfrontFees: 'unknown',
+      }),
+      evidenceStatus: 'research_only_needs_independent_verification' as const,
+    }))
+    .sort((a, b) => b.fit.score - a.fit.score || a.title.localeCompare(b.title));
+
   return {
     alerts,
+    sponsorCandidates,
     modelUsed: generated.model,
     sources: research.sources.map(({ title, url, publishedDate }) => ({ title, uri: url, publishedDate })),
     dailyExecutionPlan: buildDailyOpportunityExecutionPlan(alerts),
