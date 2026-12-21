@@ -236,7 +236,7 @@ export function BusinessLab({
       ]);
       setCommerceWorkspaceState(snapshot.state);
       setCommerceFailedSections(snapshot.failedSections);
-      setCommerceOffers(snapshot.offers);
+      setCommerceOffers(snapshot.offers.map(offer => ({ ...offer, termsText: offer.termsText ?? null })));
       setCommerceCustomers(snapshot.customers);
       setCommerceOrders(snapshot.orders);
       setCommerceProspects(snapshot.prospects);
