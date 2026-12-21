@@ -212,6 +212,25 @@ export class PostgresGscSeoProspectRefreshQueue {
     });
   }
 
+  async block(item: ClaimedGscSeoRefreshJob, reason: string): Promise<boolean> {
+    if (item.ownerUid !== this.ownerUid) return false;
+    const message=required(reason,'block reason',500);
+    return tx(this.pool, async client => {
+      const updated=await client.query(
+        `UPDATE jerry_gsc_seo_prospect_refresh_jobs SET status='blocked',lease_owner=NULL,
+          lease_expires_at=NULL,last_error=$1,updated_at=now()
+          WHERE owner_uid=$2 AND job_id=$3 AND status='claimed' AND lease_owner=$4
+            AND attempt_count=$5 AND lease_expires_at>now() RETURNING job_id`,
+        [message,this.ownerUid,item.jobId,item.leaseOwner,item.attemptCount]);
+      if (!updated.rows.length) return false;
+      await client.query(
+        `INSERT INTO jerry_gsc_seo_prospect_refresh_events(event_id,owner_uid,job_id,event_type,details)
+         VALUES($1,$2,$3,'blocked',$4::jsonb)`,
+        [randomUUID(),this.ownerUid,item.jobId,JSON.stringify({attempt:item.attemptCount,reason:message})]);
+      return true;
+    });
+  }
+
   async fail(item: ClaimedGscSeoRefreshJob, error: unknown, retryable = true): Promise<'retry_wait'|'failed'|'stale'> {
     if (item.ownerUid !== this.ownerUid) return 'stale';
     const message=(error instanceof Error?error.message:String(error)).replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,1000);
