@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { readSharedExecutionControl } from './executionControl.ts';
-import { registerOwnerScopedAgent, recordOwnerCapabilityVerification } from './workforceRegistryStore.ts';
+import { registerOwnerScopedAgent, recordOwnerCapabilityVerification, listVerifiedOwnerCapabilityKeys, verifyOwnerCapabilityVerification } from './workforceRegistryStore.ts';
 import { prepareWorkforceDispatchAttempt } from './workforceDispatchAttemptStore.ts';
 import { revokeOwnerWorkforceAgent } from './workforceActivationStore.ts';
 
@@ -54,6 +54,11 @@ test('dispatch preparation requires exact active grant and revalidates it on ide
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',
       [ownerId,JSON.stringify({tasks:[{id:taskId,status:'running',requiresApproval:false,expectedRevenueUsd:0}]})]);
 
+    assert.equal(await verifyOwnerCapabilityVerification(pool,ownerUid,verificationId,SECRET),true,
+      'Persisted PostgreSQL capability evidence must pass its server HMAC verification.');
+    const verifiedKeys=await listVerifiedOwnerCapabilityKeys(pool,ownerUid,SECRET);
+    assert.ok(verifiedKeys.has(`${agentId}:test.dispatch`),
+      'The exact available agent capability must be returned by the trusted registry.');
     const input={taskId,executionId,agentId,capabilityId:'test.dispatch',idempotencyKey:`dispatch-key-${suffix}`};
     await assert.rejects(
       prepareWorkforceDispatchAttempt(ownerUid,input,SECRET),
