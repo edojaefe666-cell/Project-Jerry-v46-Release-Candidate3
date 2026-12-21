@@ -23,7 +23,13 @@ test('sponsorship proposal persistence rejects invalid input before database acc
   }), /timestamp/);
   await assert.rejects(appendSponsorshipReviewEvent({
     uid: 'owner', opportunityId: randomUUID(), eventType: 'not-a-real-event' as never,
-  }), /Unsupported/);
+  }), /Only manual owner-review events/);
+  await assert.rejects(appendSponsorshipReviewEvent({
+    uid:'owner',opportunityId:randomUUID(),eventType:'fulfilment_verified',
+  }), /Only manual owner-review events/);
+  await assert.rejects(appendSponsorshipReviewEvent({
+    uid:'owner',opportunityId:randomUUID(),eventType:'funds_received',
+  }), /Only manual owner-review events/);
   await assert.rejects(createSponsorshipRevenueRecognitionReview({
     uid:'',opportunityId:randomUUID(),agreementReference:'agreement',currency:'USD',
     deferredBalanceMinorUnits:'100',decisionStatus:'blocked',blockers:[],evidenceSnapshot:{},
