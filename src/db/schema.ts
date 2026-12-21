@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   bigint,
+  bigserial,
   doublePrecision,
   integer,
   index,
@@ -134,7 +135,7 @@ export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
   ownerExecutionUnique: uniqueIndex('jerry_task_queue_execution_unique').on(table.ownerId, table.executionId),
   ownerQueueUnique: uniqueIndex('jerry_task_queue_owner_queue_unique').on(table.ownerId, table.queueId),
   ownerTaskIdempotencyUnique: uniqueIndex('jerry_task_queue_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
-  claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority, table.availableAt, table.createdAt),
+  claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority.desc(), table.availableAt, table.createdAt).where(sql`status IN ('queued','retry_wait')`),
   expiredLeaseIndex: index('jerry_task_execution_queue_expired_lease_idx').on(table.leaseExpiresAt).where(sql`status = 'claimed'`),
   executionKindCheck: check('jerry_task_queue_execution_kind_check',sql`execution_kind = 'workspace_audit'`),
   requestHashCheck: check('jerry_task_queue_request_hash_check',sql`request_hash ~ '^[a-f0-9]{64}
@@ -146,7 +147,7 @@ export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
 }));
 
 export const jerryTaskExecutionQueueEvents = pgTable('jerry_task_execution_queue_events', {
-  eventId: serial('event_id').primaryKey(),
+  eventId: bigserial('event_id', { mode: 'number' }).primaryKey(),
   ownerId: integer('owner_id').notNull().references(() => users.id),
   queueId: text('queue_id').notNull(),
   executionId: text('execution_id').notNull(),
