@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { runNextWorkspaceAuditTask } from '../db/autonomousTaskWorkerStore.ts';
 
 const POLL_INTERVAL_MS = 2_000;
-const workerId = `jerry-workspace-audit-${randomUUID()}`;
+const workerId = `jerry-task-worker-${randomUUID()}`;
 let stopping = false;
 
 const stop = () => { stopping = true; };
