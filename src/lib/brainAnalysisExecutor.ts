@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   generateWithModelFallback,
   providerConfigurationFromEnvironment,
@@ -44,10 +45,7 @@ const REQUIRED_SECTIONS = [
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
-
-import { createHash } from 'node:crypto';
-
-/**
+\n/**
  * Generates an internal, zero-side-effect objective plan. This adapter does
  * not browse, modify files, contact people, spend funds, or claim execution.
  * Provider usage and any hosted spend remain subject to the shared owner budgets.
