@@ -102,5 +102,5 @@ export async function refreshGscProspectFromApprovedPublicPage(
     };
   } finally {
     await persistenceStop?.release?.();
-  };
+  }
 }
