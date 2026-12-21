@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS jerry_gsc_seo_prospect_refresh_jobs (
   updated_at timestamptz NOT NULL DEFAULT now(),
   completed_at timestamptz,
   FOREIGN KEY (owner_uid,prospect_id) REFERENCES jerry_gsc_prospects(owner_uid,prospect_id),
+  FOREIGN KEY (owner_uid,approval_id) REFERENCES jerry_gsc_seo_crawl_approvals(owner_uid,approval_id) ON DELETE RESTRICT,
   UNIQUE (owner_uid,idempotency_key),
   CHECK (
     (status='claimed' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)
@@ -75,3 +76,14 @@ DROP TRIGGER IF EXISTS jerry_gsc_seo_retrieval_evidence_immutable ON jerry_gsc_s
 CREATE TRIGGER jerry_gsc_seo_retrieval_evidence_immutable
   BEFORE UPDATE OR DELETE ON jerry_gsc_seo_prospect_retrieval_evidence
   FOR EACH ROW EXECUTE FUNCTION jerry_reject_gsc_seo_retrieval_evidence_mutation();
+
+CREATE OR REPLACE FUNCTION jerry_reject_gsc_seo_refresh_event_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'SEO prospect refresh events are append-only';
+END;
+$$;
+DROP TRIGGER IF EXISTS jerry_gsc_seo_refresh_events_immutable ON jerry_gsc_seo_prospect_refresh_events;
+CREATE TRIGGER jerry_gsc_seo_refresh_events_immutable
+  BEFORE UPDATE OR DELETE ON jerry_gsc_seo_prospect_refresh_events
+  FOR EACH ROW EXECUTE FUNCTION jerry_reject_gsc_seo_refresh_event_mutation();
