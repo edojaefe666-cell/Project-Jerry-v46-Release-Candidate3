@@ -11,10 +11,12 @@ CREATE TABLE IF NOT EXISTS jerry_sponsorship_receipt_journal_links (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, receipt_event_id),
   UNIQUE (user_id, journal_entry_id),
-  FOREIGN KEY (receipt_event_id)
-    REFERENCES jerry_sponsorship_review_events(event_id) ON DELETE RESTRICT,
-  FOREIGN KEY (journal_entry_id)
-    REFERENCES journal_entries(id) ON DELETE RESTRICT
+  FOREIGN KEY (user_id, opportunity_id)
+    REFERENCES sponsorship_opportunities(user_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (user_id, opportunity_id, receipt_event_id)
+    REFERENCES jerry_sponsorship_review_events(user_id, opportunity_id, event_id) ON DELETE RESTRICT,
+  FOREIGN KEY (user_id, journal_entry_id)
+    REFERENCES journal_entries(user_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS jerry_sponsorship_receipt_journal_links_opportunity_idx
   ON jerry_sponsorship_receipt_journal_links(user_id, opportunity_id, created_at DESC);
