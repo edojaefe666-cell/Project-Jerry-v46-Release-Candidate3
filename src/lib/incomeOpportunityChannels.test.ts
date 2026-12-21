@@ -78,3 +78,14 @@ test('rejects non-HTTPS sources and malformed financial estimates', () => {
   const invalid = assessIncomeOpportunity({ ...base, estimatedDirectCostUsd: -1 }, { applicantCountry: 'Nigeria' });
   assert.equal(invalid.readiness, 'reject');
 });
+
+
+test('canonicalizes repeated path separators and whitespace in opportunity titles', () => {
+  const first = buildOpportunityDeduplicationKey(
+    base.channel, '  SME   automation contract  ', 'https://buyer.example//opportunity///123/',
+  );
+  const second = buildOpportunityDeduplicationKey(
+    base.channel, 'sme automation contract', 'https://buyer.example/opportunity/123',
+  );
+  assert.equal(first, second);
+});
