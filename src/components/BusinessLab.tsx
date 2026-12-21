@@ -111,6 +111,8 @@ export function BusinessLab({
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [dailyExecutionPlan, setDailyExecutionPlan] = useState<DailyOpportunityExecutionPlan | null>(null);
+  const [promotingDailyActionId, setPromotingDailyActionId] = useState<string | null>(null);
+  const [promotedDailyActionIds, setPromotedDailyActionIds] = useState<string[]>([]);
 
   const [ideaInput, setIdeaInput] = useState('');
   const [assessing, setAssessing] = useState(false);
@@ -1148,6 +1150,32 @@ export function BusinessLab({
                   <p className="text-xs text-slate-700">{action.action}</p>
                   <p className="text-[11px] text-slate-500">Completion evidence: {action.completionEvidence}</p>
                   <p className="text-[11px] text-amber-700">Not executed · no customer contacted · no revenue earned · owner approval required for external action.</p>
+                  {promotedDailyActionIds.includes(action.id) ? (
+                    <p className="text-[11px] font-medium text-emerald-700">Added to Jerry's goal workflow. Execution and any external action remain subject to their separate controls.</p>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={promotingDailyActionId !== null}
+                      onClick={async () => {
+                        setPromotingDailyActionId(action.id);
+                        try {
+                          await onPromoteToGoal(
+                            `Daily revenue action: ${action.opportunityTitle}`,
+                            `${action.action} Completion evidence: ${action.completionEvidence} This is a $0-upfront-cost validation target, not guaranteed revenue. Do not contact prospects, publish, accept terms or spend without separate owner authorization.`,
+                            0,
+                          );
+                          setPromotedDailyActionIds(current => [...current, action.id]);
+                        } catch (error) {
+                          setScanMessage(error instanceof Error ? error.message : 'Unable to add this action to Jerry goals.');
+                        } finally {
+                          setPromotingDailyActionId(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 rounded-md cursor-pointer"
+                    >
+                      {promotingDailyActionId === action.id ? 'Adding to Jerry goals…' : 'Add to Jerry goal workflow'}
+                    </button>
+                  )}
                 </article>
               ))}
             </section>
